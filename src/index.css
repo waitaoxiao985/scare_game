@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --void: #050706;
+    --wainscot: #1c3426;
+    --paper: #ded4b2;
+    --paper-dark: #c4b78c;
+    --ink: #241e14;
+    --amber: #e2b857;
+    --crimson: #b52a24;
+    --crimson-bright: #d94136;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--void);
+    color: #e5e2d2;
+    font-family: "Noto Serif SC", "Songti SC", "SimSun", serif;
+    overflow: hidden;
+  }
+}
+
+.font-display-horror {
+  font-family: "ZCOOL XiaoWei", "Noto Serif SC", "Songti SC", serif;
+}
+
+.font-serif-cn {
+  font-family: "Noto Serif SC", "Songti SC", "SimSun", serif;
+}
+
+.font-mono-meter {
+  font-family: "IBM Plex Mono", "Courier New", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.pixel-crisp {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Custom subtle scrollbars for modals and studio drawer */
+.horror-scroll::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.horror-scroll::-webkit-scrollbar-track {
+  background: rgba(10, 14, 11, 0.6);
+}
+
+.horror-scroll::-webkit-scrollbar-thumb {
+  background: rgba(114, 134, 108, 0.45);
+}
+
+.horror-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(226, 184, 87, 0.55);
+}
+
+.paper-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.paper-scroll::-webkit-scrollbar-track {
+  background: rgba(92, 76, 46, 0.18);
+}
+
+.paper-scroll::-webkit-scrollbar-thumb {
+  background: #7c6943;
+}
+
+@keyframes lampFlicker {
+  0%, 100% { opacity: 1; }
+  46% { opacity: 0.98; }
+  47% { opacity: 0.72; }
+  48% { opacity: 1; }
+  84% { opacity: 0.96; }
+  85% { opacity: 0.55; }
+  86% { opacity: 0.92; }
+  87% { opacity: 0.78; }
+  88% { opacity: 1; }
+}
+
+.animate-lamp-flicker {
+  animation: lampFlicker 7.5s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-lamp-flicker {
+    animation: none;
+  }
+}

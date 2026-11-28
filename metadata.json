@@ -1,0 +1,6 @@
+{
+  "name": "幸福里 404 · 游戏封面重制",
+  "description": "《幸福里 404：夜间抄表守则》中式民俗复古像素恐怖游戏交互式封面重制与导出工坊。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,26 +1,28 @@
-# 幸福里 404：夜间抄表守则
+# 幸福里 404：夜间抄表守则 (Xingfu Li 404)
 
-> **v1.0.0** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏  
-> **技术栈**：`Three.js` · `WebGL (GLSL)` · `Canvas2D` · `Web Audio API` · `Vite`
+> **v2.0.0** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏  
+> **在线试玩 (GitHub Pages)**：[https://waitaoxiao985.github.io/scare_game/](https://waitaoxiao985.github.io/scare_game/)  
+> **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS v4` · `Web Audio API` · `Vite 8`
 
-1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员，手握接触不良的铁壳手电与一册《夜间抄表与巡楼守则》，必须在凌晨六点前完成即将拆迁的 **幸福里 4 号楼（1F–7F）** 夜间抄表任务——照着夹板上写的做，别自己拿主意。
+1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员，手握接触不良的铁壳手电与一册《夜间抄表与巡楼守则》，在即将拆迁的 **幸福里 4 号楼** 展开夜间巡检——照着木夹板上写的做，别自己拿主意。
 
 ---
 
 ## 实机截图
 
-| 标题界面 | 3D 像素楼道（1F） | 《夜间抄表守则》夹板 |
+| 标题封面与主视觉 | 1F 3D 像素走廊实机 | 《夜间抄表与巡楼守则》木夹板 |
 | :---: | :---: | :---: |
-| ![标题界面](docs/screenshots/title.png) | ![3D 像素楼道](docs/screenshots/corridor.png) | ![夜间抄表守则](docs/screenshots/clipboard.png) |
+| ![标题封面](docs/screenshots/title.png) | ![3D 像素走廊](docs/screenshots/corridor.png) | ![夜间抄表守则](docs/screenshots/clipboard.png) |
 
 ---
 
-## 核心亮点
+## 核心特性
 
-- **复古 3D 像素抖动美学**：`384×216` 超低分辨率离屏渲染 + **Bayer 4×4 有序像素网点抖动 Shader**，还原千禧年 VHS 质感的墨绿墙裙、老式电表箱与昏黄声控灯。
-- **零外部资产纯程序化生成**：无任何外部 `.glb` 模型与 `.mp3` 音频，所有贴图（水磨石、春联、动态旋转铝盘电表）由 `Canvas2D` 实时绘制，所有环境底噪、水泥混响与走调戏腔由 `Web Audio API` 实时合成。
-- **动作化规则博弈**：不止“看一眼就走”——每层必须深入走廊拉开电表箱核对读数（`E`），并根据 **6 条铁律**应对 **12 种民俗异常**（关手电屏息、跺脚震亮声控灯、低头严禁回头、摸黑敲门核验、识破黑章假通知）。
-- **无缝循环与双结局叙事**：非欧几里得折返楼梯实现一镜到底楼层切换；随着异常档案解锁，逐步拼凑“中元节 404 火灾”隐藏真相，触发「侥幸下班」或「404 结案」双结局。
+- **1999 复古像素与 Bayer 抖动光影**：支持主视觉封面舞台（`404 门廊` / `电表惊魂` / `竖版海报` 三套构图 + `琥珀` / `血红` / `停电` 光影与封面工作室实时调参），配合 `Bayer 4×4` 有序抖动与 CRT 扫描线还原千禧年录像带质感。
+- **扩展 1F 四区域 3D 立体巡楼**：基于 Three.js 搭建 **单元门厅、主走廊、西侧翼、东侧折返楼梯** 四大连通区域，支持偏航角相对移动、圆-墙体平滑滑动碰撞与 3 处电表箱核验点。
+- **动态手电电量与黑暗恐惧系统**：手电开启持续耗电，低电量（`<15%`）触发垂死闪烁，需在黑暗中搜寻 **8 节备用电池**；长时间滞留黑暗会累积暴露度并触发视觉幻觉与心跳加速（BPM 与音量动态随恐怖事件与停留时长攀升）。
+- **零外部音频纯程序化合成**：`Web Audio API` 实时合成 50Hz 镇流器底噪、区域化脚步声（水泥地 / 潮湿地面 / 远处木板吱呀）、心跳脉冲、敲门回响与随机恐怖声效。
+- **工程化与单元测试保障**：TypeScript 严格类型校验 + 32 项自动化单元测试覆盖电池、心跳、幻觉、脚步节奏、走廊碰撞与恐怖事件调度。
 
 ---
 
@@ -28,13 +30,13 @@
 
 | 按键 | 功能 |
 | :--- | :--- |
-| `W / A / S / D` | 移动 |
-| `鼠标移动` | 环顾四周 / 低头看地（点击画面锁定视角，亦支持左键拖拽） |
-| `E` | 交互（开闭电表箱 / 记录单签字） |
-| `Tab` | 举起 / 放下《抄表守则》夹板 |
-| `F` / `B` | 开关手电筒 / 拍打接触不良的手电 |
+| `W / A / S / D` | 前后左右移动 |
+| `鼠标移动` | 环顾四周（点击画面锁定视角，支持 `Q / E` 或右键拖拽视角） |
+| `F` | 开关铁壳手电筒 |
 | `Space` | 用力跺脚震亮声控灯 |
-| `R` | 敲门三下 |
+| `E` | 打开电表箱核验 / 拾取备用电池 |
+| `Tab` | 举起 / 放下《夜间抄表与巡楼守则》木夹板 |
+| `Esc` | 暂停 / 返回 |
 
 ---
 
@@ -44,8 +46,14 @@
 # 安装依赖
 npm install
 
-# 启动本地开发服务器 (默认端口 5173)
+# 启动本地开发服务器 (默认端口 3000)
 npm run dev
+
+# TypeScript 类型检查
+npm run lint
+
+# 运行单元测试 (32 项)
+npx tsx --test src/utils/*.test.ts
 
 # 构建生产版本
 npm run build
@@ -57,18 +65,24 @@ npm run build
 
 ```text
 scare_game/
-├── index.html                      # 画布容器与复古 CRT UI 样式
-├── GAME_DESIGN.md                  # 完整游戏设计方案 (GDD & TDD)
-├── docs/screenshots/               # README 实机截图
+├── .github/workflows/deploy.yml       # GitHub Pages 自动构建与部署工作流
+├── index.html                         # 应用入口 HTML
+├── package.json                       # 依赖与脚本配置
+├── vite.config.ts                     # Vite 8 + Tailwind v4 构建与资源拷贝配置
+├── GAME_DESIGN.md                     # 游戏设计文档 (GDD & TDD)
+├── docs/screenshots/                  # README 实机截图
 └── src/
-    ├── main.js                     # 主循环与全局状态机
-    ├── config/rulesAndAnomalies.js # 六大守则、12 种异常元数据与剧情碎片
-    ├── rendering/PixelRenderer.js  # 384×216 离屏渲染与 Bayer 抖动 Shader
-    ├── textures/ProceduralTextures.js # 程序化像素纹理与动态电表 Canvas
-    ├── world/CorridorScene.js      # 模块化筒子楼走廊与折返楼梯
-    ├── world/LightingSystem.js     # 声控灯状态机与老式手电筒
-    ├── player/PlayerController.js  # 第一人称碰撞移动与视角俯仰传感
-    ├── systems/AnomalyManager.js   # 楼层调度、无缝传送与违规判定
-    ├── audio/SynthAudio.js         # Web Audio API 纯合成空间音效引擎
-    └── ui/UIManager.js             # 守则夹板、异常档案簿与双结局演出
+    ├── App.tsx                        # 主应用状态机与覆盖层调度
+    ├── audio/ambientAudio.ts          # Web Audio API 空间环境音与恐怖音效合成
+    ├── components/
+    │   ├── Corridor3DScene.tsx        # Three.js 3D 筒子楼场景渲染与光影
+    │   ├── CorridorPreview.tsx        # 1F 巡楼交互主控（碰撞/电量/心跳/幻觉）
+    │   ├── CoverStage.tsx             # 标题封面主视觉舞台与 Bayer 抖动层
+    │   ├── CoverStudioDrawer.tsx      # 封面工作室实时调试抽屉
+    │   ├── TitleEmblem.tsx            # 1999 复古像素标题徽标
+    │   ├── ClipboardModal.tsx         # 《夜间抄表与巡楼守则》木夹板弹窗
+    │   └── ArchiveModal.tsx           # 异常档案簿弹窗
+    ├── data/gameData.ts               # 守则、异常档案、封面预设与光影配置
+    ├── scene/                         # 3D 程序化纹理、门廊模型与楼层道具
+    └── utils/                         # 核心引擎（电池/心跳/幻觉/脚步/碰撞/触发器）及单测
 ```

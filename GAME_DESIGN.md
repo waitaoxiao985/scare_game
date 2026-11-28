@@ -386,6 +386,7 @@ const ui = new UIManager({
 ### 3. 验收摘要与后续扩展建议
 
 1. **全链路验收通过**：`npm run build` 零报错零警告（`dist/index.html` + `index` 业务包 + `three` 独立分包），Vite Dev Server 全模块 `200 OK`，`index.html` / `UIManager.js` / `main.js` 全部 59 项 DOM ID 校验一致，6 大守则、12 种异常（`2..13`）、1.5 秒处决演出与双结局闭环均已实测通过。
-2. **后续扩展入口**：如需新增异常，只需在 `rulesAndAnomalies.js` 追加条目与批注、在 `CorridorScene.setAnomaly(id)` 挂载视觉表现、并在 `AnomalyManager.js` 注册专属判定即可，UI 图鉴总数与统计面板均已动态化适配。
+2. **实机动态封面升级（1999 走廊主视觉构图）**：标题页已升级为非对称全屏实机 3D 像素走廊封面——左侧暗铁栅栏窗衬托 `#title-logo-canvas` 斑驳血渍宋体主标题与 `1999.11.27 午夜零点 · 请遵守巡楼规则` 副标，右侧敞开四表电表箱（含 `01` 红电源灯珠）与红纸告示，走廊尽头深渊静立旦角戏装老太，前景 `#title-fg-canvas` 实时绘制轻微呼吸晃动的倾斜《夜间巡楼守则》木夹板与右手老式手电筒，点击 `[开始巡楼]` 无缝切入 `1F` 正式游玩。
+3. **后续扩展入口**：如需新增异常，只需在 `rulesAndAnomalies.js` 追加条目与批注、在 `CorridorScene.setAnomaly(id)` 挂载视觉表现、并在 `AnomalyManager.js` 注册专属判定即可，UI 图鉴总数与统计面板均已动态化适配。
 
 
