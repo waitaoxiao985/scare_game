@@ -93,7 +93,7 @@ export function advanceDarknessExposure(
  * in the dark (flashlight off), and has lingered beyond the darkness threshold.
  */
 export function canTriggerHallucination(
-  phase: 'title' | 'playing' | 'paused',
+  phase: 'title' | 'playing' | 'paused' | 'gameover',
   clipboardOpen: boolean,
   archiveOpen: boolean,
   isInDark: boolean,

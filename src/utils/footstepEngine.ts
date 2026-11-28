@@ -19,6 +19,8 @@ const ZONE_FOOTSTEP_WEIGHTS: Record<FloorZoneId, Record<FootstepVariant, number>
   main_corridor: { 'concrete floor': 0.48, 'damp floor': 0.34, 'distant creak': 0.18 },
   west_wing: { 'concrete floor': 0.24, 'damp floor': 0.5, 'distant creak': 0.26 },
   east_stairwell: { 'concrete floor': 0.36, 'damp floor': 0.2, 'distant creak': 0.44 },
+  nw_laundry_wing: { 'concrete floor': 0.18, 'damp floor': 0.58, 'distant creak': 0.24 },
+  ne_meter_wing: { 'concrete floor': 0.32, 'damp floor': 0.36, 'distant creak': 0.32 },
 };
 
 export const FOOTSTEP_CADENCE_RAD = 2.4;

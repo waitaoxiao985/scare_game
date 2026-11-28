@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Flashlight, Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Flashlight,
+  HeartPulse,
+  Pause,
+  Play,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { ambientAudio } from '../audio/ambientAudio';
 import {
   applyBatteryPickup,
@@ -13,6 +23,7 @@ import {
 import {
   FLOOR_METER_BOXES,
   FLOOR_ZONE_META,
+  VOID_FOG_CONFIG,
   type FloorZoneId,
 } from '../utils/floorLayout';
 import type { FootstepVariant } from '../utils/footstepEngine';
@@ -26,8 +37,12 @@ import {
   type HallucinationEffectId,
 } from '../utils/hallucinationEngine';
 import {
+  advanceAcuteStress,
+  advanceCardiacOverload,
+  applyBatteryCalmRelief,
   canPlayHeartbeat,
   computeHeartbeatState,
+  HEARTBEAT_CONFIG,
   type HeartbeatState,
 } from '../utils/heartbeatEngine';
 import {
@@ -37,9 +52,12 @@ import {
   pickNextHorrorEvent,
   type HorrorTriggerEvent,
 } from '../utils/horrorTriggers';
-import { Corridor3DScene, type ActiveHorrorTriggerState } from './Corridor3DScene';
+import {
+  Corridor3DScene,
+  type ActiveHorrorTriggerState,
+  type GhostTelemetryPayload,
+} from './Corridor3DScene';
 
-// Static lightweight SVG turbulence tile for temporary visual noise during hallucinations (zero external URLs)
 const HALLUCINATION_NOISE_DATA_URI =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.9'/%3E%3C/svg%3E\")";
 
@@ -52,8 +70,27 @@ function parseInitialBatteryFromUrl(): number {
   return Number(Math.max(0, Math.min(BATTERY_CONFIG.maxPercent, parsed)).toFixed(2));
 }
 
+function parseInitialStressFromUrl(): number {
+  if (typeof window === 'undefined') return 0;
+  const raw = new URLSearchParams(window.location.search).get('stress');
+  if (!raw) return 0;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.max(0, Math.min(1, parsed));
+}
+
+export interface CardiacArrestSummary {
+  elapsedSec: number;
+  metersChecked: number;
+  totalMeters: number;
+  peakBpm: number;
+  encounters: number;
+  zoneName: string;
+}
+
 interface CorridorPreviewProps {
   paused: boolean;
+  gameOver: boolean;
   clipboardOpen: boolean;
   archiveOpen: boolean;
   flashlightOn: boolean;
@@ -63,16 +100,20 @@ interface CorridorPreviewProps {
   onOpenClipboard: () => void;
   onPause: () => void;
   onResume: () => void;
+  onCardiacArrest: () => void;
+  onRestartPatrol: () => void;
   onReturnTitle: () => void;
 }
 
 /**
- * Interactive expanded 1F 3D residential floor gameplay phase triggered by "开始巡楼"
- * or ?autostart=1. Coordinates free-look exploration across foyer, main corridor, west wing,
- * and east stairwell with 3 meter checkpoints, 8 battery pickups, and zone-aware horror systems.
+ * Interactive expanded 1F 3D residential floor gameplay phase.
+ * Coordinates elongated multi-corner exploration, 4 meter checkpoints, 10 batteries,
+ * pale-shroud 3D female ghost encounters, transparent bottom hint bar, and >=180 BPM
+ * 5-second sudden cardiac death (Game Over) with standstill & battery self-rescue.
  */
 export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   paused,
+  gameOver,
   clipboardOpen,
   archiveOpen,
   flashlightOn,
@@ -82,26 +123,36 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   onOpenClipboard,
   onPause,
   onResume,
+  onCardiacArrest,
+  onRestartPatrol,
   onReturnTitle,
 }) => {
+  const [initialStress] = useState<number>(() => parseInitialStressFromUrl());
   const [openMeterIds, setOpenMeterIds] = useState<string[]>([]);
   const [checkedMeterIds, setCheckedMeterIds] = useState<string[]>([]);
   const [nearbyMeterId, setNearbyMeterId] = useState<string | null>(null);
   const [currentZone, setCurrentZone] = useState<FloorZoneId>('foyer');
   const [muted, setMuted] = useState(() => ambientAudio.isMuted());
   const [toast, setToast] = useState<string>(
-    '已进入幸福里 4 号楼 1F 门厅。WASD 走动，拖拽鼠标或 ←/→ 转向，需查验本层 3 处电表。'
+    '已进入幸福里 4 号楼 1F。楼层纵深极大且多拐角，需查验 4 处电表——切勿直视拐角女鬼。'
   );
   const [activeTrigger, setActiveTrigger] = useState<ActiveHorrorTriggerState | null>(null);
   const [encounterCount, setEncounterCount] = useState(0);
   const [heartbeatState, setHeartbeatState] = useState<HeartbeatState>(() =>
     computeHeartbeatState({
-      corridorElapsedSec: 0,
-      triggerTimestampsMs: [],
+      corridorElapsedSec: initialStress > 0.8 ? 40 : 0,
+      triggerTimestampsMs: initialStress > 0.8 ? [Date.now() - 1000] : [],
       nowMs: Date.now(),
       flashlightOff: !flashlightOn,
+      acuteStress: initialStress,
+      ghostGazeIntensity: initialStress > 0.8 ? 0.95 : 0,
     })
   );
+  const [cardiacOverloadSec, setCardiacOverloadSec] = useState(0);
+  const [isCalmingBreath, setIsCalmingBreath] = useState(false);
+  const [ghostGazeLevel, setGhostGazeLevel] = useState(0);
+  const [forceGhostTick, setForceGhostTick] = useState(0);
+  const [arrestSummary, setArrestSummary] = useState<CardiacArrestSummary | null>(null);
   const [lastHeartbeatAt, setLastHeartbeatAt] = useState(0);
   const [beatFlashActive, setBeatFlashActive] = useState(false);
   const [darknessSec, setDarknessSec] = useState(0);
@@ -111,12 +162,13 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const [collectedPickupIds, setCollectedPickupIds] = useState<string[]>([]);
   const [nearbyPickupId, setNearbyPickupId] = useState<string | null>(null);
   const [hoveredPickupId, setHoveredPickupId] = useState<string | null>(null);
+  const [voidProximity, setVoidProximity] = useState(0);
   const [dockCollapsed, setDockCollapsed] = useState(false);
 
   const lastTriggerIdRef = useRef<HorrorTriggerEvent['id'] | null>(null);
   const hasTriggeredOnceRef = useRef(false);
   const clearTriggerTimerRef = useRef<number | null>(null);
-  const corridorDwellSecRef = useRef(0);
+  const corridorDwellSecRef = useRef(initialStress > 0.8 ? 40 : 0);
   const darknessSecRef = useRef(0);
   const batteryPercentRef = useRef<number>(batteryPercent);
   const collectedPickupIdsRef = useRef<Set<string>>(new Set());
@@ -125,13 +177,28 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const lastHallucinationIdRef = useRef<HallucinationEffectId | null>(null);
   const hasHallucinatedInDarkRef = useRef(false);
   const clearHallucinationTimerRef = useRef<number | null>(null);
-  const triggerTimestampsRef = useRef<number[]>([]);
+  const triggerTimestampsRef = useRef<number[]>(initialStress > 0.8 ? [Date.now() - 1000] : []);
   const activeTriggerRef = useRef<ActiveHorrorTriggerState | null>(null);
   const flashlightOnRef = useRef(flashlightOn);
   const heartbeatStateRef = useRef<HeartbeatState>(heartbeatState);
+  const acuteStressRef = useRef<number>(initialStress);
+  const ghostGazeRef = useRef<number>(initialStress > 0.8 ? 0.95 : 0);
+  const ghostDistanceRef = useRef<number>(initialStress > 0.8 ? 3.5 : Infinity);
+  const isStationaryRef = useRef<boolean>(true);
+  const cardiacOverloadSecRef = useRef<number>(0);
+  const peakBpmRef = useRef<number>(heartbeatState.bpm);
+  const encounterCountRef = useRef<number>(0);
+  const checkedMetersCountRef = useRef<number>(0);
+  const gameOverFiredRef = useRef<boolean>(false);
   const beatFlashTimerRef = useRef<number | null>(null);
   const footstepCountRef = useRef(0);
   const currentZoneRef = useRef<FloorZoneId>('foyer');
+
+  const isSceneFrozen = paused || gameOver;
+
+  useEffect(() => {
+    checkedMetersCountRef.current = checkedMeterIds.length;
+  }, [checkedMeterIds.length]);
 
   const handleFootstep = useCallback((variant: FootstepVariant) => {
     footstepCountRef.current += 1;
@@ -155,7 +222,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const inDarkness = isPlayerInDarkness(flashlightOn, batteryPercent);
   const lowBatteryWarning = computeLowBatteryWarningState(batteryPercent, flashlightOn, 0);
   const lowBatteryWarningActive =
-    !paused && !clipboardOpen && !archiveOpen && lowBatteryWarning.isWarningActive;
+    !isSceneFrozen && !clipboardOpen && !archiveOpen && lowBatteryWarning.isWarningActive;
   const remainingPickupsCount = INITIAL_BATTERY_PICKUPS.length - collectedPickupIds.length;
   const remainingFlashlightSec = estimateBatteryRemainingSec(batteryPercent);
   const zoneMeta = FLOOR_ZONE_META[currentZone];
@@ -165,17 +232,54 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   }, [activeTrigger]);
 
   const recalcHeartbeat = useCallback(() => {
+    const calmingNow =
+      isStationaryRef.current && ghostGazeRef.current <= 0.12 && acuteStressRef.current > 0.08;
     const next = computeHeartbeatState({
       corridorElapsedSec: corridorDwellSecRef.current,
       triggerTimestampsMs: triggerTimestampsRef.current,
       nowMs: Date.now(),
       activeTriggerBoost: activeTriggerRef.current ? 1 : 0,
       flashlightOff: isPlayerInDarkness(flashlightOnRef.current, batteryPercentRef.current),
+      acuteStress: acuteStressRef.current,
+      ghostGazeIntensity: ghostGazeRef.current,
+      isCalmingBreath: calmingNow,
     });
     heartbeatStateRef.current = next;
+    if (next.bpm > peakBpmRef.current) {
+      peakBpmRef.current = next.bpm;
+    }
     setHeartbeatState(next);
+    setIsCalmingBreath(calmingNow);
     return next;
   }, []);
+
+  const handleGhostTelemetry = useCallback(
+    (payload: GhostTelemetryPayload) => {
+      if (gameOverFiredRef.current) return;
+      // Preserve ?stress=1 test override if ghost hasn't manifested yet
+      if (!(initialStress > 0.8 && payload.mode === 'hidden')) {
+        ghostGazeRef.current = payload.gazeIntensity;
+        ghostDistanceRef.current = payload.distance;
+      }
+      isStationaryRef.current = payload.isStationary;
+      setGhostGazeLevel(ghostGazeRef.current);
+
+      if (payload.justManifested) {
+        encounterCountRef.current += 1;
+        setEncounterCount(encounterCountRef.current);
+        ambientAudio.playGhostWhisper(0.86);
+        setToast(
+          payload.mode === 'corner_peek'
+            ? '前方拐角探出一张苍白扭曲的脸——快移开视线，别直视她！'
+            : '黑暗走廊深处浮现一道湿冷寿衣女鬼——心率正在飙升！'
+        );
+      } else if (payload.justFlickerStepped) {
+        ambientAudio.playGhostWhisper(0.96);
+        setToast('灯光闪灭一瞬，那道苍白寿衣身影猛地逼近了一步！');
+      }
+    },
+    [initialStress]
+  );
 
   useEffect(() => {
     flashlightOnRef.current = flashlightOn;
@@ -192,6 +296,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
 
   const collectBatteryById = useCallback(
     (pickupId: string) => {
+      if (gameOverFiredRef.current) return false;
       const spec = INITIAL_BATTERY_PICKUPS.find((p) => p.id === pickupId);
       if (!spec || collectedPickupIdsRef.current.has(spec.id)) return false;
 
@@ -201,10 +306,21 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       const restored = applyBatteryPickup(batteryPercentRef.current);
       batteryPercentRef.current = restored;
       setBatteryPercent(restored);
+
+      // Self-rescue bonus: picking up a spare battery calms panic & drops elevated BPM
+      const prevStress = acuteStressRef.current;
+      const relieved = applyBatteryCalmRelief(prevStress);
+      acuteStressRef.current = relieved;
+      if (relieved < prevStress) {
+        cardiacOverloadSecRef.current = Math.max(0, cardiacOverloadSecRef.current - 1.2);
+        setCardiacOverloadSec(cardiacOverloadSecRef.current);
+      }
+
       setNearbyPickupId((prev) => (prev === spec.id ? null : prev));
       setHoveredPickupId((prev) => (prev === spec.id ? null : prev));
       ambientAudio.playBatteryPickup();
-      setToast(`已拾取「${spec.label}」，铁壳手电电量恢复至 ${Math.round(restored)}%。`);
+      const calmMsg = prevStress > 0.12 ? '，惊慌稍缓、心率回落' : '';
+      setToast(`已拾取「${spec.label}」，电量恢复至 ${Math.round(restored)}%${calmMsg}。`);
       recalcHeartbeat();
       return true;
     },
@@ -218,7 +334,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   }, [hoveredPickupId, nearbyPickupId, collectBatteryById]);
 
   const interactNearbyMeter = useCallback(() => {
-    if (!nearbyMeterId) return false;
+    if (!nearbyMeterId || gameOverFiredRef.current) return false;
     const spec = FLOOR_METER_BOXES.find((m) => m.id === nearbyMeterId);
     if (!spec) return false;
 
@@ -234,7 +350,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         const nextChecked = checkedPrev.includes(spec.id) ? checkedPrev : [...checkedPrev, spec.id];
         if (nextChecked.length >= FLOOR_METER_BOXES.length && !checkedPrev.includes(spec.id)) {
           setToast(
-            `已核对「${spec.label}」（${spec.readingText}）——1F 全部 3 处电表抄录完成，记录单已签字！`
+            `已核对「${spec.label}」（${spec.readingText}）——1F 全部 ${FLOOR_METER_BOXES.length} 处电表抄录完成！`
           );
         } else {
           setToast(
@@ -254,12 +370,13 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     const remaining = FLOOR_METER_BOXES.length - checkedMeterIds.length;
     setToast(
       remaining > 0
-        ? `附近暂无电表或电池。请前往主廊、西翼或东翼楼梯口查验剩余 ${remaining} 处电表。`
-        : '1F 全部 3 处电表已签字完成，请留意手电电量与走廊异象。'
+        ? `附近暂无电表或电池。请深入主廊与四条支廊查验剩余 ${remaining} 处电表。`
+        : `1F 全部 ${FLOOR_METER_BOXES.length} 处电表已签字完成，请留意拐角暗影与心率波动。`
     );
   }, [collectActiveBattery, interactNearbyMeter, checkedMeterIds.length]);
 
   const fireHorrorTrigger = useCallback(() => {
+    if (gameOverFiredRef.current) return;
     const evt = pickNextHorrorEvent(lastTriggerIdRef.current, Math.random, currentZoneRef.current);
     lastTriggerIdRef.current = evt.id;
     hasTriggeredOnceRef.current = true;
@@ -269,7 +386,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     const nextActive: ActiveHorrorTriggerState = { event: evt, startedAt: now };
     activeTriggerRef.current = nextActive;
     setActiveTrigger(nextActive);
-    setEncounterCount((c) => c + 1);
+    encounterCountRef.current += 1;
+    setEncounterCount(encounterCountRef.current);
     setToast(`【${FLOOR_ZONE_META[currentZoneRef.current].name}】${evt.caption}`);
     ambientAudio.playHorrorTrigger(evt.id);
     recalcHeartbeat();
@@ -297,12 +415,14 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     document.body.dataset.heartbeatBpm = String(heartbeatState.bpm);
     document.body.dataset.heartbeatVolume = heartbeatState.volume.toFixed(2);
     document.body.dataset.heartbeatLevel = heartbeatState.level;
+    document.body.dataset.cardiacOverloadSec = cardiacOverloadSec.toFixed(2);
     return () => {
       delete document.body.dataset.heartbeatBpm;
       delete document.body.dataset.heartbeatVolume;
       delete document.body.dataset.heartbeatLevel;
+      delete document.body.dataset.cardiacOverloadSec;
     };
-  }, [heartbeatState]);
+  }, [heartbeatState, cardiacOverloadSec]);
 
   useEffect(() => {
     document.body.dataset.zone = currentZone;
@@ -342,9 +462,54 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     hoveredPickupId,
   ]);
 
-  // Corridor dwell timer + battery drainage + darkness exposure tracker + dynamic heartbeat loop
+  // 200ms Acute Ghost-Gaze Stress + >=180 BPM 5-Second Cardiac Arrest Countdown Loop
   useEffect(() => {
-    const phase = paused ? 'paused' : 'playing';
+    const phase = gameOver ? 'gameover' : paused ? 'paused' : 'playing';
+    if (!canPlayHeartbeat(phase, clipboardOpen, archiveOpen)) {
+      return;
+    }
+
+    const stressIntervalId = window.setInterval(() => {
+      if (gameOverFiredRef.current) return;
+      const dtSec = 0.2;
+      const nextStress = advanceAcuteStress(acuteStressRef.current, {
+        ghostGazeIntensity: ghostGazeRef.current,
+        ghostDistance: ghostDistanceRef.current,
+        activeTrigger: activeTriggerRef.current !== null,
+        isStationary: isStationaryRef.current,
+        inDarkness: isPlayerInDarkness(flashlightOnRef.current, batteryPercentRef.current),
+        dtSec,
+      });
+      acuteStressRef.current = nextStress;
+      const liveHb = recalcHeartbeat();
+
+      const overloadStep = advanceCardiacOverload(cardiacOverloadSecRef.current, liveHb.bpm, dtSec);
+      cardiacOverloadSecRef.current = overloadStep.overloadSec;
+      setCardiacOverloadSec(overloadStep.overloadSec);
+
+      if (overloadStep.isCardiacArrest) {
+        gameOverFiredRef.current = true;
+        ambientAudio.playCardiacFlatline();
+        setArrestSummary({
+          elapsedSec: corridorDwellSecRef.current,
+          metersChecked: checkedMetersCountRef.current,
+          totalMeters: FLOOR_METER_BOXES.length,
+          peakBpm: Math.max(peakBpmRef.current, liveHb.bpm),
+          encounters: encounterCountRef.current,
+          zoneName: FLOOR_ZONE_META[currentZoneRef.current].name,
+        });
+        onCardiacArrest();
+      }
+    }, 200);
+
+    return () => {
+      window.clearInterval(stressIntervalId);
+    };
+  }, [paused, gameOver, clipboardOpen, archiveOpen, recalcHeartbeat, onCardiacArrest]);
+
+  // Corridor dwell timer + battery drainage + darkness exposure + dynamic heartbeat audio loop
+  useEffect(() => {
+    const phase = gameOver ? 'gameover' : paused ? 'paused' : 'playing';
     if (!canPlayHeartbeat(phase, clipboardOpen, archiveOpen)) {
       return;
     }
@@ -353,7 +518,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     let beatTimerId = 0;
 
     const dwellIntervalId = window.setInterval(() => {
-      if (cancelled) return;
+      if (cancelled || gameOverFiredRef.current) return;
       corridorDwellSecRef.current += 1;
 
       const prevBat = batteryPercentRef.current;
@@ -363,7 +528,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
 
       if (prevBat > 0 && nextBat === 0 && flashlightOnRef.current) {
         ambientAudio.playBatteryDepleted();
-        setToast('铁壳手电电池耗尽！楼层陷入黑暗，快沿各翼墙角寻找散落的一号电池。');
+        setToast('铁壳手电电池耗尽！楼层陷入漆黑，快沿支廊寻找散落的一号电池。');
       } else if (
         prevBat >= BATTERY_CONFIG.criticalThreshold &&
         nextBat < BATTERY_CONFIG.criticalThreshold &&
@@ -376,7 +541,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         nextBat <= BATTERY_CONFIG.lowThreshold &&
         flashlightOnRef.current
       ) {
-        setToast('手电电量不足，灯光开始发暗闪烁——留意门厅、两翼与楼梯口的备用电池。');
+        setToast('手电电量不足，灯光开始发暗——留意各条支廊与拐角处的备用电池。');
       }
 
       const nextDark = advanceDarknessExposure(
@@ -390,10 +555,10 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     }, 1000);
 
     const scheduleBeat = (initialDelayMs?: number) => {
-      if (cancelled) return;
+      if (cancelled || gameOverFiredRef.current) return;
       const delay = initialDelayMs ?? heartbeatStateRef.current.intervalMs;
       beatTimerId = window.setTimeout(() => {
-        if (cancelled) return;
+        if (cancelled || gameOverFiredRef.current) return;
         const live = recalcHeartbeat();
         ambientAudio.playHeartbeatPulse(live.volume, live.tension, live.lubDubGapMs);
         setLastHeartbeatAt(Date.now());
@@ -409,14 +574,14 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       }, delay);
     };
 
-    scheduleBeat(650);
+    scheduleBeat(600);
 
     return () => {
       cancelled = true;
       window.clearInterval(dwellIntervalId);
       window.clearTimeout(beatTimerId);
     };
-  }, [paused, clipboardOpen, archiveOpen, recalcHeartbeat]);
+  }, [paused, gameOver, clipboardOpen, archiveOpen, recalcHeartbeat]);
 
   // Low-battery (<15%) synchronized audio warning + visual flicker pulse scheduler
   useEffect(() => {
@@ -476,9 +641,9 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     };
   }, [lowBatteryWarningActive]);
 
-  // Hallucination scheduler: randomly toggles CSS filters & visual noise after lingering in darkness
+  // Hallucination scheduler
   const hallucinationEligible = canTriggerHallucination(
-    paused ? 'paused' : 'playing',
+    gameOver ? 'gameover' : paused ? 'paused' : 'playing',
     clipboardOpen,
     archiveOpen,
     inDarkness,
@@ -536,9 +701,9 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     };
   }, [hallucinationEligible]);
 
-  // Zone-aware random-interval horror trigger scheduler active ONLY during unobstructed 'playing' phase
+  // Zone-aware random-interval horror trigger scheduler
   useEffect(() => {
-    const phase = paused ? 'paused' : 'playing';
+    const phase = gameOver ? 'gameover' : paused ? 'paused' : 'playing';
     if (!canScheduleHorrorTrigger(phase, clipboardOpen, archiveOpen)) {
       return;
     }
@@ -568,7 +733,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       cancelled = true;
       window.clearTimeout(scheduleId);
     };
-  }, [paused, clipboardOpen, archiveOpen, fireHorrorTrigger]);
+  }, [paused, gameOver, clipboardOpen, archiveOpen, fireHorrorTrigger]);
 
   useEffect(() => {
     return () => {
@@ -600,6 +765,13 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (gameOver) {
+        if (e.key === 'Enter' || e.key.toLowerCase() === 'r') {
+          e.preventDefault();
+          onRestartPatrol();
+        }
+        return;
+      }
       if (paused) {
         if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
           e.preventDefault();
@@ -622,11 +794,14 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       } else if (lower === 'g') {
         e.preventDefault();
         fireHorrorTrigger();
+      } else if (lower === 'v') {
+        e.preventDefault();
+        setForceGhostTick((t) => t + 1);
       } else if (e.key === ' ') {
         e.preventDefault();
         onStomp();
         ambientAudio.playStomp();
-        setToast('你用力跺了一脚，各翼头顶声控灯滋滋亮了起来。');
+        setToast('你用力跺了一脚，远处头顶微弱的声控灯滋滋亮了一下。');
       } else if (lower === 'e') {
         e.preventDefault();
         handlePrimaryInteract();
@@ -636,10 +811,12 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [
     paused,
+    gameOver,
     clipboardOpen,
     archiveOpen,
     onPause,
     onResume,
+    onRestartPatrol,
     onStomp,
     toggleMute,
     fireHorrorTrigger,
@@ -647,12 +824,19 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   ]);
 
   const isNearbyMeterOpen = nearbyMeter ? openMeterIds.includes(nearbyMeter.id) : false;
+  const overloadRemainingSec = Math.max(
+    0,
+    HEARTBEAT_CONFIG.lethalHoldSeconds - cardiacOverloadSec
+  );
+  const overloadRatio = Math.min(1, cardiacOverloadSec / HEARTBEAT_CONFIG.lethalHoldSeconds);
+  const showCriticalOverloadBar =
+    !isSceneFrozen && (cardiacOverloadSec > 0.05 || heartbeatState.isCriticalOverload);
 
   return (
     <>
       {/* Live Full-Viewport Expanded Three.js 3D 1999 1F Floor Scene */}
       <Corridor3DScene
-        paused={paused}
+        paused={isSceneFrozen}
         flashlightOn={flashlightOn}
         openMeterIds={openMeterIds}
         checkedMeterIds={checkedMeterIds}
@@ -660,19 +844,37 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         activeTrigger={activeTrigger}
         heartbeatTension={heartbeatState.tension}
         lastHeartbeatAt={lastHeartbeatAt}
-        hallucinationCssFilter={!paused && activeHallucination ? activeHallucination.cssFilter : null}
+        hallucinationCssFilter={!isSceneFrozen && activeHallucination ? activeHallucination.cssFilter : null}
         batteryPercent={batteryPercent}
         collectedPickupIds={collectedPickupIds}
+        voidFogConfig={VOID_FOG_CONFIG}
+        forceGhostTick={forceGhostTick}
         onNearbyPickupChange={setNearbyPickupId}
         onHoveredPickupChange={setHoveredPickupId}
         onCollectPickup={collectBatteryById}
         onNearbyMeterChange={setNearbyMeterId}
         onZoneChange={handleZoneChange}
+        onVoidProximityChange={setVoidProximity}
         onFootstep={handleFootstep}
+        onGhostTelemetry={handleGhostTelemetry}
       />
 
+      {/* Smooth Peripheral Darkness-Void Fade when approaching open Fog boundaries */}
+      {!isSceneFrozen && voidProximity > 0.04 && (
+        <div
+          className="pointer-events-none fixed inset-0 z-[12] transition-opacity duration-300"
+          data-testid="void-edge-fog-overlay"
+          aria-hidden="true"
+          style={{
+            opacity: Math.min(0.8, voidProximity * 0.76),
+            background:
+              'radial-gradient(ellipse at center, transparent 34%, rgba(1, 2, 1, 0.6) 76%, rgba(1, 2, 1, 0.98) 100%)',
+          }}
+        />
+      )}
+
       {/* Temporary Visual Noise & Color Wash Overlay during Darkness Hallucinations */}
-      {!paused && activeHallucination && (
+      {!isSceneFrozen && activeHallucination && (
         <div
           className="pointer-events-none fixed inset-0 z-[13] overflow-hidden"
           data-testid="hallucination-noise-overlay"
@@ -700,19 +902,22 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         </div>
       )}
 
-      {/* Peripheral Heartbeat Pressure Vignette */}
-      {!paused && heartbeatState.tension >= 0.25 && (
+      {/* Peripheral Heartbeat & >=180 BPM Cardiac Overload Crimson Vignette */}
+      {!isSceneFrozen && (heartbeatState.tension >= 0.25 || cardiacOverloadSec > 0) && (
         <div
-          className="pointer-events-none fixed inset-0 z-[14] transition-opacity duration-200"
+          className="pointer-events-none fixed inset-0 z-[14] transition-opacity duration-150"
           data-testid="heartbeat-vignette"
           aria-hidden="true"
           style={{
             opacity: Math.min(
-              0.82,
-              (heartbeatState.tension - 0.22) * (beatFlashActive ? 0.95 : 0.45)
+              0.94,
+              (heartbeatState.tension - 0.2) * (beatFlashActive ? 0.95 : 0.45) +
+                overloadRatio * 0.48
             ),
             background:
-              'radial-gradient(ellipse at center, transparent 42%, rgba(92, 10, 10, 0.55) 86%, rgba(18, 2, 2, 0.92) 100%)',
+              heartbeatState.isCriticalOverload || cardiacOverloadSec > 0
+                ? 'radial-gradient(ellipse at center, transparent 48%, rgba(128, 8, 8, 0.52) 84%, rgba(20, 1, 1, 0.92) 100%)'
+                : 'radial-gradient(ellipse at center, transparent 50%, rgba(92, 10, 10, 0.48) 86%, rgba(18, 2, 2, 0.88) 100%)',
           }}
         />
       )}
@@ -735,7 +940,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       )}
 
       {/* Sudden Horror Visual Flash & Glitch Tear Overlay */}
-      {activeTrigger && !paused && (
+      {activeTrigger && !isSceneFrozen && (
         <div
           className="pointer-events-none fixed inset-0 z-[15] overflow-hidden"
           data-testid="horror-trigger-overlay"
@@ -757,10 +962,10 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         </div>
       )}
 
-      {/* World-Matched Playing HUD (solid/rgba surfaces, zero backdrop-filter over WebGL) */}
+      {/* World-Matched Playing HUD (zero backdrop-filter over WebGL) */}
       <div className="pointer-events-none fixed inset-0 z-20" data-testid="playing-hud">
         {/* Top-Left World-Matched Zone, Meter, Heartbeat & Battery Cluster */}
-        <div className="pointer-events-auto absolute left-5 top-5 min-w-[208px] border border-[#588060]/45 bg-[#070c09]/92 px-4 py-3 shadow-[0_10px_28px_rgba(0,0,0,0.75)]">
+        <div className="pointer-events-auto absolute left-5 top-5 min-w-[216px] border border-[#588060]/35 bg-[#050906]/78 px-4 py-3 shadow-[0_10px_28px_rgba(0,0,0,0.75)]">
           <div className="flex items-baseline justify-between gap-3">
             <div className="font-mono-meter text-lg font-semibold tracking-[0.2em] text-[#efe8d0]">
               1F / 7F
@@ -789,20 +994,23 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
             </span>
           </div>
 
-          {/* Dynamic Heartbeat Readout */}
+          {/* Dynamic Heartbeat Readout (58..196 BPM with 180 BPM lethal threshold marker) */}
           <div className="mt-2 border-t border-[#588060]/30 pt-1.5">
             <div className="font-mono-meter flex items-center justify-between gap-3 text-[11px] tabular-nums">
               <span className="text-[#9aa894]">
                 心率{' '}
                 <strong
+                  data-testid="hud-bpm-value"
                   className={
-                    heartbeatState.level === 'panic'
-                      ? 'font-semibold text-[#ef5a4f]'
-                      : heartbeatState.level === 'tense'
-                        ? 'font-semibold text-[#e29b4b]'
-                        : heartbeatState.level === 'uneasy'
-                          ? 'font-semibold text-[#e2b857]'
-                          : 'font-semibold text-[#b9c9b2]'
+                    heartbeatState.level === 'critical'
+                      ? 'font-bold text-[#ff4d42]'
+                      : heartbeatState.level === 'panic'
+                        ? 'font-semibold text-[#ef5a4f]'
+                        : heartbeatState.level === 'tense'
+                          ? 'font-semibold text-[#e29b4b]'
+                          : heartbeatState.level === 'uneasy'
+                            ? 'font-semibold text-[#e2b857]'
+                            : 'font-semibold text-[#b9c9b2]'
                   }
                 >
                   {heartbeatState.bpm} BPM
@@ -810,35 +1018,56 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
               </span>
               <span
                 className={
-                  heartbeatState.level === 'panic'
-                    ? 'text-[#ef5a4f]'
-                    : heartbeatState.level === 'tense'
-                      ? 'text-[#e29b4b]'
-                      : 'text-[#899a84]'
+                  heartbeatState.level === 'critical'
+                    ? 'font-semibold text-[#ff5a4f]'
+                    : heartbeatState.level === 'panic'
+                      ? 'text-[#ef5a4f]'
+                      : heartbeatState.level === 'tense'
+                        ? 'text-[#e29b4b]'
+                        : 'text-[#899a84]'
                 }
               >
                 {heartbeatState.label}
               </span>
             </div>
-            <div className="mt-1 h-[3px] w-full overflow-hidden bg-[#1a261e]">
+            <div className="relative mt-1 h-[4px] w-full overflow-hidden bg-[#162019]">
               <div
-                className="h-full transition-[width,background-color] duration-300"
+                className="h-full transition-[width,background-color] duration-150"
                 style={{
                   width: `${Math.max(8, Math.round(heartbeatState.tension * 100))}%`,
                   backgroundColor:
-                    heartbeatState.level === 'panic'
-                      ? '#d9382e'
-                      : heartbeatState.level === 'tense'
-                        ? '#d98836'
-                        : heartbeatState.level === 'uneasy'
-                          ? '#c8a64b'
-                          : '#5c8a68',
+                    heartbeatState.level === 'critical'
+                      ? '#ff2e22'
+                      : heartbeatState.level === 'panic'
+                        ? '#d9382e'
+                        : heartbeatState.level === 'tense'
+                          ? '#d98836'
+                          : heartbeatState.level === 'uneasy'
+                            ? '#c8a64b'
+                            : '#5c8a68',
                 }}
               />
+              {/* 180 BPM lethal redline tick (~88.4% of 58..196 range) */}
+              <span
+                className="absolute top-0 bottom-0 w-[1.5px] bg-[#ff685c]/80"
+                style={{ left: '88.4%' }}
+                aria-hidden="true"
+              />
             </div>
+
+            {ghostGazeLevel > 0.24 && (
+              <div className="font-mono-meter mt-1 text-[10px] tracking-wider text-[#ff7369]">
+                正与怨灵对视 · 移开视线降心率
+              </div>
+            )}
+            {isCalmingBreath && !showCriticalOverloadBar && (
+              <div className="font-mono-meter mt-1 text-[10px] tracking-wider text-[#84c490]">
+                停步缓气中 · 心率平复
+              </div>
+            )}
           </div>
 
-          {/* Vintage 5-Cell Flashlight Battery Gauge + Live Runtime Estimate */}
+          {/* Vintage 5-Cell Flashlight Battery Gauge */}
           <div
             className={`mt-2 border-t pt-1.5 transition-colors duration-150 ${
               lowBatteryWarningActive && lowBatFlickerPulse
@@ -912,7 +1141,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
           )}
           {encounterCount > 0 && (
             <div className="font-mono-meter mt-1.5 text-[11px] text-[#de6a60]">
-              异常惊扰：{encounterCount} 次
+              异象与女鬼遭遇：{encounterCount} 次
             </div>
           )}
         </div>
@@ -929,8 +1158,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
             aria-label={flashlightOn ? '关闭铁壳手电 (F)' : '开启铁壳手电 (F)'}
             className={`flex h-10 w-10 cursor-pointer items-center justify-center border transition-colors ${
               flashlightOn
-                ? 'border-[#e2b857]/60 bg-[#1a2e21]/92 text-[#f3e4b4]'
-                : 'border-[#588060]/35 bg-[#090f0b]/90 text-[#7f8f7a]'
+                ? 'border-[#e2b857]/55 bg-[#122017]/75 text-[#f3e4b4]'
+                : 'border-[#588060]/30 bg-[#070c09]/70 text-[#7f8f7a]'
             }`}
           >
             <Flashlight className="h-4 w-4" />
@@ -945,8 +1174,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
             aria-label={muted ? '开启恐怖音效 (M)' : '静音 (M)'}
             className={`flex h-10 w-10 cursor-pointer items-center justify-center border transition-colors ${
               !muted
-                ? 'border-[#e2b857]/55 bg-[#15241b]/92 text-[#f3e4b4]'
-                : 'border-[#588060]/35 bg-[#090f0b]/90 text-[#7f8f7a]'
+                ? 'border-[#e2b857]/50 bg-[#101c15]/75 text-[#f3e4b4]'
+                : 'border-[#588060]/30 bg-[#070c09]/70 text-[#7f8f7a]'
             }`}
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
@@ -959,40 +1188,68 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
               onPause();
             }}
             aria-label="暂停巡楼 (Esc)"
-            className="flex h-10 w-10 cursor-pointer items-center justify-center border border-[#588060]/40 bg-[#090f0b]/90 text-[#dce2cf] transition-colors hover:border-[#e2b857] hover:text-[#e2b857]"
+            className="flex h-10 w-10 cursor-pointer items-center justify-center border border-[#588060]/35 bg-[#070c09]/70 text-[#dce2cf] transition-colors hover:border-[#e2b857] hover:text-[#e2b857]"
           >
             <Pause className="h-4 w-4" />
           </button>
         </div>
 
         {/* Center Reticle */}
-        {!paused && (
+        {!isSceneFrozen && (
           <div
             className="pointer-events-none fixed left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2"
             aria-hidden="true"
           >
-            <span className="absolute left-[3px] top-0 h-2 w-[2px] bg-[#ebe6cf]/80 shadow-[0_0_2px_#000]" />
-            <span className="absolute left-0 top-[3px] h-[2px] w-2 bg-[#ebe6cf]/80 shadow-[0_0_2px_#000]" />
+            <span className="absolute left-[3px] top-0 h-2 w-[2px] bg-[#ebe6cf]/75 shadow-[0_0_2px_#000]" />
+            <span className="absolute left-0 top-[3px] h-[2px] w-2 bg-[#ebe6cf]/75 shadow-[0_0_2px_#000]" />
           </div>
         )}
 
-        {/* Top-Center Event Toast */}
-        {toast && !paused && (
+        {/* Top-Center >=180 BPM Cardiac Overload 5-Second Countdown Alert */}
+        {showCriticalOverloadBar && (
+          <div
+            role="alert"
+            data-testid="cardiac-overload-alert"
+            className="fixed left-1/2 top-5 w-[min(440px,84vw)] -translate-x-1/2 border border-[#ff4236] bg-[#1c0404]/88 px-4 py-2.5 text-center shadow-[0_12px_32px_rgba(0,0,0,0.9)]"
+          >
+            <div className="font-mono-meter flex items-center justify-center gap-2 text-xs font-semibold tracking-[0.14em] text-[#ffd4ce] tabular-nums">
+              <HeartPulse className="h-4 w-4 text-[#ff4b3e]" />
+              <span>
+                心率过载 {heartbeatState.bpm} BPM · 猝死倒计时 {overloadRemainingSec.toFixed(1)}s
+              </span>
+            </div>
+            <div className="mt-1.5 h-[5px] w-full overflow-hidden bg-[#3a0d0b]">
+              <div
+                className="h-full bg-[#ff3428] transition-[width] duration-150"
+                style={{ width: `${Math.round(overloadRatio * 100)}%` }}
+              />
+            </div>
+            <div className="mt-1 text-[11px] tracking-wider text-[#f3b5ac]">
+              移开视线并停步缓气，或立即拾取电池平复心率！
+            </div>
+          </div>
+        )}
+
+        {/* Top-Center Event Toast (yields when cardiac overload alert is showing) */}
+        {toast && !isSceneFrozen && !showCriticalOverloadBar && (
           <div
             role="status"
-            className={`fixed left-1/2 top-5 max-w-[min(540px,82vw)] -translate-x-1/2 border px-4 py-2 text-center text-xs tracking-wider shadow-[0_8px_24px_rgba(0,0,0,0.85)] ${
+            className={`fixed left-1/2 top-5 max-w-[min(560px,82vw)] -translate-x-1/2 border px-4 py-2 text-center text-xs tracking-wider shadow-[0_8px_24px_rgba(0,0,0,0.85)] ${
               activeTrigger
-                ? 'border-[#d94136] bg-[#210707]/95 text-[#ffd0c8]'
-                : 'border-[#e2b857]/55 bg-[#0a100c]/94 text-[#f3e8c6]'
+                ? 'border-[#d94136] bg-[#210707]/88 text-[#ffd0c8]'
+                : 'border-[#e2b857]/45 bg-[#080d0a]/78 text-[#f3e8c6]'
             }`}
           >
             {toast}
           </div>
         )}
 
-        {/* Bottom Stack: Contextual Nearby/Hovered Prompt + Collapsible Control Dock (zero backdrop-filter over WebGL) */}
-        <div className="pointer-events-none fixed bottom-4 left-1/2 flex w-[min(940px,94vw)] -translate-x-1/2 flex-col items-center">
-          {!paused && (activePickup || nearbyMeter) && (
+        {/* Ultra-Transparent Bottom Stack: Contextual Prompt + Sheer Collapsible Hint Dock (zero backdrop-filter over WebGL) */}
+        <div
+          className="pointer-events-none fixed bottom-3 left-1/2 flex w-[min(920px,94vw)] -translate-x-1/2 flex-col items-center"
+          data-testid="bottom-hint-dock"
+        >
+          {!isSceneFrozen && (activePickup || nearbyMeter) && (
             <button
               type="button"
               tabIndex={-1}
@@ -1001,10 +1258,10 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                 e.currentTarget.blur();
                 handlePrimaryInteract();
               }}
-              className="pointer-events-auto mb-2.5 cursor-pointer whitespace-nowrap border border-[#e2b857] bg-[#16281c]/95 px-4 py-2 text-xs font-medium tracking-[0.16em] text-[#f8ecc8] shadow-[0_8px_24px_rgba(0,0,0,0.85)] transition-colors hover:bg-[#233d2b]"
+              className="pointer-events-auto mb-2 cursor-pointer whitespace-nowrap border border-[#e2b857]/75 bg-[#0d1c13]/48 px-4 py-1.5 text-xs font-medium tracking-[0.16em] text-[#fcf0cb] [text-shadow:0_1px_4px_rgba(0,0,0,0.95)] transition-colors hover:bg-[#193322]/72"
             >
               {activePickup
-                ? `[点击 / E] 拾取 ${activePickup.label} (+${BATTERY_CONFIG.pickupRestorePercent}%)`
+                ? `[点击 / E] 拾取 ${activePickup.label} (+${BATTERY_CONFIG.pickupRestorePercent}% · 降心率)`
                 : `[E] ${isNearbyMeterOpen ? '合上' : '查验'} ${nearbyMeter?.label}`}
             </button>
           )}
@@ -1016,13 +1273,13 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
               e.currentTarget.blur();
               setDockCollapsed((prev) => !prev);
             }}
-            aria-label={dockCollapsed ? '展开底部操作栏 (H)' : '收起底部操作栏 (H)'}
-            className="pointer-events-auto mb-1 flex cursor-pointer items-center gap-1 border border-[#588060]/40 bg-[#070c09]/92 px-2.5 py-0.5 text-[11px] tracking-widest text-[#9aa894] transition-colors hover:border-[#e2b857] hover:text-[#f3e4b4]"
+            aria-label={dockCollapsed ? '展开底部提示栏 (H)' : '收起底部提示栏 (H)'}
+            className="pointer-events-auto mb-1 flex cursor-pointer items-center gap-1 border border-[#7ea386]/18 bg-[#040705]/20 px-2.5 py-0.5 text-[11px] tracking-widest text-[#cbd8c2]/72 [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] transition-colors hover:border-[#e2b857]/55 hover:bg-[#08100b]/50 hover:text-[#f3e4b4]"
           >
             {dockCollapsed ? (
               <>
                 <ChevronUp className="h-3 w-3" />
-                <span>展开操作栏</span>
+                <span>展开提示</span>
               </>
             ) : (
               <>
@@ -1033,9 +1290,12 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
           </button>
 
           {!dockCollapsed && (
-            <div className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2.5 border border-[#588060]/40 bg-[#070c09]/92 px-3.5 py-2 shadow-[0_10px_28px_rgba(0,0,0,0.78)]">
-              <div className="font-mono-meter text-xs tracking-wider text-[#dfe5d3]">
-                WASD 移动 · 拖拽/←→ 转向 · 点击/E 拾取电池与查表 · F 手电 · Space 跺脚
+            <div
+              data-testid="bottom-hint-bar"
+              className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 border border-[#7ea386]/18 bg-[#040705]/22 px-3.5 py-1.5 transition-colors hover:border-[#7ea386]/35 hover:bg-[#060b08]/45"
+            >
+              <div className="font-mono-meter text-[11px] tracking-wider text-[#e2ebd9]/78 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">
+                WASD 移动 · 拖拽/←→ 转向 · 点击/E 拾电池与查表 · F 手电 · 停步避视降心率
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -1045,10 +1305,10 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                     e.currentTarget.blur();
                     handlePrimaryInteract();
                   }}
-                  className={`cursor-pointer whitespace-nowrap border px-3 py-1.5 text-xs tracking-widest transition-colors ${
+                  className={`cursor-pointer whitespace-nowrap border px-2.5 py-1 text-[11px] tracking-widest [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] transition-colors ${
                     activePickup || nearbyMeter
-                      ? 'border-[#e2b857] bg-[#2a452e]/95 text-[#fff4cf] hover:bg-[#345939]'
-                      : 'border-[#588060]/50 bg-[#101c15]/94 text-[#e7e2cc] hover:border-[#e2b857]'
+                      ? 'border-[#e2b857]/75 bg-[#203824]/45 text-[#fff4cf] hover:bg-[#2c4f31]/70'
+                      : 'border-[#7ea386]/26 bg-[#0a130e]/28 text-[#e2e7d6]/85 hover:border-[#e2b857]/60 hover:bg-[#122219]/50'
                   }`}
                 >
                   {activePickup
@@ -1064,7 +1324,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                     e.currentTarget.blur();
                     onOpenClipboard();
                   }}
-                  className="cursor-pointer whitespace-nowrap border border-[#e2b857]/55 bg-[#244532]/90 px-3 py-1.5 text-xs tracking-widest text-[#f5eac8] transition-colors hover:bg-[#2f5a41]"
+                  className="cursor-pointer whitespace-nowrap border border-[#e2b857]/35 bg-[#193023]/32 px-2.5 py-1 text-[11px] tracking-widest text-[#f3e8c6]/88 [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] transition-colors hover:border-[#e2b857]/70 hover:bg-[#244532]/58"
                 >
                   [Tab] 抄表守则
                 </button>
@@ -1074,14 +1334,14 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         </div>
 
         {/* Focused Pause Modal */}
-        {paused && (
+        {paused && !gameOver && (
           <div
-            className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#030504]/86 p-6"
+            className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#020403]/86 p-6"
             role="dialog"
             aria-modal="true"
             aria-labelledby="pause-heading"
           >
-            <div className="w-full max-w-[400px] border border-[#588060]/45 bg-[#0a100c] p-7 text-center shadow-[0_24px_70px_rgba(0,0,0,0.92)]">
+            <div className="w-full max-w-[400px] border border-[#588060]/45 bg-[#090f0b] p-7 text-center shadow-[0_24px_70px_rgba(0,0,0,0.92)]">
               <h2
                 id="pause-heading"
                 className="font-display-horror text-2xl tracking-[0.28em] text-[#f0e8d0]"
@@ -1090,7 +1350,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
               </h2>
               <p className="font-mono-meter mt-2 text-xs text-[#8d9d88]">
                 当前区域：{zoneMeta.name} · 查表 {checkedMeterIds.length}/{FLOOR_METER_BOXES.length} · 心率{' '}
-                {heartbeatState.bpm} BPM · 异常惊扰 {encounterCount} 次
+                {heartbeatState.bpm} BPM · 遭遇 {encounterCount} 次
               </p>
               <div className="mt-6 flex flex-col gap-2.5">
                 <button
@@ -1108,6 +1368,80 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                 >
                   <RotateCcw className="h-4 w-4" />
                   <span>返回游戏封面</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Sudden Cardiac Death Game Over Modal (>= 180 BPM sustained for 5.0 seconds) */}
+        {gameOver && (
+          <div
+            className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#060101]/92 p-6"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="gameover-heading"
+            data-testid="gameover-modal"
+          >
+            <div className="w-full max-w-[440px] border border-[#d9382e]/75 bg-[#0d0404] p-8 text-center shadow-[0_28px_80px_rgba(0,0,0,0.96)]">
+              <div className="font-mono-meter text-[11px] tracking-[0.3em] text-[#ef5a4f]">
+                GAME OVER · CARDIAC ARREST
+              </div>
+              <h2
+                id="gameover-heading"
+                className="font-display-horror mt-2 text-3xl tracking-[0.3em] text-[#ffeae6]"
+              >
+                心源性猝死
+              </h2>
+              <p className="mt-3 text-xs leading-relaxed tracking-wider text-[#c9a39d]">
+                心率持续达到 180 BPM 以上超过 5 秒，你在「{arrestSummary?.zoneName ?? zoneMeta.name}
+                」的浓黑长廊中骤然倒下。
+              </p>
+
+              <div className="font-mono-meter mt-5 grid grid-cols-2 gap-2 border-y border-[#7d241f]/45 py-4 text-left text-xs tabular-nums">
+                <div className="text-[#a88d88]">
+                  巡楼时长：
+                  <span className="text-[#f3ddd8]">
+                    {arrestSummary?.elapsedSec ?? corridorDwellSecRef.current}s
+                  </span>
+                </div>
+                <div className="text-[#a88d88]">
+                  峰值心率：
+                  <span className="font-semibold text-[#ff5a4f]">
+                    {arrestSummary?.peakBpm ?? peakBpmRef.current} BPM
+                  </span>
+                </div>
+                <div className="text-[#a88d88]">
+                  电表进度：
+                  <span className="text-[#f3ddd8]">
+                    {arrestSummary?.metersChecked ?? checkedMeterIds.length}/
+                    {arrestSummary?.totalMeters ?? FLOOR_METER_BOXES.length} 处
+                  </span>
+                </div>
+                <div className="text-[#a88d88]">
+                  怨灵/异象：
+                  <span className="text-[#f3ddd8]">
+                    {arrestSummary?.encounters ?? encounterCount} 次
+                  </span>
+                </div>
+              </div>
+
+              <div className="mt-6 flex flex-col gap-2.5">
+                <button
+                  type="button"
+                  data-testid="restart-patrol-btn"
+                  onClick={onRestartPatrol}
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#ef4a3f] bg-[#a31d17] py-3 text-sm font-semibold tracking-[0.28em] text-[#fff4f0] transition-colors hover:bg-[#c2261f]"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  <span>重新巡楼</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onReturnTitle}
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#6e3a36]/60 bg-[#1a0a0a] py-3 text-sm tracking-[0.25em] text-[#dfb8b2] transition-colors hover:border-[#e2b857] hover:text-[#f8e7c2]"
+                >
+                  <span>返回封面</span>
                 </button>
               </div>
             </div>

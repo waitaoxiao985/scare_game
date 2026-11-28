@@ -632,6 +632,116 @@ class CorridorAmbientAudio {
     }
   }
 
+  /**
+   * Cold, damp ragged throat rattle & distant female ghost breath whisper when spotted.
+   */
+  public playGhostWhisper(intensity = 0.7): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+    const lvl = Math.max(0.25, Math.min(1, intensity));
+
+    // 1. Breathy wet air hiss sweeping through narrow resonant formant filter
+    const dur = 1.05;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const rattle = 0.55 + 0.45 * Math.sin(i * 0.018);
+      data[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * t) * rattle;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.setValueAtTime(1180, now);
+    formant.frequency.exponentialRampToValueAtTime(680, now + dur);
+    formant.Q.value = 5.6;
+
+    const hissGain = ctx.createGain();
+    hissGain.gain.setValueAtTime(0.001, now);
+    hissGain.gain.linearRampToValueAtTime(0.28 * lvl, now + 0.14);
+    hissGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(formant);
+    formant.connect(hissGain);
+    hissGain.connect(this.sfxGain);
+    src.start(now);
+
+    // 2. Eerie dry croaking vocal-cord undertone (classic East Asian Onryo rattle)
+    const croak = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const cFilter = ctx.createBiquadFilter();
+    const cGain = ctx.createGain();
+
+    croak.type = 'sawtooth';
+    croak.frequency.setValueAtTime(132, now);
+    croak.frequency.exponentialRampToValueAtTime(84, now + 0.85);
+    lfo.frequency.value = 24;
+    lfoGain.gain.value = 34;
+    lfo.connect(lfoGain);
+    lfoGain.connect(croak.frequency);
+
+    cFilter.type = 'bandpass';
+    cFilter.frequency.value = 520;
+    cFilter.Q.value = 3.8;
+
+    cGain.gain.setValueAtTime(0.0001, now);
+    cGain.gain.linearRampToValueAtTime(0.14 * lvl, now + 0.08);
+    cGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.92);
+
+    croak.connect(cFilter);
+    cFilter.connect(cGain);
+    cGain.connect(this.sfxGain);
+    croak.start(now);
+    lfo.start(now);
+    croak.stop(now + 0.96);
+    lfo.stop(now + 0.96);
+  }
+
+  /**
+   * Sudden cardiac arrest flatline ECG monitor tone + heavy final chest collapse thud.
+   */
+  public playCardiacFlatline(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+
+    // Final heavy sub-bass chest collapse thud
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(86, now);
+    thud.frequency.exponentialRampToValueAtTime(24, now + 0.42);
+    thudGain.gain.setValueAtTime(0.72, now);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+    thud.connect(thudGain);
+    thudGain.connect(this.sfxGain);
+    thud.start(now);
+    thud.stop(now + 0.56);
+
+    // Clinical ECG monitor flatline continuous pure beep (~988 Hz) fading cleanly
+    const flat = ctx.createOscillator();
+    const flatGain = ctx.createGain();
+    flat.type = 'sine';
+    flat.frequency.setValueAtTime(988, now + 0.06);
+    flatGain.gain.setValueAtTime(0.0001, now + 0.06);
+    flatGain.gain.linearRampToValueAtTime(0.22, now + 0.12);
+    flatGain.gain.setValueAtTime(0.2, now + 1.85);
+    flatGain.gain.exponentialRampToValueAtTime(0.0008, now + 2.8);
+    flat.connect(flatGain);
+    flatGain.connect(this.sfxGain);
+    flat.start(now + 0.06);
+    flat.stop(now + 2.85);
+  }
+
   private spawnNoiseBurst(
     ctx: AudioContext,
     startTime: number,

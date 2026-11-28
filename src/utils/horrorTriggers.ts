@@ -101,6 +101,18 @@ const ZONE_HORROR_WEIGHTS: Record<FloorZoneId, Record<HorrorTriggerType, number>
     meter_arc_jolt: 0.18,
     door_404_hands: 0.1,
   },
+  nw_laundry_wing: {
+    opera_whisper_flicker: 0.44,
+    red_light_surge: 0.28,
+    meter_arc_jolt: 0.18,
+    door_404_hands: 0.1,
+  },
+  ne_meter_wing: {
+    meter_arc_jolt: 0.48,
+    red_light_surge: 0.22,
+    opera_whisper_flicker: 0.2,
+    door_404_hands: 0.1,
+  },
 };
 
 /**
@@ -140,7 +152,7 @@ export function pickNextHorrorEvent(
  * Returns whether the random horror trigger timer is allowed to run.
  */
 export function canScheduleHorrorTrigger(
-  phase: 'title' | 'playing' | 'paused',
+  phase: 'title' | 'playing' | 'paused' | 'gameover',
   clipboardOpen: boolean,
   archiveOpen: boolean
 ): boolean {

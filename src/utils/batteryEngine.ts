@@ -52,8 +52,8 @@ export const BATTERY_CONFIG = {
 } as const;
 
 /**
- * Eight reachable 1999 vintage D-cell battery pickups distributed throughout the expanded 1F floor
- * (South Foyer, Widened Main Corridor, West 101-102 Wing, and East Stairwell) to reward exploration.
+ * Ten reachable 1999 vintage D-cell battery pickups distributed across the expanded 1F floor
+ * (Foyer, Elongated Main Spine, SW 101-102 Turn, East Stairwell, NW 104-105 Turn, NE 106-107 Turn).
  */
 export const INITIAL_BATTERY_PICKUPS: readonly BatteryPickupSpec[] = [
   {
@@ -70,39 +70,51 @@ export const INITIAL_BATTERY_PICKUPS: readonly BatteryPickupSpec[] = [
   },
   {
     id: 'bat-near-right',
-    label: '主廊东侧踢脚线电池',
+    label: '主廊南段东侧踢脚线电池',
     x: 1.48,
     z: 1.35,
   },
   {
-    id: 'bat-meter-main',
-    label: '主廊电表箱下备用电池',
-    x: -1.62,
-    z: -3.75,
+    id: 'bat-main-mid',
+    label: '主廊中段暗影干电池',
+    x: -1.52,
+    z: -6.4,
   },
   {
     id: 'bat-door-404',
     label: '404 门前散落干电池',
     x: 1.38,
-    z: -5.25,
+    z: -17.6,
   },
   {
     id: 'bat-west-clutter',
-    label: '西翼杂物堆旁干电池',
+    label: '西南杂物堆旁干电池',
     x: -4.45,
     z: -0.05,
   },
   {
     id: 'bat-west-102',
-    label: '102 户暗角备用电池',
-    x: -7.95,
-    z: -1.78,
+    label: '102 户北折暗角电池',
+    x: -8.35,
+    z: -4.95,
   },
   {
     id: 'bat-east-stair',
     label: '东翼楼梯口月光下电池',
     x: 7.45,
     z: -0.95,
+  },
+  {
+    id: 'bat-nw-105',
+    label: '西北 105 杂物角电池',
+    x: -8.35,
+    z: -14.8,
+  },
+  {
+    id: 'bat-ne-106',
+    label: '东北 106 盲角备用电池',
+    x: 8.15,
+    z: -9.85,
   },
 ];
 

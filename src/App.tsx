@@ -15,7 +15,7 @@ import { TitleEmblem } from './components/TitleEmblem';
 import { COVER_PRESETS, GAME_META, LIGHTING_MOODS } from './data/gameData';
 import type { CoverConfig } from './utils/coverRenderer';
 
-type GamePhase = 'title' | 'playing' | 'paused';
+type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
 
 const DEFAULT_CONFIG: CoverConfig = {
   presetId: 'corridor',
@@ -38,6 +38,7 @@ export default function App() {
     return 'title';
   });
 
+  const [sessionKey, setSessionKey] = useState(0);
   const [config, setConfig] = useState<CoverConfig>(DEFAULT_CONFIG);
   const [studioOpen, setStudioOpen] = useState(false);
   const [clipboardOpen, setClipboardOpen] = useState(false);
@@ -65,9 +66,19 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('stress') || url.searchParams.has('ghost')) {
+        url.searchParams.delete('stress');
+        url.searchParams.delete('ghost');
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
     setStudioOpen(false);
     setClipboardOpen(false);
     setArchiveOpen(false);
+    setFlashlightOn(true);
+    setSessionKey((k) => k + 1);
     setPhase('playing');
     document.body.dataset.state = 'playing';
     ambientAudio.unlock();
@@ -104,13 +115,19 @@ export default function App() {
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
       if (inInput) return;
 
-      if (e.key.toLowerCase() === 'f') {
+      if (e.key.toLowerCase() === 'f' && phase !== 'gameover') {
         e.preventDefault();
         toggleFlashlight();
         return;
       }
 
-      if (e.key === 'Tab' && !archiveOpen && !studioOpen && phase !== 'paused') {
+      if (
+        e.key === 'Tab' &&
+        !archiveOpen &&
+        !studioOpen &&
+        phase !== 'paused' &&
+        phase !== 'gameover'
+      ) {
         e.preventDefault();
         setClipboardOpen((prev) => {
           ambientAudio.playPaperFlip();
@@ -345,10 +362,12 @@ export default function App() {
         </div>
       )}
 
-      {/* ================= PLAYING / PAUSED 1F 3D CORRIDOR ================= */}
-      {(phase === 'playing' || phase === 'paused') && (
+      {/* ================= PLAYING / PAUSED / GAMEOVER 1F 3D CORRIDOR ================= */}
+      {(phase === 'playing' || phase === 'paused' || phase === 'gameover') && (
         <CorridorPreview
+          key={sessionKey}
           paused={phase === 'paused'}
+          gameOver={phase === 'gameover'}
           clipboardOpen={clipboardOpen}
           archiveOpen={archiveOpen}
           flashlightOn={flashlightOn}
@@ -361,8 +380,15 @@ export default function App() {
           }}
           onPause={() => setPhase('paused')}
           onResume={() => setPhase('playing')}
+          onCardiacArrest={() => {
+            setClipboardOpen(false);
+            setArchiveOpen(false);
+            setPhase('gameover');
+          }}
+          onRestartPatrol={startPatrol}
           onReturnTitle={() => {
             setClipboardOpen(false);
+            setArchiveOpen(false);
             setPhase('title');
           }}
         />

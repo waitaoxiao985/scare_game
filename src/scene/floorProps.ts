@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import type { CorridorTextureSet } from './corridorTextures';
+import type { CorridorTextureSet, ResidentUnitId } from './corridorTextures';
 
 /**
- * Composite 8-part 1999 Residential Security Iron Door (Units 101 / 102 / 103).
+ * Composite 8-part 1999 Residential Security Iron Door (Units 101..107).
  * Grounded at y = 0, facing +Z by default.
  */
 export function createResidentDoorGroup(
-  unitNumber: '101' | '102' | '103',
+  unitNumber: ResidentUnitId,
   textures: CorridorTextureSet
 ): THREE.Group {
   const group = new THREE.Group();
@@ -16,7 +16,14 @@ export function createResidentDoorGroup(
     roughness: 0.88,
     metalness: 0.14,
   });
-  const doorColor = unitNumber === '102' ? 0x2f251e : unitNumber === '103' ? 0x26342c : 0x382d24;
+  const doorColor =
+    unitNumber === '102' || unitNumber === '105'
+      ? 0x2f251e
+      : unitNumber === '103' || unitNumber === '106'
+        ? 0x26342c
+        : unitNumber === '104' || unitNumber === '107'
+          ? 0x2c2824
+          : 0x382d24;
   const leafMat = new THREE.MeshStandardMaterial({
     color: doorColor,
     roughness: 0.78,
@@ -560,9 +567,9 @@ export function createStairwellAssemblyGroup(textures: CorridorTextureSet): THRE
   }
   group.add(winGroup);
 
-  // 5. Seamless Endless Darkness Abyss beyond the stair landing (replaces dead-end plaster wall)
+  // 5. Seamless Endless Darkness Abyss beyond the stair landing (matches FogExp2 void color 0x020302)
   const voidMat = new THREE.MeshBasicMaterial({
-    color: 0x010201,
+    color: 0x020302,
     side: THREE.BackSide,
     fog: false,
   });
@@ -610,12 +617,12 @@ export function createStairwellAssemblyGroup(textures: CorridorTextureSet): THRE
   landingFade.position.set(0, landingY + 0.01, -3.12);
   group.add(landingFade);
 
-  // Faintly receding ghost continuation steps & dark handrail vanishing into the abyss
-  const ghostColors = [0x141614, 0x0a0b0a, 0x040504, 0x020302];
+  // Faintly receding ghost continuation steps vanishing into the fog-matched abyss
+  const ghostColors = [0x141614, 0x0a0b0a, 0x050605, 0x020302];
   for (let g = 0; g < ghostColors.length; g++) {
     const gMat = new THREE.MeshBasicMaterial({
       color: ghostColors[g],
-      fog: false,
+      fog: true,
     });
     const gh = landingY + (g + 1) * 0.16;
     const gStep = new THREE.Mesh(new THREE.BoxGeometry(3.04, gh, 0.34), gMat);
@@ -631,7 +638,7 @@ export function createStairwellAssemblyGroup(textures: CorridorTextureSet): THRE
   ];
   for (const vc of veilConfigs) {
     const veilMat = new THREE.MeshBasicMaterial({
-      color: 0x010201,
+      color: 0x020302,
       transparent: true,
       opacity: vc.opacity,
       depthWrite: false,
@@ -639,6 +646,150 @@ export function createStairwellAssemblyGroup(textures: CorridorTextureSet): THRE
     });
     const veil = new THREE.Mesh(new THREE.PlaneGeometry(3.16, 3.24), veilMat);
     veil.position.set(0, 1.62, vc.z);
+    group.add(veil);
+  }
+
+  return group;
+}
+
+/**
+ * Endless Darkness Fog Corridor Extension for the far West Wing (x < -9.5, z in [-2.8, 0.8]).
+ * Replaces the former dead-end plaster wall with receding fog-reactive corridor walls, floor,
+ * ceiling beams, smooth shadow-melt gradients, and a deep pitch-black void shaft (0x020302).
+ * Origin sits at (x = -9.5, y = 0, z = -1.0).
+ */
+export function createWestVoidExtensionGroup(
+  textures: CorridorTextureSet,
+  corridorWidth = 3.6
+): THREE.Group {
+  const group = new THREE.Group();
+  const corridorHeight = 3.2;
+  const extLen = 14.0;
+
+  // 1. Deep fog-reactive continuation tunnel extending 14m into pitch-black FogExp2 void
+  const dimWallMat = new THREE.MeshStandardMaterial({
+    color: 0x42463e,
+    map: textures.wallMap,
+    roughness: 0.94,
+    metalness: 0.04,
+    fog: true,
+  });
+  const dimFloorMat = new THREE.MeshStandardMaterial({
+    color: 0x565952,
+    map: textures.terrazzoMap,
+    roughness: 0.88,
+    metalness: 0.04,
+    fog: true,
+  });
+  const dimCeilMat = new THREE.MeshStandardMaterial({
+    color: 0x20231e,
+    roughness: 0.96,
+    metalness: 0.02,
+    fog: true,
+  });
+  const beamMat = new THREE.MeshStandardMaterial({
+    color: 0x1a1d19,
+    roughness: 0.95,
+    fog: true,
+  });
+
+  const extFloor = new THREE.Mesh(new THREE.PlaneGeometry(extLen, corridorWidth), dimFloorMat);
+  extFloor.rotation.x = -Math.PI / 2;
+  extFloor.position.set(-extLen / 2, 0, 0);
+  group.add(extFloor);
+
+  const extCeil = new THREE.Mesh(new THREE.PlaneGeometry(extLen, corridorWidth), dimCeilMat);
+  extCeil.rotation.x = Math.PI / 2;
+  extCeil.position.set(-extLen / 2, corridorHeight, 0);
+  group.add(extCeil);
+
+  const northWall = new THREE.Mesh(new THREE.PlaneGeometry(extLen, corridorHeight), dimWallMat);
+  northWall.position.set(-extLen / 2, corridorHeight / 2, -corridorWidth / 2 + 0.08);
+  group.add(northWall);
+
+  const southWall = new THREE.Mesh(new THREE.PlaneGeometry(extLen, corridorHeight), dimWallMat);
+  southWall.rotation.y = Math.PI;
+  southWall.position.set(-extLen / 2, corridorHeight / 2, corridorWidth / 2 - 0.08);
+  group.add(southWall);
+
+  // Two fading architectural ceiling beams disappearing into the west fog
+  [-1.8, -5.2].forEach((bx) => {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, corridorWidth), beamMat);
+    beam.position.set(bx, corridorHeight - 0.11, 0);
+    group.add(beam);
+  });
+
+  // 2. Pitch-black unlit backstop sealing the far end so zero sky/background leak can ever occur
+  const voidCapMat = new THREE.MeshBasicMaterial({
+    color: 0x020302,
+    fog: false,
+  });
+  const backCap = new THREE.Mesh(
+    new THREE.PlaneGeometry(corridorWidth + 0.4, corridorHeight + 0.4),
+    voidCapMat
+  );
+  backCap.rotation.y = Math.PI / 2;
+  backCap.position.set(-extLen + 0.1, corridorHeight / 2, 0);
+  group.add(backCap);
+
+  // 3. Smooth shadow-melt gradients hugging walls, floor & ceiling right across the void threshold
+  const edgeFadeMat = new THREE.MeshBasicMaterial({
+    map: textures.abyssFadeMap,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  const fadeLen = 4.2;
+  // Flip local X so u=0 (transparent) sits at x = +0.4 (lit west wing) and u=1 (solid black) at x = -3.8
+  const northFadeGeo = new THREE.PlaneGeometry(fadeLen, corridorHeight + 0.04);
+  northFadeGeo.rotateY(Math.PI);
+  const northFade = new THREE.Mesh(northFadeGeo, edgeFadeMat);
+  northFade.position.set(-1.7, corridorHeight / 2, -corridorWidth / 2 + 0.1);
+  group.add(northFade);
+
+  const southFadeGeo = new THREE.PlaneGeometry(fadeLen, corridorHeight + 0.04);
+  southFadeGeo.rotateY(Math.PI);
+  const southFade = new THREE.Mesh(southFadeGeo, edgeFadeMat);
+  southFade.position.set(-1.7, corridorHeight / 2, corridorWidth / 2 - 0.1);
+  group.add(southFade);
+
+  const floorFadeGeo = new THREE.PlaneGeometry(fadeLen, corridorWidth);
+  floorFadeGeo.rotateX(-Math.PI / 2);
+  floorFadeGeo.rotateY(Math.PI);
+  const floorFade = new THREE.Mesh(floorFadeGeo, edgeFadeMat);
+  floorFade.position.set(-1.7, 0.012, 0);
+  group.add(floorFade);
+
+  const ceilFadeGeo = new THREE.PlaneGeometry(fadeLen, corridorWidth);
+  ceilFadeGeo.rotateX(Math.PI / 2);
+  ceilFadeGeo.rotateY(Math.PI);
+  const ceilFade = new THREE.Mesh(ceilFadeGeo, edgeFadeMat);
+  ceilFade.position.set(-1.7, corridorHeight - 0.015, 0);
+  group.add(ceilFade);
+
+  // 4. Layered volumetric darkness fog curtains receding westward into pure void
+  const veils = [
+    { x: -1.4, opacity: 0.34 },
+    { x: -2.8, opacity: 0.64 },
+    { x: -4.4, opacity: 0.88 },
+    { x: -6.2, opacity: 0.98 },
+  ];
+  for (const v of veils) {
+    const vMat = new THREE.MeshBasicMaterial({
+      color: 0x020302,
+      transparent: true,
+      opacity: v.opacity,
+      depthWrite: false,
+      fog: false,
+    });
+    const veil = new THREE.Mesh(new THREE.PlaneGeometry(corridorWidth, corridorHeight), vMat);
+    veil.rotation.y = Math.PI / 2;
+    veil.position.set(v.x, corridorHeight / 2, 0);
     group.add(veil);
   }
 

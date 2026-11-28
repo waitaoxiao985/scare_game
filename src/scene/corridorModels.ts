@@ -30,6 +30,23 @@ export interface ApparitionRig {
   materials: THREE.MeshStandardMaterial[];
 }
 
+export interface PaleGhostRig {
+  group: THREE.Group;
+  bodyPivot: THREE.Group;
+  headPivot: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  hemStrips: THREE.Mesh[];
+  materials: THREE.MeshStandardMaterial[];
+  setOpacity: (alpha: number) => void;
+  animate: (
+    elapsed: number,
+    peekAmount: number,
+    leanSign: 1 | -1,
+    gazeIntensity: number
+  ) => void;
+}
+
 export interface BatteryPickupRig {
   group: THREE.Group;
   glintMat: THREE.MeshBasicMaterial;
@@ -482,6 +499,436 @@ export function createHorrorApparitionGroup(): ApparitionRig {
   group.visible = false;
 
   return { group, materials: [robeMat, faceMat] };
+}
+
+/**
+ * Composite 14-part East Asian Onryo / Chinese folklore female ghost ("苍白寿衣 · 湿冷长发扭头怨灵女鬼"):
+ * - Contoured damp off-white burial shroud gown (LatheGeometry + soiled linen CanvasTexture)
+ * - 7 tattered drooping hem cloth strips + crossed traditional shroud lapel collar + waist sash
+ * - Hunched gaunt shoulders + elongated pale arms + crooked corpse-pale fingers
+ * - Unnaturally snapped/tilted broken neck (48°–62°) with involuntary twitch animation
+ * - Sculpted corpse-pale face (hollow sockets, dark tear tracks, parted slack mouth, glaring sclera)
+ * - 14 glossy wet-black curved stringy hair strands (TubeGeometry) draping over shoulders & veiling half the face
+ * Grounded at y = 0, facing +Z by default.
+ */
+export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig {
+  const group = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  group.add(bodyPivot);
+
+  const shroudMat = new THREE.MeshStandardMaterial({
+    color: 0xe6eee8,
+    map: textures.ghostShroudMap,
+    emissive: 0x455850,
+    emissiveMap: textures.ghostShroudMap,
+    emissiveIntensity: 0.68,
+    roughness: 0.76,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.96,
+  });
+  const sashMat = new THREE.MeshStandardMaterial({
+    color: 0x353c38,
+    emissive: 0x101614,
+    emissiveIntensity: 0.25,
+    roughness: 0.88,
+    metalness: 0.04,
+    transparent: true,
+    opacity: 0.96,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0xe2ede5,
+    emissive: 0x485c54,
+    emissiveIntensity: 0.74,
+    roughness: 0.54,
+    metalness: 0.04,
+    transparent: true,
+    opacity: 0.96,
+  });
+  const faceMat = new THREE.MeshStandardMaterial({
+    color: 0xedf6ef,
+    map: textures.ghostFaceMap,
+    emissive: 0x6c867a,
+    emissiveMap: textures.ghostFaceMap,
+    emissiveIntensity: 1.05,
+    roughness: 0.48,
+    metalness: 0.04,
+    transparent: true,
+    opacity: 0.98,
+  });
+  const wetHairMat = new THREE.MeshStandardMaterial({
+    color: 0x050607,
+    emissive: 0x020304,
+    emissiveIntensity: 0.08,
+    roughness: 0.2,
+    metalness: 0.16,
+    transparent: true,
+    opacity: 0.98,
+  });
+  const eyeSocketMat = new THREE.MeshStandardMaterial({
+    color: 0x040506,
+    roughness: 0.92,
+    transparent: true,
+    opacity: 0.98,
+  });
+  const scleraMat = new THREE.MeshStandardMaterial({
+    color: 0xf0faf3,
+    emissive: 0xa4c4b6,
+    emissiveIntensity: 1.25,
+    roughness: 0.16,
+    transparent: true,
+    opacity: 0.98,
+  });
+
+  const materials: THREE.MeshStandardMaterial[] = [
+    shroudMat,
+    sashMat,
+    skinMat,
+    faceMat,
+    wetHairMat,
+    eyeSocketMat,
+    scleraMat,
+  ];
+
+  // 1. Subtle floor shadow aura beneath hovering tattered shroud
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: textures.contactShadowMap,
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false,
+  });
+  const groundShadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 18), shadowMat);
+  groundShadow.rotation.x = -Math.PI / 2;
+  groundShadow.position.set(0, 0.015, 0);
+  bodyPivot.add(groundShadow);
+
+  // 2. Sculpted clinging damp burial shroud gown via LatheGeometry (ankle to collar)
+  const shroudPts = [
+    new THREE.Vector2(0.32, 0.06),
+    new THREE.Vector2(0.28, 0.28),
+    new THREE.Vector2(0.22, 0.58),
+    new THREE.Vector2(0.185, 0.86),
+    new THREE.Vector2(0.142, 1.08), // gaunt waist
+    new THREE.Vector2(0.172, 1.28), // hollow ribcage
+    new THREE.Vector2(0.185, 1.43), // hunched narrow chest
+    new THREE.Vector2(0.135, 1.51), // clavicle taper
+    new THREE.Vector2(0.068, 1.55), // burial collar neckline
+  ];
+  const shroudGown = new THREE.Mesh(new THREE.LatheGeometry(shroudPts, 24), shroudMat);
+  shroudGown.scale.set(1.06, 1.0, 0.78); // natural slender human torso depth
+  bodyPivot.add(shroudGown);
+
+  // 3. Seven irregular tattered damp hem cloth shreds around lower skirt edge (dark mud-stained blend)
+  const hemMat = new THREE.MeshStandardMaterial({
+    color: 0x7e877f,
+    emissive: 0x222c28,
+    emissiveIntensity: 0.42,
+    roughness: 0.88,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.94,
+  });
+  materials.push(hemMat);
+  const hemStrips: THREE.Mesh[] = [];
+  const shredGeo = new THREE.ConeGeometry(0.068, 0.22, 3);
+  for (let i = 0; i < 7; i++) {
+    const angle = (i / 7) * Math.PI * 2 + 0.22;
+    const strip = new THREE.Mesh(shredGeo, hemMat);
+    strip.position.set(Math.sin(angle) * 0.295, 0.11 + (i % 2) * 0.02, Math.cos(angle) * 0.23);
+    strip.rotation.y = angle;
+    strip.rotation.z = Math.PI; // ragged pointed tip hanging downward
+    strip.rotation.x = 0.05 + (i % 3) * 0.03;
+    bodyPivot.add(strip);
+    hemStrips.push(strip);
+  }
+
+  // 4. Hunched narrow shoulders + authentic crossed traditional Chinese burial shroud V-lapel (交领) & waist sash
+  const shoulders = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.27, 6, 12), shroudMat);
+  shoulders.rotation.z = Math.PI / 2;
+  shoulders.position.set(0, 1.44, 0.01);
+  bodyPivot.add(shoulders);
+
+  const lapelGeo = new THREE.BoxGeometry(0.042, 0.3, 0.024);
+  const lapelLeft = new THREE.Mesh(lapelGeo, sashMat);
+  lapelLeft.position.set(-0.048, 1.4, 0.126);
+  lapelLeft.rotation.z = 0.36;
+  const lapelRight = new THREE.Mesh(lapelGeo, sashMat);
+  lapelRight.position.set(0.048, 1.4, 0.132);
+  lapelRight.rotation.z = -0.36;
+  const waistSash = new THREE.Mesh(new THREE.TorusGeometry(0.152, 0.022, 8, 20), sashMat);
+  waistSash.rotation.x = Math.PI / 2;
+  waistSash.scale.set(1.05, 0.78, 1);
+  waistSash.position.set(0, 1.08, 0);
+  const sashTail = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.42, 0.018), sashMat);
+  sashTail.position.set(0.04, 0.87, 0.134);
+  sashTail.rotation.z = -0.08;
+  bodyPivot.add(lapelLeft, lapelRight, waistSash, sashTail);
+
+  // 5. Elongated gaunt arms, drooping sleeves & crooked corpse-pale hands
+  const buildGhostArm = (side: -1 | 1): THREE.Group => {
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.21, 1.44, 0.02);
+
+    const upperSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.072, 0.34, 12), shroudMat);
+    upperSleeve.position.set(side * 0.02, -0.17, 0.02);
+    upperSleeve.rotation.z = side * 0.08;
+    arm.add(upperSleeve);
+
+    const lowerSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.088, 0.3, 12), shroudMat);
+    lowerSleeve.position.set(side * 0.03, -0.44, 0.07);
+    lowerSleeve.rotation.x = -0.22;
+    arm.add(lowerSleeve);
+
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.02, 0.22, 10), skinMat);
+    forearm.position.set(side * 0.032, -0.58, 0.11);
+    forearm.rotation.x = -0.28;
+    arm.add(forearm);
+
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.085, 0.022), skinMat);
+    palm.position.set(side * 0.032, -0.71, 0.145);
+    palm.rotation.x = -0.18;
+    arm.add(palm);
+
+    const fingerGeo = new THREE.CapsuleGeometry(0.0075, 0.068, 4, 6);
+    for (let f = 0; f < 4; f++) {
+      const finger = new THREE.Mesh(fingerGeo, skinMat);
+      finger.position.set(
+        side * 0.032 + (f - 1.5) * 0.014,
+        -0.785 - (f === 1 || f === 2 ? 0.01 : 0),
+        0.155 + (f % 2) * 0.006
+      );
+      finger.rotation.x = -0.26 - f * 0.05;
+      arm.add(finger);
+    }
+    const thumb = new THREE.Mesh(fingerGeo, skinMat);
+    thumb.scale.set(1, 0.78, 1);
+    thumb.position.set(side * 0.006, -0.73, 0.165);
+    thumb.rotation.set(-0.35, 0, side * -0.45);
+    arm.add(thumb);
+
+    return arm;
+  };
+
+  const leftArm = buildGhostArm(-1);
+  const rightArm = buildGhostArm(1);
+  bodyPivot.add(leftArm, rightArm);
+
+  // 6. Gaunt corpse-pale neck + Contorted Broken-Neck Head Pivot
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.058, 0.16, 12), skinMat);
+  neck.position.set(0, 1.56, 0.025);
+  neck.rotation.x = 0.16;
+  bodyPivot.add(neck);
+
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 1.61, 0.04);
+  bodyPivot.add(headPivot);
+
+  // Sculpted gaunt elongated skull (rotated -PI/2 so u=0.5 face detail faces +Z cleanly)
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.118, 22, 18), faceMat);
+  skull.scale.set(0.84, 1.16, 0.94);
+  skull.position.set(0, 0.11, 0.01);
+  skull.rotation.y = -Math.PI / 2;
+  headPivot.add(skull);
+
+  // 3D recessed eye sockets & wide unblinking glaring sclera + pinpoint pupils
+  const socketGeo = new THREE.SphereGeometry(0.022, 10, 8);
+  const scleraGeo = new THREE.SphereGeometry(0.013, 10, 8);
+  const pupilGeo = new THREE.SphereGeometry(0.0055, 8, 8);
+  [-0.038, 0.038].forEach((ex) => {
+    const sock = new THREE.Mesh(socketGeo, eyeSocketMat);
+    sock.scale.set(1.15, 0.85, 0.55);
+    sock.position.set(ex, 0.125, 0.106);
+    const sclera = new THREE.Mesh(scleraGeo, scleraMat);
+    sclera.scale.set(1.1, 0.78, 0.6);
+    sclera.position.set(ex, 0.125, 0.113);
+    const pupil = new THREE.Mesh(pupilGeo, eyeSocketMat);
+    pupil.position.set(ex, 0.125, 0.121);
+    headPivot.add(sock, sclera, pupil);
+  });
+
+  // Sculpted 3D dark parted slack mouth hollow
+  const mouthCavity = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), eyeSocketMat);
+  mouthCavity.scale.set(1.05, 0.72, 0.45);
+  mouthCavity.position.set(0, 0.046, 0.104);
+  headPivot.add(mouthCavity);
+
+  // 7. Glossy wet-black hair crown + gravity-draping curved TubeGeometry hair curtains
+  const hairCrown = new THREE.Mesh(
+    new THREE.SphereGeometry(0.126, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    wetHairMat
+  );
+  hairCrown.scale.set(0.88, 1.12, 0.98);
+  hairCrown.position.set(0, 0.128, 0.0);
+  headPivot.add(hairCrown);
+
+  // Gravity-aligned pivot centered on skull so long wet hair ALWAYS hangs straight downward over shoulders & face
+  const gravityHairPivot = new THREE.Group();
+  gravityHairPivot.position.set(0, 0.115, 0.01);
+  headPivot.add(gravityHairPivot);
+
+  const strandDefs: { pts: [number, number, number][]; radius: number }[] = [
+    // Foreground clumped wet strands veiling the left side of the face (leaving right glaring eye eerie & exposed)
+    {
+      pts: [
+        [-0.02, 0.115, 0.05],
+        [-0.042, 0.03, 0.112],
+        [-0.048, -0.1, 0.118],
+        [-0.056, -0.32, 0.102],
+        [-0.062, -0.54, 0.088],
+      ],
+      radius: 0.016,
+    },
+    {
+      pts: [
+        [-0.052, 0.1, 0.04],
+        [-0.084, -0.01, 0.098],
+        [-0.096, -0.18, 0.094],
+        [-0.106, -0.44, 0.078],
+        [-0.114, -0.68, 0.064],
+      ],
+      radius: 0.018,
+    },
+    {
+      pts: [
+        [0.008, 0.12, 0.055],
+        [-0.012, 0.045, 0.114],
+        [-0.02, -0.07, 0.114],
+        [-0.026, -0.24, 0.104],
+      ],
+      radius: 0.012,
+    },
+    // Right-side cheek framing strand (parted slightly past the staring right eye)
+    {
+      pts: [
+        [0.056, 0.1, 0.04],
+        [0.088, -0.005, 0.096],
+        [0.098, -0.17, 0.092],
+        [0.106, -0.42, 0.076],
+        [0.112, -0.64, 0.06],
+      ],
+      radius: 0.017,
+    },
+    {
+      pts: [
+        [0.076, 0.075, 0.015],
+        [0.112, -0.07, 0.048],
+        [0.126, -0.32, 0.038],
+        [0.132, -0.62, 0.02],
+      ],
+      radius: 0.019,
+    },
+    {
+      pts: [
+        [-0.08, 0.075, 0.01],
+        [-0.118, -0.08, 0.042],
+        [-0.132, -0.34, 0.032],
+        [-0.138, -0.64, 0.015],
+      ],
+      radius: 0.02,
+    },
+    // Dense cascading wet-black hair sheet hanging straight down back & shoulders
+    ...[-0.092, -0.056, -0.018, 0.02, 0.056, 0.092].map((bx, idx) => ({
+      pts: [
+        [bx * 0.72, 0.095, -0.05] as [number, number, number],
+        [bx * 1.05, -0.07, -0.115] as [number, number, number],
+        [bx * 1.18, -0.34, -0.124 - (idx % 2) * 0.012] as [number, number, number],
+        [bx * 1.24, -0.64, -0.11] as [number, number, number],
+        [bx * 1.28, -0.88 - (idx % 3) * 0.07, -0.098] as [number, number, number],
+      ],
+      radius: 0.024,
+    })),
+    // Two wispy uneven shoulder drapes hanging down over front clavicles
+    {
+      pts: [
+        [-0.086, 0.05, -0.025],
+        [-0.134, -0.16, 0.015],
+        [-0.146, -0.45, 0.032],
+        [-0.15, -0.74, 0.025],
+      ],
+      radius: 0.019,
+    },
+    {
+      pts: [
+        [0.086, 0.05, -0.025],
+        [0.134, -0.16, 0.015],
+        [0.146, -0.45, 0.032],
+        [0.15, -0.74, 0.025],
+      ],
+      radius: 0.019,
+    },
+  ];
+
+  for (const def of strandDefs) {
+    const curve = new THREE.CatmullRomCurve3(
+      def.pts.map(([px, py, pz]) => new THREE.Vector3(px, py, pz))
+    );
+    const tubeGeo = new THREE.TubeGeometry(curve, 12, def.radius, 6, false);
+    const strand = new THREE.Mesh(tubeGeo, wetHairMat);
+    gravityHairPivot.add(strand);
+  }
+
+  // Default unnatural broken-neck tilt + counter-rotated gravity hair
+  headPivot.rotation.set(0.14, 0, 0.72);
+  gravityHairPivot.rotation.set(-0.11, 0, -0.69);
+  group.visible = false;
+
+  const setOpacity = (alpha: number) => {
+    const clamped = Math.max(0, Math.min(1, alpha));
+    for (let i = 0; i < materials.length; i++) {
+      materials[i].opacity = clamped;
+    }
+    shadowMat.opacity = clamped * 0.62;
+  };
+
+  const animate = (
+    elapsed: number,
+    peekAmount: number,
+    leanSign: 1 | -1,
+    gazeIntensity: number
+  ) => {
+    // Eerie almost-imperceptible floating heave + hunched lean around blind corners
+    bodyPivot.position.y = Math.sin(elapsed * 1.85) * 0.022;
+    const cornerLean = (1 - Math.abs(peekAmount - 0.85)) * 0.12 * leanSign;
+    bodyPivot.rotation.z = cornerLean + Math.sin(elapsed * 1.3) * 0.022;
+    bodyPivot.rotation.x = 0.06 + gazeIntensity * 0.04;
+
+    // Unnatural snapped-neck tilt (~42°..52°) with sudden involuntary horror micro-twitches!
+    const twitchGate = Math.sin(elapsed * 5.7) * Math.sin(elapsed * 13.3);
+    const twitchBurst =
+      twitchGate > 0.74 ? Math.sin(elapsed * 58) * (0.12 + gazeIntensity * 0.18) : 0;
+    const baseTilt = leanSign * (0.72 + gazeIntensity * 0.14);
+    headPivot.rotation.z = baseTilt + twitchBurst;
+    headPivot.rotation.x = 0.14 + Math.sin(elapsed * 2.4) * 0.03;
+    headPivot.rotation.y = Math.sin(elapsed * 1.7) * 0.05 + twitchBurst * 0.45;
+
+    // Counter-rotate long wet hair so gravity pulls all 14 strands straight downward with subtle sway
+    gravityHairPivot.rotation.z =
+      -(headPivot.rotation.z + bodyPivot.rotation.z) * 0.96 + Math.sin(elapsed * 1.9) * 0.025;
+    gravityHairPivot.rotation.x = -(headPivot.rotation.x + bodyPivot.rotation.x) * 0.8;
+
+    // Limp dangling arms sway asynchronously like dead weight
+    leftArm.rotation.x = 0.14 + Math.sin(elapsed * 1.55) * 0.045 + gazeIntensity * 0.12;
+    rightArm.rotation.x = 0.18 + Math.cos(elapsed * 1.4) * 0.045 + gazeIntensity * 0.16;
+
+    // Damp tattered shroud shreds drift faintly
+    for (let i = 0; i < hemStrips.length; i++) {
+      hemStrips[i].rotation.x = 0.05 + Math.sin(elapsed * 2.2 + i * 1.1) * 0.045;
+    }
+  };
+
+  return {
+    group,
+    bodyPivot,
+    headPivot,
+    leftArm,
+    rightArm,
+    hemStrips,
+    materials,
+    setOpacity,
+    animate,
+  };
 }
 
 /**

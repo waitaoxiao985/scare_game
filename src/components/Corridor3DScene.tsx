@@ -6,8 +6,8 @@ import {
   createBatteryPickupGroup,
   createCorridorLampGroup,
   createDoor404Group,
-  createHorrorApparitionGroup,
   createMeterBoxGroup,
+  createPaleGhostGroup,
   createRedShoesGroup,
 } from '../scene/corridorModels';
 import { createCorridorTextures } from '../scene/corridorTextures';
@@ -19,6 +19,7 @@ import {
   createResidentDoorGroup,
   createStairwellAssemblyGroup,
   createVintageBicycleGroup,
+  createWestVoidExtensionGroup,
 } from '../scene/floorProps';
 import {
   BATTERY_CONFIG,
@@ -29,7 +30,9 @@ import {
 } from '../utils/batteryEngine';
 import {
   ALL_COLLIDERS,
+  computeDynamicVoidFogDensity,
   computeRelativeMoveDelta,
+  computeVoidProximity,
   detectFloorZone,
   findNearestMeterBox,
   FLOOR_HEIGHT,
@@ -40,19 +43,38 @@ import {
   PLAYER_RADIUS,
   PLAYER_SPAWN,
   resolveCircleWallCollision,
+  VOID_FOG_CONFIG,
   WALL_THICKNESS,
   type FloorZoneId,
+  type VoidFogConfig,
 } from '../utils/floorLayout';
 import {
   advanceStepCadence,
   FOOTSTEP_CADENCE_RAD,
   type FootstepVariant,
 } from '../utils/footstepEngine';
+import {
+  createForcedAheadGhostState,
+  createInitialGhostState,
+  stepGhostBehavior,
+  type GhostBehaviorMode,
+  type GhostRuntimeState,
+} from '../utils/ghostEngine';
 import { evaluateHorrorEnvelope, type HorrorTriggerEvent } from '../utils/horrorTriggers';
 
 export interface ActiveHorrorTriggerState {
   event: HorrorTriggerEvent;
   startedAt: number;
+}
+
+export interface GhostTelemetryPayload {
+  mode: GhostBehaviorMode;
+  gazeIntensity: number;
+  distance: number;
+  isStationary: boolean;
+  encounterCount: number;
+  justManifested: boolean;
+  justFlickerStepped: boolean;
 }
 
 interface Corridor3DSceneProps {
@@ -67,12 +89,16 @@ interface Corridor3DSceneProps {
   hallucinationCssFilter: string | null;
   batteryPercent: number;
   collectedPickupIds: readonly string[];
+  voidFogConfig?: VoidFogConfig;
+  forceGhostTick?: number;
   onNearbyPickupChange: (pickupId: string | null) => void;
   onHoveredPickupChange?: (pickupId: string | null) => void;
   onCollectPickup?: (pickupId: string) => void;
   onNearbyMeterChange: (meterId: string | null) => void;
   onZoneChange: (zone: FloorZoneId) => void;
+  onVoidProximityChange?: (proximity: number) => void;
   onFootstep?: (variant: FootstepVariant) => void;
+  onGhostTelemetry?: (payload: GhostTelemetryPayload) => void;
 }
 
 // Module-scope reusable scratch objects (zero GC in render loop)
@@ -81,16 +107,16 @@ const _targetLook = new THREE.Vector3();
 const _flashTarget = new THREE.Vector3();
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
-const _amberColor = new THREE.Color(0xe8a848);
-const _westAmberColor = new THREE.Color(0xd9a14d);
-const _moonlightColor = new THREE.Color(0x6ea6b8);
+const _amberColor = new THREE.Color(0xdc9a42);
+const _westAmberColor = new THREE.Color(0xc98f42);
+const _moonlightColor = new THREE.Color(0x5d93a8);
 const _crimsonColor = new THREE.Color(0xd92018);
 const _arcColor = new THREE.Color(0x9ce2ff);
 const _checkedLedColor = new THREE.Color(0x4fd47a);
 const _uncheckedLedColor = new THREE.Color(0xd9241b);
 const _lampColorScratch = new THREE.Color();
-const _flashNormalColor = new THREE.Color(0xffe7b8);
-const _flashDyingColor = new THREE.Color(0xff8b3d);
+const _flashNormalColor = new THREE.Color(0xffe6b6);
+const _flashDyingColor = new THREE.Color(0xff8438);
 const _flashColorScratch = new THREE.Color();
 
 function detectSoftwareWebGL(): boolean {
@@ -107,10 +133,6 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
-/**
- * Scales UVs on a BoxGeometry's front/back faces so wall wainscot stays aligned
- * at uniform texel density across segments of any length without cloning textures.
- */
 function scaleWallBoxUVs(geo: THREE.BoxGeometry, length: number, thickness: number): void {
   const uv = geo.attributes.uv;
   const repeatMain = Math.max(0.25, length / 2.2);
@@ -135,10 +157,10 @@ function scaleFloorPlaneUVs(geo: THREE.PlaneGeometry, width: number, depth: numb
 }
 
 /**
- * Full-bleed Three.js expanded 1999 1F residential floor for 'playing' phase:
- * South Entry Foyer + Widened Main Corridor (Door 404) + West Residential Wing (101/102)
- * + East Stairwell Wing (103 & concrete stair turn), with free-look yaw/pitch rotation,
- * 2D circle-vs-AABB sliding wall collision, 3 meter boxes, 6 batteries, and zone-aware horror.
+ * Full-bleed Three.js expanded 1999 1F residential floor:
+ * 26m elongated main spine + 4 staggered multi-corner branches (SW 101-102, East 103 Stairwell,
+ * NW 104-105 Laundry Turn, NE 106-107 Water-Meter Turn), darker pitch-black void fog,
+ * 4 meter checkpoints, 10 batteries, and a procedural East Asian Onryo 3D female ghost.
  */
 export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   paused,
@@ -152,12 +174,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   hallucinationCssFilter,
   batteryPercent,
   collectedPickupIds,
+  voidFogConfig = VOID_FOG_CONFIG,
+  forceGhostTick = 0,
   onNearbyPickupChange,
   onHoveredPickupChange,
   onCollectPickup,
   onNearbyMeterChange,
   onZoneChange,
+  onVoidProximityChange,
   onFootstep,
+  onGhostTelemetry,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -173,12 +199,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     lastHeartbeatAt,
     batteryPercent,
     collectedSet: new Set(collectedPickupIds),
+    voidFogConfig,
+    forceGhostTick,
     onNearbyPickupChange,
     onHoveredPickupChange,
     onCollectPickup,
     onNearbyMeterChange,
     onZoneChange,
+    onVoidProximityChange,
     onFootstep,
+    onGhostTelemetry,
   });
 
   useEffect(() => {
@@ -193,12 +223,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       lastHeartbeatAt,
       batteryPercent,
       collectedSet: new Set(collectedPickupIds),
+      voidFogConfig,
+      forceGhostTick,
       onNearbyPickupChange,
       onHoveredPickupChange,
       onCollectPickup,
       onNearbyMeterChange,
       onZoneChange,
+      onVoidProximityChange,
       onFootstep,
+      onGhostTelemetry,
     };
   }, [
     paused,
@@ -211,12 +245,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     lastHeartbeatAt,
     batteryPercent,
     collectedPickupIds,
+    voidFogConfig,
+    forceGhostTick,
     onNearbyPickupChange,
     onHoveredPickupChange,
     onCollectPickup,
     onNearbyMeterChange,
     onZoneChange,
+    onVoidProximityChange,
     onFootstep,
+    onGhostTelemetry,
   ]);
 
   useEffect(() => {
@@ -241,7 +279,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.94;
+    renderer.toneMappingExposure = 0.88;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(
       container.clientWidth || window.innerWidth,
@@ -265,15 +303,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
-    // Scene, Fog & Moody Nocturnal Environment Reflections
+    // Scene, Pitch-Black Endless-Void FogExp2 & Darker Nocturnal Reflections
+    const initialFog = propsRef.current.voidFogConfig;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x040605);
-    scene.fog = new THREE.FogExp2(0x040605, 0.095);
+    scene.background = new THREE.Color(initialFog.colorHex);
+    scene.fog = new THREE.FogExp2(initialFog.colorHex, initialFog.baseDensity);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.24;
+    scene.environmentIntensity = 0.09;
     pmremGenerator.dispose();
 
     const baseFov = 60;
@@ -282,32 +321,32 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       (container.clientWidth || window.innerWidth) /
         Math.max(1, container.clientHeight || window.innerHeight),
       0.1,
-      42
+      46
     );
     camera.position.set(PLAYER_SPAWN.x, 1.56, PLAYER_SPAWN.z);
 
     const textures = createCorridorTextures(renderer.capabilities.getMaxAnisotropy());
 
-    // ================= EXPANDED 1F ARCHITECTURE (SINGLE-SOURCE FLOOR SLABS & WALLS) =================
+    // ================= EXPANDED 26M MULTI-CORNER ARCHITECTURE =================
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0xd0d4cc,
       map: textures.terrazzoMap,
       bumpMap: textures.terrazzoBump,
       bumpScale: 0.015,
-      roughness: 0.72,
+      roughness: 0.76,
       metalness: 0.08,
     });
     const ceilMat = new THREE.MeshStandardMaterial({
-      color: 0x35382f,
-      roughness: 0.92,
+      color: 0x222620,
+      roughness: 0.94,
       metalness: 0.04,
     });
     const wallMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0xd8dcd2,
       map: textures.wallMap,
       bumpMap: textures.wallBump,
       bumpScale: 0.02,
-      roughness: 0.78,
+      roughness: 0.82,
       metalness: 0.06,
     });
 
@@ -340,51 +379,62 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       scene.add(wallMesh);
     }
 
-    // Concrete transverse ceiling beams across all 4 zones for 1999 architectural rhythm
-    const beamMat = new THREE.MeshStandardMaterial({ color: 0x292e27, roughness: 0.9 });
+    // Concrete transverse ceiling beams across the elongated spine & all four staggered wings
+    const beamMat = new THREE.MeshStandardMaterial({ color: 0x1d211b, roughness: 0.92 });
     const addBeam = (x: number, z: number, width: number, depth: number) => {
       const beam = new THREE.Mesh(new THREE.BoxGeometry(width, 0.22, depth), beamMat);
       beam.position.set(x, FLOOR_HEIGHT - 0.11, z);
       scene.add(beam);
     };
-    // Foyer & Main Corridor beams (spanning X)
-    addBeam(0, 4.4, 5.4, 0.28);
-    addBeam(0, 2.2, 5.4, 0.3);
-    addBeam(0, -0.9, 4.6, 0.26);
-    addBeam(0, -3.5, 4.6, 0.26);
-    addBeam(0, -5.8, 4.6, 0.26);
-    // West Wing beams (spanning Z)
+    // Foyer & Elongated Main Spine beams
+    [4.4, 2.2, -0.9, -4.5, -8.5, -12.2, -15.6, -18.2].forEach((bz) => {
+      addBeam(0, bz, bz >= 2.2 ? 5.4 : 4.6, 0.28);
+    });
+    // SW Wing + North L-Turn beams
     addBeam(-4.2, -1.0, 0.26, 3.6);
-    addBeam(-7.0, -1.0, 0.26, 3.6);
-    // East Wing beams (spanning Z)
+    addBeam(-6.6, -1.0, 0.26, 3.6);
+    addBeam(-8.0, -3.2, 3.0, 0.26);
+    // East Stairwell Wing beams
     addBeam(4.2, -1.0, 0.26, 3.8);
     addBeam(6.2, -1.0, 0.28, 3.8);
+    // NW Wing + North L-Turn beams
+    addBeam(-4.6, -10.5, 0.26, 3.4);
+    addBeam(-7.0, -10.5, 0.26, 3.4);
+    addBeam(-8.4, -13.0, 3.2, 0.26);
+    // NE Wing + South L-Turn beams
+    addBeam(4.6, -13.9, 0.26, 3.4);
+    addBeam(7.0, -13.9, 0.26, 3.4);
+    addBeam(8.4, -11.4, 3.2, 0.26);
 
     // ================= COMPOSITE 1999 RESIDENTIAL HERO PROPS =================
-    // 1. Iconic Door 404 + Red Shoes at north dead-end of widened main corridor
+    // 1. Door 404 + Red Shoes at far north end of elongated main corridor (z = -19.28)
     const door404 = createDoor404Group(textures);
-    door404.group.position.set(0, 0, -6.68);
+    door404.group.position.set(0, 0, -19.28);
     scene.add(door404.group);
 
     const redShoes = createRedShoesGroup(textures);
-    redShoes.baseZ = -5.82;
+    redShoes.baseZ = -18.42;
     redShoes.group.position.set(-0.26, 0, redShoes.baseZ);
     scene.add(redShoes.group);
 
-    // 2. Multi-unit residential iron security doors (101, 102 in West Wing; 103 in East Wing)
-    const door101 = createResidentDoorGroup('101', textures);
-    door101.position.set(-4.6, 0, -2.7);
-    scene.add(door101);
+    // 2. Seven multi-unit residential iron security doors across all 4 staggered branches
+    const doorPlacements: { unit: '101' | '102' | '103' | '104' | '105' | '106' | '107'; x: number; z: number; rotY: number }[] = [
+      { unit: '101', x: -4.4, z: -2.7, rotY: 0 },
+      { unit: '102', x: -8.0, z: -5.9, rotY: 0 },
+      { unit: '103', x: 4.2, z: -2.8, rotY: 0 },
+      { unit: '104', x: -4.6, z: -12.1, rotY: 0 },
+      { unit: '105', x: -8.4, z: -16.1, rotY: 0 },
+      { unit: '106', x: 8.4, z: -8.5, rotY: Math.PI },
+      { unit: '107', x: 5.0, z: -15.5, rotY: 0 },
+    ];
+    for (const dp of doorPlacements) {
+      const doorMesh = createResidentDoorGroup(dp.unit, textures);
+      doorMesh.position.set(dp.x, 0, dp.z);
+      doorMesh.rotation.y = dp.rotY;
+      scene.add(doorMesh);
+    }
 
-    const door102 = createResidentDoorGroup('102', textures);
-    door102.position.set(-8.0, 0, -2.7);
-    scene.add(door102);
-
-    const door103 = createResidentDoorGroup('103', textures);
-    door103.position.set(4.2, 0, -2.8);
-    scene.add(door103);
-
-    // 3. South Foyer details: 1999 green mailbox bank, property bulletin board, locked iron entrance gate
+    // 3. South Foyer details: green mailbox bank, bulletin board, locked iron gate
     const mailboxBank = createMailboxBankGroup(textures);
     mailboxBank.position.set(-2.6, 0, 3.45);
     mailboxBank.rotation.y = Math.PI / 2;
@@ -399,25 +449,51 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     foyerGate.position.set(0, 0, 6.48);
     scene.add(foyerGate);
 
-    // 4. Hallway clutter piles (grounded at y=0, matched to OBSTACLE_COLLIDERS)
-    const westCrates = createClutterCratesGroup(textures, false);
-    westCrates.position.set(-5.6, 0, 0.34);
-    scene.add(westCrates);
+    // 4. Hallway clutter piles matched 1:1 with OBSTACLE_COLLIDERS across all wings
+    const swCrates = createClutterCratesGroup(textures, false);
+    swCrates.position.set(-5.5, 0, 0.34);
+    scene.add(swCrates);
 
-    const westBike = createVintageBicycleGroup(textures);
-    westBike.position.set(-8.2, 0, 0.44);
-    scene.add(westBike);
+    const swBike = createVintageBicycleGroup(textures);
+    swBike.position.set(-8.0, 0, 0.44);
+    scene.add(swBike);
 
     const eastBoxes = createClutterCratesGroup(textures, true);
     eastBoxes.position.set(7.6, 0, 0.5);
     scene.add(eastBoxes);
 
-    // 5. East Stairwell Turn Assembly (9 concrete steps, landing, green iron rails, moonlit barred window)
+    const nwCrates = createClutterCratesGroup(textures, false);
+    nwCrates.position.set(-5.7, 0, -9.24);
+    scene.add(nwCrates);
+
+    const neBike = createVintageBicycleGroup(textures);
+    neBike.position.set(4.2, 0, -15.22);
+    neBike.rotation.y = Math.PI;
+    scene.add(neBike);
+
+    const neCrates = createClutterCratesGroup(textures, true);
+    neCrates.position.set(9.35, 0, -9.05);
+    scene.add(neCrates);
+
+    // 5. Four Seamless Endless Darkness Void Extensions (zero dead-end clipping)
     const stairwell = createStairwellAssemblyGroup(textures);
     stairwell.position.set(7.7, 0, -2.0);
     scene.add(stairwell);
 
-    // 6. Three distributed 1999 Electric Meter Boxes
+    const swVoidExt = createWestVoidExtensionGroup(textures, 3.6);
+    swVoidExt.position.set(-9.5, 0, -1.0);
+    scene.add(swVoidExt);
+
+    const nwVoidExt = createWestVoidExtensionGroup(textures, 3.4);
+    nwVoidExt.position.set(-10.0, 0, -10.5);
+    scene.add(nwVoidExt);
+
+    const neVoidExt = createWestVoidExtensionGroup(textures, 3.4);
+    neVoidExt.position.set(10.0, 0, -13.9);
+    neVoidExt.rotation.y = Math.PI;
+    scene.add(neVoidExt);
+
+    // 6. Four Distributed 1999 Electric Meter Boxes
     const meterRigs = FLOOR_METER_BOXES.map((spec) => {
       const rig = createMeterBoxGroup(textures);
       rig.group.position.set(spec.x, spec.y, spec.z);
@@ -426,28 +502,32 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       return { spec, rig, doorAngle: 0 };
     });
 
-    // 7. Six Overhead Corridor Lamps (emissive bulbs throughout; <= 4 zone PointLights + 1 arc light)
+    // 7. Ten Overhead Corridor Lamps (visual bulbs along entire 26m floor)
     const lampSpecs = [
       { id: 'foyer', x: 0, z: 4.4 },
-      { id: 'mainMid', x: 0, z: -0.4 },
-      { id: 'mainNorth', x: 0, z: -4.8 },
-      { id: 'west', x: -6.2, z: -1.0 },
-      { id: 'eastHall', x: 4.3, z: -1.0 },
-      { id: 'eastStair', x: 7.7, z: -1.4 },
+      { id: 'mainSouth', x: 0, z: -0.6 },
+      { id: 'mainMid', x: 0, z: -6.4 },
+      { id: 'mainMidNorth', x: 0, z: -12.6 },
+      { id: 'mainNorth', x: 0, z: -17.6 },
+      { id: 'swWing', x: -6.2, z: -1.0 },
+      { id: 'eastStair', x: 7.4, z: -1.4 },
+      { id: 'nwWing', x: -6.4, z: -10.5 },
+      { id: 'neWing', x: 6.4, z: -13.9 },
+      { id: 'neTurn', x: 8.4, z: -10.4 },
     ];
     const lamps = lampSpecs.map((spec) => {
       const rig = createCorridorLampGroup();
       rig.group.position.set(spec.x, FLOOR_HEIGHT, spec.z);
+      rig.bulbMat.emissiveIntensity = 1.65;
       scene.add(rig.group);
       return { ...spec, rig };
     });
 
-    // 8. Tall Peking-Opera Apparition Silhouette (repositioned dynamically to player's active zone!)
-    const apparition = createHorrorApparitionGroup();
-    apparition.group.position.set(0.18, 0, -4.6);
-    scene.add(apparition.group);
+    // 8. Composite 14-Part East Asian Onryo 3D Pale-Shroud Wet-Hair Female Ghost
+    const paleGhost = createPaleGhostGroup(textures);
+    scene.add(paleGhost.group);
 
-    // 9. Eight reachable & raycast-interactable 1999 vintage D-cell battery pickups grounded at y=0
+    // 9. Ten Reachable & Raycast-Interactable 1999 Vintage D-Cell Battery Pickups
     const batteryPickups = INITIAL_BATTERY_PICKUPS.map((spec) => {
       const rig = createBatteryPickupGroup(textures, spec.id);
       rig.group.position.set(spec.x, 0, spec.z);
@@ -456,18 +536,18 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     });
     const batteryHitboxes = batteryPickups.map((item) => item.rig.hitboxMesh);
 
-    // ================= INSTANCED FLOATING DUST MOTES (72 particles across all 4 zones) =================
-    const dustCount = 72;
+    // ================= INSTANCED FLOATING DUST MOTES (96 particles across all 6 zones) =================
+    const dustCount = 96;
     const dustGeo = new THREE.BoxGeometry(0.009, 0.009, 0.009);
     const dustMat = new THREE.MeshBasicMaterial({
-      color: 0xe6dcb8,
+      color: 0xd0c8a8,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.34,
     });
     const dustMesh = new THREE.InstancedMesh(dustGeo, dustMat, dustCount);
     dustMesh.frustumCulled = false;
     const dustSeeds = Array.from({ length: dustCount }, (_, i) => {
-      const zoneIdx = i % 4;
+      const zoneIdx = i % 6;
       const t1 = ((i * 37) % 100) / 100;
       const t2 = ((i * 71) % 100) / 100;
       let x = 0;
@@ -477,13 +557,19 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         z = 2.4 + t2 * 3.8;
       } else if (zoneIdx === 1) {
         x = (t1 - 0.5) * 3.8;
-        z = -6.2 + t2 * 8.0;
+        z = -18.5 + t2 * 20.0;
       } else if (zoneIdx === 2) {
         x = -9.0 + t1 * 6.4;
-        z = -2.4 + t2 * 2.8;
-      } else {
+        z = -5.4 + t2 * 5.8;
+      } else if (zoneIdx === 3) {
         x = 2.6 + t1 * 6.2;
         z = -3.4 + t2 * 3.8;
+      } else if (zoneIdx === 4) {
+        x = -9.4 + t1 * 6.6;
+        z = -15.6 + t2 * 6.4;
+      } else {
+        x = 2.8 + t1 * 6.6;
+        z = -15.2 + t2 * 6.4;
       }
       return {
         x,
@@ -495,42 +581,41 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     });
     scene.add(dustMesh);
 
-    // ================= NOCTURNAL WARM/COOL HORROR LIGHTING RIG (<= 5 PointLights) =================
-    const hemiLight = new THREE.HemisphereLight(0x3e5c52, 0x090d0a, 0.22);
+    // ================= DARKER NOCTURNAL HORROR LIGHTING RIG (<= 5 PointLights) =================
+    const hemiLight = new THREE.HemisphereLight(0x283e36, 0x050706, 0.09);
     scene.add(hemiLight);
 
-    const dirKey = new THREE.DirectionalLight(0xeec07c, 0.22);
+    const dirKey = new THREE.DirectionalLight(0xc29862, 0.07);
     dirKey.position.set(1.8, 4.8, 3.0);
-    dirKey.target.position.set(-0.5, 0.8, -3.2);
+    dirKey.target.position.set(-0.5, 0.8, -6.2);
     scene.add(dirKey, dirKey.target);
     if (!isSoftwareGl) {
       dirKey.castShadow = true;
       dirKey.shadow.mapSize.set(1024, 1024);
-      dirKey.shadow.camera.left = -8;
-      dirKey.shadow.camera.right = 8;
-      dirKey.shadow.camera.top = 8;
-      dirKey.shadow.camera.bottom = -8;
+      dirKey.shadow.camera.left = -10;
+      dirKey.shadow.camera.right = 10;
+      dirKey.shadow.camera.top = 10;
+      dirKey.shadow.camera.bottom = -10;
       dirKey.shadow.camera.near = 0.5;
-      dirKey.shadow.camera.far = 18;
+      dirKey.shadow.camera.far = 22;
       dirKey.shadow.bias = -0.0005;
       dirKey.shadow.normalBias = 0.02;
     }
 
-    // 4 zone ceiling/window unshadowed PointLights + 1 dynamic meter arc flash PointLight = 5 total
-    const foyerLight = new THREE.PointLight(0xe5a64a, 4.4, 11.0, 1.72);
+    // 4 dim zone PointLights (1 follows player's deep north sector) + 1 arc light = 5 total
+    const foyerLight = new THREE.PointLight(0xdc9a42, 1.85, 8.8, 1.9);
     foyerLight.position.set(0, FLOOR_HEIGHT - 0.52, 3.85);
     scene.add(foyerLight);
 
-    const mainNorthLight = new THREE.PointLight(0xe8a848, 4.5, 11.5, 1.75);
-    mainNorthLight.position.set(0, FLOOR_HEIGHT - 0.52, -4.4);
-    scene.add(mainNorthLight);
+    const activeSpineLight = new THREE.PointLight(0xdc9a42, 1.85, 9.5, 1.9);
+    activeSpineLight.position.set(0, FLOOR_HEIGHT - 0.52, -6.4);
+    scene.add(activeSpineLight);
 
-    const westWingLight = new THREE.PointLight(0xd9a14d, 4.0, 11.0, 1.75);
-    westWingLight.position.set(-6.2, FLOOR_HEIGHT - 0.52, -1.0);
-    scene.add(westWingLight);
+    const branchLight = new THREE.PointLight(0xc98f42, 1.65, 9.2, 1.9);
+    branchLight.position.set(-6.2, FLOOR_HEIGHT - 0.52, -1.0);
+    scene.add(branchLight);
 
-    // Cool cyan-slate moonlight pouring through the barred east stairwell window (warm/cool contrast)
-    const eastStairLight = new THREE.PointLight(0x6ea6b8, 4.2, 11.5, 1.7);
+    const eastStairLight = new THREE.PointLight(0x5d93a8, 1.9, 9.6, 1.85);
     eastStairLight.position.set(7.4, FLOOR_HEIGHT - 0.65, -1.7);
     scene.add(eastStairLight);
 
@@ -538,8 +623,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     arcLight.position.set(FLOOR_METER_BOXES[0].x + 0.35, 1.54, FLOOR_METER_BOXES[0].z);
     scene.add(arcLight);
 
-    // Player iron-shell flashlight SpotLight tracking free-look yaw & pitch
-    const flashlight = new THREE.SpotLight(0xffe7b8, 14.5, 16.0, Math.PI / 5.0, 0.55, 1.45);
+    // Focused high-contrast handheld iron-shell flashlight SpotLight
+    const flashlight = new THREE.SpotLight(0xffe9be, 22.0, 22.0, Math.PI / 4.8, 0.58, 1.38);
     flashlight.position.copy(camera.position);
     flashlight.target.position.set(0, 1.4, -2.5);
     scene.add(flashlight, flashlight.target);
@@ -548,13 +633,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       renderer.compile(scene, camera);
     }
 
-    // ================= FREE-LOOK INPUT & WALL-SLIDING PLAYER STATE =================
+    // ================= FREE-LOOK INPUT, WALL-SLIDING & GHOST STATE =================
     const keys = new Set<string>();
     let spawnX: number = PLAYER_SPAWN.x;
     let spawnZ: number = PLAYER_SPAWN.z;
     let spawnYaw: number = PLAYER_SPAWN.yaw;
+    let forceGhostOnStart = false;
     if (typeof window !== 'undefined') {
-      const posParam = new URLSearchParams(window.location.search).get('pos');
+      const urlParams = new URLSearchParams(window.location.search);
+      const posParam = urlParams.get('pos');
       if (posParam) {
         const parts = posParam.split(',').map(Number);
         if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
@@ -565,6 +652,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
             spawnYaw = parts[2];
           }
         }
+      }
+      if (urlParams.get('ghost') === '1') {
+        forceGhostOnStart = true;
       }
     }
 
@@ -579,6 +669,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       stepPhase: FOOTSTEP_CADENCE_RAD * 0.65,
     };
 
+    let ghostState: GhostRuntimeState = forceGhostOnStart
+      ? createForcedAheadGhostState(camState.x, camState.z, camState.yaw)
+      : createInitialGhostState(6.2);
+    let lastForceGhostTick = propsRef.current.forceGhostTick;
+    let lastGhostTelemetryPush = 0;
+
     let isDragging = false;
     let pointerDownX = 0;
     let pointerDownY = 0;
@@ -590,6 +686,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     let lastReportedPickupId: string | null = null;
     let lastReportedMeterId: string | null = null;
     let lastReportedZone: FloorZoneId = detectFloorZone(camState.x, camState.z);
+    let lastReportedVoidProx = -1;
     let lastTelemetryPush = 0;
 
     const raycastBatteryAt = (clientX: number, clientY: number): string | null => {
@@ -630,6 +727,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     document.body.dataset.playerX = camState.x.toFixed(2);
     document.body.dataset.playerZ = camState.z.toFixed(2);
     document.body.dataset.playerYaw = camState.yaw.toFixed(2);
+    document.body.dataset.ghostMode = ghostState.mode;
+    document.body.dataset.ghostGaze = '0.00';
 
     const onPointerDown = (e: PointerEvent) => {
       if (propsRef.current.paused || e.button !== 0) return;
@@ -665,7 +764,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         return;
       }
 
-      // Throttled 20Hz hover raycast onto simplified 3D battery hitboxes
       const nowMs = performance.now();
       if (nowMs - lastRaycastMs >= 50) {
         lastRaycastMs = nowMs;
@@ -772,16 +870,20 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         lastHeartbeatAt: hbLastAt,
         batteryPercent: chargePercent,
         collectedSet,
+        voidFogConfig: fogConfig,
+        forceGhostTick: currForceGhostTick,
         onNearbyPickupChange: reportNearbyPickup,
         onNearbyMeterChange: reportNearbyMeter,
         onZoneChange: reportZone,
+        onVoidProximityChange: reportVoidProximity,
         onFootstep: reportFootstep,
+        onGhostTelemetry: reportGhostTelemetry,
       } = propsRef.current;
 
       if (!isPaused) {
         elapsed += dt;
 
-        // 1. Free-look keyboard turning (ArrowLeft/Q = turn left, ArrowRight = turn right)
+        // 1. Free-look keyboard turning
         const turnInput =
           (keys.has('arrowleft') || keys.has('q') ? 1 : 0) - (keys.has('arrowright') ? 1 : 0);
         if (turnInput !== 0) {
@@ -796,7 +898,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           (keys.has('w') || keys.has('arrowup') ? 1 : 0) -
           (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
         const strafeInput = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
-        const moveSpeed = 2.45;
+        const moveSpeed = 2.55;
+        let isStationary = true;
         if (forwardInput !== 0 || strafeInput !== 0) {
           const { dx, dz } = computeRelativeMoveDelta(
             forwardInput,
@@ -820,6 +923,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
 
           const movedDist = Math.hypot(camState.x - prevX, camState.z - prevZ);
           if (movedDist > 0.0005) {
+            isStationary = false;
             const deltaWalk = movedDist * 3.4;
             camState.walkPhase += deltaWalk;
             const cadence = advanceStepCadence(camState.stepPhase, deltaWalk);
@@ -834,17 +938,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           }
         }
 
-        // Zone detection & lightweight coordinate dataset telemetry (~5Hz)
+        // Zone detection & coordinate telemetry
         const currentZone = detectFloorZone(camState.x, camState.z);
         if (currentZone !== lastReportedZone) {
           lastReportedZone = currentZone;
           reportZone(currentZone);
-        }
-        if (now - lastTelemetryPush > 180) {
-          lastTelemetryPush = now;
-          document.body.dataset.playerX = camState.x.toFixed(2);
-          document.body.dataset.playerZ = camState.z.toFixed(2);
-          document.body.dataset.playerYaw = camState.yaw.toFixed(2);
         }
 
         // 3. Evaluate active sudden horror trigger envelope
@@ -861,10 +959,66 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           triggerStrobe = env.strobe;
         }
 
-        // 4. Apply free-look camera pose + walk bob + decaying trauma shake & FOV kick
+        // 4. Advance 3D Pale-Shroud Female Ghost AI (corner-peek / flicker-approach / direct gaze)
+        if (currForceGhostTick !== lastForceGhostTick) {
+          lastForceGhostTick = currForceGhostTick;
+          ghostState = createForcedAheadGhostState(camState.x, camState.z, camState.yaw);
+        }
+        const ghostStep = stepGhostBehavior(ghostState, {
+          playerX: camState.x,
+          playerZ: camState.z,
+          playerYaw: camState.yaw,
+          playerPitch: camState.pitch,
+          flashlightOn: isFlashOn,
+          batteryPercent: chargePercent,
+          corridorElapsedSec: elapsed,
+          dt,
+        });
+        ghostState = ghostStep.state;
+
+        const ghostVisible = ghostState.mode !== 'hidden' && ghostState.opacity > 0.03;
+        paleGhost.group.visible = ghostVisible;
+        if (ghostVisible) {
+          paleGhost.group.position.set(ghostState.x, 0, ghostState.z);
+          paleGhost.group.rotation.y = ghostState.yaw;
+          paleGhost.setOpacity(ghostState.opacity);
+          paleGhost.animate(elapsed, ghostState.peekAmount, ghostState.leanSign, ghostStep.gazeIntensity);
+        }
+
+        if (
+          ghostStep.justManifested ||
+          ghostStep.justFlickerStepped ||
+          now - lastGhostTelemetryPush >= 120
+        ) {
+          lastGhostTelemetryPush = now;
+          document.body.dataset.ghostMode = ghostState.mode;
+          document.body.dataset.ghostGaze = ghostStep.gazeIntensity.toFixed(2);
+          document.body.dataset.ghostDist = Number.isFinite(ghostStep.distanceToPlayer)
+            ? ghostStep.distanceToPlayer.toFixed(2)
+            : '99';
+          reportGhostTelemetry?.({
+            mode: ghostState.mode,
+            gazeIntensity: ghostStep.gazeIntensity,
+            distance: ghostStep.distanceToPlayer,
+            isStationary,
+            encounterCount: ghostState.encounterCount,
+            justManifested: ghostStep.justManifested,
+            justFlickerStepped: ghostStep.justFlickerStepped,
+          });
+        }
+
+        if (now - lastTelemetryPush > 180) {
+          lastTelemetryPush = now;
+          document.body.dataset.playerX = camState.x.toFixed(2);
+          document.body.dataset.playerZ = camState.z.toFixed(2);
+          document.body.dataset.playerYaw = camState.yaw.toFixed(2);
+        }
+
+        // 5. Apply free-look camera pose + walk bob + horror/gaze tremor & FOV compression
+        const gazeShake = prefersReducedMotion ? 0 : ghostStep.gazeIntensity * 0.012;
         const shakeAmp = prefersReducedMotion ? 0 : triggerTrauma * triggerTrauma;
-        const shakeYaw = shakeAmp * Math.sin(elapsed * 54) * 0.065;
-        const shakePitch = shakeAmp * Math.cos(elapsed * 61) * 0.048;
+        const shakeYaw = shakeAmp * Math.sin(elapsed * 54) * 0.065 + Math.sin(elapsed * 47) * gazeShake;
+        const shakePitch = shakeAmp * Math.cos(elapsed * 61) * 0.048 + Math.cos(elapsed * 53) * gazeShake;
         const shakeRoll = shakeAmp * Math.sin(elapsed * 43) * 0.055;
         const bobY = prefersReducedMotion ? 0 : Math.sin(camState.walkPhase) * 0.024;
 
@@ -883,7 +1037,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         const dtSinceBeat = hbLastAt > 0 ? Math.max(0, (Date.now() - hbLastAt) / 1000) : 99;
         const beatPulse = dtSinceBeat < 0.45 ? Math.exp(-dtSinceBeat * 11) : 0;
 
-        const dreadFovNarrow = prefersReducedMotion ? 0 : -hbTension * 3.4 - beatPulse * hbTension * 1.1;
+        const dreadFovNarrow = prefersReducedMotion
+          ? 0
+          : -hbTension * 4.2 - beatPulse * hbTension * 1.4 - ghostStep.gazeIntensity * 3.0;
         const targetFov =
           baseFov +
           dreadFovNarrow +
@@ -893,16 +1049,31 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           camera.updateProjectionMatrix();
         }
 
+        const voidProximity = computeVoidProximity(camState.x, camState.z, fogConfig.fadeRangeMeters);
+        if (Math.abs(voidProximity - lastReportedVoidProx) >= 0.04) {
+          lastReportedVoidProx = voidProximity;
+          reportVoidProximity?.(voidProximity);
+        }
+
         if (scene.fog instanceof THREE.FogExp2) {
-          const targetFogDensity = 0.095 + hbTension * 0.042 + beatPulse * hbTension * 0.01;
+          const targetFogDensity = computeDynamicVoidFogDensity(
+            fogConfig,
+            voidProximity,
+            hbTension,
+            beatPulse
+          );
           scene.fog.density = THREE.MathUtils.lerp(
             scene.fog.density,
             targetFogDensity,
             1 - Math.exp(-6 * dt)
           );
+          if (now - lastTelemetryPush < 50) {
+            document.body.dataset.voidProximity = voidProximity.toFixed(2);
+            document.body.dataset.fogDensity = scene.fog.density.toFixed(3);
+          }
         }
 
-        // 5. Hand-held flashlight tracks right-hand offset in yaw space + battery output
+        // 6. Hand-held flashlight tracking + low-battery sputter + ghost flicker dip
         const rightX = Math.cos(effYaw);
         const rightZ = -Math.sin(effYaw);
         flashlight.position.set(
@@ -912,28 +1083,34 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         );
         _flashTarget.lerp(_targetLook, 1 - Math.exp(-14 * dt));
         flashlight.target.position.copy(_flashTarget);
-        const flashFlicker =
-          (triggerId === 'opera_whisper_flicker' || triggerId === 'door_404_hands') && triggerStrobe > 0.35
-            ? 0.22
+        const ghostFlashFlicker =
+          ghostStep.justFlickerStepped || (ghostStep.gazeIntensity > 0.65 && Math.sin(elapsed * 41) > 0.88)
+            ? 0.62
             : 1;
+        const flashFlicker =
+          ((triggerId === 'opera_whisper_flicker' || triggerId === 'door_404_hands') && triggerStrobe > 0.35
+            ? 0.36
+            : 1) * ghostFlashFlicker;
         const flashOutput = computeFlashlightOutput(chargePercent, isFlashOn, elapsed);
+        const voidLightFalloff = 1 - voidProximity * 0.22;
         flashlight.intensity = flashOutput.effectiveOn
-          ? 14.5 * flashOutput.intensityMultiplier * flashFlicker
+          ? 22.0 * flashOutput.intensityMultiplier * flashFlicker * voidLightFalloff
           : 0;
         _flashColorScratch
           .copy(_flashNormalColor)
           .lerp(_flashDyingColor, flashOutput.warmthShift);
         flashlight.color.copy(_flashColorScratch);
-        flashlight.distance = flashOutput.effectiveOn ? 16.0 * flashOutput.rangeMultiplier : 0.1;
-        flashlight.angle = 0.54 * (prefersReducedMotion ? 1 : flashOutput.coneMultiplier);
-        flashlight.penumbra = 0.58 + (prefersReducedMotion ? 0 : flashOutput.flickerDip * 0.24);
+        flashlight.distance = flashOutput.effectiveOn
+          ? 22.0 * flashOutput.rangeMultiplier * (1 - voidProximity * 0.2)
+          : 0.1;
+        flashlight.angle = 0.60 * (prefersReducedMotion ? 1 : flashOutput.coneMultiplier);
+        flashlight.penumbra = 0.58 + (prefersReducedMotion ? 0 : flashOutput.flickerDip * 0.22);
 
-        // 6. Battery pickups visibility, hover/nearby damped highlight & proximity check
+        // 7. Battery pickups visibility, hover/nearby damped highlight & proximity check
         for (let b = 0; b < batteryPickups.length; b++) {
           const item = batteryPickups[b];
           const isCollected = collectedSet.has(item.spec.id);
           item.rig.group.visible = !isCollected;
-          // Material has visible=false (invisible visually), while Object3D.visible gates Raycaster hits
           item.rig.hitboxMesh.visible = !isCollected;
           if (!isCollected) {
             const isHighlighted =
@@ -944,7 +1121,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
             item.rig.glintMat.opacity = isHighlighted
               ? 0.72 + Math.sin(elapsed * 5.2 + b) * 0.14
               : 0.28 + Math.sin(elapsed * 3.2 + b * 1.4) * 0.14;
-            item.rig.brassMat.emissiveIntensity = isHighlighted ? 2.1 : 0.72;
+            item.rig.brassMat.emissiveIntensity = isHighlighted ? 2.1 : 0.78;
           }
         }
         if (hoveredBatteryId && collectedSet.has(hoveredBatteryId)) {
@@ -963,7 +1140,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           reportNearbyPickup(nearestBatId);
         }
 
-        // 7. Three Electric Meter Boxes: proximity check, hinged doors, spinning discs & nearest arc flash
+        // 8. Four Electric Meter Boxes: proximity check, hinged doors, spinning discs & nearest arc flash
         const nearestMeter = findNearestMeterBox(
           camState.x,
           camState.z,
@@ -976,7 +1153,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           reportNearbyMeter(nearestMeterId);
         }
 
-        // Determine which meter box is closest to player for meter_arc_jolt
         let closestMeterIdx = 0;
         let closestMeterDist = Infinity;
         for (let m = 0; m < meterRigs.length; m++) {
@@ -1018,68 +1194,103 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         if (showArcSparks) {
           const arcSpec = meterRigs[closestMeterIdx].spec;
           arcLight.position.set(arcSpec.interactX, 1.54, arcSpec.interactZ);
-          arcLight.intensity = 9.0 * (0.45 + triggerStrobe * 1.4);
+          arcLight.intensity = 8.2 * (0.45 + triggerStrobe * 1.4);
+          arcLight.distance = 6.2;
           arcLight.color.copy(_arcColor);
+        } else if (ghostState.mode !== 'hidden' && ghostState.opacity > 0.15) {
+          // Reuse arcLight as an eerie cold pale rim-light directly in front of the manifested Onryo (0 extra PointLights)
+          const toPlayerX = camState.x - ghostState.x;
+          const toPlayerZ = camState.z - ghostState.z;
+          const toLen = Math.hypot(toPlayerX, toPlayerZ) || 1;
+          arcLight.position.set(
+            ghostState.x + (toPlayerX / toLen) * 0.72,
+            1.48,
+            ghostState.z + (toPlayerZ / toLen) * 0.72
+          );
+          arcLight.intensity = 2.15 * ghostState.opacity;
+          arcLight.distance = 3.8;
+          arcLight.color.setHex(0x9ac6b8);
         } else {
           arcLight.intensity = 0;
         }
 
-        // 8. Zone Lighting & Horror Color/Strobe Modulation
+        // 9. Darker Zone Lighting Rig (smoothly repositions spine/branch PointLights near player's sector)
+        const targetSpineZ = camState.z < -13.5 ? -17.2 : camState.z < -7.5 ? -12.4 : -4.4;
+        activeSpineLight.position.z = THREE.MathUtils.lerp(
+          activeSpineLight.position.z,
+          targetSpineZ,
+          1 - Math.exp(-3.5 * dt)
+        );
+        const targetBranchX =
+          currentZone === 'ne_meter_wing'
+            ? 7.0
+            : currentZone === 'nw_laundry_wing'
+              ? -6.8
+              : -6.2;
+        const targetBranchZ =
+          currentZone === 'ne_meter_wing'
+            ? -13.0
+            : currentZone === 'nw_laundry_wing'
+              ? -11.4
+              : -1.6;
+        branchLight.position.x = THREE.MathUtils.lerp(branchLight.position.x, targetBranchX, 1 - Math.exp(-3.5 * dt));
+        branchLight.position.z = THREE.MathUtils.lerp(branchLight.position.z, targetBranchZ, 1 - Math.exp(-3.5 * dt));
+
         const timeSinceStomp = (Date.now() - stompTs) / 1000;
         const stompBoost =
           timeSinceStomp >= 0 && timeSinceStomp < 2.4 ? Math.max(0, 1 - timeSinceStomp / 2.4) : 0;
-        const subtleHumFlicker = 0.94 + Math.sin(elapsed * 19) * 0.03 + Math.sin(elapsed * 3.1) * 0.04;
+        const subtleHumFlicker = 0.92 + Math.sin(elapsed * 19) * 0.04 + Math.sin(elapsed * 3.1) * 0.04;
 
         if (triggerId === 'red_light_surge' && triggerIntensity > 0.02) {
           _lampColorScratch.copy(_amberColor).lerp(_crimsonColor, Math.min(1, triggerIntensity * 1.45));
           foyerLight.color.copy(_lampColorScratch);
-          mainNorthLight.color.copy(_lampColorScratch);
-          westWingLight.color.copy(_lampColorScratch);
+          activeSpineLight.color.copy(_lampColorScratch);
+          branchLight.color.copy(_lampColorScratch);
           eastStairLight.color.copy(_lampColorScratch);
-          const surge = 0.55 + triggerStrobe * 0.95;
-          foyerLight.intensity = 6.5 * surge;
-          mainNorthLight.intensity = 8.4 * surge;
-          westWingLight.intensity = 7.2 * surge;
-          eastStairLight.intensity = 6.2 * surge;
+          const surge = 0.52 + triggerStrobe * 0.95;
+          foyerLight.intensity = 4.2 * surge;
+          activeSpineLight.intensity = 5.4 * surge;
+          branchLight.intensity = 4.6 * surge;
+          eastStairLight.intensity = 3.8 * surge;
           for (const l of lamps) l.rig.bulbMat.emissive.copy(_lampColorScratch);
         } else if (triggerId === 'door_404_hands' && triggerIntensity > 0.02) {
           _lampColorScratch.copy(_amberColor).lerp(_crimsonColor, Math.min(1, triggerIntensity * 1.15));
-          mainNorthLight.color.copy(_lampColorScratch);
-          mainNorthLight.intensity = 7.8 * (0.4 + triggerStrobe * 0.95);
-          foyerLight.intensity = 1.4;
-          westWingLight.intensity = 2.0;
+          activeSpineLight.color.copy(_lampColorScratch);
+          activeSpineLight.intensity = 5.2 * (0.4 + triggerStrobe * 0.95);
+          foyerLight.intensity = 0.85;
+          branchLight.intensity = 1.05;
           eastStairLight.color.copy(_moonlightColor);
-          eastStairLight.intensity = 3.2;
+          eastStairLight.intensity = 1.6;
           for (const l of lamps) {
             l.rig.bulbMat.emissive.copy(l.id === 'mainNorth' ? _lampColorScratch : _amberColor);
           }
         } else if (triggerId === 'opera_whisper_flicker' && triggerIntensity > 0.02) {
-          const cutOut = triggerStrobe > 0.25 ? 1.65 : 0.08;
+          const cutOut = triggerStrobe > 0.25 ? 1.45 : 0.06;
           _lampColorScratch.copy(_amberColor).lerp(_crimsonColor, 0.65);
           foyerLight.color.copy(_lampColorScratch);
-          mainNorthLight.color.copy(_lampColorScratch);
-          westWingLight.color.copy(_lampColorScratch);
+          activeSpineLight.color.copy(_lampColorScratch);
+          branchLight.color.copy(_lampColorScratch);
           eastStairLight.color.copy(_moonlightColor).lerp(_crimsonColor, 0.45);
-          foyerLight.intensity = 3.4 * cutOut;
-          mainNorthLight.intensity = 5.0 * cutOut;
-          westWingLight.intensity = 3.8 * cutOut;
-          eastStairLight.intensity = 4.6 * cutOut;
+          foyerLight.intensity = 2.0 * cutOut;
+          activeSpineLight.intensity = 2.8 * cutOut;
+          branchLight.intensity = 2.2 * cutOut;
+          eastStairLight.intensity = 2.4 * cutOut;
           for (const l of lamps) l.rig.bulbMat.emissive.copy(_lampColorScratch);
         } else {
           foyerLight.color.copy(_amberColor);
-          mainNorthLight.color.copy(_amberColor);
-          westWingLight.color.copy(_westAmberColor);
+          activeSpineLight.color.copy(_amberColor);
+          branchLight.color.copy(_westAmberColor);
           eastStairLight.color.copy(_moonlightColor);
-          foyerLight.intensity = (4.4 + stompBoost * 3.0) * subtleHumFlicker;
-          mainNorthLight.intensity = (4.5 + stompBoost * 3.6) * subtleHumFlicker;
-          westWingLight.intensity = (4.0 + stompBoost * 3.2) * subtleHumFlicker;
-          eastStairLight.intensity = (4.2 + stompBoost * 1.8) * subtleHumFlicker;
+          foyerLight.intensity = (1.85 + stompBoost * 2.2) * subtleHumFlicker;
+          activeSpineLight.intensity = (1.85 + stompBoost * 2.5) * subtleHumFlicker;
+          branchLight.intensity = (1.65 + stompBoost * 2.1) * subtleHumFlicker;
+          eastStairLight.intensity = (1.9 + stompBoost * 1.3) * subtleHumFlicker;
           for (const l of lamps) {
             l.rig.bulbMat.emissive.copy(l.id === 'eastStair' ? _moonlightColor : _amberColor);
           }
         }
 
-        // 9. Door 404 ghost hand & red shoes horror choreography
+        // 10. Door 404 ghost hand & red shoes horror choreography
         const isDoorScare = triggerId === 'door_404_hands' && triggerIntensity > 0.05;
         const targetDoor404Yaw = isDoorScare ? 0.34 + triggerStrobe * 0.08 : 0.06;
         door404.innerDoorPivot.rotation.y = THREE.MathUtils.lerp(
@@ -1105,43 +1316,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           1 - Math.exp(-8 * dt)
         );
 
-        // 10. Zone-aware Tall Peking-Opera Silhouette Apparition
-        const showApparition =
-          (triggerId === 'opera_whisper_flicker' && triggerIntensity > 0.08) ||
-          (triggerId === 'red_light_surge' && triggerIntensity > 0.22);
-        apparition.group.visible = showApparition;
-        if (showApparition) {
-          if (currentZone === 'east_stairwell') {
-            // Lurking high on the concrete stairwell steps looking down at the player
-            apparition.group.position.set(
-              7.7 + Math.sin(elapsed * 18) * 0.05,
-              0.72,
-              -3.15 + triggerIntensity * 0.45
-            );
-            apparition.group.rotation.y = Math.sin(elapsed * 8) * 0.1;
-          } else if (currentZone === 'west_wing') {
-            // Manifesting at the deep West Wing shadow outside Unit 102 facing east
-            apparition.group.position.set(
-              -7.8 + triggerIntensity * 1.15,
-              0,
-              -1.15 + Math.sin(elapsed * 20) * 0.05
-            );
-            apparition.group.rotation.y = Math.PI / 2 + Math.sin(elapsed * 9) * 0.08;
-          } else {
-            // Lunging down the widened main corridor toward player from 404
-            const zLunge =
-              triggerId === 'opera_whisper_flicker' ? -4.5 + triggerIntensity * 1.6 : -5.1;
-            apparition.group.position.set(0.14 + Math.sin(elapsed * 22) * 0.05, 0, zLunge);
-            apparition.group.rotation.y = Math.sin(elapsed * 9) * 0.08;
-          }
-
-          const op = Math.min(0.95, 0.35 + triggerIntensity * 0.75);
-          for (let m = 0; m < apparition.materials.length; m++) {
-            apparition.materials[m].opacity = op;
-          }
-        }
-
-        // 11. Update InstancedMesh floating dust motes (cull motes within 0.65m of lens, zero allocations)
+        // 11. Update InstancedMesh floating dust motes (cull within 0.65m of lens)
         for (let i = 0; i < dustCount; i++) {
           const d = dustSeeds[i];
           const py = ((d.y + elapsed * d.speed * 0.16) % 2.65) + 0.22;
@@ -1190,6 +1365,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       delete document.body.dataset.playerX;
       delete document.body.dataset.playerZ;
       delete document.body.dataset.playerYaw;
+      delete document.body.dataset.ghostMode;
+      delete document.body.dataset.ghostGaze;
+      delete document.body.dataset.ghostDist;
 
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
@@ -1213,7 +1391,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   if (contextLost) {
     return (
       <div
-        className="fixed inset-0 z-10 flex items-center justify-center bg-[#050706] text-xs tracking-widest text-[#9aa894]"
+        className="fixed inset-0 z-10 flex items-center justify-center bg-[#010201] text-xs tracking-widest text-[#9aa894]"
         data-testid="corridor-3d-fallback"
       >
         3D 楼层渲染上下文暂不可用，请刷新重试。
@@ -1224,7 +1402,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   return (
     <div
       ref={mountRef}
-      className="fixed inset-0 z-10 h-screen w-screen overflow-hidden bg-[#050706] transition-[filter] duration-150"
+      className="fixed inset-0 z-10 h-screen w-screen overflow-hidden bg-[#010201] transition-[filter] duration-150"
       style={{ filter: hallucinationCssFilter ?? 'none' }}
       data-testid="corridor-3d-canvas"
     />

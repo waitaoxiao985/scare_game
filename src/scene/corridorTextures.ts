@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+export type ResidentUnitId = '101' | '102' | '103' | '104' | '105' | '106' | '107';
+
 export interface CorridorTextureSet {
   terrazzoMap: THREE.CanvasTexture;
   terrazzoBump: THREE.CanvasTexture;
@@ -13,7 +15,9 @@ export interface CorridorTextureSet {
   stairStencilMap: THREE.CanvasTexture;
   abyssFadeMap: THREE.CanvasTexture;
   batteryLabelMap: THREE.CanvasTexture;
-  unitPlaques: Record<'101' | '102' | '103', THREE.CanvasTexture>;
+  ghostShroudMap: THREE.CanvasTexture;
+  ghostFaceMap: THREE.CanvasTexture;
+  unitPlaques: Record<ResidentUnitId, THREE.CanvasTexture>;
   dispose: () => void;
 }
 
@@ -33,7 +37,6 @@ function buildEnamelPlaqueTexture(
   const [pCanvas, pCtx] = createCanvas(160, 72);
   pCtx.fillStyle = '#1a3626';
   pCtx.fillRect(0, 0, 160, 72);
-  // Subtle corner rust smudges
   pCtx.fillStyle = 'rgba(72, 34, 18, 0.35)';
   pCtx.fillRect(0, 0, 18, 16);
   pCtx.fillRect(142, 54, 18, 18);
@@ -53,27 +56,19 @@ function buildEnamelPlaqueTexture(
 }
 
 /**
- * Generates 100% procedural 1999 Chinese residential corridor textures (zero external URLs):
- * - Speckled terrazzo floor + micro-relief bump map
- * - Peeling aged plaster over dark forest-green enamel wainscot + bump map
- * - Yellow high-voltage hazard emblem for electric meter boxes
- * - Faded crimson Spring Festival couplet strip
- * - Weathered enamel door plaques (404, 101, 102, 103)
- * - 1999 property bulletin board notices & 2F stairwell stencil
- * - Soft radial contact shadow disc texture
+ * Generates 100% procedural 1999 Chinese residential corridor & pale-shroud Onryo ghost textures.
  */
 export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSet {
   // 1. Speckled Terrazzo Floor (Color + Bump)
   const [tCanvas, tCtx] = createCanvas(256, 256);
   const [tbCanvas, tbCtx] = createCanvas(256, 256);
 
-  tCtx.fillStyle = '#3c4039';
+  tCtx.fillStyle = '#363a33';
   tCtx.fillRect(0, 0, 256, 256);
   tbCtx.fillStyle = '#808080';
   tbCtx.fillRect(0, 0, 256, 256);
 
-  // Subtle brass grid joints
-  tCtx.strokeStyle = 'rgba(138, 128, 96, 0.35)';
+  tCtx.strokeStyle = 'rgba(128, 118, 88, 0.32)';
   tCtx.lineWidth = 2;
   tCtx.strokeRect(1, 1, 126, 126);
   tCtx.strokeRect(129, 1, 126, 126);
@@ -87,8 +82,7 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   tbCtx.strokeRect(1, 129, 126, 126);
   tbCtx.strokeRect(129, 129, 126, 126);
 
-  // Deterministic stone chips
-  const chipColors = ['#666b5f', '#242722', '#8e8a74', '#4d5246', '#1c1f1a'];
+  const chipColors = ['#5e6357', '#20231e', '#827e6a', '#464b40', '#181b16'];
   let seed = 19991127;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -120,28 +114,28 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   const [wCanvas, wCtx] = createCanvas(256, 256);
   const [wbCanvas, wbCtx] = createCanvas(256, 256);
 
-  wCtx.fillStyle = '#9c9271';
+  wCtx.fillStyle = '#928868';
   wCtx.fillRect(0, 0, 256, 140);
   wbCtx.fillStyle = '#8a8a8a';
   wbCtx.fillRect(0, 0, 256, 140);
 
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 95; i++) {
     const x = rand() * 256;
     const y = rand() * 136;
     const rw = 6 + rand() * 24;
     const rh = 4 + rand() * 16;
-    wCtx.fillStyle = rand() > 0.4 ? 'rgba(64, 58, 42, 0.22)' : 'rgba(204, 196, 168, 0.25)';
+    wCtx.fillStyle = rand() > 0.38 ? 'rgba(56, 50, 36, 0.26)' : 'rgba(192, 184, 156, 0.22)';
     wCtx.fillRect(x, y, rw, rh);
     wbCtx.fillStyle = rand() > 0.5 ? '#6e6e6e' : '#a8a8a8';
     wbCtx.fillRect(x, y, rw, rh);
   }
 
-  wCtx.fillStyle = '#1f3b2c';
+  wCtx.fillStyle = '#1b3527';
   wCtx.fillRect(0, 140, 256, 116);
   wbCtx.fillStyle = '#707070';
   wbCtx.fillRect(0, 140, 256, 116);
 
-  wCtx.fillStyle = '#14261c';
+  wCtx.fillStyle = '#112018';
   wCtx.fillRect(0, 138, 256, 5);
   wbCtx.fillStyle = '#b4b4b4';
   wbCtx.fillRect(0, 138, 256, 5);
@@ -149,10 +143,10 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   for (let i = 0; i < 55; i++) {
     const x = rand() * 256;
     const y = 148 + rand() * 96;
-    wCtx.fillStyle = 'rgba(10, 18, 13, 0.26)';
+    wCtx.fillStyle = 'rgba(8, 15, 11, 0.3)';
     wCtx.fillRect(x, y, 4 + rand() * 14, 2 + rand() * 8);
   }
-  wCtx.fillStyle = '#111913';
+  wCtx.fillStyle = '#0e1510';
   wCtx.fillRect(0, 240, 256, 16);
 
   const wallMap = new THREE.CanvasTexture(wCanvas);
@@ -217,12 +211,16 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   coupletMap.colorSpace = THREE.SRGBColorSpace;
   coupletMap.anisotropy = maxAnisotropy;
 
-  // 5. Enamel Door Plaques (404 + 101 / 102 / 103)
+  // 5. Enamel Door Plaques (404 + 101..107)
   const doorPlaqueMap = buildEnamelPlaqueTexture('404', maxAnisotropy, '#d4bc80');
-  const unitPlaques: Record<'101' | '102' | '103', THREE.CanvasTexture> = {
+  const unitPlaques: Record<ResidentUnitId, THREE.CanvasTexture> = {
     '101': buildEnamelPlaqueTexture('101', maxAnisotropy, '#9eb59c'),
     '102': buildEnamelPlaqueTexture('102', maxAnisotropy, '#9eb59c'),
     '103': buildEnamelPlaqueTexture('103', maxAnisotropy, '#9eb59c'),
+    '104': buildEnamelPlaqueTexture('104', maxAnisotropy, '#9eb59c'),
+    '105': buildEnamelPlaqueTexture('105', maxAnisotropy, '#9eb59c'),
+    '106': buildEnamelPlaqueTexture('106', maxAnisotropy, '#9eb59c'),
+    '107': buildEnamelPlaqueTexture('107', maxAnisotropy, '#9eb59c'),
   };
 
   // 6. 1999 Residential Bulletin Board Texture
@@ -236,11 +234,10 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   bCtx.textAlign = 'center';
   bCtx.fillText('幸福里 4 号楼 物业通知栏', 128, 22);
 
-  // Pinned faded paper notices
   const notices = [
     { x: 14, y: 44, w: 102, h: 114, bg: '#dfd4b2', title: '夜间抄表须知' },
     { x: 132, y: 46, w: 108, h: 56, bg: '#e6c8a8', title: '停水检修公告' },
-    { x: 136, y: 110, w: 102, h: 50, bg: '#d4d9c8', title: '404 暂勿打扰' },
+    { x: 136, y: 110, w: 102, h: 50, bg: '#d4d9c8', title: '切勿直视拐角' },
   ];
   notices.forEach((n) => {
     bCtx.fillStyle = n.bg;
@@ -253,7 +250,6 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
     for (let line = 0; line < Math.floor((n.h - 28) / 11); line++) {
       bCtx.fillRect(n.x + 8, n.y + 30 + line * 11, n.w - 20 - (line % 2) * 14, 3);
     }
-    // Red thumbtack
     bCtx.fillStyle = '#a8231c';
     bCtx.beginPath();
     bCtx.arc(n.x + n.w / 2, n.y + 6, 3, 0, Math.PI * 2);
@@ -277,7 +273,7 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   stCtx.fillText('2F 暂未开放', 128, 46);
   stCtx.fillStyle = '#22211d';
   stCtx.font = 'bold 15px monospace';
-  stCtx.fillText('夜间查完 1F 三处电表即止', 128, 74);
+  stCtx.fillText('夜间查完 1F 四处电表即止', 128, 74);
 
   const stairStencilMap = new THREE.CanvasTexture(stCanvas);
   stairStencilMap.colorSpace = THREE.SRGBColorSpace;
@@ -287,13 +283,11 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   const [batCanvas, batCtx] = createCanvas(256, 128);
   batCtx.fillStyle = '#1c5a40';
   batCtx.fillRect(0, 0, 256, 128);
-  // Crimson mid-band + gold pinstripes
   batCtx.fillStyle = '#b9261f';
   batCtx.fillRect(0, 32, 256, 52);
   batCtx.fillStyle = '#dfb54c';
   batCtx.fillRect(0, 28, 256, 4);
   batCtx.fillRect(0, 84, 256, 4);
-  // Retro typography markings repeated cleanly around cylinder
   batCtx.fillStyle = '#f5e8c2';
   batCtx.font = 'bold 24px serif';
   batCtx.textAlign = 'center';
@@ -320,13 +314,13 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
 
   const contactShadowMap = new THREE.CanvasTexture(sCanvas);
 
-  // 10. Smooth Transparent-to-Pitch-Black Abyssal Fade Gradient (u=0 transparent -> u=1 solid #010201)
+  // 10. Smooth Transparent-to-Pitch-Black Abyssal Fade Gradient (matches 0x010201 void)
   const [aCanvas, aCtx] = createCanvas(128, 32);
   const aGrad = aCtx.createLinearGradient(0, 0, 128, 0);
   aGrad.addColorStop(0, 'rgba(1, 2, 1, 0)');
-  aGrad.addColorStop(0.28, 'rgba(1, 2, 1, 0.24)');
-  aGrad.addColorStop(0.62, 'rgba(1, 2, 1, 0.72)');
-  aGrad.addColorStop(0.86, 'rgba(1, 2, 1, 0.95)');
+  aGrad.addColorStop(0.26, 'rgba(1, 2, 1, 0.28)');
+  aGrad.addColorStop(0.6, 'rgba(1, 2, 1, 0.76)');
+  aGrad.addColorStop(0.84, 'rgba(1, 2, 1, 0.96)');
   aGrad.addColorStop(1, 'rgba(1, 2, 1, 1)');
   aCtx.fillStyle = aGrad;
   aCtx.fillRect(0, 0, 128, 32);
@@ -335,6 +329,119 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   abyssFadeMap.colorSpace = THREE.SRGBColorSpace;
   abyssFadeMap.wrapS = THREE.ClampToEdgeWrapping;
   abyssFadeMap.wrapT = THREE.ClampToEdgeWrapping;
+
+  // 11. Pale Damp Burial Shroud Linen Texture (for Onryo 3D female ghost gown)
+  const [gsCanvas, gsCtx] = createCanvas(256, 256);
+  const shroudGrad = gsCtx.createLinearGradient(0, 0, 0, 256);
+  shroudGrad.addColorStop(0, '#cfd8d2');
+  shroudGrad.addColorStop(0.55, '#b8c2ba');
+  shroudGrad.addColorStop(0.8, '#6a736c');
+  shroudGrad.addColorStop(1, '#1e2420');
+  gsCtx.fillStyle = shroudGrad;
+  gsCtx.fillRect(0, 0, 256, 256);
+
+  // Vertical damp fabric folds & clinging crease shadows
+  for (let x = 0; x < 256; x += 6) {
+    const alpha = 0.08 + Math.sin(x * 0.21) * 0.06 + rand() * 0.08;
+    gsCtx.fillStyle = `rgba(18, 24, 21, ${alpha.toFixed(3)})`;
+    gsCtx.fillRect(x, 0, 2 + rand() * 4, 256);
+  }
+  // Soiled moisture blotches & decayed brownish-gray water stains near lower hem
+  for (let i = 0; i < 65; i++) {
+    const bx = rand() * 256;
+    const by = 95 + rand() * 160;
+    const br = 6 + rand() * 22;
+    const st = gsCtx.createRadialGradient(bx, by, 1, bx, by, br);
+    st.addColorStop(0, rand() > 0.72 ? 'rgba(54, 22, 18, 0.28)' : 'rgba(28, 34, 30, 0.34)');
+    st.addColorStop(1, 'rgba(28, 34, 30, 0)');
+    gsCtx.fillStyle = st;
+    gsCtx.fillRect(bx - br, by - br, br * 2, br * 2);
+  }
+
+  const ghostShroudMap = new THREE.CanvasTexture(gsCanvas);
+  ghostShroudMap.colorSpace = THREE.SRGBColorSpace;
+  ghostShroudMap.wrapS = THREE.RepeatWrapping;
+  ghostShroudMap.wrapT = THREE.ClampToEdgeWrapping;
+  ghostShroudMap.anisotropy = maxAnisotropy;
+
+  // 12. Corpse-Pale Onryo Ghost Face Texture (centered at u=0.5, v=0.5)
+  const [gfCanvas, gfCtx] = createCanvas(256, 256);
+  // Stark bluish corpse-pale skin base
+  gfCtx.fillStyle = '#e4eee6';
+  gfCtx.fillRect(0, 0, 256, 256);
+
+  // Gaunt cheek hollows & temple bruising shading
+  const faceShade = gfCtx.createRadialGradient(128, 122, 16, 128, 128, 118);
+  faceShade.addColorStop(0, 'rgba(244, 250, 245, 0.48)');
+  faceShade.addColorStop(0.56, 'rgba(138, 154, 146, 0.28)');
+  faceShade.addColorStop(1, 'rgba(14, 20, 18, 0.82)');
+  gfCtx.fillStyle = faceShade;
+  gfCtx.fillRect(0, 0, 256, 256);
+
+  // Deeply sunken dark bruised eye sockets (left x=106, right x=150, y=114)
+  [106, 150].forEach((ex) => {
+    const sock = gfCtx.createRadialGradient(ex, 114, 4, ex, 114, 19);
+    sock.addColorStop(0, 'rgba(4, 5, 6, 0.98)');
+    sock.addColorStop(0.56, 'rgba(18, 22, 24, 0.86)');
+    sock.addColorStop(1, 'rgba(28, 34, 34, 0)');
+    gfCtx.fillStyle = sock;
+    gfCtx.beginPath();
+    gfCtx.arc(ex, 114, 19, 0, Math.PI * 2);
+    gfCtx.fill();
+
+    // Dark vertical tear/bruise streak descending from inner eye hollow
+    const tearGrad = gfCtx.createLinearGradient(ex, 120, ex, 170);
+    tearGrad.addColorStop(0, 'rgba(12, 8, 10, 0.78)');
+    tearGrad.addColorStop(0.6, 'rgba(34, 14, 16, 0.42)');
+    tearGrad.addColorStop(1, 'rgba(16, 14, 18, 0)');
+    gfCtx.fillStyle = tearGrad;
+    gfCtx.fillRect(ex - 3.5, 120, 7, 50);
+
+    // Wide unblinking pale sclera & tiny pinpoint pupil
+    gfCtx.fillStyle = '#f2faf4';
+    gfCtx.beginPath();
+    gfCtx.ellipse(ex, 114, 8.2, 4.8, 0, 0, Math.PI * 2);
+    gfCtx.fill();
+
+    gfCtx.fillStyle = '#050607';
+    gfCtx.beginPath();
+    gfCtx.arc(ex, 114, 2.4, 0, Math.PI * 2);
+    gfCtx.fill();
+  });
+
+  // Subtle gaunt nasal shadow
+  gfCtx.fillStyle = 'rgba(32, 40, 38, 0.56)';
+  gfCtx.beginPath();
+  gfCtx.moveTo(128, 118);
+  gfCtx.lineTo(122, 144);
+  gfCtx.lineTo(134, 144);
+  gfCtx.closePath();
+  gfCtx.fill();
+
+  // Slack dark parted mouth with bruised cyan-crimson lip shadow
+  const mouthOuter = gfCtx.createRadialGradient(128, 168, 3, 128, 168, 20);
+  mouthOuter.addColorStop(0, 'rgba(8, 4, 6, 0.98)');
+  mouthOuter.addColorStop(0.58, 'rgba(54, 24, 28, 0.72)');
+  mouthOuter.addColorStop(1, 'rgba(48, 36, 42, 0)');
+  gfCtx.fillStyle = mouthOuter;
+  gfCtx.beginPath();
+  gfCtx.ellipse(128, 168, 16, 12, 0, 0, Math.PI * 2);
+  gfCtx.fill();
+
+  gfCtx.fillStyle = '#050203';
+  gfCtx.beginPath();
+  gfCtx.ellipse(128, 168, 10.5, 7.2, 0.04, 0, Math.PI * 2);
+  gfCtx.fill();
+
+  // Back of head darkened underneath wet black hair cap
+  gfCtx.fillStyle = '#060807';
+  gfCtx.fillRect(0, 0, 52, 256);
+  gfCtx.fillRect(204, 0, 52, 256);
+  gfCtx.fillRect(0, 0, 256, 62);
+
+  const ghostFaceMap = new THREE.CanvasTexture(gfCanvas);
+  ghostFaceMap.colorSpace = THREE.SRGBColorSpace;
+  ghostFaceMap.anisotropy = maxAnisotropy;
 
   return {
     terrazzoMap,
@@ -349,6 +456,8 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
     stairStencilMap,
     abyssFadeMap,
     batteryLabelMap,
+    ghostShroudMap,
+    ghostFaceMap,
     unitPlaques,
     dispose: () => {
       terrazzoMap.dispose();
@@ -363,9 +472,9 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
       stairStencilMap.dispose();
       abyssFadeMap.dispose();
       batteryLabelMap.dispose();
-      unitPlaques['101'].dispose();
-      unitPlaques['102'].dispose();
-      unitPlaques['103'].dispose();
+      ghostShroudMap.dispose();
+      ghostFaceMap.dispose();
+      (Object.keys(unitPlaques) as ResidentUnitId[]).forEach((k) => unitPlaques[k].dispose());
     },
   };
 }
