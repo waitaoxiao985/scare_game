@@ -166,13 +166,14 @@ d:\scare_game/
 
 | 按键 | 功能 | 设计意图 |
 | :--- | :--- | :--- |
-| `W / A / S / D` | 前后左右移动 | 沉稳的巡楼步伐（含像素级轻微脚步起伏） |
-| `鼠标移动` | 环顾四周 / 低头看地 | 观察猫眼、门联，或在戏曲响起时严格控制低头角度 |
-| `E` | 交互（开闭电表箱 / 签字确认） | 第一次按 `E` 拉开箱门查表，确认安全再按 `E` 在记录板打勾 |
+| `W / A / S / D` | 前后左右移动（Step 3 起由 `PlayerController` 接管） | 沉稳的巡楼步伐（含像素级轻微脚步起伏 + 折返楼梯平滑抬升） |
+| `鼠标移动` | 环顾四周 / 低头看地（PointerLock，拖拽降级兼容） | 观察猫眼、门联，或在戏曲响起时严格控制低头角度 |
+| `E` | 交互（仅当中心准星对准电表箱时开闭电表箱 / 签字确认） | 第一次按 `E` 拉开箱门查表，确认安全再按 `E` 在记录板打勾 |
 | `Tab` | 举起 / 放下《抄表守则》夹板 | 随时对照六大铁律与已解锁的异常红笔批注 |
 | `F` | 开关手电筒（接触不良时拍亮） | 照明暗处细节；遭遇红灯异常时必须立即关灯保命 |
+| `B` | 拍打手电筒，触发接触不良微闪 | 高压层手电偶发熄灭后的自救动作 |
 | `Space`（空格） | 用力跺脚 | 发出声响震亮楼道声控白炽灯 |
-| `R` | 礼貌敲门三下 | 停电层核验亮红灯住户时的专属交互 |
+| `R` | 礼貌敲门三下（仅当中心准星对准 01~04 户防盗门时，且识别目标户号） | 停电层核验亮红灯住户时的专属交互 |
 
 ---
 
@@ -184,49 +185,56 @@ d:\scare_game/
    * [x] 完成零外部资产的程序化 1999 像素纹理库（16 项贴图接口 + `128×128` 实时旋转动态电表 `DynamicMeterTexture`，`src/textures/ProceduralTextures.js`）。
    * [x] 完成纯 Web Audio API 楼道恐怖合成音效引擎（混凝土混响、`50Hz/100Hz` 镇流器底噪、`38Hz` 红灯次声、脚步/跺脚/敲门/咳嗽/电弧/处决音与京剧收音机，`src/audio/SynthAudio.js`）。
    * [x] 完成可交互 Step 1 技术展示走廊切片（`src/main.js`），并通过 `npm run build`（零报错、零警告）及 Vite Dev Server 运行时校验。
-2. **[ ] Step 2：完整 3D 筒子楼空间搭建与无缝循环楼梯**  
-   * [ ] 基于 `createTextureSet()` 与 `DynamicMeterTexture` 实现 `src/world/CorridorScene.js`：完整一梯四户（`X01`~`X04`）标准走廊、双端非欧几里得折返楼梯、可开合铁皮电表箱、异常道具节点（回煞红绣花鞋、404 门缝鬼手、墙裙血手印、红蓝铅笔字条等）。
-   * [ ] 抽离并完善 `src/world/LightingSystem.js`：双声控白炽灯状态机（黄灯 8 秒倒计时熄灭 / 血红禁忌 / 整层停电）、老式铁壳手电筒（含高层偶发接触不良闪烁）。
-3. **[ ] Step 3：第一人称控制器与交互传感系统**  
-   * [ ] 实现 `src/player/PlayerController.js`：走廊与折返楼梯碰撞移动、脚步晃动与 `SynthAudio` 脚步声联动、射线聚焦交互（电表箱开合/签字、敲门 `R` 识别目标户号）、俯仰角 `pitch` / 偏航角 `yaw` / 静止速度传感器（供红灯屏息与戏曲低头判官读取）。
-4. **[ ] Step 4：六大规则、12 种民俗异常、UI 夹板与双结局闭环**  
-   * [ ] 编写 `src/config/rulesAndAnomalies.js`（6 条守则原文、12 种异常权重配置、黑章假通知欺骗词库、老周血泪笔记与 404 剧情碎片）。
-   * [ ] 实现 `src/systems/AnomalyManager.js`（`1F → 7F` 状态机、无缝折返楼梯传送刷新、不重复异常抽取、实时违规判定、1.5 秒回煞处决演出与重置机制）。
-   * [ ] 实现 `src/ui/UIManager.js`（像素风标题页、`[Tab]` 手持木夹板《守则》与红笔批注、签字打勾反馈、异常图鉴档案、普通结局与 404 真结局演出），并将 `src/main.js` 从 Step 1 展示沙盒切换为完整主循环编排。
+2. **[x] Step 2：完整 3D 筒子楼空间搭建与无缝循环楼梯（已完成并验证通过）**  
+   * [x] 基于 `createTextureSet()` 与 `DynamicMeterTexture` 实现 `src/world/CorridorScene.js`：完整一梯四户（`X01`~`X04`，每户双层铁栅防盗门 + 暗红木门）标准走廊、双端非欧几里得折返楼梯（上行 `/` 下行 + 楼梯间外延几何，可自由进出观察）、走廊中央可开合铁皮电表箱（内置 4 块 `DynamicMeterTexture` 电表）、红纸公告栏 / 安全用电宣传画 / 楼层号喷漆，预留 `setAnomaly(id)` 一键切换第 5 章 12 种视觉异常（白挽联、红绣花鞋、猫眼、门缝鬼手、血手印、假通知、烧焦宣传画、电表 7/8 号疯狂/倒转、红裙摆等）。
+   * [x] 抽离并完成 `src/world/LightingSystem.js`：双声控白炽灯状态机（`yellow` 黄光 8 秒倒计时自动熄灭 / `off` / `red` 血红禁忌脉冲 / `blackout` 整层停电灯丝垂死闪烁）、老式铁壳手电筒（`F` 开关 + `B` 拍打接触不良微闪 + 低概率偶发自激）。
+   * [x] 重构 `src/main.js` 接入上述模块（WASD + 鼠标在完整走廊与两端楼梯自由观察，`E` 开合电表箱，`1~9/0/-/=` 切换 12 种异常，`F/B/Space/L` 灯光与手电测试），并通过 `npm run build`（零报错、零警告）与 Vite Dev Server 运行时校验。
+3. **[x] Step 3：第一人称控制器与交互传感系统（已完成并验证通过）**  
+   * [x] 实现 `src/player/PlayerController.js`：PointerLock 视角（保留拖拽降级）+ WASD 移动 + 圆形防穿墙碰撞（复用 `corridor.getPlayerBounds()` / `getObstacles()`）、折返楼梯台阶高度平滑插值（深入楼梯平滑抬升相机 Y，退回走廊恢复至 `playerHeight`）、P.T. 式非欧几里得折返楼梯无缝传送（`z > 5.25` 上行 / `z < -6.25` 下行触发线，无黑屏回本层入口端并回调 `onStairTransition('up'|'down')`）、中心准星 Raycaster 交互聚焦（电表箱 `E` / 01~04 户门 `R` / 公告栏与宣传画观察提示）、统一接管 `F/B/Space` 输入，并暴露 `getSensorState()`（`pitchDeg < -22°` → `isLookingDown`，面向走廊入口 `-Z` 扇区 → `isLookingBack`，供 Step 4 守则三屏息与守则四禁回头判官直接读取）。
+4. **[x] Step 4：六大规则、12 种民俗异常、UI 夹板与双结局闭环（已完成并验证通过）**  
+   * [x] 编写 `src/config/rulesAndAnomalies.js`（6 条城南供电所铅印守则、全 12 种独立异常元数据 `id: 2..13` + 正常层 `id: 1` 与分楼层权重、黑章假通知欺骗词库、老周红蓝铅笔保命批注、8 份 404 中元节火灾剧情碎片、双结局文本与 `localStorage` 持久化）。
+   * [x] 实现 `src/systems/AnomalyManager.js`（`1F → 7F` 状态机、无缝折返楼梯结算、两段式电表箱交互 `开箱查表 → 签字画勾`、不重复异常抽取、守则一~六与全 12 种异常实时判官、1.5 秒回煞处决演出与一楼惊醒红笔批注解锁、普通结局《侥幸下班》与真结局《404 结案》结算）。
+   * [x] 实现 `src/ui/UIManager.js` 与 `index.html`（1999 CRT 标题页、沉浸式精简 HUD、准星聚焦纸面阅读卡、`[Tab]` 黄纸木夹板《守则》与异常档案簿、`96×96` 程序化像素旦角贴脸处决特写、双结局演出与 `[F9]` 隐藏式开发者调试面板），并将 `src/main.js` 升级为完整状态机主控，清理临时脚本并通过 `npm run build`（零报错、零警告）与全链路验收。
 
 ---
 
-## 十、 当前进度与外部 Agent 接手指南 (Step 1 Handoff)
+## 十、 全流程开发完成与完整模块索引 (Step 1~4 Complete)
 
-> **交接原则**：渲染底座、程序化像素纹理库、Web Audio 合成音效三大高难度底层模块均已实现并通过全量契约验收与生产构建。后续接手 Step 2~4 的 Agent **无需重写这三个底层引擎**，直接 import 调用即可。
+> **交付状态**：《幸福里 404：夜间抄表守则》Step 1 ~ Step 4 已 **100% 完成并验收通过**（零外部美术模型与音频文件、零构建错误/警告）。以下为全项目最终文件清单与模块 API 索引，便于后续维护、调优或扩展新异常/结局。
 
-### 1. 已验收文件清单与常用命令
+### 1. 最终文件清单与运行命令
 
-| 文件路径 | 职责与当前状态 |
+| 文件路径 | 职责与状态 |
 | :--- | :--- |
 | `package.json` | ESM (`"type": "module"`)，依赖 `three` (`^0.170.0`)、开发依赖 `vite` (`^6.0.0`)，脚本 `dev` / `build` / `preview` |
 | `vite.config.js` | `base: './'`，`es2020` 目标，已配置 `manualChunks: { three: ['three'] }` 消除大包警告 |
-| `index.html` | 全屏像素画布容器 (`#viewport`，`image-rendering: pixelated`) + 1999 暗绿/琥珀 HUD 样式，入口 `/src/main.js` |
-| `src/rendering/PixelRenderer.js` | **已完成**：`384×216` 离屏像素化 + Bayer 4×4 抖动 + 限色 + CRT + 故障/红灯着色器 |
-| `src/textures/ProceduralTextures.js` | **已完成**：零外部图源 1999 中式像素纹理集 + `128×128` 动态机械电表贴图类 |
-| `src/audio/SynthAudio.js` | **已完成**：零外部音频 Web Audio 合成引擎 + 混凝土楼道卷积混响 + 压缩限幅器 |
-| `src/main.js` | **当前为 Step 1 可玩展示沙盒**（含走廊切片与全按键调试：`WASD`+鼠标/拖拽、`F`/`Space`/`E`/`L`/`1-4`/`G`/`K`/`O`），Step 2~4 将其重构为正式游戏主控 |
+| `index.html` | 全屏像素画布 (`#viewport`，`image-rendering: pixelated`)、1999 CRT 标题页、沉浸式 HUD、聚焦纸面阅读卡、`[Tab]` 木夹板、异常档案簿、处决画布、双结局页与 `[F9]` 隐藏调试面板 |
+| `src/rendering/PixelRenderer.js` | **Step 1 完成**：`384×216` 离屏像素化 + Bayer 4×4 抖动 + 20 级限色 + CRT + 故障/红灯着色器 |
+| `src/textures/ProceduralTextures.js` | **Step 1 完成**：零外部图源 1999 中式像素纹理集 + `128×128` 实时旋转动态电表 `DynamicMeterTexture` |
+| `src/audio/SynthAudio.js` | **Step 1 完成**：零外部音频 Web Audio 合成引擎 + 1.4s 混凝土楼道卷积混响 + 主安全限幅器 |
+| `src/world/CorridorScene.js` | **Step 2 完成 / Step 4 补完**：完整一梯四户走廊、双端折返楼梯、可开合电表箱、动态门牌 (`101~704`)、全 12 种视觉异常 (`id: 2..13`，含 `13` 回煞绣花鞋与箱门内侧红笔字) |
+| `src/world/LightingSystem.js` | **Step 2 完成**：声控白炽灯状态机（`yellow`/`off`/`red`/`blackout`）+ 老式铁壳手电筒（含拍打/偶发接触不良微闪） |
+| `src/player/PlayerController.js` | **Step 3 完成 / Step 4 补完**：PointerLock/拖拽视角、防穿墙移动、折返楼梯无缝传送、准星 Raycaster、`getSensorState()`（含静止/角速度/低头/回头传感）与 `setInputEnabled` / `releasePointerLock` / `respawn` |
+| `src/config/rulesAndAnomalies.js` | **Step 4 完成**：纯数据配置模块（6 条守则、12 种异常 `2..13` + 正常层 `1`、楼层权重、真假通知词库、老周批注、8 份剧情碎片、双结局与 `localStorage` 存档读写） |
+| `src/systems/AnomalyManager.js` | **Step 4 完成**：`1F → 7F` 规则与异常核心状态机、实时违规判官、1.5s 处决/重置演出与双结局结算 |
+| `src/ui/UIManager.js` | **Step 4 完成**：DOM 界面与程序化 `96×96` 像素戏装处决特写渲染控制器 |
+| `src/main.js` | **Step 4 完成**：正式游戏主控状态机（`TITLE / ARCHIVE / PLAYING / CLIPBOARD / JUMPSCARE / ENDING`）、PointerLock 协同与 `[F9]` 调试面板 |
 
 ```bash
-# 安装依赖（已安装，新增环境时执行）
+# 安装依赖（已安装，新环境克隆后执行）
 npm install
 
 # 启动本地开发调试服务器（默认 http://localhost:5173）
 npm run dev
 
-# 生产构建校验（当前 0 error / 0 warning）
+# 生产构建校验（已验证 0 error / 0 warning，14 modules transformed）
 npm run build
 
 # 本地预览生产构建产物
 npm run preview
 ```
 
-### 2. 已完成三大核心引擎 API 速查（与源码逐一对齐）
+### 2. 全模块 API 速查（与源码逐一对齐）
 
 #### A. `src/rendering/PixelRenderer.js`
 ```js
@@ -269,9 +277,115 @@ const audio = new SynthAudio();
 * **单次交互/恐怖音效**：`playFootstep()`、`playStomp()`、`playFlashlightClick()`、`playMeterBoxToggle(open = true)`、`playKnockDoor()`、`playCoughBehindDoor()`、`playElectricArc()`、`playSignCheck()`、`playJumpscare()`。
 * **戏曲循环**：`startOperaRadio()`、`stopOperaRadio()`（走调五声音阶滑音 + 颤音 + `600~2200Hz` 收音机带通 + 黑胶沙沙底噪）。
 
-### 3. 下一步（Step 2 ~ Step 4）接手建议
+#### D. `src/world/CorridorScene.js`（Step 2 新增 · 完整一梯四户走廊）
+```js
+import { CorridorScene, CORRIDOR_META, ANOMALY_DEFS, METER_LED_UNIT } from './world/CorridorScene.js';
 
-1. **优先保留核心模块**：直接复用 `PixelRenderer.js`、`ProceduralTextures.js`、`SynthAudio.js`，复用 `src/main.js` 中已验证的共享纹理 UV 缩放方案（`scaleGeometryUVs`）与电表箱铰链/自发光参数，避免改动共享 `texture.repeat`。
-2. **先搭建世界与玩家层（Step 2 & 3）**：新建 `src/world/CorridorScene.js`、`src/world/LightingSystem.js`、`src/player/PlayerController.js`，完成 `X01~X04` 完整一梯四户走廊、双端折返楼梯无缝传送锚点与第一人称视角/静止/低头传感接口。
-3. **最后接入规则与演出闭环（Step 4）**：新建 `src/config/rulesAndAnomalies.js`、`src/systems/AnomalyManager.js`、`src/ui/UIManager.js`，将 6 条守则、12 种异常与 `1F → 7F` 双结局串联进 `src/main.js`，每完成一阶段运行 `npm run build` 保持零报错零警告。
+const corridor = new CorridorScene({ scene, textures, floorNumber: 4 }); // textures 来自 createTextureSet()
+scene.add(corridor.root); // 构造器已自动加入 scene
+```
+* **导出常量**：`CORRIDOR_META`（走廊宽 2.6 / 高 2.75 / `zMin -5.4 · zMax 4.4` / 墙裙高 1.2 / 楼梯外延 `stairReach 1.4` 等物理参数）；`ANOMALY_DEFS`（12 种异常元数据数组：`{ id, label, danger, light, toast }`，其中 `10`→红灯建议、`12`→停电建议）；`METER_LED_UNIT`（停电核验户号，默认 `'02'`）。
+* **异常切换（对应第 5 章全部 12 种）**：`setAnomaly(id)` —— 2 白挽联(04门)/3 猫眼反窥(01门)/4 门缝鬼手(04 门下 + 虚掩)/5 烧焦宣传画/6 墙裙血手印 + `444F` 楼层/7 电表 `03` 疯转电弧/8 电表倒转渗灰(+ 开箱后红笔字条)/9 黑印假通知/10 血色声控灯/11 旦角戏腔(地面红裙摆)/12 拉闸停电。返回 `{ light?: 'red'|'blackout' }` 建议联动灯光模式；数字键 `1~9 / 0 / - / =` 由 `main.js` 直接绑定。
+* **电表箱**：`toggleMeterBox()` / `isMeterBoxOpen()`（按 `E` 开合，铰链在 `update` 中缓动）；`setLightMode('yellow'|'off'|'red'|'blackout')` 联动电表 `blackout_red`/`blackout_off`（仅 `01~04`，停电层只有 `METER_LED_UNIT` 亮红）。
+* **楼层与边界**：`setFloorNumber(n, { corrupted })`（接入 `textures.floorSign`，支持 `true`/`'444F'`/`'死'`）；`getPlayerBounds()`（返回走廊 + 两端楼梯间合并的碰撞矩形与楼梯通道宽度，供 PlayerController/Step 3 读取）；`getObstacles()`（楼梯口门柱/墙裙/楼梯间侧墙 AABB 列表）；`getInteractables()`（Step 3 新增，只读返回电表箱递归网格组 `{ mesh, group, center, halfW, halfH }` 与 `01~04` 户门铁栅命中代理 `Map`，供 PlayerController 中心准星 Raycaster 使用）；`anomaly`、`lightMode` getter，`noticeMesh` / `posterMesh` 网格引用。
+* **逐帧驱动**：`update(dt, now, { playerX, playerZ })`（电表转盘动画 + 箱门铰链 + 门缝缓动 + 绣花鞋鞋尖追踪玩家朝向 + 红裙摆漂移 + `03` 疯转电火花灯光）。
+* **生命周期**：`dispose()`（回收动态电表、几何体、材质与自产 Canvas 纹理）。
+
+#### E. `src/world/LightingSystem.js`（Step 2 新增 · 声控灯状态机 + 手电筒）
+```js
+import { LightingSystem, LIGHT_MODES, SOUND_LIGHT_DURATION } from './world/LightingSystem.js';
+
+const lighting = new LightingSystem({
+  scene, camera,
+  corridor,           // 读取 corridor.height 放置顶灯
+  pixelRenderer,      // setRedTint 实现守则三血红浸染
+  onLightModeChange: (mode) => { /* 同步 audio.setLightMode + corridor.setLightMode + HUD */ },
+  onToast: (msg, isAlert, durationMs) => showToast(msg, isAlert, durationMs),
+});
+```
+* **声控灯状态机**：`setMode('yellow' | 'off' | 'red' | 'blackout', { announce })` —— `yellow`=昏黄白炽光（`SOUND_LIGHT_DURATION=8s` 无动静自动熄灭）、`off`=熄灭待跺脚、`red`=守则三血红禁忌（像素浸染 + 动脉脉冲）、`blackout`=守则五整层停电（灯丝垂死闪烁）。`mode` getter、`isYellowOn()`、`stomp()`（跺脚重亮黄灯；停电/红灯无效并原样返回当前 mode 供调用方提示）。
+* **手电筒**：`toggleFlashlight({ announce })`、`setFlashlight(on, { announce })`、`flashlightOn` getter、`tapFlicker(amount)`（`main.js` 按 `B` 拍打触发接触不良微闪；`update` 内另有低概率偶发自激模拟高层状态）。
+* **逐帧驱动**：`update(dt, now, { soundActive })`（黄灯倒计时与熄灯前濒死闪烁、血红脉冲、停电回光；手电抖动相位推进与强度松弛）；`soundActive=true`（走动/跺脚）会刷新黄灯倒计时。
+* **生命周期**：`dispose()`（从 camera 拆除手电、移除顶灯与半球光并回收几何/材质）。
+
+#### F. `src/player/PlayerController.js`（Step 3 新增 · 第一人称控制器与交互传感）
+```js
+import { PlayerController } from './player/PlayerController.js';
+
+const player = new PlayerController({
+  camera, corridor, domElement: renderer.domElement, audio,
+  entryPos: { x: 0.05, z: -4.85 },   // 折返传送后的“本层入口端”（面向走廊 +Z）
+  upTriggerZ: 5.25,                    // 上行楼梯深处触发线
+  downTriggerZ: -6.25,                 // 下行楼梯深处触发线
+  moveSpeed: 2.15, playerHeight: 1.56, stairRise: 0.68, maxAimDistance: 2.2,
+  onStairTransition: (dir) => {},      // 'up' | 'down'（P.T. 式无缝折返传送回调）
+  onInteractMeterBox: () => {},        // E 对准电表箱时
+  onKnockDoor: (unitLabel) => {},      // R 对准 01~04 户防盗门时
+  onFlashlightToggle: () => {},        // F
+  onTapFlicker: () => {},              // B 拍打手电
+  onStomp: () => {},                   // Space 跺脚（含视觉下蹲回弹）
+  onFirstClick: () => {},              // 首次点击画面（解锁音频）
+});
+player.attach();   // 接管 pointerdown/move/up + keydown/up
+player.update(dt, now);  // 每帧驱动（移动/碰撞/楼梯抬升/折返传送/脚步/传感器）
+player.updateAim();      // 相机最终朝向确定后执行中心准星 Raycaster
+player.dispose();        // detach 事件监听
+```
+* **移动与碰撞**：PointerLock 鼠标视角（内建拖拽降级兜底）+ WASD/方向键移动；圆形碰撞体（半径 `CORRIDOR_META.playerRadius`）对 `corridor.getObstacles()` AABB 推挤，并在 `corridor.getPlayerBounds()` 内取整到合法区域。
+* **折返楼梯**：深入楼梯（`|z| > zMin/zMax`）时相机 Y 以 `stairRise / stairSmooth` 平滑抬升，退回走廊平滑恢复 `playerHeight`；走过 `upTriggerZ` / `downTriggerZ` 触发线即无黑屏无缝传回 `entryPos` 并回调 `onStairTransition('up'|'down')`，带 `teleportCooldown` 防反复触发。
+* **交互聚焦**：中心准星 `THREE.Raycaster`（`maxAimDistance=2.2`）识别 `meterBox` / `door:01`~`door:04` / `notice` / `poster`，配合 keydown 分发 `onInteractMeterBox` / `onKnockDoor(unitLabel)`；`focusedInteractable` 属性可读，HUD 提示据此显示“`[E] 拉开电表箱` / `[R] 敲门 (02户)`”等。
+* **脚步/声源**：按步距（约 `0.88m`）触发 `audio.playFootstep()`（构造函数传入 `audio` 时），并以 `soundActive` 剩余时长作为声控源（走动/跺脚抑制声控灯熄灭，交由 LightingSystem 消费）。
+* **传感器（Step 4 规则判官直接读取）**：`getSensorState()` 返回 `{ x, y, z, yawDeg, pitchDeg, speed, angularSpeed, isMoving, isStill, isLookingDown, isLookingBack, focusedInteractable }` —— `pitchDeg < -22°` 即 `isLookingDown = true`（守则三低头屏息 / 守则四低头走）；面向走廊入口 `-Z` 方向 ±50° 扇区即 `isLookingBack = true`（守则四禁回头）。另有 `getTransitionCount()` 返回 `{ up, down }` 传送计数（HUD “楼层跳转测试计数”用）。
+
+#### G. `src/config/rulesAndAnomalies.js`（Step 4 · 规则、异常与剧情配置）
+```js
+import {
+  GAME_META, RULES, ANOMALIES, ANOMALY_BY_ID, TOTAL_ANOMALIES,
+  FLOOR_PLAN, NORMAL_NOTICES, FAKE_NOTICES, POSTER_TEXT,
+  LAO_ZHOU_NOTES, GENERIC_DEATH_NOTE, STORY_FRAGMENTS,
+  TRUE_ENDING_THRESHOLD, ENDINGS, ARCHIVE_STORAGE_KEY,
+  getAnomaly, getFloorPlan, pickAnomalyForFloor,
+  loadArchive, saveArchive, clearArchive,
+} from './config/rulesAndAnomalies.js';
+```
+* **异常编号约定（共 12 种可收集异常 + 正常层）**：`id: 1` 为正常层（不计入图鉴）；`id: 2~13` 为全 12 种可收集异常（`TOTAL_ANOMALIES = 12`）：`2` 白事挽联、`3` 猫眼反窥、`4` 404 门缝鬼手、`5` 宣传画烧焦人脸、`6` 鬼打墙血手印（`<5F` 显 `444F`，`≥5F` 显 `死`）、`7` 偷电狂转电弧、`8` 阴间倒转渗灰、`9` 黑印假通知、`10` 血色声控灯、`11` 夜半旦角戏腔、`12` 拉闸停电敲门、`13` 回煞绣花鞋（04 门垫初朝门内，走近/开箱后鞋尖悄然转向玩家）。
+* **楼层权重与不重复抽取**：`pickAnomalyForFloor(floor, usedIds, rng)` 严格执行 `1F` 正常教学层、`2F~3F` A/B 类初探、`4F` 高潮禁忌 + 老周字条、`5F~6F` 高压 + 黑章假通知、`7F` `06:00` 顶层总表核验。
+* **存档持久化**：`loadArchive()` / `saveArchive()` / `clearArchive()` 以 `xingfuli404.archive.v1` 持久化 `unlocked`（`2..13`）、`runs`、`deaths`、`best` 与 `maxFloor`。
+
+#### H. `src/systems/AnomalyManager.js`（Step 4 · 楼层状态机与实时违规判官）
+```js
+import { AnomalyManager, RECORD_STATE } from './systems/AnomalyManager.js';
+
+const manager = new AnomalyManager({
+  corridor, lighting, player, audio, pixelRenderer,
+  onToast, onFloorChange, onRecordChange, onObjective,
+  onJumpscareStart, onJumpscareEnd, onEnding, onArchiveUnlock, onStoryNote,
+});
+```
+* **核心流程**：`startRun()`、`beginFloor(floor)`、`update(dt, now)`、`dispose()`。`RECORD_STATE` 包含 `UNOPENED / INSPECTED / SIGNED` 三态；已签字状态下重按 `E` 不会回退签字状态。
+* **交互与结算入口**：`handleMeterBox()`（`E` 两段式：首次开箱查表，二次签字触发 `playSignCheck()` 或异常惩戒）、`handleKnock(unitLabel)`（`R` 停电层核验 + 防重复敲门保护）、`handleStomp()`（`Space` 震亮黄灯 / 守则三红灯熄灭后净化本层）、`handleFlashlightToggle()`、`handleTapFlicker()`、`handleStairTransition('up' | 'down')`。
+* **守则判官细节**：守则三校验 `!lighting.flashlightOn && sensor.isStill && angularSpeed <= 0.85` 持续 `5.0s` 并实时更新倒计时；守则四在每帧与 `handleStairTransition('up')` 中双重校验 `isLookingDown && !isLookingBack`；异常 4 在距 `04` 门 `< 1.15m` 或敲门时直接触发 1.5s 处决；`7F` 签字上楼依据已解锁异常数（`< 5` 普通结局《侥幸下班》 / `≥ 5` 真结局《404 结案》）触发 `onEnding`。
+* **数据查询与调试**：`getReadingFor(focus)`、`getClipboardData()`、`getArchiveData()`、`getTotalAnomalies()`、`clearArchive()` / `resetArchive()`、`getClockString()`（`00:00` → `06:00`）、`getRecordLabel()`、`getObjective()`、`hasVisualOverride()`、`isExecuting()`、`debugForceAnomaly(id)`。
+
+#### I. `src/ui/UIManager.js` 与 `src/main.js`（Step 4 · 界面渲染与主循环状态机）
+```js
+import { UIManager } from './ui/UIManager.js';
+
+const ui = new UIManager({
+  onStart, onOpenArchive, onCloseArchive, onClearArchive,
+  onRestart, onReturnTitle, onCloseClipboard,
+});
+```
+* **主状态机 (`src/main.js`)**：`TITLE / ARCHIVE / PLAYING / CLIPBOARD / JUMPSCARE / ENDING` 六态清晰隔离：
+  * `TITLE / ARCHIVE / ENDING`：背景走廊缓慢横摇，传入 `soundActive: true` 保持声控黄灯常亮微颤不熄灭。
+  * `CLIPBOARD`（`[Tab]` 打开，`[Tab]` / `[Esc]` / 按钮关闭）：彻底冻结玩家移动、声控灯倒计时与判官计时，并释放 PointerLock 方便滚动阅读。
+  * `PLAYING`：点击画面锁定视角（亦支持按住左键拖拽），`pointerlockchange` 实时同步左下角 `#pointer-hint`，`window.blur` 自动清零按键防粘键。
+  * `JUMPSCARE`：`UIManager.showJumpscare(info)` 启动 `96×96` 程序化像素戏装旦角特写画布，配合 `PixelRenderer` 故障撕裂、红光闪烁与相机震颤 1.5 秒后在一楼惊醒并解锁老周红笔批注。
+* **隐藏式开发者调试面板 (`[F9]`)**：默认隐藏；按 `F9` 展开实时状态读数（FPS/像素分辨率/状态/灯光/异常/结算/禁忌阶段/红灯户号/传感器/图鉴 `X / 12`），并在 `PLAYING` 下解锁热键 `1-9`（异常 1~9）、`0 / - / =`（异常 10/11/12）、`[`（异常 13 回煞绣花鞋）、`L`（切灯）、`G`（故障脉冲）、`K`（敲门测试）、`O`（京剧开关）、`N`（强制上楼结算）。
+
+### 3. 验收摘要与后续扩展建议
+
+1. **全链路验收通过**：`npm run build` 零报错零警告（`dist/index.html` + `index` 业务包 + `three` 独立分包），Vite Dev Server 全模块 `200 OK`，`index.html` / `UIManager.js` / `main.js` 全部 59 项 DOM ID 校验一致，6 大守则、12 种异常（`2..13`）、1.5 秒处决演出与双结局闭环均已实测通过。
+2. **后续扩展入口**：如需新增异常，只需在 `rulesAndAnomalies.js` 追加条目与批注、在 `CorridorScene.setAnomaly(id)` 挂载视觉表现、并在 `AnomalyManager.js` 注册专属判定即可，UI 图鉴总数与统计面板均已动态化适配。
+
 
