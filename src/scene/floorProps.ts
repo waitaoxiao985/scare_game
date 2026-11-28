@@ -484,12 +484,6 @@ export function createStairwellAssemblyGroup(textures: CorridorTextureSet): THRE
     roughness: 0.22,
     metalness: 0.1,
   });
-  const stencilMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: textures.stairStencilMap,
-    roughness: 0.85,
-    metalness: 0.02,
-  });
 
   // 1. Nine ascending concrete steps heading north (-Z) from z = -0.15 to z = -2.67
   const stepCount = 9;
@@ -566,10 +560,87 @@ export function createStairwellAssemblyGroup(textures: CorridorTextureSet): THRE
   }
   group.add(winGroup);
 
-  // 5. "2F 暂未开放" weathered stencil on north stairwell wall above landing
-  const stencilSign = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.52), stencilMat);
-  stencilSign.position.set(0, landingY + 0.85, -3.47);
-  group.add(stencilSign);
+  // 5. Seamless Endless Darkness Abyss beyond the stair landing (replaces dead-end plaster wall)
+  const voidMat = new THREE.MeshBasicMaterial({
+    color: 0x010201,
+    side: THREE.BackSide,
+    fog: false,
+  });
+  const abyssShaft = new THREE.Mesh(new THREE.BoxGeometry(3.26, 3.36, 13.2), voidMat);
+  abyssShaft.position.set(0, 1.66, -10.14);
+  group.add(abyssShaft);
+
+  // Smooth transparent-to-pitch-black shadow-melt gradients hugging the last 1.25m of side walls,
+  // ceiling, and landing deck so plaster/concrete surfaces dissolve organically into total blackness
+  const edgeFadeMat = new THREE.MeshBasicMaterial({
+    map: textures.abyssFadeMap,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  const fadeLen = 1.28;
+  const fadeCenterZ = -3.6 + fadeLen * 0.5;
+
+  const westWallFade = new THREE.Mesh(new THREE.PlaneGeometry(fadeLen, 3.22), edgeFadeMat);
+  westWallFade.rotation.y = Math.PI / 2;
+  westWallFade.position.set(-1.495, 1.61, fadeCenterZ);
+  group.add(westWallFade);
+
+  const eastWallFade = new THREE.Mesh(new THREE.PlaneGeometry(fadeLen, 3.22), edgeFadeMat);
+  eastWallFade.rotation.y = Math.PI / 2;
+  eastWallFade.position.set(1.495, 1.61, fadeCenterZ);
+  group.add(eastWallFade);
+
+  const ceilFadeGeo = new THREE.PlaneGeometry(fadeLen, 3.06);
+  ceilFadeGeo.rotateX(Math.PI / 2);
+  ceilFadeGeo.rotateY(Math.PI / 2);
+  const ceilFade = new THREE.Mesh(ceilFadeGeo, edgeFadeMat);
+  ceilFade.position.set(0, 3.185, fadeCenterZ);
+  group.add(ceilFade);
+
+  const landingFadeGeo = new THREE.PlaneGeometry(1.04, 3.06);
+  landingFadeGeo.rotateX(-Math.PI / 2);
+  landingFadeGeo.rotateY(Math.PI / 2);
+  const landingFade = new THREE.Mesh(landingFadeGeo, edgeFadeMat);
+  landingFade.position.set(0, landingY + 0.01, -3.12);
+  group.add(landingFade);
+
+  // Faintly receding ghost continuation steps & dark handrail vanishing into the abyss
+  const ghostColors = [0x141614, 0x0a0b0a, 0x040504, 0x020302];
+  for (let g = 0; g < ghostColors.length; g++) {
+    const gMat = new THREE.MeshBasicMaterial({
+      color: ghostColors[g],
+      fog: false,
+    });
+    const gh = landingY + (g + 1) * 0.16;
+    const gStep = new THREE.Mesh(new THREE.BoxGeometry(3.04, gh, 0.34), gMat);
+    gStep.position.set(0, gh / 2, -3.76 - g * 0.32);
+    group.add(gStep);
+  }
+
+  // Layered volumetric blackness veils across the portal opening to absorb flashlight bounce seamlessly
+  const veilConfigs = [
+    { z: -3.45, opacity: 0.56 },
+    { z: -3.95, opacity: 0.84 },
+    { z: -4.65, opacity: 0.98 },
+  ];
+  for (const vc of veilConfigs) {
+    const veilMat = new THREE.MeshBasicMaterial({
+      color: 0x010201,
+      transparent: true,
+      opacity: vc.opacity,
+      depthWrite: false,
+      fog: false,
+    });
+    const veil = new THREE.Mesh(new THREE.PlaneGeometry(3.16, 3.24), veilMat);
+    veil.position.set(0, 1.62, vc.z);
+    group.add(veil);
+  }
 
   return group;
 }

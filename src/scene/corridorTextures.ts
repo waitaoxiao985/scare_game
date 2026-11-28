@@ -11,6 +11,7 @@ export interface CorridorTextureSet {
   contactShadowMap: THREE.CanvasTexture;
   bulletinBoardMap: THREE.CanvasTexture;
   stairStencilMap: THREE.CanvasTexture;
+  abyssFadeMap: THREE.CanvasTexture;
   batteryLabelMap: THREE.CanvasTexture;
   unitPlaques: Record<'101' | '102' | '103', THREE.CanvasTexture>;
   dispose: () => void;
@@ -319,6 +320,22 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
 
   const contactShadowMap = new THREE.CanvasTexture(sCanvas);
 
+  // 10. Smooth Transparent-to-Pitch-Black Abyssal Fade Gradient (u=0 transparent -> u=1 solid #010201)
+  const [aCanvas, aCtx] = createCanvas(128, 32);
+  const aGrad = aCtx.createLinearGradient(0, 0, 128, 0);
+  aGrad.addColorStop(0, 'rgba(1, 2, 1, 0)');
+  aGrad.addColorStop(0.28, 'rgba(1, 2, 1, 0.24)');
+  aGrad.addColorStop(0.62, 'rgba(1, 2, 1, 0.72)');
+  aGrad.addColorStop(0.86, 'rgba(1, 2, 1, 0.95)');
+  aGrad.addColorStop(1, 'rgba(1, 2, 1, 1)');
+  aCtx.fillStyle = aGrad;
+  aCtx.fillRect(0, 0, 128, 32);
+
+  const abyssFadeMap = new THREE.CanvasTexture(aCanvas);
+  abyssFadeMap.colorSpace = THREE.SRGBColorSpace;
+  abyssFadeMap.wrapS = THREE.ClampToEdgeWrapping;
+  abyssFadeMap.wrapT = THREE.ClampToEdgeWrapping;
+
   return {
     terrazzoMap,
     terrazzoBump,
@@ -330,6 +347,7 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
     contactShadowMap,
     bulletinBoardMap,
     stairStencilMap,
+    abyssFadeMap,
     batteryLabelMap,
     unitPlaques,
     dispose: () => {
@@ -343,6 +361,7 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
       contactShadowMap.dispose();
       bulletinBoardMap.dispose();
       stairStencilMap.dispose();
+      abyssFadeMap.dispose();
       batteryLabelMap.dispose();
       unitPlaques['101'].dispose();
       unitPlaques['102'].dispose();

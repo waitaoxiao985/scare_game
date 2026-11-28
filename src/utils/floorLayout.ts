@@ -125,12 +125,11 @@ export const FLOOR_WALLS: readonly WallSegmentSpec[] = [
   { id: 'wall-west-south', x1: -9.5, z1: 0.8, x2: -2.3, z2: 0.8 },
   { id: 'wall-west-end', x1: -9.5, z1: -2.8, x2: -9.5, z2: 0.8 },
 
-  // East Stairwell Wing (Unit 103 & Stairwell Bay)
+  // East Stairwell Wing (Unit 103 & Stairwell Bay — north end opens into endless darkness)
   { id: 'wall-east-north', x1: 2.3, z1: -2.9, x2: 6.1, z2: -2.9 },
   { id: 'wall-east-south', x1: 2.3, z1: 0.9, x2: 9.3, z2: 0.9 },
   { id: 'wall-east-outer', x1: 9.3, z1: -5.6, x2: 9.3, z2: 0.9 },
   { id: 'wall-stair-west', x1: 6.1, z1: -5.6, x2: 6.1, z2: -2.9 },
-  { id: 'wall-stair-north', x1: 6.1, z1: -5.6, x2: 9.3, z2: -5.6 },
 ];
 
 /**
