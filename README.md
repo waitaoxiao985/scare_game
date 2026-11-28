@@ -9,9 +9,13 @@
 
 ## 实机截图
 
-| 标题界面 | 3D 像素楼道（1F） | 《夜间抄表守则》夹板 |
+| 标题封面 | 异常档案簿 | 1F 走廊入口 |
 | :---: | :---: | :---: |
-| ![标题界面](docs/screenshots/title.png) | ![3D 像素楼道](docs/screenshots/corridor.png) | ![夜间抄表守则](docs/screenshots/clipboard.png) |
+| ![标题封面](docs/screenshots/title.png) | ![异常档案簿](docs/screenshots/archive.png) | ![1F 走廊入口](docs/screenshots/corridor_entry.png) |
+
+| 手电筒巡廊视角 | 开启总电表箱查表 | 《夜间抄表守则》夹板 |
+| :---: | :---: | :---: |
+| ![手电筒巡廊视角](docs/screenshots/corridor_patrol.png) | ![开启总电表箱查表](docs/screenshots/meter_box.png) | ![夜间抄表守则](docs/screenshots/clipboard.png) |
 
 ---
 
