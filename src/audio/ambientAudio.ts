@@ -773,6 +773,301 @@ class CorridorAmbientAudio {
     this.spawnNoiseBurst(ctx, now + 0.055, 0.32, 1180, 0.2);
   }
 
+  /** Three resonant knocks on a hollow 1999 iron security gate & wooden inner door. */
+  public playKnockDoor(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    [0, 0.22, 0.44].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(195 - idx * 8, t);
+      osc.frequency.exponentialRampToValueAtTime(68, t + 0.085);
+      gain.gain.setValueAtTime(0.36, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      osc.connect(gain);
+      gain.connect(this.sfxGain!);
+      osc.start(t);
+      osc.stop(t + 0.12);
+      this.spawnNoiseBurst(ctx, t, 0.045, 760, 0.18);
+    });
+  }
+
+  /** Muffled elderly dry double-cough heard through a locked security door (Rule 5 verification). */
+  public playCoughBehindDoor(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    [0.52, 0.86].forEach((offset, idx) => {
+      const t = now + offset;
+      this.spawnNoiseBurst(ctx, t, 0.16, idx === 0 ? 540 : 480, 0.24);
+      const rasp = ctx.createOscillator();
+      const filt = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      rasp.type = 'sawtooth';
+      rasp.frequency.setValueAtTime(idx === 0 ? 158 : 142, t);
+      rasp.frequency.exponentialRampToValueAtTime(88, t + 0.14);
+      filt.type = 'bandpass';
+      filt.frequency.value = 520;
+      filt.Q.value = 3.2;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      rasp.connect(filt);
+      filt.connect(g);
+      g.connect(this.sfxGain!);
+      rasp.start(t);
+      rasp.stop(t + 0.16);
+    });
+  }
+
+  /** Crisp pencil/pen checkmark scratch on wooden clipboard when signing a verified meter. */
+  public playSignCheck(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    this.spawnNoiseBurst(ctx, now, 0.06, 2200, 0.15);
+    this.spawnNoiseBurst(ctx, now + 0.065, 0.11, 2650, 0.18);
+    const chime = ctx.createOscillator();
+    const g = ctx.createGain();
+    chime.type = 'sine';
+    chime.frequency.setValueAtTime(520, now + 0.08);
+    chime.frequency.exponentialRampToValueAtTime(660, now + 0.19);
+    g.gain.setValueAtTime(0.08, now + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    chime.connect(g);
+    g.connect(this.sfxGain);
+    chime.start(now + 0.08);
+    chime.stop(now + 0.26);
+  }
+
+  /** Harsh electrical violation buzz + sub-bass jolt when breaking a clipboard rule. */
+  public playRuleViolationBuzz(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const buzz = ctx.createOscillator();
+    const g = ctx.createGain();
+    buzz.type = 'sawtooth';
+    buzz.frequency.setValueAtTime(112, now);
+    buzz.frequency.exponentialRampToValueAtTime(64, now + 0.42);
+    g.gain.setValueAtTime(0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 540;
+    buzz.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxGain);
+    buzz.start(now);
+    buzz.stop(now + 0.46);
+    this.spawnNoiseBurst(ctx, now, 0.22, 1300, 0.24);
+  }
+
+  /** Rhythmic ascending stairwell concrete footsteps played during floor ascent. */
+  public playStairAscend(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    [0, 0.26, 0.52, 0.78].forEach((offset, i) => {
+      const t = now + offset;
+      const thud = ctx.createOscillator();
+      const g = ctx.createGain();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime(125 + i * 7, t);
+      thud.frequency.exponentialRampToValueAtTime(42, t + 0.09);
+      g.gain.setValueAtTime(0.26 * (1 - i * 0.12), t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      thud.connect(g);
+      g.connect(this.sfxGain!);
+      thud.start(t);
+      thud.stop(t + 0.12);
+      this.spawnNoiseBurst(ctx, t, 0.05, 920, 0.12);
+    });
+  }
+
+  /** Old wooden/iron room door hinge creak on opening or latching shut. */
+  public playDoorCreak(opening: boolean): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoG = ctx.createGain();
+    const filt = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(opening ? 260 : 390, now);
+    osc.frequency.linearRampToValueAtTime(opening ? 480 : 210, now + 0.28);
+    lfo.frequency.value = 32;
+    lfoG.gain.value = 16;
+    lfo.connect(lfoG);
+    lfoG.connect(osc.frequency);
+    filt.type = 'bandpass';
+    filt.frequency.value = 720;
+    filt.Q.value = 4.5;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.14, now + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    osc.connect(filt);
+    filt.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + 0.36);
+    lfo.stop(now + 0.36);
+
+    if (!opening) {
+      // Heavy wooden latch thud
+      const thud = ctx.createOscillator();
+      const tg = ctx.createGain();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime(110, now + 0.24);
+      thud.frequency.exponentialRampToValueAtTime(38, now + 0.34);
+      tg.gain.setValueAtTime(0.28, now + 0.24);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      thud.connect(tg);
+      tg.connect(this.sfxGain);
+      thud.start(now + 0.24);
+      thud.stop(now + 0.38);
+    }
+  }
+
+  /** Metallic padlock chain rattle when trying a locked iron/404 door without its key. */
+  public playLockedDoorRattle(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    [0, 0.09, 0.19].forEach((offset, i) => {
+      const t = now + offset;
+      this.spawnNoiseBurst(ctx, t, 0.055, 1950 + i * 320, 0.22);
+      const clank = ctx.createOscillator();
+      const g = ctx.createGain();
+      clank.type = 'square';
+      clank.frequency.setValueAtTime(240 + i * 35, t);
+      clank.frequency.exponentialRampToValueAtTime(110, t + 0.05);
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+      clank.connect(g);
+      g.connect(this.sfxGain!);
+      clank.start(t);
+      clank.stop(t + 0.065);
+    });
+  }
+
+  /** Crisp vintage brass key jingle when picking up a room/electrical key. */
+  public playKeyPickup(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    [1380, 1740, 2210].forEach((freq, i) => {
+      const t = now + i * 0.055;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.06, t + 0.14);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(g);
+      g.connect(this.sfxGain!);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  /** Heavy padlock bolt turn & metallic shackle snap when unlocking a chained door. */
+  public playUnlockPadlock(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    this.spawnNoiseBurst(ctx, now, 0.07, 2400, 0.22);
+    const snap = ctx.createOscillator();
+    const g = ctx.createGain();
+    snap.type = 'square';
+    snap.frequency.setValueAtTime(620, now + 0.08);
+    snap.frequency.exponentialRampToValueAtTime(170, now + 0.16);
+    g.gain.setValueAtTime(0.22, now + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    snap.connect(g);
+    g.connect(this.sfxGain);
+    snap.start(now + 0.08);
+    snap.stop(now + 0.2);
+    this.playDoorCreak(true);
+  }
+
+  /** Heavy industrial knife-switch circuit breaker clunk + electrical power-up hum surge. */
+  public playBreakerThrow(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    // Heavy steel lever clunk
+    const clunk = ctx.createOscillator();
+    const cg = ctx.createGain();
+    clunk.type = 'triangle';
+    clunk.frequency.setValueAtTime(220, now);
+    clunk.frequency.exponentialRampToValueAtTime(48, now + 0.16);
+    cg.gain.setValueAtTime(0.42, now);
+    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    clunk.connect(cg);
+    cg.connect(this.sfxGain);
+    clunk.start(now);
+    clunk.stop(now + 0.22);
+    this.spawnNoiseBurst(ctx, now + 0.02, 0.12, 3200, 0.28);
+
+    // Rising transformer power-restoration hum
+    const hum = ctx.createOscillator();
+    const hg = ctx.createGain();
+    hum.type = 'sawtooth';
+    hum.frequency.setValueAtTime(55, now + 0.1);
+    hum.frequency.exponentialRampToValueAtTime(100, now + 0.68);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 320;
+    hg.gain.setValueAtTime(0.001, now + 0.1);
+    hg.gain.linearRampToValueAtTime(0.2, now + 0.26);
+    hg.gain.exponentialRampToValueAtTime(0.001, now + 0.82);
+    hum.connect(lp);
+    lp.connect(hg);
+    hg.connect(this.sfxGain);
+    hum.start(now + 0.1);
+    hum.stop(now + 0.85);
+  }
+
+  /** Wooden wardrobe shutter creak & muffled breath rush when slipping inside or exiting. */
+  public playWardrobeToggle(entering: boolean): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    this.spawnNoiseBurst(ctx, now, 0.18, entering ? 480 : 680, 0.2);
+    const wood = ctx.createOscillator();
+    const g = ctx.createGain();
+    wood.type = 'triangle';
+    wood.frequency.setValueAtTime(entering ? 165 : 130, now + 0.06);
+    wood.frequency.exponentialRampToValueAtTime(entering ? 72 : 185, now + 0.22);
+    g.gain.setValueAtTime(0.24, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    wood.connect(g);
+    g.connect(this.sfxGain);
+    wood.start(now + 0.06);
+    wood.stop(now + 0.26);
+  }
+
   private spawnNoiseBurst(
     ctx: AudioContext,
     startTime: number,

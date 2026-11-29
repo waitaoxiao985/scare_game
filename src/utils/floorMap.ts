@@ -182,6 +182,10 @@ export function computePlayerArrow(
 /**
  * 当前所在区域的短标签，供小地图高亮标题使用。
  */
-export function getZoneShortLabel(zone: FloorZoneId): string {
-  return FLOOR_ZONE_META[zone].shortLabel;
+export function getZoneShortLabel(zone: FloorZoneId, floorNumber?: number): string {
+  const base = FLOOR_ZONE_META[zone].shortLabel;
+  if (typeof floorNumber === 'number' && Number.isFinite(floorNumber)) {
+    return base.replace(/^\d+F/, `${Math.max(1, Math.round(floorNumber))}F`);
+  }
+  return base;
 }

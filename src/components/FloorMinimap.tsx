@@ -189,7 +189,7 @@ export const FloorMinimap: React.FC<FloorMinimapProps> = ({
       </svg>
 
       <div className="font-mono-meter mt-0.5 flex items-center justify-between text-[9px] tracking-[0.1em] text-[#8fa08a]">
-        <span>{getZoneShortLabel(zone)}</span>
+        <span>{getZoneShortLabel(zone, floorNumber)}</span>
         <span ref={coordRef} className="tabular-nums">
           X 0.0 · Z 0.0
         </span>

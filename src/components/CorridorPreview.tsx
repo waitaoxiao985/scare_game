@@ -1,35 +1,52 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
+  FileText,
   Flashlight,
   HeartPulse,
   Pause,
   Play,
   RotateCcw,
+  ShieldAlert,
+  Sparkles,
   Volume2,
   VolumeX,
   Waves,
 } from 'lucide-react';
 import { ambientAudio } from '../audio/ambientAudio';
-import { FloorMinimap } from './FloorMinimap';
-import { FLOOR_THEMES, getFloorTheme } from '../scene/floorTheme';
+import {
+  formatDoorLabel,
+  getStoryNoteForFloor,
+  STORY_NOTES,
+  type ResidentDoorAnchor,
+  type StoryNoteSpec,
+} from '../data/storyClues';
+import { FloorTransitionOverlay } from './FloorTransitionOverlay';
+import { MeterInspectModal } from './MeterInspectModal';
+import { StoryNoteModal } from './StoryNoteModal';
+import { FLOOR_THEMES, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
+import {
+  loadArchiveState,
+  recordDeathInArchive,
+  recordRunCompletionInArchive,
+  saveArchiveState,
+  unlockAnomalyInArchive,
+  unlockNoteInArchive,
+  type EndingKind,
+  type PersistentArchiveState,
+} from '../utils/archiveStore';
 import {
   applyBatteryPickup,
   BATTERY_CONFIG,
   computeLowBatteryWarningState,
   drainBattery,
   estimateBatteryRemainingSec,
-  INITIAL_BATTERY_PICKUPS,
   isPlayerInDarkness,
 } from '../utils/batteryEngine';
-import {
-  FLOOR_METER_BOXES,
-  FLOOR_ZONE_META,
-  PLAYER_SPAWN,
-  VOID_FOG_CONFIG,
-  type FloorZoneId,
-} from '../utils/floorLayout';
+import { compileFloorLayout } from '../utils/buildingLayouts';
+import { PLAYER_SPAWN, VOID_FOG_CONFIG } from '../utils/floorLayout';
 import type { FootstepVariant } from '../utils/footstepEngine';
 import {
   advanceDarknessExposure,
@@ -56,12 +73,25 @@ import {
   pickNextHorrorEvent,
   type HorrorTriggerEvent,
 } from '../utils/horrorTriggers';
-import type { RadarTelemetryPayload } from '../utils/radarMapEngine';
-import { CircularRadarMinimap } from './CircularRadarMinimap';
+import {
+  buildFloorScenario,
+  canAscendFloor,
+  createRuleTaboo,
+  evaluateDoorInteract,
+  evaluateDoorKnock,
+  evaluateEnding,
+  evaluateMeterJudgment,
+  OPERA_LOOK_DOWN_PITCH_RAD,
+  stepRuleTaboo,
+  type ActiveRuleTaboo,
+  type MeterDecision,
+} from '../utils/ruleEngine';
 import {
   Corridor3DScene,
   type ActiveHorrorTriggerState,
   type GhostTelemetryPayload,
+  type LocationTelemetryPayload,
+  type PlayerTelemetryPayload,
 } from './Corridor3DScene';
 
 const HALLUCINATION_NOISE_DATA_URI =
@@ -96,6 +126,22 @@ function parseInitialFloorFromUrl(): number {
   const parsed = Number(raw);
   if (!Number.isFinite(parsed)) return 1;
   return Math.max(1, Math.min(FLOOR_THEMES.length, Math.round(parsed)));
+}
+
+/** ?taboo=red | ?taboo=opera — start directly inside an active Rule 3/4 taboo (test/demo helper). */
+function parseInitialTabooFromUrl(): ActiveRuleTaboo | null {
+  if (typeof window === 'undefined') return null;
+  const raw = new URLSearchParams(window.location.search).get('taboo');
+  if (raw === 'red') return createRuleTaboo('red_light_freeze');
+  if (raw === 'opera') return createRuleTaboo('opera_look_down');
+  return null;
+}
+
+function formatClockForFloor(floor: number): string {
+  const totalMin = 5 + Math.round(((floor - 1) / (MAX_FLOOR - 1)) * 350);
+  const hh = Math.floor(totalMin / 60) % 24;
+  const mm = totalMin % 60;
+  return `1999-11-27 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
 export interface CardiacArrestSummary {
@@ -152,33 +198,38 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
 }) => {
   const [initialStress] = useState<number>(() => parseInitialStressFromUrl());
   const [floorNumber, setFloorNumber] = useState<number>(() => parseInitialFloorFromUrl());
-  const [stairReady, setStairReady] = useState(false);
+  const activeFloor = useMemo(() => compileFloorLayout(floorNumber), [floorNumber]);
   const [openMeterIds, setOpenMeterIds] = useState<string[]>([]);
   const [checkedMeterIds, setCheckedMeterIds] = useState<string[]>([]);
   const [nearbyMeterId, setNearbyMeterId] = useState<string | null>(null);
-  const [currentZone, setCurrentZone] = useState<FloorZoneId>('foyer');
+  const [openDoorIds, setOpenDoorIds] = useState<string[]>([]);
+  const [unlockedDoorIds, setUnlockedDoorIds] = useState<string[]>([]);
+  const [collectedKeyIds, setCollectedKeyIds] = useState<string[]>([]);
+  const [powerRestored, setPowerRestored] = useState<boolean>(false);
+  const [hidingWardrobeId, setHidingWardrobeId] = useState<string | null>(null);
+  const [nearbyInteractiveDoorId, setNearbyInteractiveDoorId] = useState<string | null>(null);
+  const [nearbyKeyId, setNearbyKeyId] = useState<string | null>(null);
+  const [nearbyBreaker, setNearbyBreaker] = useState<boolean>(false);
+  const [nearbyWardrobeId, setNearbyWardrobeId] = useState<string | null>(null);
+  const [locationInfo, setLocationInfo] = useState<LocationTelemetryPayload>(() => {
+    const initialFloor = compileFloorLayout(parseInitialFloorFromUrl());
+    return {
+      label: initialFloor.topologyTitle,
+      roomKey: null,
+      isAtStairwell: false,
+    };
+  });
   const [muted, setMuted] = useState(() => ambientAudio.isMuted());
   const [toast, setToast] = useState<string>(() => {
     const f = parseInitialFloorFromUrl();
+    const compiled = compileFloorLayout(f);
     const theme = getFloorTheme(f);
     return f === 1
-      ? '已进入幸福里 4 号楼 1F。楼层纵深极大且多拐角，需查验 4 处电表——切勿直视拐角女鬼。'
-      : `已进入 ${f}F「${theme.name}」。${theme.tagline}`;
+      ? `已进入幸福里 4 号楼 1F「${compiled.topologyTitle}」。无地图硬核巡楼——留意墙面门牌与导向牌，进屋查表、寻钥匙、必要时躲进木柜！`
+      : `已进入 ${f}F「${compiled.topologyTitle}」。${theme.tagline}`;
   });
   const [activeTrigger, setActiveTrigger] = useState<ActiveHorrorTriggerState | null>(null);
   const [encounterCount, setEncounterCount] = useState(0);
-  const radarTelemetryRef = useRef<RadarTelemetryPayload>({
-    playerX: PLAYER_SPAWN.x,
-    playerZ: PLAYER_SPAWN.z,
-    playerYaw: PLAYER_SPAWN.yaw,
-    flashlightOn,
-    batteryPercent: BATTERY_CONFIG.maxPercent,
-    ghostVisible: false,
-    ghostX: 0,
-    ghostZ: -12,
-    ghostOpacity: 0,
-    ghostGaze: 0,
-  });
   const [heartbeatState, setHeartbeatState] = useState<HeartbeatState>(() =>
     computeHeartbeatState({
       corridorElapsedSec: initialStress > 0.8 ? 40 : 0,
@@ -203,13 +254,38 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const [collectedPickupIds, setCollectedPickupIds] = useState<string[]>([]);
   const [nearbyPickupId, setNearbyPickupId] = useState<string | null>(null);
   const [hoveredPickupId, setHoveredPickupId] = useState<string | null>(null);
-  const [voidProximity, setVoidProximity] = useState(0);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [runComplete, setRunComplete] = useState(false);
+  const [endingKind, setEndingKind] = useState<EndingKind>('normal');
+
+  // Interactive Rule-Horror Gameplay State (Meter Inspection, Story Notes, Door Knocking, Rule 3/4 Taboos, Sprint, Archive)
+  const [archiveState, setArchiveState] = useState<PersistentArchiveState>(() => loadArchiveState());
+  const [inspectingMeterId, setInspectingMeterId] = useState<string | null>(null);
+  const [flaggedAnomalyMeterIds, setFlaggedAnomalyMeterIds] = useState<string[]>([]);
+  const [blackoutVerified, setBlackoutVerified] = useState(false);
+  const [nearbyNoteId, setNearbyNoteId] = useState<string | null>(null);
+  const [activeStoryNote, setActiveStoryNote] = useState<StoryNoteSpec | null>(null);
+  const [collectedNoteIds, setCollectedNoteIds] = useState<string[]>([]);
+  const [nearbyDoorSuffix, setNearbyDoorSuffix] = useState<ResidentDoorAnchor['unitSuffix'] | null>(null);
+  const [activeTaboo, setActiveTaboo] = useState<ActiveRuleTaboo | null>(() => parseInitialTabooFromUrl());
+  const [sprintStamina, setSprintStamina] = useState(100);
+  const [isSprinting, setIsSprinting] = useState(false);
+  const [floorTransition, setFloorTransition] = useState<{
+    targetFloor: number;
+    theme: FloorTheme;
+    clockString: string;
+  } | null>(null);
+
+  const floorScenario = useMemo(
+    () => buildFloorScenario(floorNumber, 0, activeFloor.meters),
+    [floorNumber, activeFloor.meters]
+  );
+  const floorNote = useMemo(() => getStoryNoteForFloor(floorNumber), [floorNumber]);
 
   const lastTriggerIdRef = useRef<HorrorTriggerEvent['id'] | null>(null);
   const hasTriggeredOnceRef = useRef(false);
   const clearTriggerTimerRef = useRef<number | null>(null);
+  const floorTransitionTimersRef = useRef<number[]>([]);
   const corridorDwellSecRef = useRef(initialStress > 0.8 ? 40 : 0);
   const darknessSecRef = useRef(0);
   // Tracks continuous lit time since the last dark period, so brief flashlight
@@ -224,12 +300,17 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const clearHallucinationTimerRef = useRef<number | null>(null);
   const triggerTimestampsRef = useRef<number[]>(initialStress > 0.8 ? [Date.now() - 1000] : []);
   const activeTriggerRef = useRef<ActiveHorrorTriggerState | null>(null);
+  const activeTabooRef = useRef<ActiveRuleTaboo | null>(activeTaboo);
+  const archiveStateRef = useRef<PersistentArchiveState>(archiveState);
   const flashlightOnRef = useRef(flashlightOn);
   const heartbeatStateRef = useRef<HeartbeatState>(heartbeatState);
   const acuteStressRef = useRef<number>(initialStress);
   const ghostGazeRef = useRef<number>(initialStress > 0.8 ? 0.95 : 0);
   const ghostDistanceRef = useRef<number>(initialStress > 0.8 ? 3.5 : Infinity);
   const isStationaryRef = useRef<boolean>(true);
+  const isSprintingRef = useRef<boolean>(false);
+  const cameraPitchRef = useRef<number>(PLAYER_SPAWN.pitch);
+  const justStompedRef = useRef<boolean>(false);
   const cardiacOverloadSecRef = useRef<number>(0);
   const peakBpmRef = useRef<number>(heartbeatState.bpm);
   const encounterCountRef = useRef<number>(0);
@@ -237,9 +318,63 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const gameOverFiredRef = useRef<boolean>(false);
   const beatFlashTimerRef = useRef<number | null>(null);
   const footstepCountRef = useRef(0);
-  const currentZoneRef = useRef<FloorZoneId>('foyer');
+  const locationLabelRef = useRef<string>(activeFloor.topologyTitle);
+  const hidingWardrobeIdRef = useRef<string | null>(null);
 
-  const isSceneFrozen = paused || gameOver || runComplete;
+  const isModalOverlayOpen =
+    inspectingMeterId !== null || activeStoryNote !== null || floorTransition !== null;
+  const isSceneFrozen = paused || gameOver || runComplete || isModalOverlayOpen;
+
+  // Release pointer lock whenever any modal opens so the player immediately regains cursor control.
+  useEffect(() => {
+    if (isSceneFrozen && typeof document !== 'undefined' && document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+  }, [isSceneFrozen]);
+
+  useEffect(() => {
+    activeTabooRef.current = activeTaboo;
+  }, [activeTaboo]);
+
+  useEffect(() => {
+    archiveStateRef.current = archiveState;
+  }, [archiveState]);
+
+  useEffect(() => {
+    if (floorNumber > archiveStateRef.current.maxFloorReached) {
+      const nextArch = { ...archiveStateRef.current, maxFloorReached: floorNumber };
+      archiveStateRef.current = nextArch;
+      saveArchiveState(nextArch);
+      setArchiveState(nextArch);
+    }
+  }, [floorNumber]);
+
+  const unlockAnomaly = useCallback((anomalyId: number | null) => {
+    if (anomalyId === null) return;
+    const { next, isNew } = unlockAnomalyInArchive(archiveStateRef.current, anomalyId);
+    if (isNew) {
+      archiveStateRef.current = next;
+      saveArchiveState(next);
+      setArchiveState(next);
+    }
+  }, []);
+
+  const unlockStoryNote = useCallback((noteId: string) => {
+    const { next, isNew } = unlockNoteInArchive(archiveStateRef.current, noteId);
+    if (isNew) {
+      archiveStateRef.current = next;
+      saveArchiveState(next);
+      setArchiveState(next);
+    }
+  }, []);
+
+  const handlePlayerTelemetry = useCallback((payload: PlayerTelemetryPayload) => {
+    cameraPitchRef.current = payload.pitch;
+    isStationaryRef.current = payload.isStationary;
+    isSprintingRef.current = payload.isSprinting;
+    setIsSprinting(payload.isSprinting);
+    setSprintStamina(Math.round(payload.stamina));
+  }, []);
 
   useEffect(() => {
     checkedMetersCountRef.current = checkedMeterIds.length;
@@ -251,42 +386,64 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     document.body.dataset.footstepCount = String(footstepCountRef.current);
   }, []);
 
-  const handleZoneChange = useCallback((zone: FloorZoneId) => {
-    currentZoneRef.current = zone;
-    setCurrentZone(zone);
+  useEffect(() => {
+    hidingWardrobeIdRef.current = hidingWardrobeId;
+  }, [hidingWardrobeId]);
+
+  const handleLocationChange = useCallback((loc: LocationTelemetryPayload) => {
+    locationLabelRef.current = loc.label;
+    setLocationInfo(loc);
   }, []);
 
-  // Stair is usable once all meters are checked AND the player is in the east stairwell.
-  // On the final floor the same interaction completes the run instead of climbing.
-  const allMetersDone = checkedMeterIds.length >= FLOOR_METER_BOXES.length;
-  useEffect(() => {
-    const atStair = currentZone === 'east_stairwell';
-    setStairReady(allMetersDone && atStair);
-  }, [allMetersDone, currentZone]);
+  const totalMetersOnFloor = activeFloor.meters.length;
+  const allMetersChecked = checkedMeterIds.length >= totalMetersOnFloor;
+  const ascendGate = canAscendFloor(
+    checkedMeterIds.length,
+    totalMetersOnFloor,
+    Boolean(activeFloor.breaker),
+    powerRestored
+  );
 
   const activePickupId = hoveredPickupId ?? nearbyPickupId;
   const activePickup = activePickupId
-    ? INITIAL_BATTERY_PICKUPS.find((p) => p.id === activePickupId) ?? null
+    ? activeFloor.batteries.find((p) => p.id === activePickupId) ?? null
     : null;
   const nearbyMeter = nearbyMeterId
-    ? FLOOR_METER_BOXES.find((m) => m.id === nearbyMeterId) ?? null
+    ? activeFloor.meters.find((m) => m.id === nearbyMeterId) ?? null
     : null;
-  const allMetersChecked = checkedMeterIds.length >= FLOOR_METER_BOXES.length;
+  const nearbyNoteSpec = nearbyNoteId
+    ? STORY_NOTES.find((n) => n.id === nearbyNoteId) ?? null
+    : null;
+  const nearbyInteractiveDoor = nearbyInteractiveDoorId
+    ? activeFloor.doors.find((d) => d.id === nearbyInteractiveDoorId) ?? null
+    : null;
+  const nearbyKey = nearbyKeyId
+    ? activeFloor.keys.find((k) => k.id === nearbyKeyId) ?? null
+    : null;
+  const nearbyWardrobe = nearbyWardrobeId
+    ? activeFloor.wardrobes.find((w) => w.id === nearbyWardrobeId) ?? null
+    : null;
+  const hidingWardrobe = hidingWardrobeId
+    ? activeFloor.wardrobes.find((w) => w.id === hidingWardrobeId) ?? null
+    : null;
+  const heldKeyLabels = useMemo(
+    () =>
+      activeFloor.keys
+        .filter((k) => collectedKeyIds.includes(k.id))
+        .map((k) => k.label),
+    [activeFloor.keys, collectedKeyIds]
+  );
+  const inspectingManifest = inspectingMeterId
+    ? floorScenario.meters[inspectingMeterId] ?? null
+    : null;
   const floorTheme = useMemo(() => getFloorTheme(floorNumber), [floorNumber]);
-  // Clock advances toward the 06:00 deadline as the player climbs (00:05 at 1F → ~05:55 at 7F).
-  const clockString = useMemo(() => {
-    const totalMin = 5 + Math.round(((floorNumber - 1) / (MAX_FLOOR - 1)) * 350);
-    const hh = Math.floor(totalMin / 60) % 24;
-    const mm = totalMin % 60;
-    return `1999-11-27 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-  }, [floorNumber]);
+  const clockString = useMemo(() => formatClockForFloor(floorNumber), [floorNumber]);
   const inDarkness = isPlayerInDarkness(flashlightOn, batteryPercent);
   const lowBatteryWarning = computeLowBatteryWarningState(batteryPercent, flashlightOn, 0);
   const lowBatteryWarningActive =
     !isSceneFrozen && !clipboardOpen && !archiveOpen && lowBatteryWarning.isWarningActive;
-  const remainingPickupsCount = INITIAL_BATTERY_PICKUPS.length - collectedPickupIds.length;
+  const remainingPickupsCount = Math.max(0, activeFloor.batteries.length - collectedPickupIds.length);
   const remainingFlashlightSec = estimateBatteryRemainingSec(batteryPercent);
-  const zoneMeta = FLOOR_ZONE_META[currentZone];
 
   useEffect(() => {
     activeTriggerRef.current = activeTrigger;
@@ -363,7 +520,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const collectBatteryById = useCallback(
     (pickupId: string) => {
       if (gameOverFiredRef.current) return false;
-      const spec = INITIAL_BATTERY_PICKUPS.find((p) => p.id === pickupId);
+      const spec = activeFloor.batteries.find((p) => p.id === pickupId);
       if (!spec || collectedPickupIdsRef.current.has(spec.id)) return false;
 
       collectedPickupIdsRef.current.add(spec.id);
@@ -390,7 +547,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       recalcHeartbeat();
       return true;
     },
-    [recalcHeartbeat]
+    [activeFloor.batteries, recalcHeartbeat]
   );
 
   const collectActiveBattery = useCallback(() => {
@@ -399,92 +556,387 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     return collectBatteryById(targetId);
   }, [hoveredPickupId, nearbyPickupId, collectBatteryById]);
 
+  const collectNearbyNote = useCallback(() => {
+    if (!nearbyNoteId || gameOverFiredRef.current) return false;
+    const note = STORY_NOTES.find((n) => n.id === nearbyNoteId);
+    if (!note || collectedNoteIds.includes(note.id)) return false;
+
+    setCollectedNoteIds((prev) => (prev.includes(note.id) ? prev : [...prev, note.id]));
+    unlockStoryNote(note.id);
+    setNearbyNoteId(null);
+    ambientAudio.playPaperFlip();
+    setActiveStoryNote(note);
+    return true;
+  }, [nearbyNoteId, collectedNoteIds, unlockStoryNote]);
+
+  const collectNearbyKey = useCallback(() => {
+    if (!nearbyKeyId || gameOverFiredRef.current) return false;
+    const keySpec = activeFloor.keys.find((k) => k.id === nearbyKeyId);
+    if (!keySpec || collectedKeyIds.includes(keySpec.id)) return false;
+
+    setCollectedKeyIds((prev) => (prev.includes(keySpec.id) ? prev : [...prev, keySpec.id]));
+    setNearbyKeyId(null);
+    ambientAudio.playKeyPickup();
+    setToast(`已拾取「${keySpec.label}」——${keySpec.description}`);
+    return true;
+  }, [nearbyKeyId, activeFloor.keys, collectedKeyIds]);
+
+  const throwNearbyBreaker = useCallback(() => {
+    if (!nearbyBreaker || !activeFloor.breaker || powerRestored || gameOverFiredRef.current) {
+      return false;
+    }
+    setPowerRestored(true);
+    ambientAudio.playBreakerThrow();
+    setToast(
+      `「${activeFloor.breaker.label}」已拉合！走廊应急绿灯亮起，安全出口铁门电磁锁已解除。`
+    );
+    return true;
+  }, [nearbyBreaker, activeFloor.breaker, powerRestored]);
+
   const interactNearbyMeter = useCallback(() => {
     if (!nearbyMeterId || gameOverFiredRef.current) return false;
-    const spec = FLOOR_METER_BOXES.find((m) => m.id === nearbyMeterId);
+    const spec = activeFloor.meters.find((m) => m.id === nearbyMeterId);
     if (!spec) return false;
 
     ambientAudio.playPaperFlip();
-    const isOpen = openMeterIds.includes(spec.id);
-    if (isOpen) {
-      // Idempotent updater (pure) — toast side effect stays outside the updater.
-      setOpenMeterIds((prev) => (prev.includes(spec.id) ? prev.filter((id) => id !== spec.id) : prev));
-      setToast(`已合上「${spec.label}」铁门。`);
+    setOpenMeterIds((prev) => (prev.includes(spec.id) ? prev : [...prev, spec.id]));
+    setInspectingMeterId(spec.id);
+    return true;
+  }, [nearbyMeterId, activeFloor.meters]);
+
+  const interactNearbyDoor = useCallback(() => {
+    if (!nearbyInteractiveDoorId || gameOverFiredRef.current) return false;
+    const door = activeFloor.doors.find((d) => d.id === nearbyInteractiveDoorId);
+    if (!door) return false;
+
+    const isOpen = openDoorIds.includes(door.id);
+    const isUnlocked = unlockedDoorIds.includes(door.id);
+    const hasKey = door.lockedByKeyId ? collectedKeyIds.includes(door.lockedByKeyId) : true;
+    const evalRes = evaluateDoorInteract(door, isOpen, isUnlocked, hasKey);
+
+    if (evalRes.action === 'locked') {
+      ambientAudio.playLockedDoorRattle();
+      setToast(evalRes.message);
       return true;
     }
-
-    setOpenMeterIds((prev) => (prev.includes(spec.id) ? prev : [...prev, spec.id]));
-    if (!checkedMeterIds.includes(spec.id)) {
-      const nextChecked = [...checkedMeterIds, spec.id];
-      setCheckedMeterIds(nextChecked);
-      if (nextChecked.length >= FLOOR_METER_BOXES.length) {
-        setToast(
-          `已核对「${spec.label}」（${spec.readingText}）——${floorNumber}F 全部 ${FLOOR_METER_BOXES.length} 处电表抄录完成！请前往东翼楼梯间上楼。`
-        );
-      } else {
-        setToast(
-          `已拉开「${spec.label}」（${spec.readingText}），当前进度 ${nextChecked.length}/${FLOOR_METER_BOXES.length}。`
-        );
+    if (evalRes.action === 'unlock_and_open') {
+      setUnlockedDoorIds((prev) => (prev.includes(door.id) ? prev : [...prev, door.id]));
+      setOpenDoorIds((prev) => (prev.includes(door.id) ? prev : [...prev, door.id]));
+      ambientAudio.playUnlockPadlock();
+      if (door.isDoor404) {
+        unlockAnomaly(4);
       }
+      setToast(evalRes.message);
+      return true;
     }
+    if (evalRes.action === 'open') {
+      setOpenDoorIds((prev) => (prev.includes(door.id) ? prev : [...prev, door.id]));
+      ambientAudio.playDoorCreak(true);
+      setToast(evalRes.message);
+      return true;
+    }
+    setOpenDoorIds((prev) => prev.filter((id) => id !== door.id));
+    ambientAudio.playDoorCreak(false);
+    setToast(evalRes.message);
     return true;
-  }, [nearbyMeterId, openMeterIds, checkedMeterIds, floorNumber]);
+  }, [
+    nearbyInteractiveDoorId,
+    activeFloor.doors,
+    openDoorIds,
+    unlockedDoorIds,
+    collectedKeyIds,
+    unlockAnomaly,
+  ]);
 
-  // Ascend to the next floor: resets this floor's meters & batteries, keeps heartbeat
-  // pressure and encounter history, and raises difficulty as the night deepens.
+  const toggleHideInWardrobe = useCallback(() => {
+    if (gameOverFiredRef.current) return false;
+    if (hidingWardrobeId) {
+      setHidingWardrobeId(null);
+      ambientAudio.playWardrobeToggle(false);
+      setToast('你轻手轻脚推开百叶柜门走了出来。');
+      return true;
+    }
+    if (!nearbyWardrobeId) return false;
+    const wb = activeFloor.wardrobes.find((w) => w.id === nearbyWardrobeId);
+    if (!wb) return false;
+    setHidingWardrobeId(wb.id);
+    ambientAudio.playWardrobeToggle(true);
+    setToast(
+      flashlightOnRef.current
+        ? `已藏身「${wb.label}」内！快按 [F] 关掉手电，屏息透过百叶缝隙观察外头动静。`
+        : `已藏身「${wb.label}」内，屏息躲避怨灵——再按 [E] 推门离开。`
+    );
+    return true;
+  }, [hidingWardrobeId, nearbyWardrobeId, activeFloor.wardrobes]);
+
+  const handleMeterDecision = useCallback(
+    (decision: MeterDecision) => {
+      if (!inspectingMeterId || gameOverFiredRef.current) return;
+      const manifest = floorScenario.meters[inspectingMeterId];
+      if (!manifest) return;
+
+      const result = evaluateMeterJudgment(manifest, decision);
+      acuteStressRef.current = Math.max(0, Math.min(1, acuteStressRef.current + result.stressDelta));
+      recalcHeartbeat();
+
+      if (result.anomalyIdToUnlock !== null) {
+        unlockAnomaly(result.anomalyIdToUnlock);
+      }
+      // On 5F–6F with forged black-stamp notice, refusing to be deceived unlocks anomaly #9!
+      if (floorScenario.hasForgedNotice && manifest.isAnomalous && decision === 'flag') {
+        unlockAnomaly(9);
+      }
+
+      if (result.correct) {
+        ambientAudio.playSignCheck();
+      } else {
+        ambientAudio.playRuleViolationBuzz();
+        if (result.severity === 'violation') {
+          encounterCountRef.current += 1;
+          setEncounterCount(encounterCountRef.current);
+        }
+      }
+
+      if (result.completed) {
+        const nextChecked = checkedMeterIds.includes(manifest.meterId)
+          ? checkedMeterIds
+          : [...checkedMeterIds, manifest.meterId];
+        setCheckedMeterIds(nextChecked);
+        if (decision === 'flag') {
+          setFlaggedAnomalyMeterIds((prev) =>
+            prev.includes(manifest.meterId) ? prev : [...prev, manifest.meterId]
+          );
+        }
+        setInspectingMeterId(null);
+        if (nextChecked.length >= totalMetersOnFloor) {
+          const needBreakerHint =
+            activeFloor.breaker && !powerRestored
+              ? `请再拉合「${activeFloor.breaker.label}」解除楼梯间断电闭锁！`
+              : `请按墙面绿牌前往「${activeFloor.stairExit.label}」上楼！`;
+          setToast(
+            `${result.message} ${floorNumber}F 全部 ${totalMetersOnFloor} 处电表核验完毕，${needBreakerHint}`
+          );
+        } else {
+          setToast(
+            `${result.message}（本层进度 ${nextChecked.length}/${totalMetersOnFloor}）`
+          );
+        }
+      } else {
+        setToast(result.message);
+      }
+    },
+    [
+      inspectingMeterId,
+      floorScenario,
+      checkedMeterIds,
+      totalMetersOnFloor,
+      activeFloor.breaker,
+      activeFloor.stairExit.label,
+      powerRestored,
+      floorNumber,
+      recalcHeartbeat,
+      unlockAnomaly,
+    ]
+  );
+
+  const handleKnockDoor = useCallback(() => {
+    if (!nearbyDoorSuffix || gameOverFiredRef.current || isSceneFrozen) return false;
+    const res = evaluateDoorKnock(
+      nearbyDoorSuffix,
+      floorNumber,
+      floorScenario.blackoutTargetUnit,
+      blackoutVerified
+    );
+
+    ambientAudio.playKnockDoor();
+    if (res.kind === 'cough_verified') {
+      window.setTimeout(() => {
+        ambientAudio.playCoughBehindDoor();
+      }, 360);
+      setBlackoutVerified(true);
+    } else if (res.kind === 'slam_404') {
+      ambientAudio.playHorrorTrigger('door_404_hands');
+      encounterCountRef.current += 1;
+      setEncounterCount(encounterCountRef.current);
+    } else if (res.kind === 'peephole_stare') {
+      ambientAudio.playGhostWhisper(0.75);
+      encounterCountRef.current += 1;
+      setEncounterCount(encounterCountRef.current);
+    }
+
+    if (res.anomalyIdToUnlock !== null) {
+      unlockAnomaly(res.anomalyIdToUnlock);
+    }
+    acuteStressRef.current = Math.max(0, Math.min(1, acuteStressRef.current + res.stressDelta));
+    recalcHeartbeat();
+    setToast(res.message);
+    return true;
+  }, [
+    nearbyDoorSuffix,
+    isSceneFrozen,
+    floorNumber,
+    floorScenario.blackoutTargetUnit,
+    blackoutVerified,
+    unlockAnomaly,
+    recalcHeartbeat,
+  ]);
+
+  // Ascend to the next floor with brief stairwell transition curtain, or finish on 7F with Dual Ending.
   const ascendGuardRef = useRef(0);
   const ascendFloor = useCallback(() => {
-    // Guard against double-firing when the player mashes [E] during the transition.
     const now = Date.now();
-    if (now - ascendGuardRef.current < 700) return;
+    if (now - ascendGuardRef.current < 1600) return;
     ascendGuardRef.current = now;
 
     if (floorNumber >= MAX_FLOOR) {
-      // Final floor: completing the rooftop meter read ends the patrol.
+      const totalAnomalies = archiveStateRef.current.unlockedAnomalyIds.length;
+      const totalNotes = Math.max(
+        collectedNoteIds.length,
+        archiveStateRef.current.collectedNoteIds.length
+      );
+      const computedEnding = evaluateEnding(totalAnomalies, totalNotes);
+      const updatedArchive = recordRunCompletionInArchive(
+        archiveStateRef.current,
+        computedEnding,
+        MAX_FLOOR
+      );
+      archiveStateRef.current = updatedArchive;
+      saveArchiveState(updatedArchive);
+      setArchiveState(updatedArchive);
+      setEndingKind(computedEnding);
       setRunComplete(true);
-      ambientAudio.playPaperFlip();
-      setToast('顶层总表核对完毕。天快亮了——你活着走出了幸福里 4 号楼。');
+      ambientAudio.playSignCheck();
+      setToast(
+        computedEnding === 'true'
+          ? '顶层总表核对完毕。你带着老周的台账与异常证据走出了四号楼——404 终于结案。'
+          : '顶层总表核对完毕。天快亮了——你活着走出了幸福里 4 号楼。'
+      );
       return;
     }
+
     const nextFloor = floorNumber + 1;
-    setFloorNumber(nextFloor);
-    setOpenMeterIds([]);
-    setCheckedMeterIds([]);
-    setNearbyMeterId(null);
-    setStairReady(false);
-    // Replenish the corridor with fresh batteries for the new floor.
-    collectedPickupIdsRef.current = new Set();
-    setCollectedPickupIds([]);
-    setNearbyPickupId(null);
-    setHoveredPickupId(null);
-    // Note: we intentionally do NOT touch the ghost here. forceGhostTick would force an
-    // immediate manifestation (debug behaviour); the ghost already sits in a long cooldown.
-    ambientAudio.playPaperFlip();
-    setToast(
-      nextFloor >= MAX_FLOOR
-        ? `已登上 ${nextFloor}F 顶层天台。核对顶层总电表，结束这一夜的巡楼。`
-        : `已登上 ${nextFloor}F。楼道更深更黑，需重新查验 4 处电表。`
-    );
-  }, [floorNumber]);
+    const nextTheme = getFloorTheme(nextFloor);
+    ambientAudio.playStairAscend();
+    setFloorTransition({
+      targetFloor: nextFloor,
+      theme: nextTheme,
+      clockString: formatClockForFloor(nextFloor),
+    });
+
+    const tSwap = window.setTimeout(() => {
+      const nextCompiled = compileFloorLayout(nextFloor);
+      setFloorNumber(nextFloor);
+      setOpenMeterIds([]);
+      setCheckedMeterIds([]);
+      setFlaggedAnomalyMeterIds([]);
+      setOpenDoorIds([]);
+      setUnlockedDoorIds([]);
+      setCollectedKeyIds([]);
+      setPowerRestored(false);
+      setHidingWardrobeId(null);
+      setNearbyInteractiveDoorId(null);
+      setNearbyKeyId(null);
+      setNearbyBreaker(false);
+      setNearbyWardrobeId(null);
+      setBlackoutVerified(false);
+      setInspectingMeterId(null);
+      setNearbyMeterId(null);
+      setNearbyNoteId(null);
+      setNearbyDoorSuffix(null);
+      locationLabelRef.current = nextCompiled.topologyTitle;
+      setLocationInfo({
+        label: nextCompiled.topologyTitle,
+        roomKey: null,
+        isAtStairwell: false,
+      });
+      activeTabooRef.current = null;
+      setActiveTaboo(null);
+      collectedPickupIdsRef.current = new Set();
+      setCollectedPickupIds([]);
+      setNearbyPickupId(null);
+      setHoveredPickupId(null);
+
+      // Update persistent max floor reached
+      if (nextFloor > archiveStateRef.current.maxFloorReached) {
+        const nextArch = { ...archiveStateRef.current, maxFloorReached: nextFloor };
+        archiveStateRef.current = nextArch;
+        saveArchiveState(nextArch);
+        setArchiveState(nextArch);
+      }
+    }, 450);
+
+    const tHide = window.setTimeout(() => {
+      const nextCompiled = compileFloorLayout(nextFloor);
+      setFloorTransition(null);
+      setToast(
+        nextFloor >= MAX_FLOOR
+          ? `已登上 ${nextFloor}F 顶层天台「${nextCompiled.topologyTitle}」。进机房查表并拉闸，结束这一夜的巡楼。`
+          : `已登上 ${nextFloor}F「${nextCompiled.topologyTitle}」。${nextTheme.tagline}`
+      );
+    }, 1450);
+
+    floorTransitionTimersRef.current.push(tSwap, tHide);
+  }, [floorNumber, collectedNoteIds.length]);
 
   const handlePrimaryInteract = useCallback(() => {
-    if (collectActiveBattery()) return;
-    if (interactNearbyMeter()) return;
-    if (stairReady) {
-      ascendFloor();
+    if (hidingWardrobeId) {
+      toggleHideInWardrobe();
       return;
     }
-    const remaining = FLOOR_METER_BOXES.length - checkedMeterIds.length;
-    setToast(
-      remaining > 0
-        ? `附近暂无电表或电池。请深入主廊与四条支廊查验剩余 ${remaining} 处电表。`
-        : `${floorNumber}F 全部 ${FLOOR_METER_BOXES.length} 处电表已签字，请前往东翼楼梯间上楼。`
-    );
-  }, [collectActiveBattery, interactNearbyMeter, checkedMeterIds.length, stairReady, ascendFloor, floorNumber]);
+    if (collectNearbyNote()) return;
+    if (collectNearbyKey()) return;
+    if (collectActiveBattery()) return;
+    if (throwNearbyBreaker()) return;
+    if (interactNearbyMeter()) return;
+    if (interactNearbyDoor()) return;
+    if (toggleHideInWardrobe()) return;
+    if (locationInfo.isAtStairwell) {
+      if (ascendGate.allowed) {
+        ascendFloor();
+      } else {
+        ambientAudio.playLockedDoorRattle();
+        setToast(ascendGate.reason ?? '安全出口尚未解锁。');
+      }
+      return;
+    }
+    const remaining = Math.max(0, totalMetersOnFloor - checkedMeterIds.length);
+    if (remaining > 0) {
+      setToast(
+        `附近暂无可交互物件。本层尚余 ${remaining} 处电表，请沿走廊推开各房间门牌搜寻钥匙、电表与配电闸。`
+      );
+    } else if (activeFloor.breaker && !powerRestored) {
+      setToast(
+        `本层电表已全数核验，请前往配电间拉合「${activeFloor.breaker.label}」解除楼梯间断电锁！`
+      );
+    } else {
+      setToast(
+        `${floorNumber}F 巡检条件已齐备，请循绿色安全出口指示牌前往「${activeFloor.stairExit.label}」上楼。`
+      );
+    }
+  }, [
+    hidingWardrobeId,
+    toggleHideInWardrobe,
+    collectNearbyNote,
+    collectNearbyKey,
+    collectActiveBattery,
+    throwNearbyBreaker,
+    interactNearbyMeter,
+    interactNearbyDoor,
+    locationInfo.isAtStairwell,
+    ascendGate.allowed,
+    ascendGate.reason,
+    ascendFloor,
+    totalMetersOnFloor,
+    checkedMeterIds.length,
+    activeFloor.breaker,
+    activeFloor.stairExit.label,
+    powerRestored,
+    floorNumber,
+  ]);
 
   const fireHorrorTrigger = useCallback(() => {
-    if (gameOverFiredRef.current) return;
-    const evt = pickNextHorrorEvent(lastTriggerIdRef.current, Math.random, currentZoneRef.current);
+    if (gameOverFiredRef.current || isModalOverlayOpen || hidingWardrobeIdRef.current) return;
+    const evt = pickNextHorrorEvent(lastTriggerIdRef.current, Math.random);
     lastTriggerIdRef.current = evt.id;
     hasTriggeredOnceRef.current = true;
     const now = Date.now();
@@ -495,7 +947,30 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     setActiveTrigger(nextActive);
     encounterCountRef.current += 1;
     setEncounterCount(encounterCountRef.current);
-    setToast(`【${FLOOR_ZONE_META[currentZoneRef.current].name}】${evt.caption}`);
+
+    // Bridge random horror triggers into live playable Rule 3 & Rule 4 taboos!
+    if (evt.id === 'red_light_surge' && !activeTabooRef.current && floorNumber < MAX_FLOOR) {
+      const redTaboo = createRuleTaboo('red_light_freeze');
+      activeTabooRef.current = redTaboo;
+      setActiveTaboo(redTaboo);
+      setToast('第三条【红灯屏息】触发！楼道声控灯泛起暗红——立刻按 [F] 关手电并站定不动！');
+    } else if (
+      evt.id === 'opera_whisper_flicker' &&
+      !activeTabooRef.current &&
+      floorNumber < MAX_FLOOR
+    ) {
+      const operaTaboo = createRuleTaboo('opera_look_down');
+      activeTabooRef.current = operaTaboo;
+      setActiveTaboo(operaTaboo);
+      setToast('第四条【非礼勿视】触发！远处传来京剧青衣唱腔——立刻低头盯死脚下地砖！');
+    } else {
+      setToast(`【${locationLabelRef.current}】${evt.caption}`);
+    }
+
+    if (evt.id === 'door_404_hands') {
+      unlockAnomaly(4);
+    }
+
     ambientAudio.playHorrorTrigger(evt.id);
     recalcHeartbeat();
 
@@ -508,7 +983,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       clearTriggerTimerRef.current = null;
       recalcHeartbeat();
     }, evt.durationMs);
-  }, [recalcHeartbeat]);
+  }, [recalcHeartbeat, isModalOverlayOpen, floorNumber, unlockAnomaly]);
 
   // Mirror gameplay state onto document.body.dataset for deterministic verification
   useEffect(() => {
@@ -532,9 +1007,18 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   }, [heartbeatState, cardiacOverloadSec]);
 
   useEffect(() => {
-    document.body.dataset.zone = currentZone;
+    document.body.dataset.floor = String(floorNumber);
+    document.body.dataset.location = locationInfo.label;
     document.body.dataset.metersChecked = String(checkedMeterIds.length);
     document.body.dataset.nearbyMeter = nearbyMeterId ?? 'none';
+    document.body.dataset.nearbyDoor = nearbyInteractiveDoorId ?? 'none';
+    document.body.dataset.nearbyKey = nearbyKeyId ?? 'none';
+    document.body.dataset.nearbyBreaker = nearbyBreaker ? 'yes' : 'no';
+    document.body.dataset.nearbyWardrobe = nearbyWardrobeId ?? 'none';
+    document.body.dataset.hidingWardrobe = hidingWardrobeId ?? 'none';
+    document.body.dataset.openDoors = String(openDoorIds.length);
+    document.body.dataset.keysCollected = String(collectedKeyIds.length);
+    document.body.dataset.powerRestored = powerRestored ? 'yes' : 'no';
     document.body.dataset.darknessSec = String(Math.floor(darknessSec));
     document.body.dataset.hallucination = activeHallucination ? activeHallucination.id : 'none';
     document.body.dataset.battery = String(Math.round(batteryPercent));
@@ -544,9 +1028,18 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     document.body.dataset.nearbyPickup = nearbyPickupId ?? 'none';
     document.body.dataset.hoveredPickup = hoveredPickupId ?? 'none';
     return () => {
-      delete document.body.dataset.zone;
+      delete document.body.dataset.floor;
+      delete document.body.dataset.location;
       delete document.body.dataset.metersChecked;
       delete document.body.dataset.nearbyMeter;
+      delete document.body.dataset.nearbyDoor;
+      delete document.body.dataset.nearbyKey;
+      delete document.body.dataset.nearbyBreaker;
+      delete document.body.dataset.nearbyWardrobe;
+      delete document.body.dataset.hidingWardrobe;
+      delete document.body.dataset.openDoors;
+      delete document.body.dataset.keysCollected;
+      delete document.body.dataset.powerRestored;
       delete document.body.dataset.darknessSec;
       delete document.body.dataset.hallucination;
       delete document.body.dataset.battery;
@@ -557,9 +1050,18 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       delete document.body.dataset.hoveredPickup;
     };
   }, [
-    currentZone,
+    floorNumber,
+    locationInfo.label,
     checkedMeterIds.length,
     nearbyMeterId,
+    nearbyInteractiveDoorId,
+    nearbyKeyId,
+    nearbyBreaker,
+    nearbyWardrobeId,
+    hidingWardrobeId,
+    openDoorIds.length,
+    collectedKeyIds.length,
+    powerRestored,
     darknessSec,
     activeHallucination,
     batteryPercent,
@@ -569,17 +1071,17 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     hoveredPickupId,
   ]);
 
-  // 200ms Acute Ghost-Gaze Stress + >=180 BPM 5-Second Cardiac Arrest Countdown Loop
+  // 200ms Acute Ghost-Gaze Stress + Active Rule 3/4 Taboo + >=180 BPM Cardiac Arrest Countdown Loop
   useEffect(() => {
     const phase = gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing';
-    if (!canPlayHeartbeat(phase, clipboardOpen, archiveOpen)) {
+    if (!canPlayHeartbeat(phase, clipboardOpen, archiveOpen) || isModalOverlayOpen) {
       return;
     }
 
     const stressIntervalId = window.setInterval(() => {
       if (gameOverFiredRef.current) return;
       const dtSec = 0.2;
-      const nextStress = advanceAcuteStress(acuteStressRef.current, {
+      let nextStress = advanceAcuteStress(acuteStressRef.current, {
         ghostGazeIntensity: ghostGazeRef.current,
         ghostDistance: ghostDistanceRef.current,
         activeTrigger: activeTriggerRef.current !== null,
@@ -587,6 +1089,42 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         inDarkness: isPlayerInDarkness(flashlightOnRef.current, batteryPercentRef.current),
         dtSec,
       });
+
+      // Sprinting elevates heart rate slightly, adding tactical tension when fleeing
+      if (isSprintingRef.current) {
+        nextStress = Math.min(1, nextStress + 0.04 * dtSec);
+      }
+
+      // Advance active Rule 3 (Red-Light Freeze) or Rule 4 (Opera Look-Down) taboo
+      if (activeTabooRef.current) {
+        const tabooRes = stepRuleTaboo(activeTabooRef.current, {
+          dtSec,
+          flashlightOn: flashlightOnRef.current,
+          isStationary: isStationaryRef.current,
+          cameraPitchRad: cameraPitchRef.current,
+          justStomped: justStompedRef.current,
+        });
+        justStompedRef.current = false;
+        nextStress = Math.max(0, Math.min(1, nextStress + tabooRes.stressDelta));
+
+        if (tabooRes.anomalyIdToUnlock !== null) {
+          unlockAnomaly(tabooRes.anomalyIdToUnlock);
+        }
+        if (tabooRes.statusMessage) {
+          setToast(tabooRes.statusMessage);
+        }
+        if (tabooRes.justResolved) {
+          activeTabooRef.current = null;
+          setActiveTaboo(null);
+          ambientAudio.playSignCheck();
+        } else {
+          activeTabooRef.current = tabooRes.taboo;
+          setActiveTaboo(tabooRes.taboo);
+        }
+      } else {
+        justStompedRef.current = false;
+      }
+
       acuteStressRef.current = nextStress;
       const liveHb = recalcHeartbeat();
 
@@ -596,14 +1134,19 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
 
       if (overloadStep.isCardiacArrest) {
         gameOverFiredRef.current = true;
+        const updatedArchive = recordDeathInArchive(archiveStateRef.current, floorNumber);
+        archiveStateRef.current = updatedArchive;
+        saveArchiveState(updatedArchive);
+        setArchiveState(updatedArchive);
+
         ambientAudio.playCardiacFlatline();
         setArrestSummary({
           elapsedSec: corridorDwellSecRef.current,
           metersChecked: checkedMetersCountRef.current,
-          totalMeters: FLOOR_METER_BOXES.length,
+          totalMeters: totalMetersOnFloor,
           peakBpm: Math.max(peakBpmRef.current, liveHb.bpm),
           encounters: encounterCountRef.current,
-          zoneName: FLOOR_ZONE_META[currentZoneRef.current].name,
+          zoneName: locationLabelRef.current,
         });
         onCardiacArrest();
       }
@@ -612,7 +1155,19 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     return () => {
       window.clearInterval(stressIntervalId);
     };
-  }, [paused, gameOver, runComplete, clipboardOpen, archiveOpen, recalcHeartbeat, onCardiacArrest]);
+  }, [
+    paused,
+    gameOver,
+    runComplete,
+    clipboardOpen,
+    archiveOpen,
+    isModalOverlayOpen,
+    floorNumber,
+    totalMetersOnFloor,
+    recalcHeartbeat,
+    onCardiacArrest,
+    unlockAnomaly,
+  ]);
 
   // Corridor dwell timer + battery drainage + darkness exposure + dynamic heartbeat audio loop
   useEffect(() => {
@@ -866,6 +1421,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       if (clearHallucinationTimerRef.current !== null) {
         window.clearTimeout(clearHallucinationTimerRef.current);
       }
+      floorTransitionTimersRef.current.forEach((id) => window.clearTimeout(id));
+      floorTransitionTimersRef.current = [];
       delete document.body.dataset.lastFootstep;
       delete document.body.dataset.footstepCount;
     };
@@ -899,7 +1456,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         }
         return;
       }
-      if (clipboardOpen || archiveOpen) return;
+      if (clipboardOpen || archiveOpen || isModalOverlayOpen) return;
 
       const lower = e.key.toLowerCase();
       if (e.key === 'Escape' || lower === 'p') {
@@ -908,12 +1465,40 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       } else if (lower === 'm') {
         e.preventDefault();
         toggleMute();
+      } else if (lower === 'r') {
+        if (nearbyDoorSuffix) {
+          e.preventDefault();
+          handleKnockDoor();
+        }
       } else if (lower === ' ') {
-        // Normal player action: stomp to wake the sound-activated light.
+        // Normal player action: stomp to wake the sound-activated light (or purge Rule 3 await_stomp!).
         e.preventDefault();
         onStomp();
         ambientAudio.playStomp();
-        setToast('你用力跺了一脚，远处头顶微弱的声控灯滋滋亮了一下。');
+        if (
+          activeTabooRef.current?.type === 'red_light_freeze' &&
+          activeTabooRef.current.phase === 'await_stomp'
+        ) {
+          const resolved = stepRuleTaboo(activeTabooRef.current, {
+            dtSec: 0.1,
+            flashlightOn: flashlightOnRef.current,
+            isStationary: true,
+            cameraPitchRad: cameraPitchRef.current,
+            justStomped: true,
+          });
+          activeTabooRef.current = null;
+          setActiveTaboo(null);
+          acuteStressRef.current = Math.max(0, Math.min(1, acuteStressRef.current + resolved.stressDelta));
+          recalcHeartbeat();
+          if (resolved.anomalyIdToUnlock !== null) {
+            unlockAnomaly(resolved.anomalyIdToUnlock);
+          }
+          ambientAudio.playSignCheck();
+          if (resolved.statusMessage) setToast(resolved.statusMessage);
+        } else {
+          justStompedRef.current = true;
+          setToast('你用力跺了一脚，远处头顶微弱的声控灯滋滋亮了一下。');
+        }
       } else if (lower === 'e') {
         e.preventDefault();
         handlePrimaryInteract();
@@ -938,6 +1523,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     gameOver,
     clipboardOpen,
     archiveOpen,
+    isModalOverlayOpen,
+    nearbyDoorSuffix,
     onPause,
     onResume,
     onRestartPatrol,
@@ -945,10 +1532,12 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     toggleMute,
     fireHorrorTrigger,
     handlePrimaryInteract,
+    handleKnockDoor,
+    recalcHeartbeat,
+    unlockAnomaly,
     setDockCollapsed,
   ]);
 
-  const isNearbyMeterOpen = nearbyMeter ? openMeterIds.includes(nearbyMeter.id) : false;
   const overloadRemainingSec = Math.max(
     0,
     HEARTBEAT_CONFIG.lethalHoldSeconds - cardiacOverloadSec
@@ -956,16 +1545,96 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const overloadRatio = Math.min(1, cardiacOverloadSec / HEARTBEAT_CONFIG.lethalHoldSeconds);
   const showCriticalOverloadBar =
     !isSceneFrozen && (cardiacOverloadSec > 0.05 || heartbeatState.isCriticalOverload);
+  const showRuleTabooBanner =
+    !isSceneFrozen && !showCriticalOverloadBar && activeTaboo !== null;
+  const isLookingDownNow = cameraPitchRef.current <= OPERA_LOOK_DOWN_PITCH_RAD;
+
+  const nearbyDoorActionLabel = useMemo(() => {
+    if (!nearbyInteractiveDoor) return null;
+    const isOpen = openDoorIds.includes(nearbyInteractiveDoor.id);
+    if (isOpen) return `[E] 掩上门 · ${nearbyInteractiveDoor.label}`;
+    const isUnlocked = unlockedDoorIds.includes(nearbyInteractiveDoor.id);
+    if (nearbyInteractiveDoor.lockedByKeyId && !isUnlocked) {
+      const hasKey = collectedKeyIds.includes(nearbyInteractiveDoor.lockedByKeyId);
+      if (hasKey) {
+        return `[E] 开锁推门 · ${nearbyInteractiveDoor.label} (${nearbyInteractiveDoor.requiredKeyLabel ?? '钥匙'})`;
+      }
+      return `[E] 已上锁 · ${nearbyInteractiveDoor.label}（需${nearbyInteractiveDoor.requiredKeyLabel ?? '钥匙'}）`;
+    }
+    return `[E] 推开门 · ${nearbyInteractiveDoor.label}`;
+  }, [nearbyInteractiveDoor, openDoorIds, unlockedDoorIds, collectedKeyIds]);
+
+  const primaryPromptText = useMemo(() => {
+    if (hidingWardrobe) return `[E] 推开柜门离开 · ${hidingWardrobe.label}`;
+    if (nearbyNoteSpec) return `[E] 拾取老周笔记 · ${nearbyNoteSpec.shortLabel}`;
+    if (nearbyKey) return `[E] 拾取钥匙 · ${nearbyKey.label}`;
+    if (activePickup)
+      return `[点击 / E] 拾取 ${activePickup.label} (+${BATTERY_CONFIG.pickupRestorePercent}% · 降心率)`;
+    if (nearbyBreaker && activeFloor.breaker && !powerRestored)
+      return `[E] 拉合配电总闸 · ${activeFloor.breaker.label}`;
+    if (nearbyMeter) return `[E] 打开并查验 ${nearbyMeter.label}`;
+    if (nearbyDoorActionLabel) return nearbyDoorActionLabel;
+    if (nearbyWardrobe) return `[E] 藏入木柜避险 · ${nearbyWardrobe.label}`;
+    if (locationInfo.isAtStairwell) {
+      if (ascendGate.allowed) {
+        return floorNumber >= MAX_FLOOR
+          ? '[E] 核对顶层总表 · 结束巡楼'
+          : `[E] 登上 ${floorNumber + 1}F`;
+      }
+      return `[E] ${activeFloor.stairExit.label}（尚有未完成项）`;
+    }
+    return null;
+  }, [
+    hidingWardrobe,
+    nearbyNoteSpec,
+    nearbyKey,
+    activePickup,
+    nearbyBreaker,
+    activeFloor.breaker,
+    activeFloor.stairExit.label,
+    powerRestored,
+    nearbyMeter,
+    nearbyDoorActionLabel,
+    nearbyWardrobe,
+    locationInfo.isAtStairwell,
+    ascendGate.allowed,
+    floorNumber,
+  ]);
+
+  const primaryPromptTestId = hidingWardrobe
+    ? 'exit-wardrobe-prompt'
+    : nearbyNoteSpec
+      ? 'pickup-note-prompt'
+      : nearbyKey
+        ? 'pickup-key-prompt'
+        : activePickup
+          ? 'pickup-battery-prompt'
+          : nearbyBreaker && activeFloor.breaker && !powerRestored
+            ? 'pull-breaker-prompt'
+            : nearbyMeter
+              ? 'inspect-meter-prompt'
+              : nearbyInteractiveDoor
+                ? 'interact-door-prompt'
+                : nearbyWardrobe
+                  ? 'hide-wardrobe-prompt'
+                  : 'ascend-stair-prompt';
 
   return (
     <>
-      {/* Live Full-Viewport Expanded Three.js 3D 1999 1F Floor Scene */}
+      {/* Live Full-Viewport Multi-Room Modular 3D 1999 Residential Floor Scene */}
       <Corridor3DScene
         paused={isSceneFrozen}
         floorNumber={floorNumber}
         flashlightOn={flashlightOn}
         openMeterIds={openMeterIds}
         checkedMeterIds={checkedMeterIds}
+        openDoorIds={openDoorIds}
+        unlockedDoorIds={unlockedDoorIds}
+        collectedKeyIds={collectedKeyIds}
+        powerRestored={powerRestored}
+        hidingWardrobeId={hidingWardrobeId}
+        collectedNoteIds={collectedNoteIds}
+        activeTaboo={activeTaboo ? { type: activeTaboo.type, phase: activeTaboo.phase } : null}
         stompTimestamp={stompTimestamp}
         activeTrigger={activeTrigger}
         heartbeatTension={heartbeatState.tension}
@@ -980,25 +1649,58 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         onHoveredPickupChange={setHoveredPickupId}
         onCollectPickup={collectBatteryById}
         onNearbyMeterChange={setNearbyMeterId}
-        onZoneChange={handleZoneChange}
-        onVoidProximityChange={setVoidProximity}
+        onNearbyNoteChange={setNearbyNoteId}
+        onNearbyDoorChange={setNearbyDoorSuffix}
+        onNearbyInteractiveDoorChange={setNearbyInteractiveDoorId}
+        onNearbyKeyChange={setNearbyKeyId}
+        onNearbyBreakerChange={setNearbyBreaker}
+        onNearbyWardrobeChange={setNearbyWardrobeId}
+        onLocationChange={handleLocationChange}
+        onPlayerTelemetry={handlePlayerTelemetry}
         onFootstep={handleFootstep}
         onGhostTelemetry={handleGhostTelemetry}
-        radarTelemetryRef={radarTelemetryRef}
       />
 
-      {/* Smooth Peripheral Darkness-Void Fade when approaching open Fog boundaries */}
-      {!isSceneFrozen && voidProximity > 0.04 && (
+      {/* Pure-CSS Slatted 1999 Wooden Wardrobe Peek Overlay (zero backdrop-filter over WebGL) */}
+      {!isSceneFrozen && hidingWardrobe && (
         <div
-          className="pointer-events-none fixed inset-0 z-[12] transition-opacity duration-300"
-          data-testid="void-edge-fog-overlay"
-          aria-hidden="true"
-          style={{
-            opacity: Math.min(0.8, voidProximity * 0.76),
-            background:
-              'radial-gradient(ellipse at center, transparent 34%, rgba(1, 2, 1, 0.6) 76%, rgba(1, 2, 1, 0.98) 100%)',
-          }}
-        />
+          className="pointer-events-none fixed inset-0 z-[16] flex flex-col justify-between"
+          data-testid="wardrobe-peek-overlay"
+          aria-live="polite"
+        >
+          {/* Top solid wardrobe lintel */}
+          <div className="h-[15vh] w-full border-b-4 border-[#1c120a] bg-[#090604]/97 shadow-[0_8px_24px_rgba(0,0,0,0.92)]" />
+
+          {/* Louvered wooden slats with thin peek gaps revealing the live 3D room outside */}
+          <div className="relative flex flex-1 flex-col justify-between">
+            {/* Left & right vertical cabinet stiles + center door seam */}
+            <div className="pointer-events-none absolute inset-y-0 left-0 w-[9vw] border-r-2 border-[#1f140b] bg-[#080503]/97" />
+            <div className="pointer-events-none absolute inset-y-0 right-0 w-[9vw] border-l-2 border-[#1f140b] bg-[#080503]/97" />
+            <div className="pointer-events-none absolute inset-y-0 left-1/2 w-[10px] -translate-x-1/2 border-x border-[#1f140b] bg-[#070403]/98" />
+
+            {[0, 1, 2, 3].map((slatIdx) => (
+              <div key={slatIdx} className="flex flex-1 flex-col justify-center">
+                <div className="h-[52%] w-full border-y border-[#23170d]/85 bg-gradient-to-b from-[#0c0704]/96 via-[#140d07]/95 to-[#060402]/97 shadow-[0_6px_14px_rgba(0,0,0,0.85)]" />
+              </div>
+            ))}
+          </div>
+
+          {/* Bottom solid wardrobe kickplate with stealth status positioned cleanly above bottom [E] prompt */}
+          <div className="flex h-[186px] w-full flex-col items-center justify-start border-t-4 border-[#1c120a] bg-[#090604]/97 pt-3 text-center shadow-[0_-8px_24px_rgba(0,0,0,0.92)]">
+            <div className="font-mono-meter text-xs tracking-[0.22em] text-[#b4ccb0]">
+              藏身于「{hidingWardrobe.label}」 · 移动鼠标从百叶缝隙窥视外头
+            </div>
+            {flashlightOn && batteryPercent > 0 ? (
+              <div className="font-mono-meter mt-1 text-[11px] tracking-wider text-[#ff7369]">
+                警告：手电筒仍亮着，请按 [F] 关灯以免光束透出柜缝！
+              </div>
+            ) : (
+              <div className="font-mono-meter mt-1 text-[11px] tracking-wider text-[#8fa08a]">
+                已隐蔽屏息 · 怨灵无法察觉 · 按 [E] 推门离开
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Temporary Visual Noise & Color Wash Overlay during Darkness Hallucinations */}
@@ -1067,6 +1769,25 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         />
       )}
 
+      {/* Active Rule 3 (Red-Light Freeze) / Rule 4 (Opera Look-Down) Peripheral Atmosphere Wash */}
+      {!isSceneFrozen && activeTaboo && activeTaboo.phase !== 'await_stomp' && (
+        <div
+          className="pointer-events-none fixed inset-0 z-[14] transition-opacity duration-200"
+          data-testid="rule-taboo-atmosphere-overlay"
+          aria-hidden="true"
+          style={{
+            background:
+              activeTaboo.type === 'red_light_freeze'
+                ? activeTaboo.isViolating
+                  ? 'radial-gradient(ellipse at center, rgba(140, 12, 10, 0.22) 22%, rgba(168, 16, 12, 0.56) 76%, rgba(40, 2, 2, 0.88) 100%)'
+                  : 'radial-gradient(ellipse at center, rgba(120, 14, 12, 0.14) 28%, rgba(135, 16, 14, 0.42) 78%, rgba(28, 3, 3, 0.78) 100%)'
+                : activeTaboo.isViolating
+                  ? 'radial-gradient(ellipse at center, transparent 32%, rgba(108, 28, 56, 0.45) 80%, rgba(18, 4, 12, 0.86) 100%)'
+                  : 'radial-gradient(ellipse at center, transparent 48%, rgba(42, 68, 56, 0.25) 84%, rgba(6, 12, 10, 0.65) 100%)',
+          }}
+        />
+      )}
+
       {/* Sudden Horror Visual Flash & Glitch Tear Overlay */}
       {activeTrigger && !isSceneFrozen && (
         <div
@@ -1107,35 +1828,50 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
           </div>
 
           <div
-            className="mt-1 text-xs font-medium tracking-wider text-[#d9e5d0]"
+            className="mt-1 flex items-center gap-1.5 text-xs font-medium tracking-wider text-[#d9e5d0]"
             data-testid="hud-zone-label"
           >
-            {zoneMeta.name}
-            <span className="ml-1.5 text-[10px] font-normal text-[#8fa08a]">
-              · {floorTheme.name}
-            </span>
-          </div>
-
-          <div className="font-mono-meter mt-0.5 flex items-center gap-1.5 text-[10px] tracking-[0.14em] text-[#8fa08a]">
             <span
               className="inline-block h-1.5 w-1.5 shrink-0"
               style={{ backgroundColor: `#${floorTheme.lampColor.toString(16).padStart(6, '0')}` }}
               aria-hidden="true"
             />
-            <span>{floorTheme.name}</span>
-          </div>
-
-          <div className="mt-1 text-xs tabular-nums text-[#9aa894]">
-            本层查表：
-            <span
-              className={
-                allMetersChecked ? 'font-semibold text-[#84c490]' : 'font-semibold text-[#e2b857]'
-              }
-            >
-              {checkedMeterIds.length}/{FLOOR_METER_BOXES.length}
-              {allMetersChecked ? ' · 已签字' : ' 处'}
+            <span>{locationInfo.label}</span>
+            <span className="text-[10px] font-normal text-[#8fa08a]">
+              · {activeFloor.topologyTitle}
             </span>
           </div>
+
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-xs tabular-nums text-[#9aa894]">
+            <span>
+              本层查表：
+              <strong
+                className={
+                  allMetersChecked ? 'font-semibold text-[#84c490]' : 'font-semibold text-[#e2b857]'
+                }
+              >
+                {checkedMeterIds.length}/{totalMetersOnFloor}
+                {allMetersChecked ? ' · 完结' : ' 处'}
+              </strong>
+            </span>
+            <span className="font-mono-meter text-[10px] text-[#b4c4ac]">
+              线索 {archiveState.collectedNoteIds.length}/{STORY_NOTES.length} · 档案{' '}
+              {archiveState.unlockedAnomalyIds.length}/12
+            </span>
+          </div>
+
+          {(activeFloor.breaker || heldKeyLabels.length > 0) && (
+            <div className="font-mono-meter mt-1.5 space-y-0.5 border-t border-[#588060]/25 pt-1.5 text-[10px] tracking-wider">
+              {activeFloor.breaker && (
+                <div className={powerRestored ? 'text-[#84c490]' : 'text-[#e2b857]'}>
+                  配电总闸：{powerRestored ? '已拉合（出口解锁）' : '断电闭锁 · 待拉闸'}
+                </div>
+              )}
+              {heldKeyLabels.length > 0 && (
+                <div className="text-[#f0d98c]">持有钥匙：{heldKeyLabels.join('、')}</div>
+              )}
+            </div>
+          )}
 
           {/* Dynamic Heartbeat Readout (58..196 BPM with 180 BPM lethal threshold marker) */}
           <div className="mt-2 border-t border-[#588060]/30 pt-1.5">
@@ -1239,8 +1975,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                 {lowBatteryWarningActive
                   ? `电量告急 · 约 ${remainingFlashlightSec}s`
                   : flashlightOn && batteryPercent > 0
-                    ? `约 ${remainingFlashlightSec}s · 余 ${remainingPickupsCount}/${INITIAL_BATTERY_PICKUPS.length}`
-                    : `已关灯 · 余 ${remainingPickupsCount}/${INITIAL_BATTERY_PICKUPS.length}`}
+                    ? `约 ${remainingFlashlightSec}s · 余 ${remainingPickupsCount}/${activeFloor.batteries.length}`
+                    : `已关灯 · 余 ${remainingPickupsCount}/${activeFloor.batteries.length}`}
               </span>
             </div>
             <div className="mt-1 grid grid-cols-5 gap-1" aria-hidden="true">
@@ -1268,6 +2004,26 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
               })}
             </div>
           </div>
+
+          {(isSprinting || sprintStamina < 98) && (
+            <div className="mt-2 border-t border-[#588060]/30 pt-1.5">
+              <div className="font-mono-meter flex items-center justify-between text-[10px] tabular-nums text-[#9aa894]">
+                <span>疾走体力 (Shift)</span>
+                <span className={sprintStamina < 25 ? 'text-[#e29b4b]' : 'text-[#b9c9b2]'}>
+                  {sprintStamina}%
+                </span>
+              </div>
+              <div className="mt-1 h-[3px] w-full overflow-hidden bg-[#162019]">
+                <div
+                  className="h-full transition-[width] duration-100"
+                  style={{
+                    width: `${sprintStamina}%`,
+                    backgroundColor: sprintStamina < 25 ? '#d98836' : '#8bc296',
+                  }}
+                />
+              </div>
+            </div>
+          )}
 
           {(inDarkness || activeHallucination) && (
             <div
@@ -1354,15 +2110,6 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
           </button>
         </div>
 
-        {/* Top-Right Circular 1999 CRT Fog-of-War Radar Minimap */}
-        <CircularRadarMinimap
-          key={floorNumber}
-          telemetryRef={radarTelemetryRef}
-          checkedMeterIds={checkedMeterIds}
-          collectedPickupIds={collectedPickupIds}
-          paused={isSceneFrozen}
-        />
-
         {/* Center Reticle */}
         {!isSceneFrozen && (
           <div
@@ -1399,8 +2146,71 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
           </div>
         )}
 
-        {/* Top-Center Event Toast (yields when cardiac overload alert is showing) */}
-        {toast && !isSceneFrozen && !showCriticalOverloadBar && (
+        {/* Top-Center Active Rule 3 / Rule 4 Taboo Survival Banner */}
+        {showRuleTabooBanner && activeTaboo && (
+          <div
+            role="alert"
+            data-testid="active-rule-taboo-banner"
+            className={`fixed left-1/2 top-5 w-[min(480px,86vw)] -translate-x-1/2 border px-4 py-3 text-center shadow-[0_14px_36px_rgba(0,0,0,0.92)] ${
+              activeTaboo.isViolating
+                ? 'border-[#ff3b30] bg-[#260606]/92 text-[#ffdad4]'
+                : activeTaboo.phase === 'await_stomp'
+                  ? 'border-[#e2b857] bg-[#171206]/92 text-[#fcf0c5]'
+                  : 'border-[#c84136]/80 bg-[#140707]/88 text-[#f7ddd4]'
+            }`}
+          >
+            <div className="font-mono-meter flex items-center justify-center gap-2 text-xs font-semibold tracking-[0.16em]">
+              <ShieldAlert className="h-4 w-4 text-[#ff584d]" />
+              <span>
+                {activeTaboo.type === 'red_light_freeze'
+                  ? activeTaboo.phase === 'await_stomp'
+                    ? '第三条【红灯屏息】· 红灯已灭，立即按 [Space] 跺脚！'
+                    : '第三条【红灯屏息】· 关手电 [F] 并站定不动！'
+                  : '第四条【非礼勿视】· 压低视角盯死脚下地砖！'}
+              </span>
+            </div>
+
+            {activeTaboo.phase !== 'await_stomp' ? (
+              <>
+                <div className="mt-2 h-[5px] w-full overflow-hidden bg-[#2b1010]">
+                  <div
+                    className="h-full transition-[width,background-color] duration-150"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((activeTaboo.holdProgressSec / activeTaboo.requiredHoldSec) * 100)
+                      )}%`,
+                      backgroundColor: activeTaboo.isViolating ? '#ff3428' : '#7ac98c',
+                    }}
+                  />
+                </div>
+                <div className="font-mono-meter mt-1.5 flex items-center justify-center gap-4 text-[11px]">
+                  {activeTaboo.type === 'red_light_freeze' ? (
+                    <>
+                      <span className={!flashlightOn ? 'text-[#84d195]' : 'font-semibold text-[#ff6b61]'}>
+                        手电：{!flashlightOn ? '已关闭 ✓' : '仍亮着 · 按 F 关灯'}
+                      </span>
+                      <span className={isStationaryRef.current ? 'text-[#84d195]' : 'font-semibold text-[#ff6b61]'}>
+                        脚步：{isStationaryRef.current ? '已站定 ✓' : '移动中 · 立即停步'}
+                      </span>
+                    </>
+                  ) : (
+                    <span className={isLookingDownNow ? 'text-[#84d195]' : 'font-semibold text-[#ff6b61]'}>
+                      视角：{isLookingDownNow ? '已低头避视 ✓' : '请向下拖动鼠标盯住脚下地砖'}
+                    </span>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="mt-1.5 text-[11px] tracking-wider text-[#f3dfb0]">
+                血红灯光已退去——立刻按空格键 [Space] 跺脚震亮昏黄声控灯！
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Top-Center Event Toast (yields when cardiac overload or rule taboo alert is showing) */}
+        {toast && !isSceneFrozen && !showCriticalOverloadBar && !showRuleTabooBanner && (
           <div
             role="status"
             className={`fixed left-1/2 top-5 max-w-[min(560px,82vw)] -translate-x-1/2 border px-4 py-2 text-center text-xs tracking-wider shadow-[0_8px_24px_rgba(0,0,0,0.85)] ${
@@ -1413,44 +2223,111 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
           </div>
         )}
 
-        {/* Bottom-Left 1999 Blueprint Minimap (drives off floorLayout, rAF-synced) */}
-      {!isSceneFrozen && (
-        <div className="pointer-events-none absolute bottom-[86px] left-5 hidden border border-[#588060]/28 bg-[#040906]/62 px-2.5 pb-1.5 pt-2 shadow-[0_10px_26px_rgba(0,0,0,0.8)] lg:block">
-          <FloorMinimap
-            zone={currentZone}
-            checkedMeterIds={checkedMeterIds}
-            collectedPickupIds={collectedPickupIds}
-            floorNumber={floorNumber}
-            maxFloor={MAX_FLOOR}
-            accentHex={floorTheme.dressing === 'rooftop' ? '#8fb4d2' : '#e2b857'}
-          />
-        </div>
-      )}
+        {/* Bottom-Left: Hardcore Zero-Minimap Floor Objectives Strip */}
+        {!isSceneFrozen && !hidingWardrobe && (
+          <div
+            className="pointer-events-none absolute bottom-[84px] left-5 hidden max-w-[278px] border border-[#588060]/28 bg-[#050906]/72 px-3.5 py-2.5 shadow-[0_10px_24px_rgba(0,0,0,0.75)] lg:block"
+            data-testid="floor-objectives-strip"
+          >
+            <div className="font-mono-meter text-[10px] tracking-[0.18em] text-[#8fa08a]">
+              {floorNumber}F 巡楼要点 · 凭门牌与路牌寻路
+            </div>
+            <ul className="mt-1.5 space-y-1 text-[11px] text-[#c7d3be]">
+              <li className={allMetersChecked ? 'text-[#84c490]' : 'text-[#e8dfc4]'}>
+                {allMetersChecked ? '✓' : '·'} 查验并甄别电表：{checkedMeterIds.length}/{totalMetersOnFloor}
+                {flaggedAnomalyMeterIds.length > 0 && `（识破异常 ${flaggedAnomalyMeterIds.length}）`}
+              </li>
+              {activeFloor.keys.length > 0 && (
+                <li
+                  className={
+                    collectedKeyIds.length >= activeFloor.keys.length
+                      ? 'text-[#84c490]'
+                      : 'text-[#e2b857]'
+                  }
+                >
+                  {collectedKeyIds.length >= activeFloor.keys.length ? '✓' : '·'} 搜寻本层钥匙：
+                  {collectedKeyIds.length}/{activeFloor.keys.length}
+                </li>
+              )}
+              {activeFloor.breaker && (
+                <li className={powerRestored ? 'text-[#84c490]' : 'text-[#f0a570]'}>
+                  {powerRestored ? '✓' : '·'} {activeFloor.breaker.label}：
+                  {powerRestored ? '已合闸通电' : '断电闭锁 · 进房拉闸'}
+                </li>
+              )}
+              {floorNote && (
+                <li
+                  className={
+                    collectedNoteIds.includes(floorNote.id) ? 'text-[#84c490]' : 'text-[#e2b857]'
+                  }
+                >
+                  {collectedNoteIds.includes(floorNote.id) ? '✓' : '·'} 老周笔记：
+                  {collectedNoteIds.includes(floorNote.id)
+                    ? '已收录'
+                    : `未拾取（${activeFloor.storyNotePos?.roomLabel ?? '本层某房间内'}）`}
+                </li>
+              )}
+              {floorScenario.blackoutTargetUnit && (
+                <li className={blackoutVerified ? 'text-[#84c490]' : 'text-[#f0a570]'}>
+                  {blackoutVerified ? '✓' : '·'} 第五条核验：
+                  {blackoutVerified
+                    ? `${formatDoorLabel(floorScenario.blackoutTargetUnit, floorNumber)} 已应声`
+                    : '查表寻红灯户，敲门 [R]'}
+                </li>
+              )}
+              {ascendGate.allowed && (
+                <li className="font-medium text-[#84d195]">
+                  → 循绿牌前往「{activeFloor.stairExit.label}」
+                  {floorNumber >= MAX_FLOOR ? '完成巡楼' : `登 ${floorNumber + 1}F`}
+                </li>
+              )}
+              {floorScenario.hasForgedNotice && (
+                <li className="flex items-start gap-1 text-[#ef7b70]">
+                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                  <span>本层疑有黑章伪造通知，切勿轻信！</span>
+                </li>
+              )}
+            </ul>
+          </div>
+        )}
 
-      {/* Ultra-Transparent Bottom Stack: Contextual Prompt + Sheer Collapsible Hint Dock (zero backdrop-filter over WebGL) */}
+        {/* Ultra-Transparent Bottom Stack: Contextual Prompt + Sheer Collapsible Hint Dock (zero backdrop-filter over WebGL) */}
         <div
-          className="pointer-events-none fixed bottom-3 left-1/2 flex w-[min(920px,94vw)] -translate-x-1/2 flex-col items-center"
+          className="pointer-events-none fixed bottom-3 left-1/2 flex w-[min(940px,94vw)] -translate-x-1/2 flex-col items-center"
           data-testid="bottom-hint-dock"
         >
-          {!isSceneFrozen && (activePickup || nearbyMeter || stairReady) && (
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid={stairReady ? 'ascend-stair-prompt' : activePickup ? 'pickup-battery-prompt' : 'inspect-meter-prompt'}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                handlePrimaryInteract();
-              }}
-              className="pointer-events-auto mb-2 cursor-pointer whitespace-nowrap border border-[#e2b857]/75 bg-[#0d1c13]/48 px-4 py-1.5 text-xs font-medium tracking-[0.16em] text-[#fcf0cb] [text-shadow:0_1px_4px_rgba(0,0,0,0.95)] transition-colors hover:bg-[#193322]/72"
-            >
-              {stairReady
-                ? floorNumber >= MAX_FLOOR
-                  ? '[E] 核对顶层总表 · 结束巡楼'
-                  : `[E] 登上 ${floorNumber + 1}F`
-                : activePickup
-                  ? `[点击 / E] 拾取 ${activePickup.label} (+${BATTERY_CONFIG.pickupRestorePercent}% · 降心率)`
-                  : `[E] ${isNearbyMeterOpen ? '合上' : '查验'} ${nearbyMeter?.label}`}
-            </button>
+          {!isSceneFrozen && (primaryPromptText || nearbyDoorSuffix) && (
+            <div className="mb-2 flex flex-wrap items-center justify-center gap-2">
+              {primaryPromptText && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid={primaryPromptTestId}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    handlePrimaryInteract();
+                  }}
+                  className="pointer-events-auto cursor-pointer whitespace-nowrap border border-[#e2b857]/75 bg-[#0d1c13]/72 px-4 py-1.5 text-xs font-medium tracking-[0.16em] text-[#fcf0cb] [text-shadow:0_1px_4px_rgba(0,0,0,0.95)] transition-colors hover:bg-[#193322]/85"
+                >
+                  {primaryPromptText}
+                </button>
+              )}
+
+              {!hidingWardrobe && nearbyDoorSuffix && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="knock-door-prompt"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    handleKnockDoor();
+                  }}
+                  className="pointer-events-auto cursor-pointer whitespace-nowrap border border-[#9cb4a1]/60 bg-[#0b1410]/68 px-3.5 py-1.5 text-xs font-medium tracking-[0.14em] text-[#e5eee0] [text-shadow:0_1px_4px_rgba(0,0,0,0.95)] transition-colors hover:border-[#e2b857] hover:text-[#fcf0cb]"
+                >
+                  [R] 轻叩三下 · {formatDoorLabel(nearbyDoorSuffix, floorNumber)}
+                </button>
+              )}
+            </div>
           )}
 
           <button
@@ -1479,10 +2356,10 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
           {!dockCollapsed && (
             <div
               data-testid="bottom-hint-bar"
-              className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 border border-[#7ea386]/18 bg-[#040705]/22 px-3.5 py-1.5 transition-colors hover:border-[#7ea386]/35 hover:bg-[#060b08]/45"
+              className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 border border-[#7ea386]/18 bg-[#040705]/24 px-3.5 py-1.5 transition-colors hover:border-[#7ea386]/35 hover:bg-[#060b08]/45"
             >
-              <div className="font-mono-meter text-[11px] tracking-wider text-[#e2ebd9]/78 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">
-                WASD 移动 · 点击空白锁定视角/Esc 解锁 · 点击或 E 拾电池查表 · F 手电 · 停步避视降心率
+              <div className="font-mono-meter text-[11px] tracking-wider text-[#e2ebd9]/80 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">
+                WASD 移动 · Shift 疾走 · E 推门/拿钥匙/拉闸/藏柜/查表 · R 敲门 · F 手电 · Space 跺脚
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -1493,16 +2370,28 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                     handlePrimaryInteract();
                   }}
                   className={`cursor-pointer whitespace-nowrap border px-2.5 py-1 text-[11px] tracking-widest [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] transition-colors ${
-                    activePickup || nearbyMeter
+                    primaryPromptText
                       ? 'border-[#e2b857]/75 bg-[#203824]/45 text-[#fff4cf] hover:bg-[#2c4f31]/70'
                       : 'border-[#7ea386]/26 bg-[#0a130e]/28 text-[#e2e7d6]/85 hover:border-[#e2b857]/60 hover:bg-[#122219]/50'
                   }`}
                 >
-                  {activePickup
-                    ? `[E] 拾取电池 (+${BATTERY_CONFIG.pickupRestorePercent}%)`
-                    : nearbyMeter
-                      ? `[E] ${isNearbyMeterOpen ? '合上电表箱' : '查验电表'}`
-                      : `[E] 查表 (${checkedMeterIds.length}/${FLOOR_METER_BOXES.length})`}
+                  {hidingWardrobe
+                    ? '[E] 离开木柜'
+                    : nearbyNoteSpec
+                      ? '[E] 拾取笔记'
+                      : nearbyKey
+                        ? '[E] 拾取钥匙'
+                        : activePickup
+                          ? `[E] 拾取电池 (+${BATTERY_CONFIG.pickupRestorePercent}%)`
+                          : nearbyBreaker && activeFloor.breaker && !powerRestored
+                            ? '[E] 拉合配电闸'
+                            : nearbyMeter
+                              ? '[E] 查验电表'
+                              : nearbyInteractiveDoor
+                                ? '[E] 开关房门'
+                                : nearbyWardrobe
+                                  ? '[E] 躲入木柜'
+                                  : `[E] 交互 (${checkedMeterIds.length}/${totalMetersOnFloor})`}
                 </button>
                 <button
                   type="button"
@@ -1536,7 +2425,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                 巡楼暂停
               </h2>
               <p className="font-mono-meter mt-2 text-xs text-[#8d9d88]">
-                当前区域：{zoneMeta.name} · {floorNumber}F · 查表 {checkedMeterIds.length}/{FLOOR_METER_BOXES.length} · 心率{' '}
+                当前位置：{locationInfo.label} · {floorNumber}F · 查表 {checkedMeterIds.length}/{totalMetersOnFloor} · 心率{' '}
                 {heartbeatState.bpm} BPM · 遭遇 {encounterCount} 次
               </p>
               <div className="mt-6 flex flex-col gap-2.5">
@@ -1561,7 +2450,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
           </div>
         )}
 
-        {/* Sudden Cardiac Death Game Over Modal (>= 180 BPM sustained for 5.0 seconds) */}
+        {/* Sudden Cardiac Death Game Over Modal (>= 180 BPM sustained for 6.5 seconds) */}
         {gameOver && (
           <div
             className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#060101]/92 p-6"
@@ -1581,7 +2470,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                 心源性猝死
               </h2>
               <p className="mt-3 text-xs leading-relaxed tracking-wider text-[#c9a39d]">
-                心率持续达到 180 BPM 以上超过 6.5 秒，你在「{arrestSummary?.zoneName ?? zoneMeta.name}
+                心率持续达到 180 BPM 以上超过 6.5 秒，你在「{arrestSummary?.zoneName ?? locationInfo.label}
                 」的浓黑长廊中骤然倒下。
               </p>
 
@@ -1602,7 +2491,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                   电表进度：
                   <span className="text-[#f3ddd8]">
                     {arrestSummary?.metersChecked ?? checkedMeterIds.length}/
-                    {arrestSummary?.totalMeters ?? FLOOR_METER_BOXES.length} 处
+                    {arrestSummary?.totalMeters ?? totalMetersOnFloor} 处
                   </span>
                 </div>
                 <div className="text-[#a88d88]">
@@ -1635,46 +2524,89 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
           </div>
         )}
 
-        {/* Rooftop Completion — clearing 7F's meters ends the patrol */}
+        {/* Rooftop Completion — Dual Endings: Normal («侥幸下班») vs True («404 结案») */}
         {runComplete && (
           <div
-            className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#05080a]/93 p-6"
+            className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#05080a]/94 p-6"
             role="dialog"
             aria-modal="true"
             aria-labelledby="complete-heading"
             data-testid="run-complete-modal"
           >
-            <div className="w-full max-w-[460px] border border-[#8fb4d2]/70 bg-[#080d12] p-8 text-center shadow-[0_28px_80px_rgba(0,0,0,0.96)]">
-              <div className="font-mono-meter text-[11px] tracking-[0.3em] text-[#8fb4d2]">
-                PATROL COMPLETE · 06:00
+            <div
+              className={`w-full max-w-[490px] border p-8 text-center shadow-[0_28px_80px_rgba(0,0,0,0.96)] ${
+                endingKind === 'true'
+                  ? 'border-[#e2b857]/80 bg-[#100d07]'
+                  : 'border-[#8fb4d2]/70 bg-[#080d12]'
+              }`}
+            >
+              <div
+                className={`font-mono-meter flex items-center justify-center gap-2 text-[11px] tracking-[0.28em] ${
+                  endingKind === 'true' ? 'text-[#e2b857]' : 'text-[#8fb4d2]'
+                }`}
+              >
+                {endingKind === 'true' ? (
+                  <>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>TRUE ENDING · CASE 404 CLOSED</span>
+                  </>
+                ) : (
+                  <>
+                    <FileText className="h-3.5 w-3.5" />
+                    <span>NORMAL ENDING · 06:00</span>
+                  </>
+                )}
               </div>
               <h2
                 id="complete-heading"
-                className="font-display-horror mt-2 text-3xl tracking-[0.3em] text-[#eaf2f8]"
+                className={`font-display-horror mt-2 text-3xl tracking-[0.3em] ${
+                  endingKind === 'true' ? 'text-[#fbf1d4]' : 'text-[#eaf2f8]'
+                }`}
               >
-                侥幸下班
+                {endingKind === 'true' ? '404 结案' : '侥幸下班'}
               </h2>
-              <p className="mt-3 text-xs leading-relaxed tracking-wider text-[#a9bcc9]">
-                七层楼的电表全部核对完毕。天台的风裹着冷雨，你在天亮前走下了那栋楼——
-                身后的楼道重新沉进黑暗，像什么都没发生过。
+              <p
+                className={`mt-3 text-xs leading-relaxed tracking-wider ${
+                  endingKind === 'true' ? 'text-[#d9cbb0]' : 'text-[#a9bcc9]'
+                }`}
+              >
+                {endingKind === 'true'
+                  ? '破晓微光照亮天台积水。你把老周留下的调查台账与今晚的异常电表记录一并交到城南供电所与派出所——中元节私拉偷电起火与见死不救的旧案终被重启，四〇四门口那双红绣花鞋再也没有出现过。'
+                  : '七层楼的电表全部核对完毕。天台的风裹着冷雨，你在天亮前走下了那栋楼——身后的楼道重新沉进黑暗，但那场中元节火灾的真相仍压在四〇四铁门背后。'}
               </p>
 
-              <div className="font-mono-meter mt-5 grid grid-cols-2 gap-2 border-y border-[#3d5566]/50 py-4 text-left text-xs tabular-nums">
-                <div className="text-[#8fa3b0]">
+              {endingKind === 'normal' && (
+                <p className="mt-2.5 border border-[#3d5566]/45 bg-[#0c161f] px-3 py-1.5 text-[11px] tracking-wider text-[#9dc0d8]">
+                  线索提示：收集 ≥3 份老周笔记或记录 ≥4 项民俗异常，即可解锁真结局《404 结案》。
+                </p>
+              )}
+
+              <div
+                className={`font-mono-meter mt-5 grid grid-cols-2 gap-2 border-y py-4 text-left text-xs tabular-nums ${
+                  endingKind === 'true'
+                    ? 'border-[#6e5a31]/50 text-[#b8a784]'
+                    : 'border-[#3d5566]/50 text-[#8fa3b0]'
+                }`}
+              >
+                <div>
                   巡楼时长：
-                  <span className="text-[#e2eef6]">{corridorDwellSecRef.current}s</span>
+                  <span className="text-[#f4f0e4]">{corridorDwellSecRef.current}s</span>
                 </div>
-                <div className="text-[#8fa3b0]">
+                <div>
                   峰值心率：
                   <span className="font-semibold text-[#ff8a7d]">{peakBpmRef.current} BPM</span>
                 </div>
-                <div className="text-[#8fa3b0]">
-                  抵达楼层：
-                  <span className="text-[#e2eef6]">{floorNumber}F / {MAX_FLOOR}F</span>
+                <div>
+                  老周笔记：
+                  <span className="text-[#e2b857]">
+                    {archiveState.collectedNoteIds.length}/{STORY_NOTES.length} 份
+                  </span>
                 </div>
-                <div className="text-[#8fa3b0]">
-                  异象遭遇：
-                  <span className="text-[#e2eef6]">{encounterCount} 次</span>
+                <div>
+                  异常档案：
+                  <span className="text-[#84c490]">
+                    {archiveState.unlockedAnomalyIds.length}/12 项
+                  </span>
                 </div>
               </div>
 
@@ -1683,7 +2615,11 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                   type="button"
                   data-testid="complete-restart-btn"
                   onClick={onRestartPatrol}
-                  className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#8fb4d2] bg-[#1d3345] py-3 text-sm font-semibold tracking-[0.28em] text-[#eaf4fb] transition-colors hover:bg-[#28475e]"
+                  className={`flex w-full cursor-pointer items-center justify-center gap-2 border py-3 text-sm font-semibold tracking-[0.28em] transition-colors ${
+                    endingKind === 'true'
+                      ? 'border-[#e2b857] bg-[#4a3714] text-[#fff6dc] hover:bg-[#664c1c]'
+                      : 'border-[#8fb4d2] bg-[#1d3345] text-[#eaf4fb] hover:bg-[#28475e]'
+                  }`}
                 >
                   <RotateCcw className="h-4 w-4" />
                   <span>再巡一夜</span>
@@ -1691,13 +2627,51 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                 <button
                   type="button"
                   onClick={onReturnTitle}
-                  className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#3d5566]/60 bg-[#0b1218] py-3 text-sm tracking-[0.25em] text-[#a9c2d2] transition-colors hover:border-[#8fb4d2] hover:text-[#e6f2fa]"
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#588060]/45 bg-[#0b1210] py-3 text-sm tracking-[0.25em] text-[#c7d3be] transition-colors hover:border-[#e2b857] hover:text-[#f8e7c2]"
                 >
                   <span>返回封面</span>
                 </button>
               </div>
             </div>
           </div>
+        )}
+
+        {/* Interactive 1999 Iron Meter Box Close-Up Modal */}
+        <MeterInspectModal
+          manifest={inspectingManifest}
+          alreadyResolved={Boolean(
+            inspectingManifest && checkedMeterIds.includes(inspectingManifest.meterId)
+          )}
+          resolvedAsAnomaly={Boolean(
+            inspectingManifest && flaggedAnomalyMeterIds.includes(inspectingManifest.meterId)
+          )}
+          onDecision={handleMeterDecision}
+          onClose={() => setInspectingMeterId(null)}
+        />
+
+        {/* Lao Zhou Handwritten Investigation Note Overlay */}
+        <StoryNoteModal
+          note={activeStoryNote}
+          collectedCount={archiveState.collectedNoteIds.length}
+          totalNotes={STORY_NOTES.length}
+          onClose={() => {
+            const title = activeStoryNote?.title;
+            setActiveStoryNote(null);
+            if (title) {
+              setToast(`已收录「${title}」（老周笔记 ${archiveStateRef.current.collectedNoteIds.length}/${STORY_NOTES.length}）。`);
+            }
+          }}
+        />
+
+        {/* Brief Stairwell Ascent Floor-Stamp Curtain */}
+        {floorTransition && (
+          <FloorTransitionOverlay
+            visible={true}
+            targetFloor={floorTransition.targetFloor}
+            maxFloor={MAX_FLOOR}
+            clockString={floorTransition.clockString}
+            theme={floorTransition.theme}
+          />
         )}
       </div>
     </>

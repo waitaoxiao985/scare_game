@@ -63,6 +63,12 @@ export interface GhostStepInput {
   batteryPercent: number;
   corridorElapsedSec: number;
   dt: number;
+  /** Optional dynamic floor colliders for multi-floor room topologies */
+  wallColliders?: readonly Aabb2D[];
+  allColliders?: readonly Aabb2D[];
+  cornerAnchors?: readonly GhostCornerAnchor[];
+  /** True when player is concealed inside a slatted wardrobe with flashlight off */
+  isPlayerHidden?: boolean;
   /** Optional deterministic RNG for testing */
   rng?: () => number;
 }
@@ -384,13 +390,15 @@ export function pickCornerPeekAnchor(
   playerZ: number,
   playerYaw: number,
   lastAnchorId: string | null,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  anchors: readonly GhostCornerAnchor[] = GHOST_CORNER_ANCHORS,
+  wallColliders: readonly Aabb2D[] = WALL_COLLIDERS
 ): GhostCornerAnchor | null {
   const fwdX = -Math.sin(playerYaw);
   const fwdZ = -Math.cos(playerYaw);
 
   const scored: { anchor: GhostCornerAnchor; score: number }[] = [];
-  for (const anchor of GHOST_CORNER_ANCHORS) {
+  for (const anchor of anchors) {
     const dx = anchor.peekX - playerX;
     const dz = anchor.peekZ - playerZ;
     const dist = Math.hypot(dx, dz);
@@ -398,7 +406,7 @@ export function pickCornerPeekAnchor(
     const dot = (fwdX * dx + fwdZ * dz) / dist;
     // Prefer corners generally in front of or diagonally ahead of the player
     if (dot < -0.1) continue;
-    if (!hasLineOfSight2D(playerX, playerZ, anchor.peekX, anchor.peekZ, WALL_COLLIDERS)) continue;
+    if (!hasLineOfSight2D(playerX, playerZ, anchor.peekX, anchor.peekZ, wallColliders)) continue;
     const repeatPenalty = anchor.id === lastAnchorId ? 0.5 : 1.0;
     const idealDistScore = 1 - Math.abs(dist - 6.2) / 8.0;
     scored.push({ anchor, score: Math.max(0.1, (dot + 0.55) * (0.6 + idealDistScore) * repeatPenalty) });
@@ -417,7 +425,9 @@ export function pickCornerPeekAnchor(
 function findFlickerCorridorSpawn(
   playerX: number,
   playerZ: number,
-  playerYaw: number
+  playerYaw: number,
+  wallColliders: readonly Aabb2D[] = WALL_COLLIDERS,
+  allColliders: readonly Aabb2D[] = ALL_COLLIDERS
 ): { x: number; z: number } | null {
   const fwdX = -Math.sin(playerYaw);
   const fwdZ = -Math.cos(playerYaw);
@@ -428,14 +438,14 @@ function findFlickerCorridorSpawn(
     const cz = playerZ + fwdZ * d;
     // Ensure clear sightline & not inside any collider
     let blocked = false;
-    for (let i = 0; i < ALL_COLLIDERS.length; i++) {
-      const box = ALL_COLLIDERS[i];
+    for (let i = 0; i < allColliders.length; i++) {
+      const box = allColliders[i];
       if (cx >= box.minX - 0.35 && cx <= box.maxX + 0.35 && cz >= box.minZ - 0.35 && cz <= box.maxZ + 0.35) {
         blocked = true;
         break;
       }
     }
-    if (!blocked && hasLineOfSight2D(playerX, playerZ, cx, cz, WALL_COLLIDERS)) {
+    if (!blocked && hasLineOfSight2D(playerX, playerZ, cx, cz, wallColliders)) {
       return { x: cx, z: cz };
     }
   }
@@ -448,7 +458,9 @@ function findFlickerCorridorSpawn(
 export function createForcedAheadGhostState(
   playerX: number,
   playerZ: number,
-  playerYaw: number
+  playerYaw: number,
+  wallColliders: readonly Aabb2D[] = WALL_COLLIDERS,
+  allColliders: readonly Aabb2D[] = ALL_COLLIDERS
 ): GhostRuntimeState {
   const fwdX = -Math.sin(playerYaw);
   const fwdZ = -Math.cos(playerYaw);
@@ -461,14 +473,14 @@ export function createForcedAheadGhostState(
   for (const dist of candidateDists) {
     const cx = playerX + fwdX * dist + rightX * 0.14;
     const cz = playerZ + fwdZ * dist + rightZ * 0.14;
-    const safe = resolveCircleWallCollision(cx, cz, 0, 0, 0.34, ALL_COLLIDERS);
-    if (!safe.collided && hasLineOfSight2D(playerX, playerZ, cx, cz, WALL_COLLIDERS)) {
+    const safe = resolveCircleWallCollision(cx, cz, 0, 0, 0.34, allColliders);
+    if (!safe.collided && hasLineOfSight2D(playerX, playerZ, cx, cz, wallColliders)) {
       spawn = { x: cx, z: cz };
       break;
     }
   }
   if (!spawn) {
-    spawn = findFlickerCorridorSpawn(playerX, playerZ, playerYaw) ?? {
+    spawn = findFlickerCorridorSpawn(playerX, playerZ, playerYaw, wallColliders, allColliders) ?? {
       x: playerX + fwdX * 3.15,
       z: playerZ + fwdZ * 3.15,
     };
@@ -504,6 +516,10 @@ export function stepGhostBehavior(
 ): GhostStepOutput {
   const dt = Math.max(0.001, Math.min(0.25, input.dt));
   const rng = input.rng ?? Math.random;
+  const wallColliders = input.wallColliders ?? WALL_COLLIDERS;
+  const allColliders = input.allColliders ?? ALL_COLLIDERS;
+  const cornerAnchors = input.cornerAnchors ?? GHOST_CORNER_ANCHORS;
+  const isPlayerHidden = Boolean(input.isPlayerHidden);
   const flashEffectiveOn = input.flashlightOn && input.batteryPercent > 0;
   let justManifested = false;
   let justFlickerStepped = false;
@@ -515,18 +531,20 @@ export function stepGhostBehavior(
     next.peekAmount = 0;
     next.opacity = 0;
     next.staredAtSec = 0;
-    // Darkness or longer patrol slightly accelerates next ghost manifestation
-    const paceBoost = flashEffectiveOn ? 1.0 : 1.32;
+    // Darkness or longer patrol slightly accelerates next ghost manifestation; hiding in wardrobe pauses spawns
+    const paceBoost = isPlayerHidden ? 0.15 : flashEffectiveOn ? 1.0 : 1.32;
     next.timerSec -= dt * paceBoost;
 
-    if (next.timerSec <= 0) {
+    if (next.timerSec <= 0 && !isPlayerHidden) {
       const preferFlicker = !flashEffectiveOn ? rng() < 0.55 : rng() < 0.36;
       const cornerAnchor = pickCornerPeekAnchor(
         input.playerX,
         input.playerZ,
         input.playerYaw,
         next.anchorId,
-        rng
+        rng,
+        cornerAnchors,
+        wallColliders
       );
 
       if (!preferFlicker && cornerAnchor) {
@@ -547,7 +565,9 @@ export function stepGhostBehavior(
         const corridorSpot = findFlickerCorridorSpawn(
           input.playerX,
           input.playerZ,
-          input.playerYaw
+          input.playerYaw,
+          wallColliders,
+          allColliders
         );
         if (corridorSpot) {
           next.mode = 'flicker_approach';
@@ -584,10 +604,11 @@ export function stepGhostBehavior(
       }
     }
   } else if (next.mode === 'corner_peek') {
-    const anchor = GHOST_CORNER_ANCHORS.find((a) => a.id === next.anchorId);
-    if (!anchor) {
+    const anchor = cornerAnchors.find((a) => a.id === next.anchorId);
+    if (!anchor || isPlayerHidden) {
       next.mode = 'retreating';
       next.timerSec = GHOST_CONFIG.retreatDurationSec;
+      next.elapsedInModeSec = 0;
     } else {
       // Smoothly lean pale head & wet hair out around the blind corner
       next.peekAmount = Math.min(1, next.peekAmount + dt * 1.45);
@@ -607,44 +628,51 @@ export function stepGhostBehavior(
       }
     }
   } else if (next.mode === 'flicker_approach') {
-    next.yaw = Math.atan2(input.playerX - next.x, input.playerZ - next.z);
-    next.timerSec -= dt;
-
-    // Discrete unsettling flicker-step blink closer every ~2.2s up to 2 jumps (stops safely at >= 2.4m)
-    const desiredStep = Math.min(2, Math.floor(next.elapsedInModeSec / 2.2));
-    if (desiredStep > next.approachStep) {
-      next.approachStep = desiredStep;
-      const dx = input.playerX - next.x;
-      const dz = input.playerZ - next.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 3.0) {
-        const jump = Math.min(1.85, dist - 2.45);
-        const candX = next.x + (dx / dist) * jump;
-        const candZ = next.z + (dz / dist) * jump;
-        if (hasLineOfSight2D(input.playerX, input.playerZ, candX, candZ, WALL_COLLIDERS)) {
-          next.x = candX;
-          next.z = candZ;
-          justFlickerStepped = true;
-        }
-      }
-    }
-
-    // Brief flicker opacity stutter on blink
-    const stepWindow = next.elapsedInModeSec % 2.2;
-    next.opacity = stepWindow < 0.14 && next.approachStep > 0 ? 0.25 : 0.96;
-
-    const dist = Math.hypot(next.x - input.playerX, next.z - input.playerZ);
-    if (dist < GHOST_CONFIG.closeSpookDist || next.timerSec <= 0) {
+    if (isPlayerHidden) {
+      // Player slipped into a dark wardrobe -> ghost loses sight and retreats past the slats!
       next.mode = 'retreating';
       next.timerSec = GHOST_CONFIG.retreatDurationSec;
       next.elapsedInModeSec = 0;
+    } else {
+      next.yaw = Math.atan2(input.playerX - next.x, input.playerZ - next.z);
+      next.timerSec -= dt;
+
+      // Discrete unsettling flicker-step blink closer every ~2.2s up to 2 jumps (stops safely at >= 2.4m)
+      const desiredStep = Math.min(2, Math.floor(next.elapsedInModeSec / 2.2));
+      if (desiredStep > next.approachStep) {
+        next.approachStep = desiredStep;
+        const dx = input.playerX - next.x;
+        const dz = input.playerZ - next.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 3.0) {
+          const jump = Math.min(1.85, dist - 2.45);
+          const candX = next.x + (dx / dist) * jump;
+          const candZ = next.z + (dz / dist) * jump;
+          if (hasLineOfSight2D(input.playerX, input.playerZ, candX, candZ, wallColliders)) {
+            next.x = candX;
+            next.z = candZ;
+            justFlickerStepped = true;
+          }
+        }
+      }
+
+      // Brief flicker opacity stutter on blink
+      const stepWindow = next.elapsedInModeSec % 2.2;
+      next.opacity = stepWindow < 0.14 && next.approachStep > 0 ? 0.25 : 0.96;
+
+      const dist = Math.hypot(next.x - input.playerX, next.z - input.playerZ);
+      if (dist < GHOST_CONFIG.closeSpookDist || next.timerSec <= 0) {
+        next.mode = 'retreating';
+        next.timerSec = GHOST_CONFIG.retreatDurationSec;
+        next.elapsedInModeSec = 0;
+      }
     }
   } else if (next.mode === 'retreating') {
     next.timerSec -= dt;
     const t = Math.max(0, next.timerSec / GHOST_CONFIG.retreatDurationSec);
     next.opacity = Number((t * 0.92).toFixed(3));
     if (next.anchorId) {
-      const anchor = GHOST_CORNER_ANCHORS.find((a) => a.id === next.anchorId);
+      const anchor = cornerAnchors.find((a) => a.id === next.anchorId);
       if (anchor) {
         next.peekAmount = t;
         next.x = anchor.hideX + (anchor.peekX - anchor.hideX) * t;
@@ -664,40 +692,44 @@ export function stepGhostBehavior(
     }
   }
 
-  const gaze = computeGhostGazeIntensity(
-    input.playerX,
-    input.playerZ,
-    input.playerYaw,
-    next.x,
-    next.z,
-    next.opacity,
-    flashEffectiveOn,
-    WALL_COLLIDERS
-  );
+  const gaze = isPlayerHidden
+    ? { gazeIntensity: 0, distance: Math.hypot(next.x - input.playerX, next.z - input.playerZ), alignedDot: -1, hasLos: false }
+    : computeGhostGazeIntensity(
+        input.playerX,
+        input.playerZ,
+        input.playerYaw,
+        next.x,
+        next.z,
+        next.opacity,
+        flashEffectiveOn,
+        wallColliders
+      );
 
-  const beam = computeFlashlightBeamHit(
-    input.playerX,
-    input.playerZ,
-    input.playerYaw,
-    next.x,
-    next.z,
-    next.opacity,
-    flashEffectiveOn,
-    WALL_COLLIDERS
-  );
+  const beam = isPlayerHidden
+    ? { beamHitIntensity: 0, inBeam: false }
+    : computeFlashlightBeamHit(
+        input.playerX,
+        input.playerZ,
+        input.playerYaw,
+        next.x,
+        next.z,
+        next.opacity,
+        flashEffectiveOn,
+        wallColliders
+      );
 
   next.beamSnapCooldownSec = Math.max(0, next.beamSnapCooldownSec - dt);
   next.beamSnapPulse = Math.max(0, next.beamSnapPulse - dt * 1.45);
 
   let justLitSnap = false;
-  if (next.mode !== 'hidden' && beam.inBeam && !next.wasLitByBeam && next.beamSnapCooldownSec <= 0) {
+  if (!isPlayerHidden && next.mode !== 'hidden' && beam.inBeam && !next.wasLitByBeam && next.beamSnapCooldownSec <= 0) {
     justLitSnap = true;
     next.beamSnapPulse = 1.0;
     next.beamSnapCooldownSec = 3.2;
     // Immediately snap ghost body yaw straight toward the player's light source
     next.yaw = Math.atan2(input.playerX - next.x, input.playerZ - next.z);
   }
-  next.wasLitByBeam = next.mode !== 'hidden' && beam.inBeam;
+  next.wasLitByBeam = !isPlayerHidden && next.mode !== 'hidden' && beam.inBeam;
 
   if (gaze.gazeIntensity > 0.22) {
     next.staredAtSec += dt;

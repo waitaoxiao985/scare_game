@@ -151,3 +151,23 @@ test('createForcedAheadGhostState places visible ghost cleanly ahead without wal
   const check = resolveCircleWallCollision(forced.x, forced.z, 0, 0, 0.2, ALL_COLLIDERS);
   assert.equal(check.collided, false);
 });
+
+test('stepGhostBehavior forces active ghost to retreat and suppresses gaze when player hides in wardrobe', () => {
+  const forced = createForcedAheadGhostState(0, 1.0, 0);
+  const hiddenStep = stepGhostBehavior(forced, {
+    playerX: 0,
+    playerZ: 1.0,
+    playerYaw: 0,
+    playerPitch: 0,
+    flashlightOn: false,
+    batteryPercent: 80,
+    corridorElapsedSec: 15,
+    dt: 0.1,
+    isPlayerHidden: true,
+  });
+  assert.equal(hiddenStep.state.mode, 'retreating');
+  assert.equal(hiddenStep.gazeIntensity, 0);
+  assert.equal(hiddenStep.beamHitIntensity, 0);
+  assert.equal(hiddenStep.justLitSnap, false);
+});
+

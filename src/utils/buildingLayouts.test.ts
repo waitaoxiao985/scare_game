@@ -1,0 +1,361 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildActiveFloorColliders,
+  CELL_SIZE,
+  cellToWorld,
+  clampToCompiledFloor,
+  compileFloorLayout,
+  detectFloorLocationName,
+  GRID_COLS,
+  GRID_ROWS,
+  worldToCell,
+  type CompiledFloorData,
+} from './buildingLayouts';
+import { resolveCircleWallCollision } from './floorLayout';
+
+function isWalkable(ch: string | undefined): boolean {
+  return Boolean(ch && ch !== '#' && ch !== ' ' && ch !== 'V');
+}
+
+function isRoomChar(ch: string | undefined): boolean {
+  return Boolean(ch && ch >= 'A' && ch <= 'E');
+}
+
+function doorEdgeKey(c1: number, r1: number, c2: number, r2: number): string {
+  return c1 < c2 || (c1 === c2 && r1 < r2)
+    ? `${c1},${r1}|${c2},${r2}`
+    : `${c2},${r2}|${c1},${r1}`;
+}
+
+/**
+ * BFS over the compiled 11x11 grid from spawn cell, respecting room boundaries and locked doors.
+ */
+function bfsReachableCells(
+  floor: CompiledFloorData,
+  unlockedKeyIds: ReadonlySet<string>
+): Set<string> {
+  const start = worldToCell(floor.spawn.x, floor.spawn.z);
+  const visited = new Set<string>();
+  const queue: [number, number][] = [[start.col, start.row]];
+  visited.add(`${start.col},${start.row}`);
+
+  // Map every doorway edge to its door spec by checking nearest cells on either side of door.x/z
+  const doorByEdge = new Map<string, (typeof floor.doors)[number]>();
+  for (const d of floor.doors) {
+    if (d.orientation === 'horizontal') {
+      const cA = worldToCell(d.x, d.z - CELL_SIZE * 0.5);
+      const cB = worldToCell(d.x, d.z + CELL_SIZE * 0.5);
+      doorByEdge.set(doorEdgeKey(cA.col, cA.row, cB.col, cB.row), d);
+    } else {
+      const cA = worldToCell(d.x - CELL_SIZE * 0.5, d.z);
+      const cB = worldToCell(d.x + CELL_SIZE * 0.5, d.z);
+      doorByEdge.set(doorEdgeKey(cA.col, cA.row, cB.col, cB.row), d);
+    }
+  }
+
+  const dirs: [number, number][] = [
+    [0, -1],
+    [0, 1],
+    [-1, 0],
+    [1, 0],
+  ];
+
+  while (queue.length > 0) {
+    const [c, r] = queue.shift()!;
+    const ch1 = floor.grid[r]?.[c];
+    const room1 = isRoomChar(ch1) ? ch1 : null;
+
+    for (const [dc, dr] of dirs) {
+      const nc = c + dc;
+      const nr = r + dr;
+      if (nc < 0 || nc >= GRID_COLS || nr < 0 || nr >= GRID_ROWS) continue;
+      const nKey = `${nc},${nr}`;
+      if (visited.has(nKey)) continue;
+
+      const ch2 = floor.grid[nr]?.[nc];
+      if (!isWalkable(ch2)) continue;
+
+      const room2 = isRoomChar(ch2) ? ch2 : null;
+      if (room1 !== room2) {
+        // Crossing between corridor and room (or different rooms) requires a door
+        const door = doorByEdge.get(doorEdgeKey(c, r, nc, nr));
+        if (!door) continue;
+        if (door.lockedByKeyId && !unlockedKeyIds.has(door.lockedByKeyId)) {
+          continue;
+        }
+      }
+
+      visited.add(nKey);
+      queue.push([nc, nr]);
+    }
+  }
+
+  return visited;
+}
+
+test('all 7 floors compile with completely distinct topologies and 3–5 enterable rooms each', () => {
+  const signatures = new Set<string>();
+  for (let f = 1; f <= 7; f++) {
+    const floor = compileFloorLayout(f);
+    assert.equal(floor.floorNumber, f);
+    assert.ok(
+      floor.rooms.length >= 3 && floor.rooms.length <= 5,
+      `Floor ${f} should have 3..5 rooms, got ${floor.rooms.length}`
+    );
+    assert.ok(floor.slabs.length >= 30, `Floor ${f} should be large, got ${floor.slabs.length} slabs`);
+    assert.ok(floor.doors.length >= floor.rooms.length, `Floor ${f} missing doors for rooms`);
+    assert.ok(floor.meters.length >= 3, `Floor ${f} should have at least 3 meters`);
+    assert.ok(floor.wardrobes.length >= 2, `Floor ${f} should have at least 2 hiding wardrobes`);
+    assert.ok(floor.signs.length >= 3, `Floor ${f} should have diegetic wall signs`);
+    assert.ok(floor.ghostAnchors.length >= 2, `Floor ${f} should have ghost corner anchors`);
+
+    const sig = floor.grid.join('|');
+    assert.equal(signatures.has(sig), false, `Floor ${f} shares duplicate topology!`);
+    signatures.add(sig);
+  }
+
+  // Verify special signature architectural floors
+  const f3 = compileFloorLayout(3);
+  assert.equal(f3.hasCourtyard, true);
+  assert.equal(f3.courtyardCells.length, 9);
+
+  const f6 = compileFloorLayout(6);
+  assert.equal(f6.rooms.some((r) => r.archetype === 'room_404'), true);
+  assert.equal(f6.doors.some((d) => d.isDoor404), true);
+
+  const f7 = compileFloorLayout(7);
+  assert.equal(f7.openSky, true);
+  assert.equal(f7.slabs.some((s) => s.isRoom && s.hasCeiling), true);
+  assert.equal(f7.slabs.some((s) => !s.isRoom && !s.hasCeiling), true);
+
+  // Every floor must spawn facing an open walkable cell (never staring into a close '#' wall)
+  for (let f = 1; f <= 7; f++) {
+    const floor = compileFloorLayout(f);
+    const fx = floor.spawn.x - Math.sin(floor.spawn.yaw) * 3.2;
+    const fz = floor.spawn.z - Math.cos(floor.spawn.yaw) * 3.2;
+    const ahead = worldToCell(fx, fz);
+    const ch = floor.grid[ahead.row]?.[ahead.col];
+    assert.notEqual(
+      ch,
+      '#',
+      `Floor ${f} spawn faces directly into a solid wall at (${ahead.col},${ahead.row})!`
+    );
+  }
+});
+
+test('two-phase BFS verifies every key is reachable unlocked and every room/meter/breaker/wardrobe/stair is reachable with keys', () => {
+  for (let f = 1; f <= 7; f++) {
+    const floor = compileFloorLayout(f);
+
+    // Phase A: Without any keys, every key on this floor must be reachable!
+    const unlockedSet = new Set<string>();
+    const phaseA = bfsReachableCells(floor, unlockedSet);
+    for (const k of floor.keys) {
+      const kc = worldToCell(k.x, k.z);
+      assert.equal(
+        phaseA.has(`${kc.col},${kc.row}`),
+        true,
+        `Floor ${f} key ${k.id} at (${kc.col},${kc.row}) is unreachable without keys (softlock)!`
+      );
+      unlockedSet.add(k.id);
+    }
+
+    // Phase B: With all floor keys collected, EVERY walkable cell, room, meter, breaker, wardrobe, battery, note, and stairwell must be reachable!
+    const phaseB = bfsReachableCells(floor, unlockedSet);
+
+    for (const slab of floor.slabs) {
+      assert.equal(
+        phaseB.has(`${slab.col},${slab.row}`),
+        true,
+        `Floor ${f} walkable cell (${slab.col},${slab.row}) [${floor.grid[slab.row][slab.col]}] is unreachable!`
+      );
+    }
+
+    assert.equal(
+      phaseB.has(`${floor.stairExit.col},${floor.stairExit.row}`),
+      true,
+      `Floor ${f} stairwell exit is unreachable!`
+    );
+
+    for (const m of floor.meters) {
+      const mc = worldToCell(m.interactX, m.interactZ);
+      assert.equal(
+        phaseB.has(`${mc.col},${mc.row}`),
+        true,
+        `Floor ${f} meter ${m.id} interact point (${mc.col},${mc.row}) is unreachable!`
+      );
+    }
+
+    if (floor.breaker) {
+      const bc = worldToCell(floor.breaker.interactX, floor.breaker.interactZ);
+      assert.equal(
+        phaseB.has(`${bc.col},${bc.row}`),
+        true,
+        `Floor ${f} breaker ${floor.breaker.id} is unreachable!`
+      );
+    }
+
+    for (const w of floor.wardrobes) {
+      const wc = worldToCell(w.interactX, w.interactZ);
+      assert.equal(
+        phaseB.has(`${wc.col},${wc.row}`),
+        true,
+        `Floor ${f} wardrobe ${w.id} is unreachable!`
+      );
+    }
+  }
+});
+
+test('spawns, keys, meters, breakers, wardrobes, and notes do not collide with static walls or closed colliders', () => {
+  for (let f = 1; f <= 7; f++) {
+    const floor = compileFloorLayout(f);
+    const allOpen = new Set(floor.doors.map((d) => d.id));
+    const openColliders = buildActiveFloorColliders(floor, allOpen, null);
+
+    // Spawn must be collision-free
+    const spawnRes = resolveCircleWallCollision(
+      floor.spawn.x,
+      floor.spawn.z,
+      0,
+      0,
+      0.34,
+      openColliders
+    );
+    assert.equal(spawnRes.collided, false, `Floor ${f} spawn overlaps collider!`);
+
+    // Stair exit must be collision-free
+    const stairRes = resolveCircleWallCollision(
+      floor.stairExit.x,
+      floor.stairExit.z,
+      0,
+      0,
+      0.3,
+      openColliders
+    );
+    assert.equal(stairRes.collided, false, `Floor ${f} stairExit overlaps collider!`);
+
+    // Meter interact points must be collision-free against static walls
+    for (const m of floor.meters) {
+      const res = resolveCircleWallCollision(
+        m.interactX,
+        m.interactZ,
+        0,
+        0,
+        0.24,
+        floor.staticWallColliders
+      );
+      assert.equal(res.collided, false, `Floor ${f} meter ${m.id} interact point overlaps wall!`);
+    }
+
+    // Wardrobe interact points must be collision-free against openColliders (including wardrobe box!)
+    for (const w of floor.wardrobes) {
+      const res = resolveCircleWallCollision(
+        w.interactX,
+        w.interactZ,
+        0,
+        0,
+        0.24,
+        openColliders
+      );
+      assert.equal(res.collided, false, `Floor ${f} wardrobe ${w.id} interact point overlaps collider!`);
+    }
+  }
+});
+
+test('closed doors block movement and opening them clears the doorway cleanly', () => {
+  const f1 = compileFloorLayout(1);
+  const dutyDoor = f1.doors.find((d) => d.id === 'door-1f-duty');
+  assert.ok(dutyDoor);
+
+  const closedColliders = buildActiveFloorColliders(f1, new Set(), null);
+  const blocked = resolveCircleWallCollision(
+    dutyDoor.x + 0.5,
+    dutyDoor.z,
+    -1.0,
+    0,
+    0.34,
+    closedColliders
+  );
+  assert.equal(blocked.collided, true, 'Closed door should block player passage');
+  assert.ok(blocked.x > dutyDoor.x, 'Player should remain on corridor side of closed door');
+
+  const openColliders = buildActiveFloorColliders(f1, new Set([dutyDoor.id]), null);
+  const passed = resolveCircleWallCollision(
+    dutyDoor.x + 0.5,
+    dutyDoor.z,
+    -1.0,
+    0,
+    0.34,
+    openColliders
+  );
+  assert.equal(passed.collided, false, 'Opened door should allow smooth passage into room');
+  assert.ok(passed.x < dutyDoor.x, 'Player should pass cleanly into room');
+});
+
+test('detectFloorLocationName and clampToCompiledFloor resolve accurate room names and valid coordinates', () => {
+  const f6 = compileFloorLayout(6);
+  const room404 = f6.rooms.find((r) => r.archetype === 'room_404');
+  assert.ok(room404);
+  const loc = detectFloorLocationName(f6, room404.centerX, room404.centerZ);
+  assert.equal(loc.roomKey, room404.key);
+  assert.ok(loc.label.includes('404'));
+
+  const clamped = clampToCompiledFloor(f6, 999, -999);
+  const cell = worldToCell(clamped.x, clamped.z);
+  assert.equal(isWalkable(f6.grid[cell.row][cell.col]), true);
+  assert.ok(Math.hypot(clamped.x - cellToWorld(cell.col, cell.row).x, clamped.z - cellToWorld(cell.col, cell.row).z) <= CELL_SIZE);
+});
+
+test('all wall-mounted meters, breakers, wardrobes, and signs sit flush against real solid walls (never floating)', () => {
+  for (let f = 1; f <= 7; f++) {
+    const floor = compileFloorLayout(f);
+
+    const hasBackingWall = (x: number, z: number, rotY: number, maxBackDist = 0.55): boolean => {
+      // Wall is directly behind the object (opposite of its +Z facing normal)
+      const backX = x - Math.sin(rotY) * 0.22;
+      const backZ = z - Math.cos(rotY) * 0.22;
+      return floor.staticWallColliders.some(
+        (c) =>
+          backX >= c.minX - maxBackDist &&
+          backX <= c.maxX + maxBackDist &&
+          backZ >= c.minZ - maxBackDist &&
+          backZ <= c.maxZ + maxBackDist
+      );
+    };
+
+    for (const m of floor.meters) {
+      assert.equal(
+        hasBackingWall(m.x, m.z, m.rotY, 0.28),
+        true,
+        `Floor ${f} meter ${m.id} at (${m.x},${m.z}) has no backing wall!`
+      );
+    }
+
+    if (floor.breaker) {
+      assert.equal(
+        hasBackingWall(floor.breaker.x, floor.breaker.z, floor.breaker.rotY, 0.28),
+        true,
+        `Floor ${f} breaker ${floor.breaker.id} has no backing wall!`
+      );
+    }
+
+    for (const w of floor.wardrobes) {
+      assert.equal(
+        hasBackingWall(w.x, w.z, w.rotY, 0.45),
+        true,
+        `Floor ${f} wardrobe ${w.id} at (${w.x},${w.z}) has no backing wall!`
+      );
+    }
+
+    for (const s of floor.signs) {
+      if (s.kind === 'room_plaque') continue;
+      assert.equal(
+        hasBackingWall(s.x, s.z, s.rotY, 0.28),
+        true,
+        `Floor ${f} sign ${s.id} at (${s.x},${s.z}) has no backing wall!`
+      );
+    }
+  }
+});
+

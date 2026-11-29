@@ -1450,3 +1450,88 @@ export function createHandheldFlashlightGroup(textures: CorridorTextureSet): Han
   return { group, lensAnchor, switchSlide, updateState };
 }
 
+export interface StoryNotePickupRig {
+  group: THREE.Group;
+  glintMat: THREE.MeshBasicMaterial;
+  paperMat: THREE.MeshStandardMaterial;
+}
+
+/**
+ * Composite 4-part 1999 Lao Zhou handwritten ledger note sitting flush on the terrazzo floor:
+ * - Slightly curled aged yellow paper sheet with dark red-ink horizontal text stripes
+ * - Folded corner crease flap
+ * - Weathered brass pencil/clip weighting down the paper
+ * - Subtle warm amber floor discovery ring so players spot it in flashlight sweep
+ */
+export function createStoryNotePickupGroup(textures: CorridorTextureSet): StoryNotePickupRig {
+  const group = new THREE.Group();
+
+  // Soft grounded contact shadow
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: textures.contactShadowMap,
+    transparent: true,
+    opacity: 0.52,
+    depthWrite: false,
+  });
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.28, 18), shadowMat);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.013;
+  group.add(shadow);
+
+  // Subtle amber floor discovery ring
+  const glintMat = new THREE.MeshBasicMaterial({
+    color: 0xe6be63,
+    transparent: true,
+    opacity: 0.55,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const glintRing = new THREE.Mesh(new THREE.RingGeometry(0.21, 0.25, 24), glintMat);
+  glintRing.rotation.x = -Math.PI / 2;
+  glintRing.position.y = 0.017;
+  group.add(glintRing);
+
+  // Yellowed ledger paper sheet
+  const paperMat = new THREE.MeshStandardMaterial({
+    color: 0xe2d4a8,
+    emissive: 0x3b2d12,
+    emissiveIntensity: 0.45,
+    roughness: 0.88,
+    metalness: 0.04,
+  });
+  const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.008, 0.31), paperMat);
+  sheet.position.set(0, 0.022, 0);
+  sheet.rotation.y = 0.24;
+  group.add(sheet);
+
+  // Red-ink handwritten warning stripe & red seal corner on top of page
+  const inkMat = new THREE.MeshStandardMaterial({
+    color: 0x9e251e,
+    emissive: 0x5c110d,
+    emissiveIntensity: 0.5,
+    roughness: 0.78,
+    metalness: 0.04,
+  });
+  for (let i = 0; i < 3; i++) {
+    const line = new THREE.Mesh(new THREE.BoxGeometry(0.16 - i * 0.02, 0.003, 0.014), inkMat);
+    line.position.set(-0.01, 0.028, -0.07 + i * 0.055);
+    line.rotation.y = 0.24;
+    group.add(line);
+  }
+
+  // Vintage hexagonal wooden pencil resting diagonally on the note
+  const pencilMat = new THREE.MeshStandardMaterial({
+    color: 0xb8362a,
+    roughness: 0.52,
+    metalness: 0.12,
+  });
+  const pencil = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.17, 6), pencilMat);
+  pencil.rotation.z = Math.PI / 2;
+  pencil.rotation.y = -0.35;
+  pencil.position.set(0.05, 0.033, 0.04);
+  group.add(pencil);
+
+  return { group, glintMat, paperMat };
+}
+
+

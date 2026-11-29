@@ -24,6 +24,10 @@ export interface CorridorTextureSet {
   flashlightBarrelBump: THREE.CanvasTexture;
   concreteMap: THREE.CanvasTexture;
   concreteBump: THREE.CanvasTexture;
+  roomWoodMap: THREE.CanvasTexture;
+  roomTileMap: THREE.CanvasTexture;
+  roomPlasterMap: THREE.CanvasTexture;
+  roomBurntMap: THREE.CanvasTexture;
   unitPlaques: Record<ResidentUnitId, THREE.CanvasTexture>;
   dispose: () => void;
 }
@@ -739,6 +743,126 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   concreteBump.wrapT = THREE.RepeatWrapping;
   concreteBump.anisotropy = maxAnisotropy;
 
+  // 16. 1999 老式木地板（红棕漆面剥落与木纹接缝）
+  const [rwCanvas, rwCtx] = createCanvas(256, 256);
+  rwCtx.fillStyle = '#472c1d';
+  rwCtx.fillRect(0, 0, 256, 256);
+  for (let row = 0; row < 8; row++) {
+    const py = row * 32;
+    const toneShift = Math.floor((rand() - 0.5) * 18);
+    rwCtx.fillStyle = `rgb(${68 + toneShift}, ${42 + Math.floor(toneShift * 0.6)}, ${27 + Math.floor(toneShift * 0.4)})`;
+    rwCtx.fillRect(0, py + 1, 256, 30);
+    // Plank vertical seams staggered
+    const seamX = ((row % 2) * 128 + 42 + Math.floor(rand() * 44)) % 256;
+    rwCtx.fillStyle = '#1f120b';
+    rwCtx.fillRect(0, py, 256, 2);
+    rwCtx.fillRect(seamX, py, 2, 32);
+    // Wood grain streaks
+    for (let g = 0; g < 8; g++) {
+      rwCtx.fillStyle = rand() > 0.5 ? 'rgba(28, 15, 9, 0.25)' : 'rgba(118, 76, 46, 0.16)';
+      rwCtx.fillRect(0, py + 4 + g * 3, 256, 1.5);
+    }
+  }
+  const roomWoodMap = new THREE.CanvasTexture(rwCanvas);
+  roomWoodMap.colorSpace = THREE.SRGBColorSpace;
+  roomWoodMap.wrapS = THREE.RepeatWrapping;
+  roomWoodMap.wrapT = THREE.RepeatWrapping;
+  roomWoodMap.anisotropy = maxAnisotropy;
+
+  // 17. 1999 厨房/公共浴室潮湿白绿小瓷砖
+  const [rtCanvas, rtCtx] = createCanvas(256, 256);
+  rtCtx.fillStyle = '#5f6f66';
+  rtCtx.fillRect(0, 0, 256, 256);
+  const tileStep = 32;
+  for (let ty = 0; ty < 256; ty += tileStep) {
+    for (let tx = 0; tx < 256; tx += tileStep) {
+      const shade = 148 + Math.floor((rand() - 0.5) * 26);
+      rtCtx.fillStyle = `rgb(${shade - 12}, ${shade}, ${shade - 8})`;
+      rtCtx.fillRect(tx + 2, ty + 2, tileStep - 3, tileStep - 3);
+      if (rand() > 0.72) {
+        rtCtx.fillStyle = 'rgba(34, 48, 38, 0.26)';
+        rtCtx.fillRect(tx + 2, ty + tileStep - 10, tileStep - 3, 8);
+      }
+    }
+  }
+  for (let i = 0; i < 16; i++) {
+    const gx = rand() * 256;
+    const gy = rand() * 256;
+    const gr = 10 + rand() * 24;
+    const grime = rtCtx.createRadialGradient(gx, gy, 2, gx, gy, gr);
+    grime.addColorStop(0, 'rgba(26, 36, 28, 0.42)');
+    grime.addColorStop(1, 'rgba(26, 36, 28, 0)');
+    rtCtx.fillStyle = grime;
+    rtCtx.fillRect(gx - gr, gy - gr, gr * 2, gr * 2);
+  }
+  const roomTileMap = new THREE.CanvasTexture(rtCanvas);
+  roomTileMap.colorSpace = THREE.SRGBColorSpace;
+  roomTileMap.wrapS = THREE.RepeatWrapping;
+  roomTileMap.wrapT = THREE.RepeatWrapping;
+  roomTileMap.anisotropy = maxAnisotropy;
+
+  // 18. 1999 室内发黄老墙皮（带淡暗条纹与霉斑）
+  const [rpCanvas, rpCtx] = createCanvas(256, 256);
+  rpCtx.fillStyle = '#978b6b';
+  rpCtx.fillRect(0, 0, 256, 256);
+  for (let x = 0; x < 256; x += 16) {
+    rpCtx.fillStyle = 'rgba(64, 56, 38, 0.08)';
+    rpCtx.fillRect(x, 0, 6, 256);
+  }
+  // Wooden skirting board along bottom
+  rpCtx.fillStyle = '#332014';
+  rpCtx.fillRect(0, 232, 256, 24);
+  for (let i = 0; i < 45; i++) {
+    const mx = rand() * 256;
+    const my = rand() * 230;
+    const mr = 8 + rand() * 28;
+    const mold = rpCtx.createRadialGradient(mx, my, 2, mx, my, mr);
+    mold.addColorStop(0, rand() > 0.4 ? 'rgba(42, 46, 34, 0.28)' : 'rgba(176, 166, 134, 0.22)');
+    mold.addColorStop(1, 'rgba(42, 46, 34, 0)');
+    rpCtx.fillStyle = mold;
+    rpCtx.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
+  }
+  const roomPlasterMap = new THREE.CanvasTexture(rpCanvas);
+  roomPlasterMap.colorSpace = THREE.SRGBColorSpace;
+  roomPlasterMap.wrapS = THREE.RepeatWrapping;
+  roomPlasterMap.wrapT = THREE.ClampToEdgeWrapping;
+  roomPlasterMap.anisotropy = maxAnisotropy;
+
+  // 19. 404 / 603 焦黑过火墙面与焦炭灰地板
+  const [rbCanvas, rbCtx] = createCanvas(256, 256);
+  rbCtx.fillStyle = '#25211f';
+  rbCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 95; i++) {
+    const sx = rand() * 256;
+    const sy = rand() * 256;
+    const sr = 10 + rand() * 34;
+    const soot = rbCtx.createRadialGradient(sx, sy, 2, sx, sy, sr);
+    soot.addColorStop(0, rand() > 0.7 ? 'rgba(84, 34, 24, 0.28)' : 'rgba(10, 10, 10, 0.52)');
+    soot.addColorStop(1, 'rgba(10, 10, 10, 0)');
+    rbCtx.fillStyle = soot;
+    rbCtx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+  }
+  // Faint scorched plaster cracks
+  rbCtx.strokeStyle = 'rgba(120, 92, 74, 0.24)';
+  rbCtx.lineWidth = 1.5;
+  for (let c = 0; c < 18; c++) {
+    let cx2 = rand() * 256;
+    let cy2 = rand() * 256;
+    rbCtx.beginPath();
+    rbCtx.moveTo(cx2, cy2);
+    for (let s = 0; s < 4; s++) {
+      cx2 += (rand() - 0.5) * 38;
+      cy2 += (rand() - 0.5) * 38;
+      rbCtx.lineTo(cx2, cy2);
+    }
+    rbCtx.stroke();
+  }
+  const roomBurntMap = new THREE.CanvasTexture(rbCanvas);
+  roomBurntMap.colorSpace = THREE.SRGBColorSpace;
+  roomBurntMap.wrapS = THREE.RepeatWrapping;
+  roomBurntMap.wrapT = THREE.RepeatWrapping;
+  roomBurntMap.anisotropy = maxAnisotropy;
+
   return {
     terrazzoMap,
     terrazzoBump,
@@ -761,6 +885,10 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
     flashlightBarrelBump,
     concreteMap,
     concreteBump,
+    roomWoodMap,
+    roomTileMap,
+    roomPlasterMap,
+    roomBurntMap,
     unitPlaques,
     dispose: () => {
       terrazzoMap.dispose();
@@ -784,7 +912,140 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
       flashlightBarrelBump.dispose();
       concreteMap.dispose();
       concreteBump.dispose();
+      roomWoodMap.dispose();
+      roomTileMap.dispose();
+      roomPlasterMap.dispose();
+      roomBurntMap.dispose();
       (Object.keys(unitPlaques) as ResidentUnitId[]).forEach((k) => unitPlaques[k].dispose());
     },
   };
 }
+
+/**
+ * Dynamic enamel room door plaque texture (e.g. "203 厨房", "3F 总配电房", "404 室") for zero-minimap navigation.
+ */
+export function createDynamicPlaqueTexture(
+  code: string,
+  maxAnisotropy: number,
+  is404 = false
+): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(224, 88);
+  ctx.fillStyle = is404 ? '#4a1210' : '#183625';
+  ctx.fillRect(0, 0, 224, 88);
+  ctx.fillStyle = 'rgba(72, 34, 18, 0.35)';
+  ctx.fillRect(0, 0, 22, 18);
+  ctx.fillRect(202, 68, 22, 20);
+  ctx.strokeStyle = is404 ? '#e88b72' : '#d4bc80';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(5, 5, 214, 78);
+  ctx.fillStyle = is404 ? '#ffd6c8' : '#f4ead2';
+  const fontSize = code.length > 5 ? 26 : code.length > 3 ? 32 : 44;
+  ctx.font = `bold ${fontSize}px "Noto Serif SC", serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(code, 112, 46);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Diegetic corridor directional wayfinding board (white-on-green 1999 painted enamel sign).
+ */
+export function createDirectionalSignTexture(
+  text: string,
+  subtext: string | undefined,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(512, 160);
+  ctx.fillStyle = '#183324';
+  ctx.fillRect(0, 0, 512, 160);
+  // Rust corner wear
+  ctx.fillStyle = 'rgba(84, 42, 22, 0.38)';
+  ctx.fillRect(0, 0, 34, 28);
+  ctx.fillRect(472, 128, 40, 32);
+  ctx.strokeStyle = '#c8b88a';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, 496, 144);
+  ctx.fillStyle = '#f2e8cf';
+  ctx.font = 'bold 34px "Noto Serif SC", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 256, subtext ? 58 : 80);
+  if (subtext) {
+    ctx.fillStyle = '#d4c392';
+    ctx.font = 'bold 26px "Noto Serif SC", serif';
+    ctx.fillText(subtext, 256, 114);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Painted concrete floor-entry stencil board ("3F 断电层 · 中空天井").
+ */
+export function createFloorStencilTexture(
+  text: string,
+  subtext: string | undefined,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(512, 176);
+  ctx.fillStyle = '#c8be9e';
+  ctx.fillRect(0, 0, 512, 176);
+  ctx.fillStyle = 'rgba(64, 52, 34, 0.16)';
+  ctx.fillRect(0, 0, 512, 18);
+  ctx.fillRect(0, 158, 512, 18);
+  ctx.strokeStyle = '#8e1f18';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(10, 10, 492, 156);
+  ctx.fillStyle = '#9c1d15';
+  ctx.font = 'bold 42px "Noto Serif SC", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 256, subtext ? 64 : 88);
+  if (subtext) {
+    ctx.fillStyle = '#1b1914';
+    ctx.font = 'bold 26px "Noto Serif SC", serif';
+    ctx.fillText(subtext, 256, 126);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Classic 1999 green emergency EXIT lightbox texture (dim when power cut, glowing emerald when powered).
+ */
+export function createExitLightboxTexture(
+  text: string,
+  subtext: string | undefined,
+  lit: boolean,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(384, 128);
+  ctx.fillStyle = lit ? '#124a2c' : '#1b241e';
+  ctx.fillRect(0, 0, 384, 128);
+  ctx.strokeStyle = lit ? '#78f5ad' : '#4a5a50';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(6, 6, 372, 116);
+  ctx.fillStyle = lit ? '#e4ffef' : '#7b8a80';
+  ctx.font = 'bold 30px "Noto Serif SC", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 192, subtext ? 48 : 64);
+  if (subtext) {
+    ctx.fillStyle = lit ? '#9ef5c0' : '#65756a';
+    ctx.font = 'bold 20px monospace';
+    ctx.fillText(subtext, 192, 92);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
