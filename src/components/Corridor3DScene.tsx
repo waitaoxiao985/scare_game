@@ -51,6 +51,12 @@ import {
   createVolumetricBeamMaterial,
 } from '../utils/postProcessEngine';
 import {
+  applyCameraLookStep,
+  createPointerLockFilterState,
+  sanitizePointerDragMove,
+  sanitizePointerLockMove,
+} from '../utils/cameraLookEngine';
+import {
   ALL_COLLIDERS,
   clampToWalkableFloor,
   computeDynamicVoidFogDensity,
@@ -1028,7 +1034,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     let ambientAdaptSmooth = 0;
 
     let isDragging = false;
-    let justLockedRef = { current: false };
+    let activePointerId: number | null = null;
+    let pointerLockFilter = createPointerLockFilterState(performance.now());
+    let lookSpikesRejected = 0;
     let pointerDownX = 0;
     let pointerDownY = 0;
     let lastDragX = 0;
@@ -1089,6 +1097,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     document.body.dataset.dustCount = String(dustCloud.count);
     document.body.dataset.flashSweepSpeed = '0.00';
     document.body.dataset.flashWarmup = flashlightState.warmupFactor.toFixed(2);
+    document.body.dataset.lookSpikesRejected = '0';
 
     const isPointerLocked = () => document.pointerLockElement === renderer.domElement;
 
@@ -1107,6 +1116,21 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       }
     };
 
+    const cancelActiveDrag = () => {
+      if (activePointerId !== null) {
+        try {
+          if (renderer.domElement.hasPointerCapture?.(activePointerId)) {
+            renderer.domElement.releasePointerCapture?.(activePointerId);
+          }
+        } catch {
+          // Ignore release errors if the pointer was already released.
+        }
+      }
+      isDragging = false;
+      activePointerId = null;
+      setDefaultCursor();
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       if (propsRef.current.paused || e.button !== 0) return;
       if (isPointerLocked()) {
@@ -1120,42 +1144,77 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       // a moved release = drag-to-look. We deliberately do NOT lock here, otherwise the
       // drag gesture would be swallowed by pointer lock.
       isDragging = true;
+      activePointerId = e.pointerId;
       pointerDownX = e.clientX;
       pointerDownY = e.clientY;
       lastDragX = e.clientX;
       lastDragY = e.clientY;
+      try {
+        renderer.domElement.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Pointer capture may fail for synthetic events; window listeners still guard it.
+      }
       renderer.domElement.style.cursor = 'grabbing';
     };
     const onPointerMove = (e: PointerEvent) => {
-      if (propsRef.current.paused) return;
-      if (document.pointerLockElement === renderer.domElement) {
-        // Ignore the first synthetic movement spike right after the pointer locks; some
-        // browsers report a large delta from the click position to screen centre, which
-        // would otherwise snap the camera violently.
-        if (justLockedRef.current) {
-          justLockedRef.current = false;
-          if (Math.abs(e.movementX) > 60 || Math.abs(e.movementY) > 60) return;
-        }
-        camState.targetYaw -= e.movementX * 0.0026;
-        camState.targetPitch = THREE.MathUtils.clamp(
-          camState.targetPitch - e.movementY * 0.0022,
-          -0.38,
-          0.34
+      if (propsRef.current.paused) {
+        if (isDragging) cancelActiveDrag();
+        return;
+      }
+      if (isPointerLocked()) {
+        // Reject Chromium's OS-cursor recentre warps that would otherwise flip the camera.
+        const filtered = sanitizePointerLockMove(
+          pointerLockFilter,
+          e.movementX,
+          e.movementY,
+          performance.now()
         );
+        pointerLockFilter = filtered.state;
+        if (filtered.result.rejectedSpike) {
+          lookSpikesRejected += 1;
+          document.body.dataset.lookSpikesRejected = String(lookSpikesRejected);
+          return;
+        }
+        const nextPose = applyCameraLookStep(
+          camState.targetYaw,
+          camState.targetPitch,
+          filtered.result.deltaYaw,
+          filtered.result.deltaPitch
+        );
+        camState.targetYaw = nextPose.targetYaw;
+        camState.targetPitch = nextPose.targetPitch;
         return;
       }
       if (isDragging) {
-        const dx = e.clientX - lastDragX;
-        const dy = e.clientY - lastDragY;
-        lastDragX = e.clientX;
-        lastDragY = e.clientY;
-        // Slightly snappier drag-to-look so the fallback feels as responsive as pointer lock.
-        camState.targetYaw -= dx * 0.0062;
-        camState.targetPitch = THREE.MathUtils.clamp(
-          camState.targetPitch - dy * 0.0048,
-          -0.38,
-          0.34
+        const dragRes = sanitizePointerDragMove(
+          e.clientX,
+          e.clientY,
+          lastDragX,
+          lastDragY,
+          e.buttons,
+          e.pointerId,
+          activePointerId
         );
+        if (dragRes.ignorePointer) return;
+        lastDragX = dragRes.nextLastX;
+        lastDragY = dragRes.nextLastY;
+        if (dragRes.shouldCancelDrag) {
+          cancelActiveDrag();
+          return;
+        }
+        if (dragRes.rejectedSpike) {
+          lookSpikesRejected += 1;
+          document.body.dataset.lookSpikesRejected = String(lookSpikesRejected);
+          return;
+        }
+        const nextPose = applyCameraLookStep(
+          camState.targetYaw,
+          camState.targetPitch,
+          dragRes.deltaYaw,
+          dragRes.deltaPitch
+        );
+        camState.targetYaw = nextPose.targetYaw;
+        camState.targetPitch = nextPose.targetPitch;
         return;
       }
 
@@ -1167,23 +1226,25 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     };
     const onPointerUp = (e: PointerEvent) => {
       if (!isDragging) return;
-      isDragging = false;
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       const moveDistSq =
         (e.clientX - pointerDownX) * (e.clientX - pointerDownX) +
         (e.clientY - pointerDownY) * (e.clientY - pointerDownY);
-      const wasClick = moveDistSq < 36;
-      if (wasClick && !propsRef.current.paused && !isPointerLocked()) {
+      cancelActiveDrag();
+      if (moveDistSq < 36 && !propsRef.current.paused && !isPointerLocked()) {
         const clickedId = raycastBatteryAt(e.clientX, e.clientY);
         if (clickedId) {
           propsRef.current.onCollectPickup?.(clickedId);
           setHoveredBattery(null);
         } else {
           // Stationary click on empty space: lock the pointer for mouselook.
-          // pointerup still counts as a user gesture in current browsers.
           requestLookLock();
         }
       }
-      setDefaultCursor();
+    };
+    const onPointerCancel = (e: PointerEvent) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      cancelActiveDrag();
     };
     const onDoubleClick = () => {
       if (propsRef.current.paused) return;
@@ -1205,26 +1266,21 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     };
     const clearInputs = () => {
       keys.clear();
-      isDragging = false;
-      setDefaultCursor();
+      cancelActiveDrag();
     };
     const onPointerLockChange = () => {
-      // When the browser releases or re-acquires pointer lock (Esc, tab switch, click),
-      // re-sync the hover cursor instead of leaving it stuck on 'grabbing'/'none'.
-      if (!isPointerLocked()) {
-        isDragging = false;
-        justLockedRef.current = false;
-        setDefaultCursor();
-      } else {
-        // Flag the first locked pointermove so its (often huge) delta is discarded.
-        justLockedRef.current = true;
-      }
+      // Reset the warp filter on every lock transition so Chromium's initial centre-warp
+      // events are discarded, and drop any drag state that the lock just invalidated.
+      pointerLockFilter = createPointerLockFilterState(performance.now());
+      cancelActiveDrag();
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('dblclick', onDoubleClick);
+    renderer.domElement.addEventListener('pointercancel', onPointerCancel);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', clearInputs);
@@ -2020,8 +2076,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       window.clearTimeout(frameId);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('dblclick', onDoubleClick);
+      renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clearInputs);
@@ -2047,6 +2105,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       delete document.body.dataset.dustCount;
       delete document.body.dataset.flashSweepSpeed;
       delete document.body.dataset.flashWarmup;
+      delete document.body.dataset.lookSpikesRejected;
       delete document.body.dataset.flashlightModel;
 
       dressingRig?.dispose();
