@@ -82,6 +82,11 @@ export default function App() {
     setPhase('playing');
     document.body.dataset.state = 'playing';
     ambientAudio.unlock();
+    // Begin the corridor bed noise immediately so the patrol does not start in silence.
+    if (!ambientAudio.isRunning()) {
+      ambientAudio.start();
+      setAudioOn(true);
+    }
     ambientAudio.playPaperFlip();
   }, []);
 

@@ -52,6 +52,7 @@ import {
 } from '../utils/postProcessEngine';
 import {
   ALL_COLLIDERS,
+  clampToWalkableFloor,
   computeDynamicVoidFogDensity,
   computeRelativeMoveDelta,
   computeVoidProximity,
@@ -981,9 +982,14 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       if (posParam) {
         const parts = posParam.split(',').map(Number);
         if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
-          const safe = resolveCircleWallCollision(parts[0], parts[1], 0, 0, PLAYER_RADIUS, activeColliders);
-          spawnX = safe.x;
-          spawnZ = safe.z;
+          // Safety net: clamp into the nearest walkable slab first so a bad debug
+          // coordinate can never strand the player outside the map. Inset by the player
+          // radius so the wall-collision solver cannot then push the body through a wall.
+          const clamped = clampToWalkableFloor(parts[0], parts[1]);
+          const safe = resolveCircleWallCollision(clamped.x, clamped.z, 0, 0, PLAYER_RADIUS, activeColliders);
+          const reClamped = clampToWalkableFloor(safe.x, safe.z);
+          spawnX = reClamped.x;
+          spawnZ = reClamped.z;
           if (parts.length >= 3 && Number.isFinite(parts[2])) {
             spawnYaw = parts[2];
           }
@@ -1307,7 +1313,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
             l.rig.group.visible = !activeTheme.openSky;
           }
           dustCloud.points.visible = !activeTheme.openSky;
-          // 新楼层的家具可能正好压在玩家脚下，立刻推出去
+          // 登上新楼层：把玩家送回本层入口（面向走廊），避免原地换层的割裂感，
+          // 也避免新楼层的家具正好压在玩家脚下。
+          camState.x = PLAYER_SPAWN.x;
+          camState.z = PLAYER_SPAWN.z;
+          camState.yaw = PLAYER_SPAWN.yaw;
+          camState.targetYaw = PLAYER_SPAWN.yaw;
+          camState.pitch = PLAYER_SPAWN.pitch as number;
+          camState.targetPitch = PLAYER_SPAWN.pitch as number;
+          camState.walkPhase = 0;
+          camState.stepPhase = FOOTSTEP_CADENCE_RAD * 0.65;
           const unstack = resolveCircleWallCollision(
             camState.x,
             camState.z,
@@ -1918,13 +1933,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         );
         if (ambientAdaptSmooth > 0.001 && !(triggerId && triggerIntensity > 0.02)) {
           const lift = ambientAdaptSmooth;
-          // Boost the ambient rig (lamps are already the dominant light when the torch is off).
-          foyerLight.intensity += lift * 2.4;
-          activeSpineLight.intensity += lift * 3.1;
-          branchLight.intensity += lift * 2.5;
-          eastStairLight.intensity += lift * 1.6;
+          // Scale the compensation by the floor's lamp intensity so deliberately dark floors
+          // (e.g. 3F blackout at 0.34) stay oppressive instead of being lifted to full brightness.
+          const adaptScale = lift * themeLampScale;
+          foyerLight.intensity += adaptScale * 2.4;
+          activeSpineLight.intensity += adaptScale * 3.1;
+          branchLight.intensity += adaptScale * 2.5;
+          eastStairLight.intensity += adaptScale * 1.6;
           // Gentle night-vision floor so silhouettes stay readable at minimum.
-          hemiLight.intensity = 0.09 + lift * 0.16;
+          hemiLight.intensity = 0.09 + adaptScale * 0.16;
         } else {
           hemiLight.intensity = 0.09;
         }

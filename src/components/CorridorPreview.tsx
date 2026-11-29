@@ -190,6 +190,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const [hoveredPickupId, setHoveredPickupId] = useState<string | null>(null);
   const [voidProximity, setVoidProximity] = useState(0);
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [runComplete, setRunComplete] = useState(false);
 
   const lastTriggerIdRef = useRef<HorrorTriggerEvent['id'] | null>(null);
   const hasTriggeredOnceRef = useRef(false);
@@ -223,7 +224,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const footstepCountRef = useRef(0);
   const currentZoneRef = useRef<FloorZoneId>('foyer');
 
-  const isSceneFrozen = paused || gameOver;
+  const isSceneFrozen = paused || gameOver || runComplete;
 
   useEffect(() => {
     checkedMetersCountRef.current = checkedMeterIds.length;
@@ -241,11 +242,12 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   }, []);
 
   // Stair is usable once all meters are checked AND the player is in the east stairwell.
+  // On the final floor the same interaction completes the run instead of climbing.
   const allMetersDone = checkedMeterIds.length >= FLOOR_METER_BOXES.length;
   useEffect(() => {
     const atStair = currentZone === 'east_stairwell';
-    setStairReady(allMetersDone && atStair && floorNumber < MAX_FLOOR);
-  }, [allMetersDone, currentZone, floorNumber]);
+    setStairReady(allMetersDone && atStair);
+  }, [allMetersDone, currentZone]);
 
   const activePickupId = hoveredPickupId ?? nearbyPickupId;
   const activePickup = activePickupId
@@ -415,8 +417,20 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
 
   // Ascend to the next floor: resets this floor's meters & batteries, keeps heartbeat
   // pressure and encounter history, and raises difficulty as the night deepens.
+  const ascendGuardRef = useRef(0);
   const ascendFloor = useCallback(() => {
-    if (floorNumber >= MAX_FLOOR) return;
+    // Guard against double-firing when the player mashes [E] during the transition.
+    const now = Date.now();
+    if (now - ascendGuardRef.current < 700) return;
+    ascendGuardRef.current = now;
+
+    if (floorNumber >= MAX_FLOOR) {
+      // Final floor: completing the rooftop meter read ends the patrol.
+      setRunComplete(true);
+      ambientAudio.playPaperFlip();
+      setToast('顶层总表核对完毕。天快亮了——你活着走出了幸福里 4 号楼。');
+      return;
+    }
     const nextFloor = floorNumber + 1;
     setFloorNumber(nextFloor);
     setOpenMeterIds([]);
@@ -542,7 +556,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
 
   // 200ms Acute Ghost-Gaze Stress + >=180 BPM 5-Second Cardiac Arrest Countdown Loop
   useEffect(() => {
-    const phase = gameOver ? 'gameover' : paused ? 'paused' : 'playing';
+    const phase = gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing';
     if (!canPlayHeartbeat(phase, clipboardOpen, archiveOpen)) {
       return;
     }
@@ -583,11 +597,11 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     return () => {
       window.clearInterval(stressIntervalId);
     };
-  }, [paused, gameOver, clipboardOpen, archiveOpen, recalcHeartbeat, onCardiacArrest]);
+  }, [paused, gameOver, runComplete, clipboardOpen, archiveOpen, recalcHeartbeat, onCardiacArrest]);
 
   // Corridor dwell timer + battery drainage + darkness exposure + dynamic heartbeat audio loop
   useEffect(() => {
-    const phase = gameOver ? 'gameover' : paused ? 'paused' : 'playing';
+    const phase = gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing';
     if (!canPlayHeartbeat(phase, clipboardOpen, archiveOpen)) {
       return;
     }
@@ -672,7 +686,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       window.clearInterval(dwellIntervalId);
       window.clearTimeout(beatTimerId);
     };
-  }, [paused, gameOver, clipboardOpen, archiveOpen, recalcHeartbeat]);
+  }, [paused, gameOver, runComplete, clipboardOpen, archiveOpen, recalcHeartbeat]);
 
   // Low-battery (<15%) synchronized audio warning + visual flicker pulse scheduler
   useEffect(() => {
@@ -734,7 +748,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
 
   // Hallucination scheduler
   const hallucinationEligible = canTriggerHallucination(
-    gameOver ? 'gameover' : paused ? 'paused' : 'playing',
+    gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing',
     clipboardOpen,
     archiveOpen,
     inDarkness,
@@ -794,7 +808,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
 
   // Zone-aware random-interval horror trigger scheduler
   useEffect(() => {
-    const phase = gameOver ? 'gameover' : paused ? 'paused' : 'playing';
+    const phase = gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing';
     if (!canScheduleHorrorTrigger(phase, clipboardOpen, archiveOpen)) {
       return;
     }
@@ -824,7 +838,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       cancelled = true;
       window.clearTimeout(scheduleId);
     };
-  }, [paused, gameOver, clipboardOpen, archiveOpen, fireHorrorTrigger]);
+  }, [paused, gameOver, runComplete, clipboardOpen, archiveOpen, fireHorrorTrigger]);
 
   useEffect(() => {
     return () => {
@@ -1588,6 +1602,71 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                   type="button"
                   onClick={onReturnTitle}
                   className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#6e3a36]/60 bg-[#1a0a0a] py-3 text-sm tracking-[0.25em] text-[#dfb8b2] transition-colors hover:border-[#e2b857] hover:text-[#f8e7c2]"
+                >
+                  <span>返回封面</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Rooftop Completion — clearing 7F's meters ends the patrol */}
+        {runComplete && (
+          <div
+            className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#05080a]/93 p-6"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="complete-heading"
+            data-testid="run-complete-modal"
+          >
+            <div className="w-full max-w-[460px] border border-[#8fb4d2]/70 bg-[#080d12] p-8 text-center shadow-[0_28px_80px_rgba(0,0,0,0.96)]">
+              <div className="font-mono-meter text-[11px] tracking-[0.3em] text-[#8fb4d2]">
+                PATROL COMPLETE · 06:00
+              </div>
+              <h2
+                id="complete-heading"
+                className="font-display-horror mt-2 text-3xl tracking-[0.3em] text-[#eaf2f8]"
+              >
+                侥幸下班
+              </h2>
+              <p className="mt-3 text-xs leading-relaxed tracking-wider text-[#a9bcc9]">
+                七层楼的电表全部核对完毕。天台的风裹着冷雨，你在天亮前走下了那栋楼——
+                身后的楼道重新沉进黑暗，像什么都没发生过。
+              </p>
+
+              <div className="font-mono-meter mt-5 grid grid-cols-2 gap-2 border-y border-[#3d5566]/50 py-4 text-left text-xs tabular-nums">
+                <div className="text-[#8fa3b0]">
+                  巡楼时长：
+                  <span className="text-[#e2eef6]">{corridorDwellSecRef.current}s</span>
+                </div>
+                <div className="text-[#8fa3b0]">
+                  峰值心率：
+                  <span className="font-semibold text-[#ff8a7d]">{peakBpmRef.current} BPM</span>
+                </div>
+                <div className="text-[#8fa3b0]">
+                  抵达楼层：
+                  <span className="text-[#e2eef6]">{floorNumber}F / {MAX_FLOOR}F</span>
+                </div>
+                <div className="text-[#8fa3b0]">
+                  异象遭遇：
+                  <span className="text-[#e2eef6]">{encounterCount} 次</span>
+                </div>
+              </div>
+
+              <div className="mt-6 flex flex-col gap-2.5">
+                <button
+                  type="button"
+                  data-testid="complete-restart-btn"
+                  onClick={onRestartPatrol}
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#8fb4d2] bg-[#1d3345] py-3 text-sm font-semibold tracking-[0.28em] text-[#eaf4fb] transition-colors hover:bg-[#28475e]"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  <span>再巡一夜</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onReturnTitle}
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#3d5566]/60 bg-[#0b1218] py-3 text-sm tracking-[0.25em] text-[#a9c2d2] transition-colors hover:border-[#8fb4d2] hover:text-[#e6f2fa]"
                 >
                   <span>返回封面</span>
                 </button>

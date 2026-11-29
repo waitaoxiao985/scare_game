@@ -279,6 +279,33 @@ export const FLOOR_METER_BOXES: readonly MeterBoxSpec[] = [
 ];
 
 /**
+ * Clamps an arbitrary world position into the nearest walkable floor slab.
+ * Used as a safety net for debug spawn params (`?pos=`) so an out-of-bounds or
+ * in-wall coordinate can never leave the player stranded outside the map.
+ */
+export function clampToWalkableFloor(x: number, z: number): { x: number; z: number } {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) {
+    return { x: PLAYER_SPAWN.x, z: PLAYER_SPAWN.z };
+  }
+  let bestDist = Infinity;
+  let bestX: number = PLAYER_SPAWN.x;
+  let bestZ: number = PLAYER_SPAWN.z;
+  for (const slab of FLOOR_SLABS) {
+    const halfW = slab.width / 2;
+    const halfD = slab.depth / 2;
+    const cx = Math.max(slab.centerX - halfW, Math.min(slab.centerX + halfW, x));
+    const cz = Math.max(slab.centerZ - halfD, Math.min(slab.centerZ + halfD, z));
+    const d = (cx - x) * (cx - x) + (cz - z) * (cz - z);
+    if (d < bestDist) {
+      bestDist = d;
+      bestX = cx;
+      bestZ = cz;
+    }
+  }
+  return { x: bestX, z: bestZ };
+}
+
+/**
  * Computes world-space horizontal displacement (dx, dz) from forward/strafe inputs and current yaw.
  * At yaw = 0, forward faces -Z (North) and right faces +X (East).
  */
