@@ -17,6 +17,9 @@ import {
   createRedShoesGroup,
 } from '../scene/corridorModels';
 import { createCorridorTextures } from '../scene/corridorTextures';
+import { buildFloorDressing, buildDressingColliders, createRainField, type DressingRig, type RainFieldRig } from '../scene/floorDressing';
+import { computeThemeFogScale, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
+import { createRooftopSky, type RooftopSkyRig } from '../scene/rooftopSky';
 import {
   createBulletinBoardGroup,
   createClutterCratesGroup,
@@ -80,6 +83,7 @@ import {
   type GhostRuntimeState,
 } from '../utils/ghostEngine';
 import { evaluateHorrorEnvelope, type HorrorTriggerEvent } from '../utils/horrorTriggers';
+import { setPlayerPose } from '../utils/playerPoseStore';
 
 export interface ActiveHorrorTriggerState {
   event: HorrorTriggerEvent;
@@ -101,6 +105,8 @@ export interface GhostTelemetryPayload {
 interface Corridor3DSceneProps {
   paused: boolean;
   flashlightOn: boolean;
+  /** 当前楼层（1..7），驱动主题染色、装饰组与天台/雨幕 */
+  floorNumber?: number;
   openMeterIds: readonly string[];
   checkedMeterIds: readonly string[];
   stompTimestamp: number;
@@ -136,7 +142,6 @@ const _camForward = new THREE.Vector3();
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
 const _amberColor = new THREE.Color(0xdc9a42);
-const _westAmberColor = new THREE.Color(0xc98f42);
 const _moonlightColor = new THREE.Color(0x5d93a8);
 const _crimsonColor = new THREE.Color(0xd92018);
 const _arcColor = new THREE.Color(0x9ce2ff);
@@ -146,6 +151,7 @@ const _lampColorScratch = new THREE.Color();
 const _flashNormalColor = new THREE.Color(0xffe6b6);
 const _flashDyingColor = new THREE.Color(0xff8438);
 const _flashColorScratch = new THREE.Color();
+const _themeLampColor = new THREE.Color();
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -193,6 +199,7 @@ function scaleFloorPlaneUVs(geo: THREE.PlaneGeometry, width: number, depth: numb
 export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   paused,
   flashlightOn,
+  floorNumber = 1,
   openMeterIds,
   checkedMeterIds,
   stompTimestamp,
@@ -220,6 +227,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   const propsRef = useRef({
     paused,
     flashlightOn,
+    floorNumber,
     openMeterSet: new Set(openMeterIds),
     checkedMeterSet: new Set(checkedMeterIds),
     stompTimestamp,
@@ -245,6 +253,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     propsRef.current = {
       paused,
       flashlightOn,
+      floorNumber,
       openMeterSet: new Set(openMeterIds),
       checkedMeterSet: new Set(checkedMeterIds),
       stompTimestamp,
@@ -268,6 +277,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   }, [
     paused,
     flashlightOn,
+    floorNumber,
     openMeterIds,
     checkedMeterIds,
     stompTimestamp,
@@ -318,7 +328,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       container.clientHeight || window.innerHeight
     );
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // three r187 removed PCFSoftShadowMap; PCFShadowMap is the soft-filtered default now.
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -340,7 +351,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(initialFog.colorHex);
     scene.fog = new THREE.FogExp2(initialFog.colorHex, initialFog.baseDensity);
-
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
@@ -359,10 +369,26 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
 
     const textures = createCorridorTextures(renderer.capabilities.getMaxAnisotropy());
 
+    // ================= 楼层主题（Floor Theme） =================
+    // 1F 常规 → 3F 断电 → 5F 白事 → 7F 天台：同一套碰撞/墙体数据，
+    // 仅通过染色、灯光、雾与程序化装饰组区分楼层。
+    let activeTheme: FloorTheme = getFloorTheme(propsRef.current.floorNumber);
+    let dressingRig: DressingRig | null = null;
+    let rooftopSky: RooftopSkyRig | null = null;
+    let rainField: RainFieldRig | null = null;
+    let rainIntensitySmooth = activeTheme.rainIntensity;
+
+    // 主题雾色 / 背景（7F 深夜蓝，其余楼层保持接近纯黑的虚空）
+    scene.background = new THREE.Color(activeTheme.fogColor);
+    if (scene.fog instanceof THREE.FogExp2) {
+      scene.fog.color.setHex(activeTheme.fogColor);
+    }
+    renderer.toneMappingExposure = activeTheme.exposure;
+
     // ================= EXPANDED 26M MULTI-CORNER ARCHITECTURE =================
     // Wet PBR roughness maps: glossy wet puddles on dry terrazzo + glossy green enamel dado vs matte plaster
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0xd0d4cc,
+      color: activeTheme.floorTint,
       map: textures.terrazzoMap,
       bumpMap: textures.terrazzoBump,
       bumpScale: 0.015,
@@ -372,12 +398,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       envMapIntensity: 1.35,
     });
     const ceilMat = new THREE.MeshStandardMaterial({
-      color: 0x222620,
+      color: activeTheme.ceilTint,
       roughness: 0.94,
       metalness: 0.04,
     });
     const wallMat = new THREE.MeshStandardMaterial({
-      color: 0xd8dcd2,
+      color: activeTheme.wallTint,
       map: textures.wallMap,
       bumpMap: textures.wallBump,
       bumpScale: 0.02,
@@ -385,6 +411,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       roughness: 1.0,
       metalness: 0.06,
       envMapIntensity: 1.15,
+    });
+    // 天台女儿墙：裸露混凝土（程序化混凝土贴图），不复用走廊的墨绿墙裙
+    const parapetMat = new THREE.MeshStandardMaterial({
+      color: 0x8a8f8a,
+      map: textures.concreteMap,
+      bumpMap: textures.concreteBump,
+      bumpScale: 0.02,
+      roughness: 0.95,
+      metalness: 0.04,
     });
 
     const enablePropShadows = (root: THREE.Object3D) => {
@@ -397,62 +432,137 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       });
     };
 
-    for (const slab of FLOOR_SLABS) {
-      const fGeo = new THREE.PlaneGeometry(slab.width, slab.depth);
-      scaleFloorPlaneUVs(fGeo, slab.width, slab.depth);
-      const floorMesh = new THREE.Mesh(fGeo, floorMat);
-      floorMesh.rotation.x = -Math.PI / 2;
-      floorMesh.position.set(slab.centerX, 0, slab.centerZ);
-      floorMesh.receiveShadow = true;
-      scene.add(floorMesh);
+    // ================= 楼层外壳（可随楼层热重建） =================
+    // 1F–6F 是 3.2m 高墙 + 天花板；7F 天台换成 1.05m 女儿墙 + 无天花板。
+    // 碰撞体始终来自 floorLayout，外壳只是视觉表现，因此重建不影响玩法。
+    // 装饰家具（煤炉/水缸/香案/水箱/天线）额外生成 AABB，避免玩家穿模走过。
+    const shellGroup = new THREE.Group();
+    scene.add(shellGroup);
 
-      const cMesh = new THREE.Mesh(new THREE.PlaneGeometry(slab.width, slab.depth), ceilMat);
-      cMesh.rotation.x = Math.PI / 2;
-      cMesh.position.set(slab.centerX, FLOOR_HEIGHT, slab.centerZ);
-      scene.add(cMesh);
-    }
+    let activeColliders = ALL_COLLIDERS;
+    const rebuildColliders = (theme: FloorTheme) => {
+      activeColliders = [...ALL_COLLIDERS, ...buildDressingColliders(theme.dressing)];
+    };
+    rebuildColliders(activeTheme);
 
-    for (const seg of FLOOR_WALLS) {
-      const dx = seg.x2 - seg.x1;
-      const dz = seg.z2 - seg.z1;
-      const len = Math.hypot(dx, dz);
-      const thick = seg.thickness ?? WALL_THICKNESS;
-      const wGeo = new THREE.BoxGeometry(len + thick, FLOOR_HEIGHT, thick);
-      scaleWallBoxUVs(wGeo, len + thick, thick);
-      const wallMesh = new THREE.Mesh(wGeo, wallMat);
-      wallMesh.position.set((seg.x1 + seg.x2) / 2, FLOOR_HEIGHT / 2, (seg.z1 + seg.z2) / 2);
-      wallMesh.rotation.y = -Math.atan2(dz, dx);
-      wallMesh.castShadow = true;
-      wallMesh.receiveShadow = true;
-      scene.add(wallMesh);
-    }
+    const disposeGroup = (root: THREE.Object3D) => {
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          const mat = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mat.forEach((m) => {
+            if (!m) return;
+            // 共享的楼层材质（floorMat/ceilMat/wallMat）由外层统一释放
+            if (m === floorMat || m === ceilMat || m === wallMat || m === parapetMat) return;
+            m.dispose();
+          });
+        }
+      });
+      root.clear();
+    };
+
+    const beamMat = new THREE.MeshStandardMaterial({ color: 0x1d211b, roughness: 0.92 });
+    const beamGroup = new THREE.Group();
+    scene.add(beamGroup);
+
+    const buildShell = (theme: FloorTheme) => {
+      disposeGroup(shellGroup);
+      floorMat.color.setHex(theme.floorTint);
+      ceilMat.color.setHex(theme.ceilTint);
+      wallMat.color.setHex(theme.wallTint);
+
+      for (const slab of FLOOR_SLABS) {
+        const fGeo = new THREE.PlaneGeometry(slab.width, slab.depth);
+        scaleFloorPlaneUVs(fGeo, slab.width, slab.depth);
+        const floorMesh = new THREE.Mesh(fGeo, floorMat);
+        floorMesh.rotation.x = -Math.PI / 2;
+        floorMesh.position.set(slab.centerX, 0, slab.centerZ);
+        floorMesh.receiveShadow = true;
+        shellGroup.add(floorMesh);
+
+        // 7F 天台：掀掉天花板，露出夜空穹顶
+        if (!theme.openSky) {
+          const cMesh = new THREE.Mesh(new THREE.PlaneGeometry(slab.width, slab.depth), ceilMat);
+          cMesh.rotation.x = Math.PI / 2;
+          cMesh.position.set(slab.centerX, FLOOR_HEIGHT, slab.centerZ);
+          shellGroup.add(cMesh);
+        }
+      }
+
+      for (const seg of FLOOR_WALLS) {
+        const dx = seg.x2 - seg.x1;
+        const dz = seg.z2 - seg.z1;
+        const len = Math.hypot(dx, dz);
+        const thick = seg.thickness ?? WALL_THICKNESS;
+        const wallHeight = theme.openSky ? 1.05 : FLOOR_HEIGHT;
+        const wGeo = new THREE.BoxGeometry(len + thick, wallHeight, thick);
+        scaleWallBoxUVs(wGeo, len + thick, thick);
+        if (theme.openSky) {
+          // 女儿墙用混凝土贴图，按实际尺寸铺贴，避免拉伸
+          const uv = wGeo.attributes.uv;
+          const rep = Math.max(0.4, len / 2.6);
+          for (let i = 0; i < uv.count; i++) {
+            uv.setXY(i, uv.getX(i) * rep, uv.getY(i) * Math.max(0.4, wallHeight / 1.4));
+          }
+          uv.needsUpdate = true;
+        }
+        const wallMesh = new THREE.Mesh(wGeo, theme.openSky ? parapetMat : wallMat);
+        // 天台女儿墙顶部需要一条压顶线脚，避免看起来像被截断的墙
+        wallMesh.position.set((seg.x1 + seg.x2) / 2, wallHeight / 2, (seg.z1 + seg.z2) / 2);
+        wallMesh.rotation.y = -Math.atan2(dz, dx);
+        wallMesh.castShadow = !theme.openSky;
+        wallMesh.receiveShadow = true;
+        shellGroup.add(wallMesh);
+
+        if (theme.openSky) {
+          const coping = new THREE.Mesh(
+            new THREE.BoxGeometry(len + thick + 0.08, 0.07, thick + 0.08),
+            parapetMat
+          );
+          coping.position.set((seg.x1 + seg.x2) / 2, wallHeight + 0.035, (seg.z1 + seg.z2) / 2);
+          coping.rotation.y = -Math.atan2(dz, dx);
+          shellGroup.add(coping);
+        }
+      }
+    };
+
+    buildShell(activeTheme);
 
     // Concrete transverse ceiling beams across the elongated spine & all four staggered wings
-    const beamMat = new THREE.MeshStandardMaterial({ color: 0x1d211b, roughness: 0.92 });
-    const addBeam = (x: number, z: number, width: number, depth: number) => {
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(width, 0.22, depth), beamMat);
-      beam.position.set(x, FLOOR_HEIGHT - 0.11, z);
-      scene.add(beam);
+    const buildBeams = (theme: FloorTheme) => {
+      // 重建前释放旧横梁几何（beamMat 为共享材质，不在此处释放）
+      beamGroup.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) obj.geometry.dispose();
+      });
+      beamGroup.clear();
+      // 7F 天台没有天花板，横梁一并取消
+      if (theme.openSky) return;
+      const addBeam = (x: number, z: number, width: number, depth: number) => {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(width, 0.22, depth), beamMat);
+        beam.position.set(x, FLOOR_HEIGHT - 0.11, z);
+        beamGroup.add(beam);
+      };
+      // Foyer & Elongated Main Spine beams
+      [4.4, 2.2, -0.9, -4.5, -8.5, -12.2, -15.6, -18.2].forEach((bz) => {
+        addBeam(0, bz, bz >= 2.2 ? 5.4 : 4.6, 0.28);
+      });
+      // SW Wing + North L-Turn beams
+      addBeam(-4.2, -1.0, 0.26, 3.6);
+      addBeam(-6.6, -1.0, 0.26, 3.6);
+      addBeam(-8.0, -3.2, 3.0, 0.26);
+      // East Stairwell Wing beams
+      addBeam(4.2, -1.0, 0.26, 3.8);
+      addBeam(6.2, -1.0, 0.28, 3.8);
+      // NW Wing + North L-Turn beams
+      addBeam(-4.6, -10.5, 0.26, 3.4);
+      addBeam(-7.0, -10.5, 0.26, 3.4);
+      addBeam(-8.4, -13.0, 3.2, 0.26);
+      // NE Wing + South L-Turn beams
+      addBeam(4.6, -13.9, 0.26, 3.4);
+      addBeam(7.0, -13.9, 0.26, 3.4);
+      addBeam(8.4, -11.4, 3.2, 0.26);
     };
-    // Foyer & Elongated Main Spine beams
-    [4.4, 2.2, -0.9, -4.5, -8.5, -12.2, -15.6, -18.2].forEach((bz) => {
-      addBeam(0, bz, bz >= 2.2 ? 5.4 : 4.6, 0.28);
-    });
-    // SW Wing + North L-Turn beams
-    addBeam(-4.2, -1.0, 0.26, 3.6);
-    addBeam(-6.6, -1.0, 0.26, 3.6);
-    addBeam(-8.0, -3.2, 3.0, 0.26);
-    // East Stairwell Wing beams
-    addBeam(4.2, -1.0, 0.26, 3.8);
-    addBeam(6.2, -1.0, 0.28, 3.8);
-    // NW Wing + North L-Turn beams
-    addBeam(-4.6, -10.5, 0.26, 3.4);
-    addBeam(-7.0, -10.5, 0.26, 3.4);
-    addBeam(-8.4, -13.0, 3.2, 0.26);
-    // NE Wing + South L-Turn beams
-    addBeam(4.6, -13.9, 0.26, 3.4);
-    addBeam(7.0, -13.9, 0.26, 3.4);
-    addBeam(8.4, -11.4, 3.2, 0.26);
+    buildBeams(activeTheme);
 
     // ================= COMPOSITE 1999 RESIDENTIAL HERO PROPS =================
     // 1. Door 404 + Red Shoes at far north end of elongated main corridor (z = -19.28)
@@ -468,6 +578,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     scene.add(redShoes.group);
 
     // 2. Seven multi-unit residential iron security doors across all 4 staggered branches
+    const residentDoorGroup = new THREE.Group();
     const doorPlacements: { unit: '101' | '102' | '103' | '104' | '105' | '106' | '107'; x: number; z: number; rotY: number }[] = [
       { unit: '101', x: -4.4, z: -2.7, rotY: 0 },
       { unit: '102', x: -8.0, z: -5.9, rotY: 0 },
@@ -482,26 +593,31 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       doorMesh.position.set(dp.x, 0, dp.z);
       doorMesh.rotation.y = dp.rotY;
       enablePropShadows(doorMesh);
-      scene.add(doorMesh);
+      residentDoorGroup.add(doorMesh);
     }
+    scene.add(residentDoorGroup);
 
     // 3. South Foyer details: green mailbox bank, bulletin board, locked iron gate
+    // 7F 天台没有单元门厅，统一挂在 foyerPropGroup 下以便按楼层隐藏。
+    const foyerPropGroup = new THREE.Group();
+    scene.add(foyerPropGroup);
+
     const mailboxBank = createMailboxBankGroup(textures);
     mailboxBank.position.set(-2.6, 0, 3.45);
     mailboxBank.rotation.y = Math.PI / 2;
     enablePropShadows(mailboxBank);
-    scene.add(mailboxBank);
+    foyerPropGroup.add(mailboxBank);
 
     const bulletinBoard = createBulletinBoardGroup(textures);
     bulletinBoard.position.set(2.58, 1.56, 3.45);
     bulletinBoard.rotation.y = -Math.PI / 2;
     enablePropShadows(bulletinBoard);
-    scene.add(bulletinBoard);
+    foyerPropGroup.add(bulletinBoard);
 
     const foyerGate = createFoyerIronGateGroup();
     foyerGate.position.set(0, 0, 6.48);
     enablePropShadows(foyerGate);
-    scene.add(foyerGate);
+    foyerPropGroup.add(foyerGate);
 
     // 4. Hallway clutter piles matched 1:1 with OBSTACLE_COLLIDERS across all wings
     const swCrates = createClutterCratesGroup(textures, false);
@@ -598,13 +714,139 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     });
     const batteryHitboxes = batteryPickups.map((item) => item.rig.hitboxMesh);
 
+    // ================= 楼层主题装饰组 / 天台夜空 / 雨幕 =================
+    // 纯装饰层：不参与碰撞、不改动电表与电池交互点，只负责让每一层「长得不一样」。
+    // 升楼时热重建，避免整层几何重新挂载导致的卡顿与状态丢失。
+    const dressingGroup = new THREE.Group();
+    scene.add(dressingGroup);
+
+    const buildDressing = (theme: FloorTheme) => {
+      if (dressingRig) {
+        // 装饰组挂在 dressingGroup 下，必须先摘掉再释放，否则会留下用已释放缓冲区的空组
+        dressingGroup.remove(dressingRig.group);
+        dressingRig.dispose();
+        dressingRig = null;
+      }
+      dressingRig = buildFloorDressing(theme.dressing, textures);
+      dressingGroup.add(dressingRig.group);
+    };
+
+    const buildSky = (theme: FloorTheme) => {
+      if (rooftopSky) {
+        scene.remove(rooftopSky.group);
+        rooftopSky.dispose();
+        rooftopSky = null;
+      }
+      if (rainField) {
+        scene.remove(rainField.points);
+        rainField.dispose();
+        rainField = null;
+      }
+      if (theme.openSky) {
+        rooftopSky = createRooftopSky();
+        scene.add(rooftopSky.group);
+        rainField = createRainField();
+        scene.add(rainField.points);
+      }
+    };
+
+    buildDressing(activeTheme);
+    buildSky(activeTheme);
+
+    // 天台楼梯间出屋面小屋：7F 的 404 铁门必须有实体依托，否则会悬在 1.05m 女儿墙之上。
+    // 只在 openSky 楼层构建，1F–6F 完全不参与。
+    let stairPenthouse: THREE.Group | null = null;
+    const buildStairPenthouse = (theme: FloorTheme) => {
+      if (stairPenthouse) {
+        scene.remove(stairPenthouse);
+        disposeGroup(stairPenthouse);
+        stairPenthouse = null;
+      }
+      if (!theme.openSky) return;
+
+      const group = new THREE.Group();
+      const shellMat = parapetMat.clone();
+      shellMat.color.setHex(0x7d827e);
+
+      // 主廊北端：宽 4.6m、进深 2.2m、高 3.2m 的楼梯间小屋
+      const W = 4.6;
+      const D = 2.2;
+      const H = 3.2;
+      const cz = -19.4 + D / 2;
+
+      const back = new THREE.Mesh(new THREE.BoxGeometry(W, H, 0.2), shellMat);
+      back.position.set(0, H / 2, -19.4 - 0.1 + 0.02);
+      group.add(back);
+
+      [-W / 2 + 0.1, W / 2 - 0.1].forEach((sx) => {
+        const side = new THREE.Mesh(new THREE.BoxGeometry(0.2, H, D), shellMat);
+        side.position.set(sx, H / 2, cz);
+        group.add(side);
+      });
+
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, 0.16, D + 0.3), shellMat);
+      roof.position.set(0, H + 0.08, cz);
+      group.add(roof);
+
+      // 正面留出门洞（404 铁门宽约 1.46m），用两段墙夹住
+      const doorW = 1.6;
+      const sideSpan = (W - doorW) / 2;
+      [-1, 1].forEach((sign) => {
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(sideSpan, H, 0.2), shellMat);
+        pier.position.set(sign * (doorW / 2 + sideSpan / 2), H / 2, cz + D / 2 - 0.1);
+        group.add(pier);
+      });
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(doorW, H - 2.6, 0.2), shellMat);
+      lintel.position.set(0, 2.6 + (H - 2.6) / 2, cz + D / 2 - 0.1);
+      group.add(lintel);
+
+      // 屋顶铁栏杆 + 一根落水管，避免纯方盒子
+      const railMat = new THREE.MeshStandardMaterial({
+        color: 0x3a4440,
+        roughness: 0.6,
+        metalness: 0.62,
+      });
+      for (let i = 0; i < 9; i++) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.5, 6), railMat);
+        post.position.set(-W / 2 + 0.2 + i * ((W - 0.4) / 8), H + 0.41, cz - D / 2 + 0.16);
+        group.add(post);
+      }
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(W - 0.3, 0.035, 0.035), railMat);
+      topRail.position.set(0, H + 0.66, cz - D / 2 + 0.16);
+      group.add(topRail);
+
+      const downpipe = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, H, 8), railMat);
+      downpipe.position.set(W / 2 - 0.06, H / 2, cz + D / 2 + 0.06);
+      group.add(downpipe);
+
+      group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+        }
+      });
+
+      scene.add(group);
+      stairPenthouse = group;
+    };
+
+    buildStairPenthouse(activeTheme);
+
+    // 天台没有住户门与门厅，但保留 404 铁门作为「楼梯间出口」，红绣花鞋留在门口。
+    residentDoorGroup.visible = !activeTheme.openSky;
+    foyerPropGroup.visible = !activeTheme.openSky;
+    for (const l of lamps) {
+      l.rig.group.visible = !activeTheme.openSky;
+    }
     // ================= 1999 ANALOG GPU FLOATING DUST POINT CLOUD (420 motes across 6 zones) =================
     const dustCloud = createCorridorDustPointCloud(DUST_PARTICLE_COUNT);
     dustCloud.material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+    // 天台用雨幕取代走廊浮尘：否则近处浮尘在夜空背景上会变成一团团白斑
+    dustCloud.points.visible = !activeTheme.openSky;
     scene.add(dustCloud.points);
 
     // ================= DARKER NOCTURNAL HORROR LIGHTING RIG (<= 5 PointLights) =================
-    const hemiLight = new THREE.HemisphereLight(0x283e36, 0x050706, 0.09);
+    const hemiLight = new THREE.HemisphereLight(activeTheme.hemiColor, 0x050706, 0.09);
     scene.add(hemiLight);
 
     const dirKey = new THREE.DirectionalLight(0xc29862, 0.07);
@@ -633,6 +875,27 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     const arcLight = new THREE.PointLight(0x88d8ff, 0, 6.2, 1.9);
     arcLight.position.set(FLOOR_METER_BOXES[0].x + 0.35, 1.54, FLOOR_METER_BOXES[0].z);
     scene.add(arcLight);
+
+    // 楼层主题灯光基线：染色 + 亮度倍率（3F 断电层整体压到 34%）
+    const themeLampBase = _themeLampColor.setHex(activeTheme.lampColor);
+    let themeLampScale = activeTheme.lampIntensity;
+    const themeStairColor = new THREE.Color();
+    const applyThemeLightColors = (theme: FloorTheme) => {
+      themeLampBase.setHex(theme.lampColor);
+      themeLampScale = theme.lampIntensity;
+      if (theme.openSky) {
+        themeStairColor.copy(_moonlightColor);
+      } else if (theme.floor >= 5) {
+        themeStairColor.copy(_crimsonColor).lerp(_moonlightColor, 0.55);
+      } else {
+        themeStairColor.copy(_moonlightColor);
+      }
+    };
+    applyThemeLightColors(activeTheme);
+    foyerLight.color.copy(themeLampBase);
+    activeSpineLight.color.copy(themeLampBase);
+    branchLight.color.copy(themeLampBase);
+    eastStairLight.color.copy(themeStairColor);
 
     // Single real-time shadow caster: 1999 iron-shell tungsten flashlight with concentric reflector cookie
     const handheldFlashlight = createHandheldFlashlightGroup(textures);
@@ -718,7 +981,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       if (posParam) {
         const parts = posParam.split(',').map(Number);
         if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
-          const safe = resolveCircleWallCollision(parts[0], parts[1], 0, 0, PLAYER_RADIUS, ALL_COLLIDERS);
+          const safe = resolveCircleWallCollision(parts[0], parts[1], 0, 0, PLAYER_RADIUS, activeColliders);
           spawnX = safe.x;
           spawnZ = safe.z;
           if (parts.length >= 3 && Number.isFinite(parts[2])) {
@@ -754,6 +1017,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     let lastForceGhostTick = propsRef.current.forceGhostTick;
     let lastGhostTelemetryPush = 0;
     let ghostSnapCount = 0;
+    // 0 = flashlight fully lit, 1 = fully dark. Drives ambient "dark adaptation" so
+    // switching the flashlight off fades into a dim amber corridor instead of pure black.
+    let ambientAdaptSmooth = 0;
 
     let isDragging = false;
     let pointerDownX = 0;
@@ -817,8 +1083,27 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     document.body.dataset.flashSweepSpeed = '0.00';
     document.body.dataset.flashWarmup = flashlightState.warmupFactor.toFixed(2);
 
+    const isPointerLocked = () => document.pointerLockElement === renderer.domElement;
+
+    const setDefaultCursor = () => {
+      renderer.domElement.style.cursor = hoveredBatteryId ? 'pointer' : 'grab';
+    };
+    const requestLookLock = () => {
+      try {
+        const p = renderer.domElement.requestPointerLock?.();
+        if (p && typeof (p as Promise<void>).catch === 'function') {
+          // Rejected (e.g. fired too soon after Esc) — drag-to-look remains the fallback.
+          (p as Promise<void>).catch(() => undefined);
+        }
+      } catch {
+        // Pointer lock unavailable — drag-to-look fallback stays active.
+      }
+    };
+
     const onPointerDown = (e: PointerEvent) => {
-      if (propsRef.current.paused || e.button !== 0) return;
+      if (propsRef.current.paused || e.button !== 0 || isPointerLocked()) return;
+      // Track press for two interpretations: a tiny stationary release = click (pickup / lock),
+      // a moved release = drag-to-look.
       isDragging = true;
       pointerDownX = e.clientX;
       pointerDownY = e.clientY;
@@ -863,21 +1148,26 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       const moveDistSq =
         (e.clientX - pointerDownX) * (e.clientX - pointerDownX) +
         (e.clientY - pointerDownY) * (e.clientY - pointerDownY);
-      if (moveDistSq < 36 && !propsRef.current.paused) {
+      const wasClick = moveDistSq < 36;
+      if (wasClick && !propsRef.current.paused && !isPointerLocked()) {
         const clickedId = raycastBatteryAt(e.clientX, e.clientY);
         if (clickedId) {
           propsRef.current.onCollectPickup?.(clickedId);
           setHoveredBattery(null);
+          setDefaultCursor();
+          return;
         }
+        // Clicked empty corridor space — lock the pointer for mouselook per docs.
+        requestLookLock();
       }
-      renderer.domElement.style.cursor = hoveredBatteryId ? 'pointer' : 'grab';
+      setDefaultCursor();
     };
     const onDoubleClick = () => {
       if (propsRef.current.paused) return;
+      // Explicit release gesture when pointer is already locked; from an unlocked state
+      // a double-click is harmless (the first click may have just requested the lock).
       if (document.pointerLockElement === renderer.domElement) {
         document.exitPointerLock?.();
-      } else {
-        renderer.domElement.requestPointerLock?.();
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -893,7 +1183,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     const clearInputs = () => {
       keys.clear();
       isDragging = false;
-      renderer.domElement.style.cursor = 'grab';
+      setDefaultCursor();
+    };
+    const onPointerLockChange = () => {
+      // When the browser releases or re-acquires pointer lock (Esc, tab switch, click),
+      // re-sync the hover cursor instead of leaving it stuck on 'grabbing'/'none'.
+      if (!isPointerLocked()) {
+        isDragging = false;
+        setDefaultCursor();
+      }
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
@@ -904,6 +1202,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', clearInputs);
     document.addEventListener('visibilitychange', clearInputs);
+    document.addEventListener('pointerlockchange', onPointerLockChange);
 
     const onResize = () => {
       const w = container.clientWidth || window.innerWidth;
@@ -955,6 +1254,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       const {
         paused: isPaused,
         flashlightOn: isFlashOn,
+        floorNumber: currentFloor,
         openMeterSet,
         checkedMeterSet,
         stompTimestamp: stompTs,
@@ -976,6 +1276,49 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
 
       if (!isPaused) {
         elapsed += dt;
+
+        // 0. 楼层主题热切换：升楼时重建外壳 / 横梁 / 装饰 / 天空与雨幕
+        if (currentFloor !== activeTheme.floor) {
+          activeTheme = getFloorTheme(currentFloor);
+          buildShell(activeTheme);
+          buildBeams(activeTheme);
+          buildDressing(activeTheme);
+          buildSky(activeTheme);
+          buildStairPenthouse(activeTheme);
+          rebuildColliders(activeTheme);
+          rainIntensitySmooth = activeTheme.rainIntensity;
+          floorMat.color.setHex(activeTheme.floorTint);
+          ceilMat.color.setHex(activeTheme.ceilTint);
+          wallMat.color.setHex(activeTheme.wallTint);
+          hemiLight.color.setHex(activeTheme.hemiColor);
+          renderer.toneMappingExposure = activeTheme.exposure;
+          scene.background = new THREE.Color(activeTheme.fogColor);
+          if (scene.fog instanceof THREE.FogExp2) {
+            scene.fog.color.setHex(activeTheme.fogColor);
+          }
+          applyThemeLightColors(activeTheme);
+          for (const l of lamps) {
+            l.rig.bulbMat.emissive.copy(themeLampBase);
+          }
+          // 天台没有住户门：7F 隐藏七户防盗门与 404 铁门，只留水箱、天线与晾衣绳
+          residentDoorGroup.visible = !activeTheme.openSky;
+          foyerPropGroup.visible = !activeTheme.openSky;
+          for (const l of lamps) {
+            l.rig.group.visible = !activeTheme.openSky;
+          }
+          dustCloud.points.visible = !activeTheme.openSky;
+          // 新楼层的家具可能正好压在玩家脚下，立刻推出去
+          const unstack = resolveCircleWallCollision(
+            camState.x,
+            camState.z,
+            0,
+            0,
+            PLAYER_RADIUS,
+            activeColliders
+          );
+          camState.x = unstack.x;
+          camState.z = unstack.z;
+        }
 
         // 1. Free-look keyboard turning
         const turnInput =
@@ -1010,7 +1353,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
             dx,
             dz,
             PLAYER_RADIUS,
-            ALL_COLLIDERS
+            activeColliders
           );
           camState.x = resolved.x;
           camState.z = resolved.z;
@@ -1144,6 +1487,30 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         camera.lookAt(_targetLook);
         camera.rotation.z += shakeRoll;
 
+        // HUD 小地图位姿广播（rAF 直读，不触发 React 重渲染）
+        setPlayerPose(camState.x, camState.z, camState.yaw, !isStationary);
+
+        // 楼层装饰 / 天台夜空 / 雨幕
+        dressingRig?.update(elapsed, dt);
+        if (rooftopSky) {
+          rooftopSky.update(elapsed, camState.x, camState.z, 1.56);
+          const pr = renderer.getPixelRatio();
+          rooftopSky.group.children.forEach((child) => {
+            if (child instanceof THREE.Points && child.material instanceof THREE.ShaderMaterial) {
+              child.material.uniforms.uPixelRatio.value = pr;
+            }
+          });
+        }
+        if (rainField) {
+          rainIntensitySmooth = THREE.MathUtils.damp(
+            rainIntensitySmooth,
+            activeTheme.rainIntensity,
+            2.5,
+            dt
+          );
+          rainField.update(elapsed, camState.x, camState.z, rainIntensitySmooth);
+        }
+
         const dtSinceBeat = hbLastAt > 0 ? Math.max(0, (Date.now() - hbLastAt) / 1000) : 99;
         const beatPulse = dtSinceBeat < 0.45 ? Math.exp(-dtSinceBeat * 11) : 0;
 
@@ -1166,12 +1533,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         }
 
         if (scene.fog instanceof THREE.FogExp2) {
-          const targetFogDensity = computeDynamicVoidFogDensity(
-            fogConfig,
-            voidProximity,
-            hbTension,
-            beatPulse
-          );
+          const themeFogScale = computeThemeFogScale(activeTheme, rainIntensitySmooth);
+          const targetFogDensity =
+            computeDynamicVoidFogDensity(fogConfig, voidProximity, hbTension, beatPulse) * themeFogScale;
           scene.fog.density = THREE.MathUtils.lerp(
             scene.fog.density,
             targetFogDensity,
@@ -1267,6 +1631,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         volBeamMesh.scale.set(coneScaleXY, coneScaleXY, flashOutput.rangeMultiplier);
         volBeamMat.uniforms.uTime.value = elapsed;
         volBeamMat.uniforms.uColor.value.copy(_flashColorScratch);
+        volBeamMat.uniforms.uCeilingY.value = activeTheme.openSky ? 99 : FLOOR_HEIGHT;
         const targetBeamOpacity = Math.min(0.18, 0.135 * warmIntensityScale);
         volBeamMat.uniforms.uOpacity.value = THREE.MathUtils.damp(
           volBeamMat.uniforms.uOpacity.value,
@@ -1281,6 +1646,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         volCoreMesh.scale.set(coneScaleXY, coneScaleXY, flashOutput.rangeMultiplier);
         volCoreMat.uniforms.uTime.value = elapsed * 1.15;
         volCoreMat.uniforms.uColor.value.copy(_flashColorScratch);
+        volCoreMat.uniforms.uCeilingY.value = activeTheme.openSky ? 99 : FLOOR_HEIGHT;
         const targetCoreOpacity = Math.min(0.17, 0.125 * warmIntensityScale);
         volCoreMat.uniforms.uOpacity.value = THREE.MathUtils.damp(
           volCoreMat.uniforms.uOpacity.value,
@@ -1526,17 +1892,41 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           eastStairLight.intensity = 2.4 * cutOut;
           for (const l of lamps) l.rig.bulbMat.emissive.copy(_lampColorScratch);
         } else {
-          foyerLight.color.copy(_amberColor);
-          activeSpineLight.color.copy(_amberColor);
-          branchLight.color.copy(_westAmberColor);
-          eastStairLight.color.copy(_moonlightColor);
-          foyerLight.intensity = (1.85 + stompBoost * 2.2) * subtleHumFlicker;
-          activeSpineLight.intensity = (1.85 + stompBoost * 2.5) * subtleHumFlicker;
-          branchLight.intensity = (1.65 + stompBoost * 2.1) * subtleHumFlicker;
-          eastStairLight.intensity = (1.9 + stompBoost * 1.3) * subtleHumFlicker;
+          foyerLight.color.copy(themeLampBase);
+          activeSpineLight.color.copy(themeLampBase);
+          branchLight.color.copy(themeLampBase);
+          eastStairLight.color.copy(themeStairColor);
+          foyerLight.intensity = (1.85 + stompBoost * 2.2) * subtleHumFlicker * themeLampScale;
+          activeSpineLight.intensity = (1.85 + stompBoost * 2.5) * subtleHumFlicker * themeLampScale;
+          branchLight.intensity = (1.65 + stompBoost * 2.1) * subtleHumFlicker * themeLampScale;
+          eastStairLight.intensity = (1.9 + stompBoost * 1.3) * subtleHumFlicker * themeLampScale;
           for (const l of lamps) {
-            l.rig.bulbMat.emissive.copy(l.id === 'eastStair' ? _moonlightColor : _amberColor);
+            l.rig.bulbMat.emissive.copy(l.id === 'eastStair' ? themeStairColor : themeLampBase);
           }
+        }
+
+        // Dark-adaptation ambient lift: when the handheld flashlight goes dark, the eye
+        // gradually resolves the corridor's dim sound-activated lamps instead of the
+        // screen dropping to pure black. Ramps in over ~1.2s, decays quickly on relight.
+        const wantsDarkAdapt = !isFlashOn || flashOutput.effectiveOn === false;
+        const darkAdaptTarget = wantsDarkAdapt ? 1 : 0;
+        ambientAdaptSmooth = THREE.MathUtils.damp(
+          ambientAdaptSmooth,
+          darkAdaptTarget,
+          wantsDarkAdapt ? 1.6 : 9.0,
+          dt
+        );
+        if (ambientAdaptSmooth > 0.001 && !(triggerId && triggerIntensity > 0.02)) {
+          const lift = ambientAdaptSmooth;
+          // Boost the ambient rig (lamps are already the dominant light when the torch is off).
+          foyerLight.intensity += lift * 2.4;
+          activeSpineLight.intensity += lift * 3.1;
+          branchLight.intensity += lift * 2.5;
+          eastStairLight.intensity += lift * 1.6;
+          // Gentle night-vision floor so silhouettes stay readable at minimum.
+          hemiLight.intensity = 0.09 + lift * 0.16;
+        } else {
+          hemiLight.intensity = 0.09;
         }
 
         // 10. Door 404 ghost hand & red shoes horror choreography
@@ -1553,7 +1943,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           door404.ghostHandGroup.rotation.z = Math.sin(elapsed * 32) * 0.08;
         }
 
-        const shoeForward = triggerIntensity > 0.1 ? triggerIntensity * 0.45 : 0;
+        // Red shoes are only possessed during the 404 door-hands anomaly — never by
+        // unrelated scares (previously any horror trigger slid & rotated them).
+        const shoeScare = isDoorScare ? triggerIntensity : 0;
+        const shoeForward = shoeScare > 0.1 ? shoeScare * 0.45 : 0;
         redShoes.group.position.z = THREE.MathUtils.lerp(
           redShoes.group.position.z,
           redShoes.baseZ + shoeForward,
@@ -1561,7 +1954,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         );
         redShoes.group.rotation.y = THREE.MathUtils.lerp(
           redShoes.group.rotation.y,
-          triggerIntensity > 0.1 ? 0.25 : 0,
+          shoeScare > 0.1 ? 0.25 : 0,
           1 - Math.exp(-8 * dt)
         );
       }
@@ -1583,6 +1976,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
 
     return () => {
       disposed = true;
+      // Software-WebGL fallback schedules ticks via setTimeout (afterDraw), hardware
+      // path uses rAF — cancel whichever id space is live without relying on the other.
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -1593,11 +1988,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clearInputs);
       document.removeEventListener('visibilitychange', clearInputs);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       if (document.pointerLockElement === renderer.domElement) {
         document.exitPointerLock?.();
+        isDragging = false;
       }
       delete document.body.dataset.playerX;
       delete document.body.dataset.playerZ;
@@ -1613,6 +2010,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       delete document.body.dataset.flashSweepSpeed;
       delete document.body.dataset.flashWarmup;
       delete document.body.dataset.flashlightModel;
+
+      dressingRig?.dispose();
+      rooftopSky?.dispose();
+      rainField?.dispose();
+      if (stairPenthouse) disposeGroup(stairPenthouse);
+      beamMat.dispose();
+      floorMat.dispose();
+      ceilMat.dispose();
+      wallMat.dispose();
+      parapetMat.dispose();
 
       scene.traverse((obj) => {
         if (

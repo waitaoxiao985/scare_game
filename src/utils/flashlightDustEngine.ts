@@ -205,10 +205,12 @@ export function stepFlashlightKinematics(
     6.0
   );
 
-  // Tungsten filament warm-up (110ms rise, 55ms cool-down)
+  // Tungsten filament warm-up (110ms rise) + human-eye persistence cool-down (~0.7s).
+  // The old 55ms cool-down made switching the light off snap to pure black instantly,
+  // which read as a half-second blackout bug. A slower fade keeps the corridor legible.
   const nextWarmup = input.effectiveOn
     ? Math.min(1, prev.warmupFactor + dt / 0.11)
-    : Math.max(0, prev.warmupFactor - dt / 0.055);
+    : Math.max(0, prev.warmupFactor - dt / 0.7);
 
   // Subtle handheld figure-8 walking bob + slow idle breathing + nervous panic tremor
   const motionScale = input.reducedMotion ? 0.15 : 1.0;

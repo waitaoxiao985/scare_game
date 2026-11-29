@@ -178,17 +178,19 @@ export const GHOST_CORNER_ANCHORS: readonly GhostCornerAnchor[] = [
 ];
 
 export const GHOST_CONFIG = {
-  initialCooldownMinSec: 5.5,
-  initialCooldownMaxSec: 9.0,
-  cooldownMinSec: 6.5,
-  cooldownMaxSec: 12.5,
-  peekDurationSec: 7.8,
-  flickerDurationSec: 8.6,
+  initialCooldownMinSec: 20.0,
+  initialCooldownMaxSec: 30.0,
+  cooldownMinSec: 18.0,
+  cooldownMaxSec: 32.0,
+  peekDurationSec: 6.2,
+  flickerDurationSec: 7.0,
   retreatDurationSec: 0.65,
   minSpawnDist: 3.1,
   maxSpawnDist: 12.8,
   closeSpookDist: 2.15,
   maxGazeDist: 12.5,
+  /** Seconds of continuous direct staring before the ghost recoils behind cover */
+  maxStareSec: 3.2,
 } as const;
 
 export function createInitialGhostState(initialDelaySec?: number): GhostRuntimeState {
@@ -598,7 +600,7 @@ export function stepGhostBehavior(
 
       const dist = Math.hypot(next.x - input.playerX, next.z - input.playerZ);
       // If player walks right up to the corner or stares too long, she recoils behind the wall
-      if (dist < GHOST_CONFIG.closeSpookDist || next.timerSec <= 0 || next.staredAtSec > 4.2) {
+      if (dist < GHOST_CONFIG.closeSpookDist || next.timerSec <= 0 || next.staredAtSec > GHOST_CONFIG.maxStareSec) {
         next.mode = 'retreating';
         next.timerSec = GHOST_CONFIG.retreatDurationSec;
         next.elapsedInModeSec = 0;

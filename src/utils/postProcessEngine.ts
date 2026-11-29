@@ -174,15 +174,21 @@ export function createVolumetricBeamMaterial(): THREE.ShaderMaterial {
       uTime: { value: 0 },
       uOpacity: { value: 0.095 },
       uColor: { value: new THREE.Color(0xffe6b8) },
+      // 天花板高度：室内 3.2m。锥面与天花板掠射相交时会形成一圈硬边亮弧，
+      // 用世界高度软淡出消除；天台设成极大值即自动关闭。
+      uCeilingY: { value: 3.2 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
+      varying vec3 vWorldPos;
 
       void main() {
         vUv = uv;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vWorldPos = worldPos.xyz;
+        vec4 mvPos = viewMatrix * worldPos;
         vNormalView = normalize(normalMatrix * normal);
         vViewDir = normalize(-mvPos.xyz);
         gl_Position = projectionMatrix * mvPos;
@@ -192,9 +198,11 @@ export function createVolumetricBeamMaterial(): THREE.ShaderMaterial {
       uniform float uTime;
       uniform float uOpacity;
       uniform vec3 uColor;
+      uniform float uCeilingY;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
+      varying vec3 vWorldPos;
 
       void main() {
         // vUv.y = 1 right at the 3D flashlight glass lens, 0 at far open mouth
@@ -207,13 +215,18 @@ export function createVolumetricBeamMaterial(): THREE.ShaderMaterial {
         float facing = abs(dot(normalize(vNormalView), normalize(vViewDir)));
         float edgeSoft = pow(facing, 2.35);
 
+        // 天花板 / 地面掠射软淡出：消除锥面被平面切出的硬边亮弧
+        float ceilingFade = 1.0 - smoothstep(uCeilingY - 0.55, uCeilingY - 0.04, vWorldPos.y);
+        float floorFade = smoothstep(0.12, 0.62, vWorldPos.y);
+
         // Subtle drifting corridor dust motes catching light inside the cone
         float dustWave =
           0.86 +
           0.09 * sin(vUv.y * 20.0 - uTime * 0.75 + vUv.x * 12.566) +
           0.05 * sin(vUv.y * 35.0 + uTime * 0.45 - vUv.x * 18.849);
 
-        float alpha = nearFade * farFade * nozzleBoost * edgeSoft * dustWave * uOpacity;
+        float alpha = nearFade * farFade * nozzleBoost * edgeSoft * dustWave
+                    * ceilingFade * floorFade * uOpacity;
         if (alpha < 0.001) discard;
         gl_FragColor = vec4(uColor, alpha);
       }

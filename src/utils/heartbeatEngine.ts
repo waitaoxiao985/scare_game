@@ -66,11 +66,11 @@ export const HEARTBEAT_CONFIG = {
   /** Heart rate threshold at/above which the 5-second sudden cardiac death countdown runs */
   lethalBpmThreshold: 180,
   /** Continuous seconds at >= 180 BPM before sudden cardiac death (Game Over) */
-  lethalHoldSeconds: 5.0,
+  lethalHoldSeconds: 6.5,
   /** Rate (sec/sec) at which cardiac overload drains once BPM falls safely below 180 */
-  overloadDecayRatePerSec: 1.35,
+  overloadDecayRatePerSec: 1.9,
   /** Standstill + looking-away breathing calm recovery rate (stress units/sec) */
-  standstillCalmRatePerSec: 0.16,
+  standstillCalmRatePerSec: 0.26,
   /** Natural mild decay while moving away and not looking at the ghost */
   movingCalmRatePerSec: 0.055,
   /** Instant acute-stress reduction granted upon picking up a corridor battery */
@@ -111,11 +111,14 @@ export function advanceAcuteStress(
   const gaze = clamp(input.ghostGazeIntensity, 0, 1);
 
   if (gaze > 0.12) {
-    // Staring directly at the female ghost rapidly rockets heart rate into lethal >=180 BPM zone
-    const proximityBoost = input.ghostDistance < 4.5 ? 1.35 : 1.0;
-    stress += (0.28 + gaze * 0.42) * proximityBoost * dt;
+    // Staring directly at the female ghost spikes heart rate quickly — the core horror
+    // pressure. Freezing in place (not moving) halves the climb, so a player who panics
+    // and stands still does not die instantly; deliberately walking toward her does.
+    const proximityBoost = input.ghostDistance < 4.5 ? 1.3 : 1.05;
+    const freezeDamp = input.isStationary ? 0.45 : 1.0;
+    stress += (0.24 + gaze * 0.34) * proximityBoost * freezeDamp * dt;
   } else if (input.activeTrigger) {
-    stress += 0.18 * dt;
+    stress += 0.1 * dt;
   } else if (input.isStationary) {
     // Standing still & avoiding eye contact lets player catch breath and calm down cleanly
     const darkPenalty = input.inDarkness ? 0.72 : 1.0;
@@ -205,10 +208,11 @@ export function computeHeartbeatState(inputs: HeartbeatInputs): HeartbeatState {
   // Darkness pressure when flashlight is off (+0.07)
   const darknessTension = inputs.flashlightOff ? 0.07 : 0;
 
-  // Baseline ambient tension caps at 0.74 (~160 BPM) so exploring alone never unfairly kills the player;
-  // acute ghost stare / sustained panic drives heart rate across the 180 BPM lethal threshold!
+  // Baseline ambient tension caps at 0.60 (~140 BPM) so merely exploring the corridor can
+  // never push the player near the 180 BPM lethal line; only sustained ghost-gaze panic
+  // (acuteStress) can drive the heart rate across the threshold.
   const ambientTension = Math.min(
-    0.74,
+    0.6,
     dwellTension + frequencyTension + residueTension + activeBoost + darknessTension
   );
 
@@ -219,7 +223,7 @@ export function computeHeartbeatState(inputs: HeartbeatInputs): HeartbeatState {
 
   const rawTension = Math.max(
     ambientTension - calmRelief,
-    ambientTension * 0.52 + acuteStress * 0.62 + directGaze * 0.24
+    ambientTension * 0.52 + acuteStress * 0.58 + directGaze * 0.2
   );
   const tension = Number(clamp(rawTension, 0, 1).toFixed(4));
 

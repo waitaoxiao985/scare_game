@@ -372,7 +372,9 @@ export default function App() {
           archiveOpen={archiveOpen}
           flashlightOn={flashlightOn}
           stompTimestamp={stompTimestamp}
+          audioOn={audioOn}
           onToggleFlashlight={toggleFlashlight}
+          onToggleAudio={toggleAudio}
           onStomp={triggerStomp}
           onOpenClipboard={() => {
             ambientAudio.playPaperFlip();

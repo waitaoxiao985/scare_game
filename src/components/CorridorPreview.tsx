@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -9,8 +9,11 @@ import {
   RotateCcw,
   Volume2,
   VolumeX,
+  Waves,
 } from 'lucide-react';
 import { ambientAudio } from '../audio/ambientAudio';
+import { FloorMinimap } from './FloorMinimap';
+import { FLOOR_THEMES, getFloorTheme } from '../scene/floorTheme';
 import {
   applyBatteryPickup,
   BATTERY_CONFIG,
@@ -61,6 +64,9 @@ import {
 const HALLUCINATION_NOISE_DATA_URI =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.9'/%3E%3C/svg%3E\")";
 
+/** Highest reachable floor; 7F is the rooftop finale floor (single source: floorTheme). */
+const MAX_FLOOR = FLOOR_THEMES.length;
+
 function parseInitialBatteryFromUrl(): number {
   if (typeof window === 'undefined') return BATTERY_CONFIG.maxPercent;
   const raw = new URLSearchParams(window.location.search).get('battery');
@@ -79,6 +85,16 @@ function parseInitialStressFromUrl(): number {
   return Math.max(0, Math.min(1, parsed));
 }
 
+/** ?floor=7 — jump straight to a floor's theme (debug / screenshot friendly). */
+function parseInitialFloorFromUrl(): number {
+  if (typeof window === 'undefined') return 1;
+  const raw = new URLSearchParams(window.location.search).get('floor');
+  if (!raw) return 1;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return 1;
+  return Math.max(1, Math.min(FLOOR_THEMES.length, Math.round(parsed)));
+}
+
 export interface CardiacArrestSummary {
   elapsedSec: number;
   metersChecked: number;
@@ -95,7 +111,9 @@ interface CorridorPreviewProps {
   archiveOpen: boolean;
   flashlightOn: boolean;
   stompTimestamp: number;
+  audioOn: boolean;
   onToggleFlashlight: () => void;
+  onToggleAudio: () => void;
   onStomp: () => void;
   onOpenClipboard: () => void;
   onPause: () => void;
@@ -118,7 +136,9 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   archiveOpen,
   flashlightOn,
   stompTimestamp,
+  audioOn,
   onToggleFlashlight,
+  onToggleAudio,
   onStomp,
   onOpenClipboard,
   onPause,
@@ -128,14 +148,20 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   onReturnTitle,
 }) => {
   const [initialStress] = useState<number>(() => parseInitialStressFromUrl());
+  const [floorNumber, setFloorNumber] = useState<number>(() => parseInitialFloorFromUrl());
+  const [stairReady, setStairReady] = useState(false);
   const [openMeterIds, setOpenMeterIds] = useState<string[]>([]);
   const [checkedMeterIds, setCheckedMeterIds] = useState<string[]>([]);
   const [nearbyMeterId, setNearbyMeterId] = useState<string | null>(null);
   const [currentZone, setCurrentZone] = useState<FloorZoneId>('foyer');
   const [muted, setMuted] = useState(() => ambientAudio.isMuted());
-  const [toast, setToast] = useState<string>(
-    '已进入幸福里 4 号楼 1F。楼层纵深极大且多拐角，需查验 4 处电表——切勿直视拐角女鬼。'
-  );
+  const [toast, setToast] = useState<string>(() => {
+    const f = parseInitialFloorFromUrl();
+    const theme = getFloorTheme(f);
+    return f === 1
+      ? '已进入幸福里 4 号楼 1F。楼层纵深极大且多拐角，需查验 4 处电表——切勿直视拐角女鬼。'
+      : `已进入 ${f}F「${theme.name}」。${theme.tagline}`;
+  });
   const [activeTrigger, setActiveTrigger] = useState<ActiveHorrorTriggerState | null>(null);
   const [encounterCount, setEncounterCount] = useState(0);
   const [heartbeatState, setHeartbeatState] = useState<HeartbeatState>(() =>
@@ -170,6 +196,9 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const clearTriggerTimerRef = useRef<number | null>(null);
   const corridorDwellSecRef = useRef(initialStress > 0.8 ? 40 : 0);
   const darknessSecRef = useRef(0);
+  // Tracks continuous lit time since the last dark period, so brief flashlight
+  // flickers don't reset the hallucination cadence back to its fast initial delay.
+  const litRecoverySecRef = useRef(0);
   const batteryPercentRef = useRef<number>(batteryPercent);
   const collectedPickupIdsRef = useRef<Set<string>>(new Set());
   const lowBatAudioCountRef = useRef(0);
@@ -211,6 +240,13 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     setCurrentZone(zone);
   }, []);
 
+  // Stair is usable once all meters are checked AND the player is in the east stairwell.
+  const allMetersDone = checkedMeterIds.length >= FLOOR_METER_BOXES.length;
+  useEffect(() => {
+    const atStair = currentZone === 'east_stairwell';
+    setStairReady(allMetersDone && atStair && floorNumber < MAX_FLOOR);
+  }, [allMetersDone, currentZone, floorNumber]);
+
   const activePickupId = hoveredPickupId ?? nearbyPickupId;
   const activePickup = activePickupId
     ? INITIAL_BATTERY_PICKUPS.find((p) => p.id === activePickupId) ?? null
@@ -219,6 +255,14 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     ? FLOOR_METER_BOXES.find((m) => m.id === nearbyMeterId) ?? null
     : null;
   const allMetersChecked = checkedMeterIds.length >= FLOOR_METER_BOXES.length;
+  const floorTheme = useMemo(() => getFloorTheme(floorNumber), [floorNumber]);
+  // Clock advances toward the 06:00 deadline as the player climbs (00:05 at 1F → ~05:55 at 7F).
+  const clockString = useMemo(() => {
+    const totalMin = 5 + Math.round(((floorNumber - 1) / (MAX_FLOOR - 1)) * 350);
+    const hh = Math.floor(totalMin / 60) % 24;
+    const mm = totalMin % 60;
+    return `1999-11-27 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }, [floorNumber]);
   const inDarkness = isPlayerInDarkness(flashlightOn, batteryPercent);
   const lowBatteryWarning = computeLowBatteryWarningState(batteryPercent, flashlightOn, 0);
   const lowBatteryWarningActive =
@@ -288,7 +332,9 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     flashlightOnRef.current = flashlightOn;
     recalcHeartbeat();
     if (!isPlayerInDarkness(flashlightOn, batteryPercentRef.current)) {
-      hasHallucinatedInDarkRef.current = false;
+      // Reset is handled by the 1s dwell interval once the flashlight stays ON
+      // for lightRecoverySec — check hasHallucinatedInDarkRef there. Here we just
+      // dismiss any in-flight visual hallucination overlay the moment light returns.
       if (clearHallucinationTimerRef.current !== null) {
         window.clearTimeout(clearHallucinationTimerRef.current);
         clearHallucinationTimerRef.current = null;
@@ -342,41 +388,70 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     if (!spec) return false;
 
     ambientAudio.playPaperFlip();
-    setOpenMeterIds((prev) => {
-      const isOpen = prev.includes(spec.id);
-      if (isOpen) {
-        setToast(`已合上「${spec.label}」铁门。`);
-        return prev.filter((id) => id !== spec.id);
-      }
+    const isOpen = openMeterIds.includes(spec.id);
+    if (isOpen) {
+      // Idempotent updater (pure) — toast side effect stays outside the updater.
+      setOpenMeterIds((prev) => (prev.includes(spec.id) ? prev.filter((id) => id !== spec.id) : prev));
+      setToast(`已合上「${spec.label}」铁门。`);
+      return true;
+    }
 
-      setCheckedMeterIds((checkedPrev) => {
-        const nextChecked = checkedPrev.includes(spec.id) ? checkedPrev : [...checkedPrev, spec.id];
-        if (nextChecked.length >= FLOOR_METER_BOXES.length && !checkedPrev.includes(spec.id)) {
-          setToast(
-            `已核对「${spec.label}」（${spec.readingText}）——1F 全部 ${FLOOR_METER_BOXES.length} 处电表抄录完成！`
-          );
-        } else {
-          setToast(
-            `已拉开「${spec.label}」（${spec.readingText}），当前进度 ${nextChecked.length}/${FLOOR_METER_BOXES.length}。`
-          );
-        }
-        return nextChecked;
-      });
-      return [...prev, spec.id];
-    });
+    setOpenMeterIds((prev) => (prev.includes(spec.id) ? prev : [...prev, spec.id]));
+    if (!checkedMeterIds.includes(spec.id)) {
+      const nextChecked = [...checkedMeterIds, spec.id];
+      setCheckedMeterIds(nextChecked);
+      if (nextChecked.length >= FLOOR_METER_BOXES.length) {
+        setToast(
+          `已核对「${spec.label}」（${spec.readingText}）——${floorNumber}F 全部 ${FLOOR_METER_BOXES.length} 处电表抄录完成！请前往东翼楼梯间上楼。`
+        );
+      } else {
+        setToast(
+          `已拉开「${spec.label}」（${spec.readingText}），当前进度 ${nextChecked.length}/${FLOOR_METER_BOXES.length}。`
+        );
+      }
+    }
     return true;
-  }, [nearbyMeterId]);
+  }, [nearbyMeterId, openMeterIds, checkedMeterIds, floorNumber]);
+
+  // Ascend to the next floor: resets this floor's meters & batteries, keeps heartbeat
+  // pressure and encounter history, and raises difficulty as the night deepens.
+  const ascendFloor = useCallback(() => {
+    if (floorNumber >= MAX_FLOOR) return;
+    const nextFloor = floorNumber + 1;
+    setFloorNumber(nextFloor);
+    setOpenMeterIds([]);
+    setCheckedMeterIds([]);
+    setNearbyMeterId(null);
+    setStairReady(false);
+    // Replenish the corridor with fresh batteries for the new floor.
+    collectedPickupIdsRef.current = new Set();
+    setCollectedPickupIds([]);
+    setNearbyPickupId(null);
+    setHoveredPickupId(null);
+    // Note: we intentionally do NOT touch the ghost here. forceGhostTick would force an
+    // immediate manifestation (debug behaviour); the ghost already sits in a long cooldown.
+    ambientAudio.playPaperFlip();
+    setToast(
+      nextFloor >= MAX_FLOOR
+        ? `已登上 ${nextFloor}F 顶层天台。核对顶层总电表，结束这一夜的巡楼。`
+        : `已登上 ${nextFloor}F。楼道更深更黑，需重新查验 4 处电表。`
+    );
+  }, [floorNumber]);
 
   const handlePrimaryInteract = useCallback(() => {
     if (collectActiveBattery()) return;
     if (interactNearbyMeter()) return;
+    if (stairReady) {
+      ascendFloor();
+      return;
+    }
     const remaining = FLOOR_METER_BOXES.length - checkedMeterIds.length;
     setToast(
       remaining > 0
         ? `附近暂无电表或电池。请深入主廊与四条支廊查验剩余 ${remaining} 处电表。`
-        : `1F 全部 ${FLOOR_METER_BOXES.length} 处电表已签字完成，请留意拐角暗影与心率波动。`
+        : `${floorNumber}F 全部 ${FLOOR_METER_BOXES.length} 处电表已签字，请前往东翼楼梯间上楼。`
     );
-  }, [collectActiveBattery, interactNearbyMeter, checkedMeterIds.length]);
+  }, [collectActiveBattery, interactNearbyMeter, checkedMeterIds.length, stairReady, ascendFloor, floorNumber]);
 
   const fireHorrorTrigger = useCallback(() => {
     if (gameOverFiredRef.current) return;
@@ -554,6 +629,19 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       );
       darknessSecRef.current = nextDark;
       setDarknessSec(nextDark);
+      // Track continuous lit time so a brief flashlight flicker cannot reset the
+      // hallucination cadence back to its fast initial delay. Only after the
+      // flashlight stays ON for lightRecoverySec do we reset the "already
+      // hallucinated" sentinel (which restores the calibrated long initial delay).
+      litRecoverySecRef.current = isPlayerInDarkness(flashlightOnRef.current, nextBat)
+        ? 0
+        : litRecoverySecRef.current + 1;
+      if (
+        litRecoverySecRef.current >= HALLUCINATION_CONFIG.lightRecoverySec &&
+        hasHallucinatedInDarkRef.current
+      ) {
+        hasHallucinatedInDarkRef.current = false;
+      }
       recalcHeartbeat();
     }, 1000);
 
@@ -791,16 +879,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       } else if (lower === 'm') {
         e.preventDefault();
         toggleMute();
-      } else if (lower === 'h') {
-        e.preventDefault();
-        setDockCollapsed((prev) => !prev);
-      } else if (lower === 'g') {
-        e.preventDefault();
-        fireHorrorTrigger();
-      } else if (lower === 'v') {
-        e.preventDefault();
-        setForceGhostTick((t) => t + 1);
-      } else if (e.key === ' ') {
+      } else if (lower === ' ') {
+        // Normal player action: stomp to wake the sound-activated light.
         e.preventDefault();
         onStomp();
         ambientAudio.playStomp();
@@ -808,6 +888,18 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       } else if (lower === 'e') {
         e.preventDefault();
         handlePrimaryInteract();
+      } else if (lower === 'h') {
+        // Player-facing HUD toggle (also exposed as an on-screen button).
+        e.preventDefault();
+        setDockCollapsed((prev) => !prev);
+      } else if (import.meta.env.DEV && lower === 'g') {
+        // Debug-only: force a horror trigger. Never compiled into production builds.
+        e.preventDefault();
+        fireHorrorTrigger();
+      } else if (import.meta.env.DEV && lower === 'v') {
+        // Debug-only: force the ghost to manifest ahead. Never in production builds.
+        e.preventDefault();
+        setForceGhostTick((t) => t + 1);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -824,6 +916,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     toggleMute,
     fireHorrorTrigger,
     handlePrimaryInteract,
+    setDockCollapsed,
   ]);
 
   const isNearbyMeterOpen = nearbyMeter ? openMeterIds.includes(nearbyMeter.id) : false;
@@ -840,6 +933,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       {/* Live Full-Viewport Expanded Three.js 3D 1999 1F Floor Scene */}
       <Corridor3DScene
         paused={isSceneFrozen}
+        floorNumber={floorNumber}
         flashlightOn={flashlightOn}
         openMeterIds={openMeterIds}
         checkedMeterIds={checkedMeterIds}
@@ -971,11 +1065,14 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         {/* Top-Left World-Matched Zone, Meter, Heartbeat & Battery Cluster */}
         <div className="pointer-events-auto absolute left-5 top-5 min-w-[216px] border border-[#588060]/35 bg-[#050906]/78 px-4 py-3 shadow-[0_10px_28px_rgba(0,0,0,0.75)]">
           <div className="flex items-baseline justify-between gap-3">
-            <div className="font-mono-meter text-lg font-semibold tracking-[0.2em] text-[#efe8d0]">
-              1F / 7F
+            <div
+              className="font-mono-meter text-lg font-semibold tracking-[0.2em] text-[#efe8d0]"
+              data-testid="hud-floor-value"
+            >
+              {floorNumber}F / {MAX_FLOOR}F
             </div>
             <div className="font-mono-meter text-[11px] tracking-[0.12em] text-[#e2b857]/90">
-              1999-11-27 00:05
+              {clockString}
             </div>
           </div>
 
@@ -984,6 +1081,18 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
             data-testid="hud-zone-label"
           >
             {zoneMeta.name}
+            <span className="ml-1.5 text-[10px] font-normal text-[#8fa08a]">
+              · {floorTheme.name}
+            </span>
+          </div>
+
+          <div className="font-mono-meter mt-0.5 flex items-center gap-1.5 text-[10px] tracking-[0.14em] text-[#8fa08a]">
+            <span
+              className="inline-block h-1.5 w-1.5 shrink-0"
+              style={{ backgroundColor: `#${floorTheme.lampColor.toString(16).padStart(6, '0')}` }}
+              aria-hidden="true"
+            />
+            <span>{floorTheme.name}</span>
           </div>
 
           <div className="mt-1 text-xs tabular-nums text-[#9aa894]">
@@ -1173,6 +1282,23 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
             tabIndex={-1}
             onClick={(e) => {
               e.currentTarget.blur();
+              onToggleAudio();
+            }}
+            aria-label={audioOn ? '关闭楼道环境音' : '开启楼道环境音'}
+            title={audioOn ? '关闭楼道环境音' : '开启楼道环境音'}
+            className={`flex h-10 w-10 cursor-pointer items-center justify-center border transition-colors ${
+              audioOn
+                ? 'border-[#e2b857]/50 bg-[#101c15]/75 text-[#f3e4b4]'
+                : 'border-[#588060]/30 bg-[#070c09]/70 text-[#7f8f7a]'
+            }`}
+          >
+            <Waves className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.currentTarget.blur();
               toggleMute();
             }}
             aria-label={muted ? '开启恐怖音效 (M)' : '静音 (M)'}
@@ -1248,25 +1374,43 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
           </div>
         )}
 
-        {/* Ultra-Transparent Bottom Stack: Contextual Prompt + Sheer Collapsible Hint Dock (zero backdrop-filter over WebGL) */}
+        {/* Bottom-Left 1999 Blueprint Minimap (drives off floorLayout, rAF-synced) */}
+      {!isSceneFrozen && (
+        <div className="pointer-events-none absolute bottom-[86px] left-5 hidden border border-[#588060]/28 bg-[#040906]/62 px-2.5 pb-1.5 pt-2 shadow-[0_10px_26px_rgba(0,0,0,0.8)] lg:block">
+          <FloorMinimap
+            zone={currentZone}
+            checkedMeterIds={checkedMeterIds}
+            collectedPickupIds={collectedPickupIds}
+            floorNumber={floorNumber}
+            maxFloor={MAX_FLOOR}
+            accentHex={floorTheme.dressing === 'rooftop' ? '#8fb4d2' : '#e2b857'}
+          />
+        </div>
+      )}
+
+      {/* Ultra-Transparent Bottom Stack: Contextual Prompt + Sheer Collapsible Hint Dock (zero backdrop-filter over WebGL) */}
         <div
           className="pointer-events-none fixed bottom-3 left-1/2 flex w-[min(920px,94vw)] -translate-x-1/2 flex-col items-center"
           data-testid="bottom-hint-dock"
         >
-          {!isSceneFrozen && (activePickup || nearbyMeter) && (
+          {!isSceneFrozen && (activePickup || nearbyMeter || stairReady) && (
             <button
               type="button"
               tabIndex={-1}
-              data-testid={activePickup ? 'pickup-battery-prompt' : 'inspect-meter-prompt'}
+              data-testid={stairReady ? 'ascend-stair-prompt' : activePickup ? 'pickup-battery-prompt' : 'inspect-meter-prompt'}
               onClick={(e) => {
                 e.currentTarget.blur();
                 handlePrimaryInteract();
               }}
               className="pointer-events-auto mb-2 cursor-pointer whitespace-nowrap border border-[#e2b857]/75 bg-[#0d1c13]/48 px-4 py-1.5 text-xs font-medium tracking-[0.16em] text-[#fcf0cb] [text-shadow:0_1px_4px_rgba(0,0,0,0.95)] transition-colors hover:bg-[#193322]/72"
             >
-              {activePickup
-                ? `[点击 / E] 拾取 ${activePickup.label} (+${BATTERY_CONFIG.pickupRestorePercent}% · 降心率)`
-                : `[E] ${isNearbyMeterOpen ? '合上' : '查验'} ${nearbyMeter?.label}`}
+              {stairReady
+                ? floorNumber >= MAX_FLOOR
+                  ? '[E] 核对顶层总表 · 结束巡楼'
+                  : `[E] 登上 ${floorNumber + 1}F`
+                : activePickup
+                  ? `[点击 / E] 拾取 ${activePickup.label} (+${BATTERY_CONFIG.pickupRestorePercent}% · 降心率)`
+                  : `[E] ${isNearbyMeterOpen ? '合上' : '查验'} ${nearbyMeter?.label}`}
             </button>
           )}
 
@@ -1299,7 +1443,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
               className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 border border-[#7ea386]/18 bg-[#040705]/22 px-3.5 py-1.5 transition-colors hover:border-[#7ea386]/35 hover:bg-[#060b08]/45"
             >
               <div className="font-mono-meter text-[11px] tracking-wider text-[#e2ebd9]/78 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">
-                WASD 移动 · 拖拽/←→ 转向 · 点击/E 拾电池与查表 · F 手电 · 停步避视降心率
+                WASD 移动 · 点击空白锁定视角/Esc 解锁 · 点击或 E 拾电池查表 · F 手电 · 停步避视降心率
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -1353,7 +1497,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                 巡楼暂停
               </h2>
               <p className="font-mono-meter mt-2 text-xs text-[#8d9d88]">
-                当前区域：{zoneMeta.name} · 查表 {checkedMeterIds.length}/{FLOOR_METER_BOXES.length} · 心率{' '}
+                当前区域：{zoneMeta.name} · {floorNumber}F · 查表 {checkedMeterIds.length}/{FLOOR_METER_BOXES.length} · 心率{' '}
                 {heartbeatState.bpm} BPM · 遭遇 {encounterCount} 次
               </p>
               <div className="mt-6 flex flex-col gap-2.5">
@@ -1398,7 +1542,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                 心源性猝死
               </h2>
               <p className="mt-3 text-xs leading-relaxed tracking-wider text-[#c9a39d]">
-                心率持续达到 180 BPM 以上超过 5 秒，你在「{arrestSummary?.zoneName ?? zoneMeta.name}
+                心率持续达到 180 BPM 以上超过 6.5 秒，你在「{arrestSummary?.zoneName ?? zoneMeta.name}
                 」的浓黑长廊中骤然倒下。
               </p>
 

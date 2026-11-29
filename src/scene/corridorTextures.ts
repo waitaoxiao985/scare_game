@@ -22,6 +22,8 @@ export interface CorridorTextureSet {
   flashlightCookieMap: THREE.CanvasTexture;
   flashlightBarrelMap: THREE.CanvasTexture;
   flashlightBarrelBump: THREE.CanvasTexture;
+  concreteMap: THREE.CanvasTexture;
+  concreteBump: THREE.CanvasTexture;
   unitPlaques: Record<ResidentUnitId, THREE.CanvasTexture>;
   dispose: () => void;
 }
@@ -662,6 +664,81 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   flashlightBarrelBump.wrapT = THREE.ClampToEdgeWrapping;
   flashlightBarrelBump.anisotropy = maxAnisotropy;
 
+  // 15. 天台裸露混凝土（含雨水冲刷痕、蜂窝麻面与钢筋锈迹），用于女儿墙与水箱基座
+  const [ccCanvas, ccCtx] = createCanvas(256, 256);
+  const [ccbCanvas, ccbCtx] = createCanvas(256, 256);
+
+  ccCtx.fillStyle = '#6d7168';
+  ccCtx.fillRect(0, 0, 256, 256);
+  ccbCtx.fillStyle = '#8c8c8c';
+  ccbCtx.fillRect(0, 0, 256, 256);
+
+  // 骨料麻面
+  for (let i = 0; i < 900; i++) {
+    const x = rand() * 256;
+    const y = rand() * 256;
+    const s = 0.8 + rand() * 2.4;
+    const tone = 84 + Math.floor(rand() * 46);
+    ccCtx.fillStyle = `rgba(${tone},${tone + 3},${tone - 2},${0.2 + rand() * 0.3})`;
+    ccCtx.fillRect(x, y, s, s);
+    const b = Math.floor(120 + rand() * 60);
+    ccbCtx.fillStyle = `rgb(${b},${b},${b})`;
+    ccbCtx.fillRect(x, y, s, s);
+  }
+
+  // 雨水自模板缝下淌的竖直暗痕
+  for (let i = 0; i < 26; i++) {
+    const x = rand() * 256;
+    const w = 2 + rand() * 9;
+    const h = 60 + rand() * 190;
+    const streak = ccCtx.createLinearGradient(x, 0, x, h);
+    streak.addColorStop(0, `rgba(28, 32, 28, ${0.16 + rand() * 0.16})`);
+    streak.addColorStop(1, 'rgba(28, 32, 28, 0)');
+    ccCtx.fillStyle = streak;
+    ccCtx.fillRect(x, 0, w, h);
+    ccbCtx.fillStyle = 'rgba(60,60,60,0.5)';
+    ccbCtx.fillRect(x, 0, w, h);
+  }
+
+  // 模板拼缝（水平）+ 少量蜂窝孔洞
+  ccCtx.strokeStyle = 'rgba(40, 44, 40, 0.42)';
+  ccCtx.lineWidth = 2;
+  [64, 168].forEach((sy) => {
+    ccCtx.beginPath();
+    ccCtx.moveTo(0, sy);
+    ccCtx.lineTo(256, sy);
+    ccCtx.stroke();
+  });
+  for (let i = 0; i < 40; i++) {
+    ccCtx.fillStyle = `rgba(24, 27, 24, ${0.3 + rand() * 0.4})`;
+    ccCtx.beginPath();
+    ccCtx.arc(rand() * 256, rand() * 256, 1 + rand() * 3.5, 0, Math.PI * 2);
+    ccCtx.fill();
+  }
+
+  // 钢筋锈迹渗出的赭红
+  for (let i = 0; i < 9; i++) {
+    const rx = rand() * 256;
+    const ry = 60 + rand() * 196;
+    const rr = 8 + rand() * 22;
+    const rust = ccCtx.createRadialGradient(rx, ry, 1, rx, ry, rr);
+    rust.addColorStop(0, `rgba(112, 58, 34, ${0.24 + rand() * 0.2})`);
+    rust.addColorStop(1, 'rgba(112, 58, 34, 0)');
+    ccCtx.fillStyle = rust;
+    ccCtx.fillRect(rx - rr, ry - rr, rr * 2, rr * 2);
+  }
+
+  const concreteMap = new THREE.CanvasTexture(ccCanvas);
+  concreteMap.colorSpace = THREE.SRGBColorSpace;
+  concreteMap.wrapS = THREE.RepeatWrapping;
+  concreteMap.wrapT = THREE.RepeatWrapping;
+  concreteMap.anisotropy = maxAnisotropy;
+
+  const concreteBump = new THREE.CanvasTexture(ccbCanvas);
+  concreteBump.wrapS = THREE.RepeatWrapping;
+  concreteBump.wrapT = THREE.RepeatWrapping;
+  concreteBump.anisotropy = maxAnisotropy;
+
   return {
     terrazzoMap,
     terrazzoBump,
@@ -682,6 +759,8 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
     flashlightCookieMap,
     flashlightBarrelMap,
     flashlightBarrelBump,
+    concreteMap,
+    concreteBump,
     unitPlaques,
     dispose: () => {
       terrazzoMap.dispose();
@@ -703,6 +782,8 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
       flashlightCookieMap.dispose();
       flashlightBarrelMap.dispose();
       flashlightBarrelBump.dispose();
+      concreteMap.dispose();
+      concreteBump.dispose();
       (Object.keys(unitPlaques) as ResidentUnitId[]).forEach((k) => unitPlaques[k].dispose());
     },
   };

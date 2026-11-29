@@ -25,6 +25,12 @@ export const HALLUCINATION_CONFIG = {
   maxDarknessSec: 30,
   /** Recovery rate multiplier when the player turns the flashlight back on */
   lightRecoveryMultiplier: 2.5,
+  /**
+   * Continuous seconds the flashlight must stay ON before a previous dark-session
+   * hallucination cadence is reset. Prevents brief flashlight flickers from
+   * super-charging the next hallucination's initial delay down to 550–1200ms.
+   */
+  lightRecoverySec: 2.5,
   /** Minimum delay between hallucination episodes at peak darkness (ms) */
   minDelayMs: 2200,
   /** Maximum delay between hallucination episodes right after threshold (ms) */

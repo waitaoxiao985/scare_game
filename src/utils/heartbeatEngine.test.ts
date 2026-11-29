@@ -33,10 +33,24 @@ test('staying longer in the corridor increases BPM without unfairly crossing 180
 });
 
 test('staring directly at the pale ghost spikes acute stress past 180 BPM; standstill and battery pickup calm it down', () => {
+  // Moving while staring straight at her -> rapid spike (the lethal behaviour)
   let stress = 0.1;
-  // Stare closely at the pale female ghost for 2.0 seconds
   for (let i = 0; i < 20; i++) {
     stress = advanceAcuteStress(stress, {
+      ghostGazeIntensity: 0.92,
+      ghostDistance: 3.6,
+      activeTrigger: false,
+      isStationary: false,
+      inDarkness: false,
+      dtSec: 0.1,
+    });
+  }
+  assert.ok(stress >= 0.95, `Expected high acute stress after ghost stare, got ${stress}`);
+
+  // Freezing in place while staring climbs more gently (panic-freeze is forgiving)
+  let frozen = 0.1;
+  for (let i = 0; i < 20; i++) {
+    frozen = advanceAcuteStress(frozen, {
       ghostGazeIntensity: 0.92,
       ghostDistance: 3.6,
       activeTrigger: false,
@@ -45,7 +59,7 @@ test('staring directly at the pale ghost spikes acute stress past 180 BPM; stand
       dtSec: 0.1,
     });
   }
-  assert.ok(stress >= 0.95, `Expected high acute stress after ghost stare, got ${stress}`);
+  assert.ok(frozen < stress, `Expected freezing to climb slower than moving (${frozen} vs ${stress})`);
 
   const peakHb = computeHeartbeatState({
     corridorElapsedSec: 25,
@@ -80,26 +94,29 @@ test('staring directly at the pale ghost spikes acute stress past 180 BPM; stand
   assert.ok(calmed < afterBattery - 0.35, `Expected standstill calming, got ${calmed}`);
 });
 
-test('advanceCardiacOverload triggers sudden cardiac death after 5 continuous seconds at >=180 BPM and decays below 180', () => {
+test('advanceCardiacOverload triggers sudden cardiac death after the configured lethal hold at >=180 BPM and decays below 180', () => {
   let overload = 0;
+  const hold = HEARTBEAT_CONFIG.lethalHoldSeconds;
 
-  // 4.5s at 184 BPM -> critical warning, not yet dead
-  for (let i = 0; i < 45; i++) {
+  // Just under the lethal hold at 184 BPM -> critical warning, not yet dead
+  const preSteps = Math.floor((hold - 0.5) / 0.1);
+  for (let i = 0; i < preSteps; i++) {
     const step = advanceCardiacOverload(overload, 184, 0.1);
     overload = step.overloadSec;
     assert.equal(step.isCardiacArrest, false);
   }
-  assert.ok(Math.abs(overload - 4.5) < 0.05);
+  assert.ok(Math.abs(overload - preSteps * 0.1) < 0.05);
 
   // Drop below 180 BPM for 1.0s -> overload drains smoothly
   const cooled = advanceCardiacOverload(overload, 162, 1.0);
   assert.ok(cooled.overloadSec < overload - 1.0);
   assert.equal(cooled.isCardiacArrest, false);
 
-  // Hold >= 180 BPM for full 5.0s from 0 -> triggers cardiac arrest Game Over
+  // Hold >= 180 BPM for the full lethal hold from 0 -> triggers cardiac arrest Game Over
   let lethalTimer = 0;
   let arrested = false;
-  for (let i = 0; i < 50; i++) {
+  const lethalSteps = Math.ceil(hold / 0.1);
+  for (let i = 0; i < lethalSteps; i++) {
     const step = advanceCardiacOverload(lethalTimer, 182, 0.1);
     lethalTimer = step.overloadSec;
     arrested = step.isCardiacArrest;

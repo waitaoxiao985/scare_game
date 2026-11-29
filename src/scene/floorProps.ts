@@ -408,18 +408,37 @@ export function createVintageBicycleGroup(textures: CorridorTextureSet): THREE.G
   bikeRig.rotation.x = -0.14; // Leaning gently against south wall
 
   const wheelGeo = new THREE.TorusGeometry(0.32, 0.026, 8, 22);
+  // 轮圈原先只有一圈高光金属环，在暗处会看起来像悬空的圆环；加深并补辐条与花鼓
   const rimGeo = new THREE.TorusGeometry(0.28, 0.012, 6, 18);
+  const spokeGeo = new THREE.CylinderGeometry(0.0035, 0.0035, 0.56, 4);
+  const hubGeo = new THREE.CylinderGeometry(0.028, 0.028, 0.05, 10);
+  // 辐条/轮圈用暗钢色，避免细金属环在黑暗里被读成一个孤立发亮的圈
+  const spokeMat = new THREE.MeshStandardMaterial({
+    color: 0x6a736e,
+    roughness: 0.52,
+    metalness: 0.7,
+  });
 
-  const rearWheel = new THREE.Mesh(wheelGeo, tireMat);
-  rearWheel.position.set(-0.52, 0.34, 0);
-  const rearRim = new THREE.Mesh(rimGeo, chromeMat);
-  rearRim.position.copy(rearWheel.position);
+  const buildWheel = (wx: number) => {
+    const tire = new THREE.Mesh(wheelGeo, tireMat);
+    tire.position.set(wx, 0.34, 0);
+    const rim = new THREE.Mesh(rimGeo, spokeMat);
+    rim.position.copy(tire.position);
+    const hub = new THREE.Mesh(hubGeo, chromeMat);
+    hub.rotation.x = Math.PI / 2;
+    hub.position.copy(tire.position);
+    bikeRig.add(tire, rim, hub);
 
-  const frontWheel = new THREE.Mesh(wheelGeo, tireMat);
-  frontWheel.position.set(0.52, 0.34, 0);
-  const frontRim = new THREE.Mesh(rimGeo, chromeMat);
-  frontRim.position.copy(frontWheel.position);
-  bikeRig.add(rearWheel, rearRim, frontWheel, frontRim);
+    for (let s = 0; s < 8; s++) {
+      const spoke = new THREE.Mesh(spokeGeo, spokeMat);
+      spoke.position.copy(tire.position);
+      spoke.rotation.z = (s / 8) * Math.PI * 2;
+      bikeRig.add(spoke);
+    }
+  };
+
+  buildWheel(-0.52);
+  buildWheel(0.52);
 
   // Diamond steel frame tubes
   const tubeGeoLong = new THREE.CylinderGeometry(0.016, 0.016, 0.62, 8);
