@@ -90,6 +90,7 @@ import {
   type GhostRuntimeState,
 } from '../utils/ghostEngine';
 import { evaluateHorrorEnvelope, type HorrorTriggerEvent } from '../utils/horrorTriggers';
+import type { RadarTelemetryPayload } from '../utils/radarMapEngine';
 import { setPlayerPose } from '../utils/playerPoseStore';
 
 export interface ActiveHorrorTriggerState {
@@ -134,6 +135,7 @@ interface Corridor3DSceneProps {
   onVoidProximityChange?: (proximity: number) => void;
   onFootstep?: (variant: FootstepVariant) => void;
   onGhostTelemetry?: (payload: GhostTelemetryPayload) => void;
+  radarTelemetryRef?: React.MutableRefObject<RadarTelemetryPayload>;
 }
 
 // Module-scope reusable scratch objects (zero GC in render loop)
@@ -227,6 +229,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   onVoidProximityChange,
   onFootstep,
   onGhostTelemetry,
+  radarTelemetryRef,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -254,6 +257,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     onVoidProximityChange,
     onFootstep,
     onGhostTelemetry,
+    radarTelemetryRef,
   });
 
   useEffect(() => {
@@ -280,6 +284,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       onVoidProximityChange,
       onFootstep,
       onGhostTelemetry,
+      radarTelemetryRef,
     };
   }, [
     paused,
@@ -304,6 +309,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     onVoidProximityChange,
     onFootstep,
     onGhostTelemetry,
+    radarTelemetryRef,
   ]);
 
   useEffect(() => {
@@ -1507,6 +1513,23 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
 
         const ghostVisible = ghostState.mode !== 'hidden' && ghostState.opacity > 0.03;
         paleGhost.group.visible = ghostVisible;
+
+        // Live player/ghost telemetry for the 1999 CRT fog-of-war radar minimap
+        const radarRef = propsRef.current.radarTelemetryRef;
+        if (radarRef) {
+          const r = radarRef.current;
+          r.playerX = camState.x;
+          r.playerZ = camState.z;
+          r.playerYaw = camState.yaw;
+          r.flashlightOn = isFlashOn;
+          r.batteryPercent = chargePercent;
+          r.ghostVisible = ghostVisible;
+          r.ghostX = ghostState.x;
+          r.ghostZ = ghostState.z;
+          r.ghostOpacity = ghostState.opacity;
+          r.ghostGaze = ghostStep.gazeIntensity;
+        }
+
         if (ghostVisible) {
           paleGhost.group.position.set(ghostState.x, 0, ghostState.z);
           paleGhost.group.rotation.y = ghostState.yaw;

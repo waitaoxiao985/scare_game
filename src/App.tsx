@@ -11,11 +11,13 @@ import { ClipboardModal } from './components/ClipboardModal';
 import { CorridorPreview } from './components/CorridorPreview';
 import { CoverStage } from './components/CoverStage';
 import { CoverStudioDrawer } from './components/CoverStudioDrawer';
+import { OpeningIntroOverlay } from './components/OpeningIntroOverlay';
+import { TitleBootLoader } from './components/TitleBootLoader';
 import { TitleEmblem } from './components/TitleEmblem';
 import { COVER_PRESETS, GAME_META, LIGHTING_MOODS } from './data/gameData';
 import type { CoverConfig } from './utils/coverRenderer';
 
-type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
+type GamePhase = 'title' | 'intro' | 'playing' | 'paused' | 'gameover';
 
 const DEFAULT_CONFIG: CoverConfig = {
   presetId: 'corridor',
@@ -34,8 +36,25 @@ export default function App() {
       if (params.get('autostart') === '1') {
         return 'playing';
       }
+      if (params.get('intro') === '1') {
+        return 'intro';
+      }
     }
     return 'title';
+  });
+
+  const [bootComplete, setBootComplete] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (
+        params.get('autostart') === '1' ||
+        params.get('intro') === '1' ||
+        params.get('skipboot') === '1'
+      ) {
+        return true;
+      }
+    }
+    return false;
   });
 
   const [sessionKey, setSessionKey] = useState(0);
@@ -62,15 +81,20 @@ export default function App() {
     document.body.dataset.state = phase;
   }, [phase]);
 
-  const startPatrol = useCallback(() => {
+  const beginDirectPatrol = useCallback(() => {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
-      if (url.searchParams.has('stress') || url.searchParams.has('ghost')) {
+      if (
+        url.searchParams.has('stress') ||
+        url.searchParams.has('ghost') ||
+        url.searchParams.has('intro')
+      ) {
         url.searchParams.delete('stress');
         url.searchParams.delete('ghost');
+        url.searchParams.delete('intro');
         window.history.replaceState({}, '', url.toString());
       }
     }
@@ -87,7 +111,24 @@ export default function App() {
       ambientAudio.start();
       setAudioOn(true);
     }
+  }, []);
+
+  const startPatrol = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setStudioOpen(false);
+    setClipboardOpen(false);
+    setArchiveOpen(false);
+    setFlashlightOn(true);
+    setPhase('intro');
+    document.body.dataset.state = 'intro';
+    ambientAudio.unlock();
     ambientAudio.playPaperFlip();
+  }, []);
+
+  const handleBootComplete = useCallback(() => {
+    setBootComplete(true);
   }, []);
 
   const toggleAudio = useCallback(() => {
@@ -120,7 +161,7 @@ export default function App() {
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
       if (inInput) return;
 
-      if (e.key.toLowerCase() === 'f' && phase !== 'gameover') {
+      if (e.key.toLowerCase() === 'f' && phase !== 'gameover' && phase !== 'intro' && bootComplete) {
         e.preventDefault();
         toggleFlashlight();
         return;
@@ -130,6 +171,8 @@ export default function App() {
         e.key === 'Tab' &&
         !archiveOpen &&
         !studioOpen &&
+        bootComplete &&
+        phase !== 'intro' &&
         phase !== 'paused' &&
         phase !== 'gameover'
       ) {
@@ -141,7 +184,7 @@ export default function App() {
         return;
       }
 
-      if (phase === 'title' && !studioOpen && !clipboardOpen && !archiveOpen) {
+      if (phase === 'title' && bootComplete && !studioOpen && !clipboardOpen && !archiveOpen) {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           startPatrol();
@@ -151,7 +194,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, studioOpen, clipboardOpen, archiveOpen, startPatrol, toggleFlashlight]);
+  }, [phase, bootComplete, studioOpen, clipboardOpen, archiveOpen, startPatrol, toggleFlashlight]);
 
   // Clean up procedural audio on unmount
   useEffect(() => {
@@ -165,6 +208,14 @@ export default function App() {
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#050706] select-none">
+      {/* 1999 CRT Green-Phosphor Homepage Boot Self-Check Loader (first entry only) */}
+      {phase === 'title' && !bootComplete && (
+        <TitleBootLoader coverImageUrl={activePreset.imageUrl} onComplete={handleBootComplete} />
+      )}
+
+      {/* 10.5s 4-Act Cinematic Story Opening Sequence */}
+      {phase === 'intro' && <OpeningIntroOverlay onComplete={beginDirectPatrol} />}
+
       {/* Full-Viewport Live Pixel-Horror Key-Art Stage (Title Cover Phase) */}
       {phase === 'title' && (
         <CoverStage
@@ -392,7 +443,7 @@ export default function App() {
             setArchiveOpen(false);
             setPhase('gameover');
           }}
-          onRestartPatrol={startPatrol}
+          onRestartPatrol={beginDirectPatrol}
           onReturnTitle={() => {
             setClipboardOpen(false);
             setArchiveOpen(false);

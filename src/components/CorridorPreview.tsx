@@ -26,6 +26,7 @@ import {
 import {
   FLOOR_METER_BOXES,
   FLOOR_ZONE_META,
+  PLAYER_SPAWN,
   VOID_FOG_CONFIG,
   type FloorZoneId,
 } from '../utils/floorLayout';
@@ -55,6 +56,8 @@ import {
   pickNextHorrorEvent,
   type HorrorTriggerEvent,
 } from '../utils/horrorTriggers';
+import type { RadarTelemetryPayload } from '../utils/radarMapEngine';
+import { CircularRadarMinimap } from './CircularRadarMinimap';
 import {
   Corridor3DScene,
   type ActiveHorrorTriggerState,
@@ -164,6 +167,18 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   });
   const [activeTrigger, setActiveTrigger] = useState<ActiveHorrorTriggerState | null>(null);
   const [encounterCount, setEncounterCount] = useState(0);
+  const radarTelemetryRef = useRef<RadarTelemetryPayload>({
+    playerX: PLAYER_SPAWN.x,
+    playerZ: PLAYER_SPAWN.z,
+    playerYaw: PLAYER_SPAWN.yaw,
+    flashlightOn,
+    batteryPercent: BATTERY_CONFIG.maxPercent,
+    ghostVisible: false,
+    ghostX: 0,
+    ghostZ: -12,
+    ghostOpacity: 0,
+    ghostGaze: 0,
+  });
   const [heartbeatState, setHeartbeatState] = useState<HeartbeatState>(() =>
     computeHeartbeatState({
       corridorElapsedSec: initialStress > 0.8 ? 40 : 0,
@@ -969,6 +984,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         onVoidProximityChange={setVoidProximity}
         onFootstep={handleFootstep}
         onGhostTelemetry={handleGhostTelemetry}
+        radarTelemetryRef={radarTelemetryRef}
       />
 
       {/* Smooth Peripheral Darkness-Void Fade when approaching open Fog boundaries */}
@@ -1337,6 +1353,15 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
             <Pause className="h-4 w-4" />
           </button>
         </div>
+
+        {/* Top-Right Circular 1999 CRT Fog-of-War Radar Minimap */}
+        <CircularRadarMinimap
+          key={floorNumber}
+          telemetryRef={radarTelemetryRef}
+          checkedMeterIds={checkedMeterIds}
+          collectedPickupIds={collectedPickupIds}
+          paused={isSceneFrozen}
+        />
 
         {/* Center Reticle */}
         {!isSceneFrozen && (
