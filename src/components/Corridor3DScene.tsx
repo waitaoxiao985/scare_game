@@ -1028,6 +1028,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     let ambientAdaptSmooth = 0;
 
     let isDragging = false;
+    let justLockedRef = { current: false };
     let pointerDownX = 0;
     let pointerDownY = 0;
     let lastDragX = 0;
@@ -1107,9 +1108,17 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (propsRef.current.paused || e.button !== 0 || isPointerLocked()) return;
-      // Track press for two interpretations: a tiny stationary release = click (pickup / lock),
-      // a moved release = drag-to-look.
+      if (propsRef.current.paused || e.button !== 0) return;
+      if (isPointerLocked()) {
+        // While locked the cursor is hidden at screen centre, so pick up whatever the
+        // crosshair is pointing at instead of the (meaningless) click coordinates.
+        const clickedId = raycastBatteryAt(window.innerWidth / 2, window.innerHeight / 2);
+        if (clickedId) propsRef.current.onCollectPickup?.(clickedId);
+        return;
+      }
+      // Track press for two interpretations: a tiny stationary release = click (lock),
+      // a moved release = drag-to-look. We deliberately do NOT lock here, otherwise the
+      // drag gesture would be swallowed by pointer lock.
       isDragging = true;
       pointerDownX = e.clientX;
       pointerDownY = e.clientY;
@@ -1120,6 +1129,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     const onPointerMove = (e: PointerEvent) => {
       if (propsRef.current.paused) return;
       if (document.pointerLockElement === renderer.domElement) {
+        // Ignore the first synthetic movement spike right after the pointer locks; some
+        // browsers report a large delta from the click position to screen centre, which
+        // would otherwise snap the camera violently.
+        if (justLockedRef.current) {
+          justLockedRef.current = false;
+          if (Math.abs(e.movementX) > 60 || Math.abs(e.movementY) > 60) return;
+        }
         camState.targetYaw -= e.movementX * 0.0026;
         camState.targetPitch = THREE.MathUtils.clamp(
           camState.targetPitch - e.movementY * 0.0022,
@@ -1133,9 +1149,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         const dy = e.clientY - lastDragY;
         lastDragX = e.clientX;
         lastDragY = e.clientY;
-        camState.targetYaw -= dx * 0.0046;
+        // Slightly snappier drag-to-look so the fallback feels as responsive as pointer lock.
+        camState.targetYaw -= dx * 0.0062;
         camState.targetPitch = THREE.MathUtils.clamp(
-          camState.targetPitch - dy * 0.0036,
+          camState.targetPitch - dy * 0.0048,
           -0.38,
           0.34
         );
@@ -1160,11 +1177,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         if (clickedId) {
           propsRef.current.onCollectPickup?.(clickedId);
           setHoveredBattery(null);
-          setDefaultCursor();
-          return;
+        } else {
+          // Stationary click on empty space: lock the pointer for mouselook.
+          // pointerup still counts as a user gesture in current browsers.
+          requestLookLock();
         }
-        // Clicked empty corridor space — lock the pointer for mouselook per docs.
-        requestLookLock();
       }
       setDefaultCursor();
     };
@@ -1196,7 +1213,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       // re-sync the hover cursor instead of leaving it stuck on 'grabbing'/'none'.
       if (!isPointerLocked()) {
         isDragging = false;
+        justLockedRef.current = false;
         setDefaultCursor();
+      } else {
+        // Flag the first locked pointermove so its (often huge) delta is discarded.
+        justLockedRef.current = true;
       }
     };
 

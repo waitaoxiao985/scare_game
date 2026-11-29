@@ -1,3 +1,26 @@
+/**
+ * Bundler-resolved cover artwork URLs.
+ * Using `new URL(..., import.meta.url)` keeps the reference relative to the emitted
+ * JS chunk, so GitHub Pages sub-path deploys work, while staying inert under Node
+ * (unit tests) where no image loader is registered.
+ */
+const coverCorridor404 = new URL(
+  '../assets/images/cover_corridor_404_1795850100305.jpg',
+  import.meta.url
+).href;
+const coverMeterBox = new URL(
+  '../assets/images/cover_meter_box_1795850104481.jpg',
+  import.meta.url
+).href;
+const coverPosterStairwell = new URL(
+  '../assets/images/cover_poster_stairwell_1795850104296.jpg',
+  import.meta.url
+).href;
+const originalTitleRef = new URL(
+  '../assets/images/original_title_ref.png',
+  import.meta.url
+).href;
+
 export type CoverPresetId = 'corridor' | 'meterbox' | 'poster';
 export type LightingMoodId = 'amber' | 'crimson' | 'blackout';
 export type FramingMode = 'title' | 'capsule' | 'poster';
@@ -71,7 +94,7 @@ export const GAME_META = {
   repoUrl: 'https://github.com/waitaoxiao985/scare_game',
 };
 
-export const ORIGINAL_COVER_REF = '/src/assets/images/original_title_ref.png';
+export const ORIGINAL_COVER_REF = originalTitleRef;
 
 export const COVER_PRESETS: CoverPreset[] = [
   {
@@ -79,7 +102,7 @@ export const COVER_PRESETS: CoverPreset[] = [
     name: '方案一 · 404 门廊惊魂',
     shortLabel: '404 门廊',
     aspect: '16:9',
-    imageUrl: '/src/assets/images/cover_corridor_404_1795850100305.jpg',
+    imageUrl: coverCorridor404,
     alt: '1999年老筒子楼墨绿墙裙走廊，电表箱与404室虚掩铁门前摆放一双红绣花鞋',
     tagline: '墨绿墙裙、老式电表箱、虚掩铁门与门前红绣花鞋',
     focalNote: '左侧 38% 深阴影负空间承载片名与按钮，右侧直视走廊纵深与红鞋视觉钩子。',
@@ -92,7 +115,7 @@ export const COVER_PRESETS: CoverPreset[] = [
     name: '方案二 · 电表箱电弧',
     shortLabel: '电表惊魂',
     aspect: '16:9',
-    imageUrl: '/src/assets/images/cover_meter_box_1795850104481.jpg',
+    imageUrl: coverMeterBox,
     alt: '黑暗楼道中铁壳手电照亮敞开的集中电表箱，红灯与电火花后方门缝伸出苍白鬼手',
     tagline: '铁壳手电直照敞开电表箱，门缝后悄然扣框的苍白手指',
     focalNote: '强第一人称临场感，适合作为 Steam 商店页主视觉或高张力游戏封面。',
@@ -105,7 +128,7 @@ export const COVER_PRESETS: CoverPreset[] = [
     name: '方案三 · 折返楼梯海报',
     shortLabel: '竖版海报',
     aspect: '3:4',
-    imageUrl: '/src/assets/images/cover_poster_stairwell_1795850104296.jpg',
+    imageUrl: coverPosterStairwell,
     alt: '1999年水泥折返楼梯与锈蚀绿铁扶手，上方红橙声控灯照亮虚掩房门与门前绣花鞋',
     tagline: '3:4 竖版宣传海报与 Itch.io / Steam 库封面构图',
     focalNote: '顶部 35% 深暗混凝土负空间突出片名匾额，阶梯引导视线直落门前红鞋。',
