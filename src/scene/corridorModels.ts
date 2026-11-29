@@ -43,7 +43,9 @@ export interface PaleGhostRig {
     elapsed: number,
     peekAmount: number,
     leanSign: 1 | -1,
-    gazeIntensity: number
+    gazeIntensity: number,
+    beamHitIntensity?: number,
+    beamSnapPulse?: number
   ) => void;
 }
 
@@ -516,22 +518,54 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
   const bodyPivot = new THREE.Group();
   group.add(bodyPivot);
 
+  // Shared shader uniforms for organic damp burial shroud & wet-hair cold-draft ripples
+  const clothUniforms = {
+    uClothTime: { value: 0 },
+    uClothShiver: { value: 0 },
+  };
+  const hairUniforms = {
+    uHairTime: { value: 0 },
+    uHairShiver: { value: 0 },
+  };
+
   const shroudMat = new THREE.MeshStandardMaterial({
     color: 0xe6eee8,
     map: textures.ghostShroudMap,
     emissive: 0x455850,
     emissiveMap: textures.ghostShroudMap,
-    emissiveIntensity: 0.68,
-    roughness: 0.76,
+    emissiveIntensity: 0.66,
+    roughness: 0.78,
     metalness: 0.04,
     side: THREE.DoubleSide,
     transparent: true,
     opacity: 0.96,
   });
+  shroudMat.customProgramCacheKey = () => 'onryo_shroud_cloth_v1';
+  shroudMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uClothTime = clothUniforms.uClothTime;
+    shader.uniforms.uClothShiver = clothUniforms.uClothShiver;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uClothTime;
+        uniform float uClothShiver;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float hemWeight = smoothstep(1.36, 0.05, position.y);
+        float coldWave = sin(position.y * 5.8 - uClothTime * 2.5 + position.x * 7.2) * 0.014;
+        float shiverWave = sin(position.y * 19.0 + uClothTime * 28.0 + position.z * 14.0) * 0.009 * uClothShiver;
+        transformed.x += (coldWave + shiverWave) * hemWeight;
+        transformed.z += (cos(position.y * 4.9 - uClothTime * 2.1 + position.z * 6.0) * 0.012 + shiverWave * 0.75) * hemWeight;`
+      );
+  };
+
   const sashMat = new THREE.MeshStandardMaterial({
-    color: 0x353c38,
-    emissive: 0x101614,
-    emissiveIntensity: 0.25,
+    color: 0x323935,
+    emissive: 0x0f1513,
+    emissiveIntensity: 0.24,
     roughness: 0.88,
     metalness: 0.04,
     transparent: true,
@@ -540,8 +574,8 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
   const skinMat = new THREE.MeshStandardMaterial({
     color: 0xe2ede5,
     emissive: 0x485c54,
-    emissiveIntensity: 0.74,
-    roughness: 0.54,
+    emissiveIntensity: 0.72,
+    roughness: 0.52,
     metalness: 0.04,
     transparent: true,
     opacity: 0.96,
@@ -551,32 +585,61 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
     map: textures.ghostFaceMap,
     emissive: 0x6c867a,
     emissiveMap: textures.ghostFaceMap,
-    emissiveIntensity: 1.05,
-    roughness: 0.48,
+    emissiveIntensity: 1.02,
+    roughness: 0.44,
     metalness: 0.04,
     transparent: true,
     opacity: 0.98,
   });
-  const wetHairMat = new THREE.MeshStandardMaterial({
-    color: 0x050607,
-    emissive: 0x020304,
+
+  // Wet clinging hair using MeshPhysicalMaterial clearcoat for cold damp sheen + vertex tip shiver
+  const wetHairMat = new THREE.MeshPhysicalMaterial({
+    color: 0x060708,
+    emissive: 0x020405,
     emissiveIntensity: 0.08,
-    roughness: 0.2,
-    metalness: 0.16,
+    roughness: 0.28,
+    metalness: 0.08,
+    clearcoat: 0.75,
+    clearcoatRoughness: 0.28,
     transparent: true,
     opacity: 0.98,
   });
+  wetHairMat.customProgramCacheKey = () => 'onryo_wet_hair_v1';
+  wetHairMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uHairTime = hairUniforms.uHairTime;
+    shader.uniforms.uHairShiver = hairUniforms.uHairShiver;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uHairTime;
+        uniform float uHairShiver;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float tipWeight = smoothstep(0.08, -0.78, position.y);
+        float hairDrift = sin(position.y * 7.2 - uHairTime * 2.9 + position.x * 11.0) * 0.011;
+        float hairShiver = sin(position.y * 24.0 + uHairTime * 32.0) * 0.0095 * uHairShiver;
+        transformed.x += (hairDrift + hairShiver) * tipWeight;
+        transformed.z += (cos(position.y * 6.4 - uHairTime * 2.3) * 0.009) * tipWeight;`
+      );
+  };
+
   const eyeSocketMat = new THREE.MeshStandardMaterial({
     color: 0x040506,
     roughness: 0.92,
     transparent: true,
     opacity: 0.98,
   });
-  const scleraMat = new THREE.MeshStandardMaterial({
+  // Cold wet-eye clearcoat glint
+  const scleraMat = new THREE.MeshPhysicalMaterial({
     color: 0xf0faf3,
     emissive: 0xa4c4b6,
     emissiveIntensity: 1.25,
-    roughness: 0.16,
+    roughness: 0.12,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
     transparent: true,
     opacity: 0.98,
   });
@@ -598,113 +661,158 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
     opacity: 0.62,
     depthWrite: false,
   });
-  const groundShadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 18), shadowMat);
+  const groundShadow = new THREE.Mesh(new THREE.CircleGeometry(0.46, 18), shadowMat);
   groundShadow.rotation.x = -Math.PI / 2;
   groundShadow.position.set(0, 0.015, 0);
   bodyPivot.add(groundShadow);
 
-  // 2. Sculpted clinging damp burial shroud gown via LatheGeometry (ankle to collar)
+  // 2. Sculpted clinging damp burial shroud gown via high-segment LatheGeometry (ankle to collar)
   const shroudPts = [
-    new THREE.Vector2(0.32, 0.06),
-    new THREE.Vector2(0.28, 0.28),
-    new THREE.Vector2(0.22, 0.58),
-    new THREE.Vector2(0.185, 0.86),
-    new THREE.Vector2(0.142, 1.08), // gaunt waist
-    new THREE.Vector2(0.172, 1.28), // hollow ribcage
-    new THREE.Vector2(0.185, 1.43), // hunched narrow chest
-    new THREE.Vector2(0.135, 1.51), // clavicle taper
-    new THREE.Vector2(0.068, 1.55), // burial collar neckline
+    new THREE.Vector2(0.35, 0.04),
+    new THREE.Vector2(0.31, 0.24),
+    new THREE.Vector2(0.24, 0.56),
+    new THREE.Vector2(0.19, 0.86),
+    new THREE.Vector2(0.145, 1.08), // gaunt waist
+    new THREE.Vector2(0.175, 1.28), // hollow ribcage
+    new THREE.Vector2(0.19, 1.43), // hunched narrow chest
+    new THREE.Vector2(0.142, 1.51), // clavicle taper
+    new THREE.Vector2(0.068, 1.555), // burial collar neckline
   ];
-  const shroudGown = new THREE.Mesh(new THREE.LatheGeometry(shroudPts, 24), shroudMat);
-  shroudGown.scale.set(1.06, 1.0, 0.78); // natural slender human torso depth
+  const shroudGeo = new THREE.LatheGeometry(shroudPts, 28);
+  // Subtle organic vertical cloth pleats & scalloped tattered bottom hem directly in geometry
+  const posAttr = shroudGeo.attributes.position;
+  for (let i = 0; i < posAttr.count; i++) {
+    const vx = posAttr.getX(i);
+    const vy = posAttr.getY(i);
+    const vz = posAttr.getZ(i);
+    const ang = Math.atan2(vz, vx);
+    const lowerFactor = Math.max(0, Math.min(1, (1.05 - vy) / 1.0));
+    const pleat = 1 + Math.sin(ang * 7 + vy * 2.5) * 0.055 * lowerFactor;
+    const raggedHemY = vy < 0.14 ? Math.sin(ang * 9) * 0.032 + Math.cos(ang * 5) * 0.02 : 0;
+    posAttr.setXYZ(i, vx * pleat, Math.max(0.015, vy + raggedHemY), vz * pleat);
+  }
+  shroudGeo.computeVertexNormals();
+  const shroudGown = new THREE.Mesh(shroudGeo, shroudMat);
+  shroudGown.scale.set(1.06, 1.0, 0.78);
+  shroudGown.castShadow = true;
+  shroudGown.receiveShadow = true;
   bodyPivot.add(shroudGown);
 
-  // 3. Seven irregular tattered damp hem cloth shreds around lower skirt edge (dark mud-stained blend)
+  // 3. Soft layered inner dark-stained tattered skirt veil (replaces rigid geometric cones)
   const hemMat = new THREE.MeshStandardMaterial({
-    color: 0x7e877f,
-    emissive: 0x222c28,
-    emissiveIntensity: 0.42,
-    roughness: 0.88,
-    metalness: 0.04,
+    color: 0x626b64,
+    map: textures.ghostShroudMap,
+    emissive: 0x1a231f,
+    emissiveIntensity: 0.34,
+    roughness: 0.9,
+    metalness: 0.02,
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.94,
+    opacity: 0.88,
   });
   materials.push(hemMat);
   const hemStrips: THREE.Mesh[] = [];
-  const shredGeo = new THREE.ConeGeometry(0.068, 0.22, 3);
-  for (let i = 0; i < 7; i++) {
-    const angle = (i / 7) * Math.PI * 2 + 0.22;
-    const strip = new THREE.Mesh(shredGeo, hemMat);
-    strip.position.set(Math.sin(angle) * 0.295, 0.11 + (i % 2) * 0.02, Math.cos(angle) * 0.23);
-    strip.rotation.y = angle;
-    strip.rotation.z = Math.PI; // ragged pointed tip hanging downward
-    strip.rotation.x = 0.05 + (i % 3) * 0.03;
-    bodyPivot.add(strip);
-    hemStrips.push(strip);
+  const veilPts = [
+    new THREE.Vector2(0.36, 0.02),
+    new THREE.Vector2(0.32, 0.18),
+    new THREE.Vector2(0.26, 0.36),
+  ];
+  const veilGeo = new THREE.LatheGeometry(veilPts, 24);
+  const vPos = veilGeo.attributes.position;
+  for (let i = 0; i < vPos.count; i++) {
+    const vx = vPos.getX(i);
+    const vy = vPos.getY(i);
+    const vz = vPos.getZ(i);
+    const ang = Math.atan2(vz, vx);
+    const tatter = vy < 0.12 ? Math.sin(ang * 11) * 0.042 : 0;
+    vPos.setXYZ(i, vx * (1 + Math.cos(ang * 6) * 0.06), Math.max(0.01, vy + tatter), vz);
   }
+  veilGeo.computeVertexNormals();
+  const tatteredVeil = new THREE.Mesh(veilGeo, hemMat);
+  tatteredVeil.scale.set(1.05, 1.0, 0.78);
+  bodyPivot.add(tatteredVeil);
+  hemStrips.push(tatteredVeil);
 
-  // 4. Hunched narrow shoulders + authentic crossed traditional Chinese burial shroud V-lapel (交领) & waist sash
-  const shoulders = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.27, 6, 12), shroudMat);
-  shoulders.rotation.z = Math.PI / 2;
-  shoulders.position.set(0, 1.44, 0.01);
-  bodyPivot.add(shoulders);
+  // 4. Seamless Draped Burial Shoulder Yoke (tapered flush into gaunt ribcage) + Crossed V-Lapel & Sash
+  const mantlePts = [
+    new THREE.Vector2(0.152, 1.15),
+    new THREE.Vector2(0.184, 1.29),
+    new THREE.Vector2(0.226, 1.425),
+    new THREE.Vector2(0.156, 1.51),
+    new THREE.Vector2(0.072, 1.558),
+  ];
+  const mantleGeo = new THREE.LatheGeometry(mantlePts, 24);
+  const mantle = new THREE.Mesh(mantleGeo, shroudMat);
+  // Elliptical shoulder-to-chest wrap smoothly hiding upper arm & clavicle joints
+  mantle.scale.set(1.12, 1.0, 0.68);
+  mantle.castShadow = true;
+  mantle.receiveShadow = true;
+  bodyPivot.add(mantle);
 
-  const lapelGeo = new THREE.BoxGeometry(0.042, 0.3, 0.024);
+  const lapelGeo = new THREE.BoxGeometry(0.042, 0.31, 0.026);
   const lapelLeft = new THREE.Mesh(lapelGeo, sashMat);
-  lapelLeft.position.set(-0.048, 1.4, 0.126);
+  lapelLeft.position.set(-0.048, 1.405, 0.132);
   lapelLeft.rotation.z = 0.36;
   const lapelRight = new THREE.Mesh(lapelGeo, sashMat);
-  lapelRight.position.set(0.048, 1.4, 0.132);
+  lapelRight.position.set(0.048, 1.405, 0.138);
   lapelRight.rotation.z = -0.36;
-  const waistSash = new THREE.Mesh(new THREE.TorusGeometry(0.152, 0.022, 8, 20), sashMat);
+  const waistSash = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.022, 8, 22), sashMat);
   waistSash.rotation.x = Math.PI / 2;
-  waistSash.scale.set(1.05, 0.78, 1);
+  waistSash.scale.set(1.06, 0.78, 1);
   waistSash.position.set(0, 1.08, 0);
-  const sashTail = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.42, 0.018), sashMat);
-  sashTail.position.set(0.04, 0.87, 0.134);
+  const sashTail = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.44, 0.018), sashMat);
+  sashTail.position.set(0.04, 0.86, 0.136);
   sashTail.rotation.z = -0.08;
   bodyPivot.add(lapelLeft, lapelRight, waistSash, sashTail);
 
-  // 5. Elongated gaunt arms, drooping sleeves & crooked corpse-pale hands
+  // 5. Seamless Continuous Tapered Funerary Sleeves + Gaunt Corpse-Pale Forearms & Crooked Fingers
   const buildGhostArm = (side: -1 | 1): THREE.Group => {
     const arm = new THREE.Group();
-    arm.position.set(side * 0.21, 1.44, 0.02);
+    arm.position.set(side * 0.215, 1.43, 0.015);
 
-    const upperSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.072, 0.34, 12), shroudMat);
-    upperSleeve.position.set(side * 0.02, -0.17, 0.02);
-    upperSleeve.rotation.z = side * 0.08;
-    arm.add(upperSleeve);
+    // Continuous curved funerary sleeve (LatheGeometry with smooth shoulder cap & wide drooping cuff — zero elbow seam)
+    const sleevePts = [
+      new THREE.Vector2(0.088, -0.58), // wide draped cuff opening
+      new THREE.Vector2(0.074, -0.44),
+      new THREE.Vector2(0.062, -0.28),
+      new THREE.Vector2(0.058, -0.14),
+      new THREE.Vector2(0.064, -0.02),
+      new THREE.Vector2(0.046, 0.04), // smoothly tucked inside draped shoulder mantle
+      new THREE.Vector2(0.001, 0.055),
+    ];
+    const sleeve = new THREE.Mesh(new THREE.LatheGeometry(sleevePts, 16), shroudMat);
+    sleeve.position.set(side * 0.012, 0, 0.015);
+    sleeve.rotation.z = side * 0.06;
+    sleeve.rotation.x = -0.12;
+    sleeve.castShadow = true;
+    arm.add(sleeve);
 
-    const lowerSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.088, 0.3, 12), shroudMat);
-    lowerSleeve.position.set(side * 0.03, -0.44, 0.07);
-    lowerSleeve.rotation.x = -0.22;
-    arm.add(lowerSleeve);
-
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.02, 0.22, 10), skinMat);
-    forearm.position.set(side * 0.032, -0.58, 0.11);
-    forearm.rotation.x = -0.28;
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.018, 0.22, 10), skinMat);
+    forearm.position.set(side * 0.032, -0.61, 0.095);
+    forearm.rotation.x = -0.24;
+    forearm.castShadow = true;
     arm.add(forearm);
 
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.085, 0.022), skinMat);
-    palm.position.set(side * 0.032, -0.71, 0.145);
-    palm.rotation.x = -0.18;
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.085, 0.022), skinMat);
+    palm.position.set(side * 0.032, -0.73, 0.125);
+    palm.rotation.x = -0.16;
+    palm.castShadow = true;
     arm.add(palm);
 
-    const fingerGeo = new THREE.CapsuleGeometry(0.0075, 0.068, 4, 6);
+    const fingerGeo = new THREE.CapsuleGeometry(0.0072, 0.072, 4, 6);
     for (let f = 0; f < 4; f++) {
       const finger = new THREE.Mesh(fingerGeo, skinMat);
       finger.position.set(
         side * 0.032 + (f - 1.5) * 0.014,
-        -0.785 - (f === 1 || f === 2 ? 0.01 : 0),
-        0.155 + (f % 2) * 0.006
+        -0.805 - (f === 1 || f === 2 ? 0.012 : 0),
+        0.138 + (f % 2) * 0.006
       );
       finger.rotation.x = -0.26 - f * 0.05;
       arm.add(finger);
     }
     const thumb = new THREE.Mesh(fingerGeo, skinMat);
     thumb.scale.set(1, 0.78, 1);
-    thumb.position.set(side * 0.006, -0.73, 0.165);
+    thumb.position.set(side * 0.006, -0.75, 0.148);
     thumb.rotation.set(-0.35, 0, side * -0.45);
     arm.add(thumb);
 
@@ -716,13 +824,14 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
   bodyPivot.add(leftArm, rightArm);
 
   // 6. Gaunt corpse-pale neck + Contorted Broken-Neck Head Pivot
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.058, 0.16, 12), skinMat);
-  neck.position.set(0, 1.56, 0.025);
-  neck.rotation.x = 0.16;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.06, 0.17, 12), skinMat);
+  neck.position.set(0, 1.56, 0.022);
+  neck.rotation.x = 0.15;
+  neck.castShadow = true;
   bodyPivot.add(neck);
 
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 1.61, 0.04);
+  headPivot.position.set(0, 1.61, 0.038);
   bodyPivot.add(headPivot);
 
   // Sculpted gaunt elongated skull (rotated -PI/2 so u=0.5 face detail faces +Z cleanly)
@@ -730,9 +839,10 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
   skull.scale.set(0.84, 1.16, 0.94);
   skull.position.set(0, 0.11, 0.01);
   skull.rotation.y = -Math.PI / 2;
+  skull.castShadow = true;
   headPivot.add(skull);
 
-  // 3D recessed eye sockets & wide unblinking glaring sclera + pinpoint pupils
+  // 3D recessed eye sockets & wide unblinking glaring clearcoat sclera + pinpoint pupils
   const socketGeo = new THREE.SphereGeometry(0.022, 10, 8);
   const scleraGeo = new THREE.SphereGeometry(0.013, 10, 8);
   const pupilGeo = new THREE.SphereGeometry(0.0055, 8, 8);
@@ -754,13 +864,14 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
   mouthCavity.position.set(0, 0.046, 0.104);
   headPivot.add(mouthCavity);
 
-  // 7. Glossy wet-black hair crown + gravity-draping curved TubeGeometry hair curtains
+  // 7. Glossy wet-black clearcoat hair crown + gravity-draping curved TubeGeometry hair curtains
   const hairCrown = new THREE.Mesh(
     new THREE.SphereGeometry(0.126, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62),
     wetHairMat
   );
   hairCrown.scale.set(0.88, 1.12, 0.98);
   hairCrown.position.set(0, 0.128, 0.0);
+  hairCrown.castShadow = true;
   headPivot.add(hairCrown);
 
   // Gravity-aligned pivot centered on skull so long wet hair ALWAYS hangs straight downward over shoulders & face
@@ -778,7 +889,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
         [-0.056, -0.32, 0.102],
         [-0.062, -0.54, 0.088],
       ],
-      radius: 0.016,
+      radius: 0.0155,
     },
     {
       pts: [
@@ -788,7 +899,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
         [-0.106, -0.44, 0.078],
         [-0.114, -0.68, 0.064],
       ],
-      radius: 0.018,
+      radius: 0.0175,
     },
     {
       pts: [
@@ -797,7 +908,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
         [-0.02, -0.07, 0.114],
         [-0.026, -0.24, 0.104],
       ],
-      radius: 0.012,
+      radius: 0.0115,
     },
     // Right-side cheek framing strand (parted slightly past the staring right eye)
     {
@@ -808,7 +919,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
         [0.106, -0.42, 0.076],
         [0.112, -0.64, 0.06],
       ],
-      radius: 0.017,
+      radius: 0.0165,
     },
     {
       pts: [
@@ -817,7 +928,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
         [0.126, -0.32, 0.038],
         [0.132, -0.62, 0.02],
       ],
-      radius: 0.019,
+      radius: 0.0185,
     },
     {
       pts: [
@@ -826,7 +937,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
         [-0.132, -0.34, 0.032],
         [-0.138, -0.64, 0.015],
       ],
-      radius: 0.02,
+      radius: 0.0195,
     },
     // Dense cascading wet-black hair sheet hanging straight down back & shoulders
     ...[-0.092, -0.056, -0.018, 0.02, 0.056, 0.092].map((bx, idx) => ({
@@ -837,7 +948,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
         [bx * 1.24, -0.64, -0.11] as [number, number, number],
         [bx * 1.28, -0.88 - (idx % 3) * 0.07, -0.098] as [number, number, number],
       ],
-      radius: 0.024,
+      radius: 0.023,
     })),
     // Two wispy uneven shoulder drapes hanging down over front clavicles
     {
@@ -847,7 +958,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
         [-0.146, -0.45, 0.032],
         [-0.15, -0.74, 0.025],
       ],
-      radius: 0.019,
+      radius: 0.0185,
     },
     {
       pts: [
@@ -856,7 +967,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
         [0.146, -0.45, 0.032],
         [0.15, -0.74, 0.025],
       ],
-      radius: 0.019,
+      radius: 0.0185,
     },
   ];
 
@@ -866,6 +977,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
     );
     const tubeGeo = new THREE.TubeGeometry(curve, 12, def.radius, 6, false);
     const strand = new THREE.Mesh(tubeGeo, wetHairMat);
+    strand.castShadow = true;
     gravityHairPivot.add(strand);
   }
 
@@ -886,36 +998,50 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
     elapsed: number,
     peekAmount: number,
     leanSign: 1 | -1,
-    gazeIntensity: number
+    gazeIntensity: number,
+    beamHitIntensity = 0,
+    beamSnapPulse = 0
   ) => {
+    // Drive cloth & wet-hair vertex shaders (ambient damp sway + sharp shiver when illuminated by flashlight)
+    const shiver = Math.min(1.6, gazeIntensity * 0.65 + beamHitIntensity * 0.7 + beamSnapPulse * 1.15);
+    clothUniforms.uClothTime.value = elapsed;
+    clothUniforms.uClothShiver.value = shiver;
+    hairUniforms.uHairTime.value = elapsed;
+    hairUniforms.uHairShiver.value = shiver;
+
     // Eerie almost-imperceptible floating heave + hunched lean around blind corners
     bodyPivot.position.y = Math.sin(elapsed * 1.85) * 0.022;
     const cornerLean = (1 - Math.abs(peekAmount - 0.85)) * 0.12 * leanSign;
     bodyPivot.rotation.z = cornerLean + Math.sin(elapsed * 1.3) * 0.022;
-    bodyPivot.rotation.x = 0.06 + gazeIntensity * 0.04;
+    bodyPivot.rotation.x = 0.06 + gazeIntensity * 0.04 + beamSnapPulse * 0.07;
 
-    // Unnatural snapped-neck tilt (~42°..52°) with sudden involuntary horror micro-twitches!
+    // Sudden flashlight-sweep head-snap reaction: damped violent cervical jerk locking dead onto player
+    const snapJerk = beamSnapPulse > 0.02 ? Math.sin(beamSnapPulse * Math.PI * 5.0) * beamSnapPulse * 0.28 : 0;
     const twitchGate = Math.sin(elapsed * 5.7) * Math.sin(elapsed * 13.3);
     const twitchBurst =
-      twitchGate > 0.74 ? Math.sin(elapsed * 58) * (0.12 + gazeIntensity * 0.18) : 0;
-    const baseTilt = leanSign * (0.72 + gazeIntensity * 0.14);
-    headPivot.rotation.z = baseTilt + twitchBurst;
-    headPivot.rotation.x = 0.14 + Math.sin(elapsed * 2.4) * 0.03;
-    headPivot.rotation.y = Math.sin(elapsed * 1.7) * 0.05 + twitchBurst * 0.45;
+      twitchGate > 0.74 ? Math.sin(elapsed * 58) * (0.12 + gazeIntensity * 0.18 + beamHitIntensity * 0.12) : 0;
 
-    // Counter-rotate long wet hair so gravity pulls all 14 strands straight downward with subtle sway
+    // When unlit & lurking, head hangs slightly turned away; flashlight sweep snaps her face straight at camera!
+    const unlitTurnAway = (1 - Math.max(beamHitIntensity, gazeIntensity)) * leanSign * 0.42;
+    const baseTilt = leanSign * (0.68 + gazeIntensity * 0.14 + beamSnapPulse * 0.24);
+    headPivot.rotation.z = baseTilt + twitchBurst + snapJerk;
+    headPivot.rotation.x = 0.14 + Math.sin(elapsed * 2.4) * 0.03 - beamSnapPulse * 0.12;
+    headPivot.rotation.y =
+      unlitTurnAway * (1 - beamSnapPulse) + Math.sin(elapsed * 1.7) * 0.04 + twitchBurst * 0.4;
+
+    // Counter-rotate long wet hair so gravity pulls all 14 strands straight downward with subtle shiver
     gravityHairPivot.rotation.z =
-      -(headPivot.rotation.z + bodyPivot.rotation.z) * 0.96 + Math.sin(elapsed * 1.9) * 0.025;
+      -(headPivot.rotation.z + bodyPivot.rotation.z) * 0.96 +
+      Math.sin(elapsed * 1.9) * 0.025 +
+      snapJerk * 0.35;
     gravityHairPivot.rotation.x = -(headPivot.rotation.x + bodyPivot.rotation.x) * 0.8;
 
-    // Limp dangling arms sway asynchronously like dead weight
-    leftArm.rotation.x = 0.14 + Math.sin(elapsed * 1.55) * 0.045 + gazeIntensity * 0.12;
-    rightArm.rotation.x = 0.18 + Math.cos(elapsed * 1.4) * 0.045 + gazeIntensity * 0.16;
+    // Limp dangling arms sway asynchronously like dead weight, twitching upward slightly on beam-hit
+    leftArm.rotation.x = 0.14 + Math.sin(elapsed * 1.55) * 0.045 + gazeIntensity * 0.12 + beamSnapPulse * 0.16;
+    rightArm.rotation.x = 0.18 + Math.cos(elapsed * 1.4) * 0.045 + gazeIntensity * 0.16 + beamSnapPulse * 0.2;
 
-    // Damp tattered shroud shreds drift faintly
-    for (let i = 0; i < hemStrips.length; i++) {
-      hemStrips[i].rotation.x = 0.05 + Math.sin(elapsed * 2.2 + i * 1.1) * 0.045;
-    }
+    // Subtle secondary veil rotation sway
+    tatteredVeil.rotation.y = Math.sin(elapsed * 1.4) * 0.04;
   };
 
   return {
@@ -1046,3 +1172,281 @@ export function createBatteryPickupGroup(
 
   return { group, glintMat, glintRing, brassMat, hitboxMesh };
 }
+
+export interface HandheldFlashlightRig {
+  group: THREE.Group;
+  lensAnchor: THREE.Object3D;
+  switchSlide: THREE.Group;
+  updateState: (intensityScale: number, beamColor: THREE.Color, isSwitchOn: boolean, dt: number) => void;
+}
+
+/**
+ * Composite 11-part procedural 1999 Chinese vintage iron-shell tungsten flashlight ("铁壳手电筒").
+ * Oriented along local +Z (tailcap at -Z, front glass lens & lensAnchor at +Z) so calling
+ * group.lookAt(target) aims the physical bezel and emitted beam cleanly down the corridor.
+ */
+export function createHandheldFlashlightGroup(textures: CorridorTextureSet): HandheldFlashlightRig {
+  const group = new THREE.Group();
+  // Scaled to ~0.165m total length so the entire viewmodel stays strictly inside PLAYER_RADIUS (0.38m)
+  // and sits crisply on the right side without overlapping HUD buttons or clipping into corridor walls.
+  group.scale.setScalar(0.72);
+
+  // Distinct PBR materials (roughness/metalness spread >= 0.25 across adjacent parts)
+  const chromeBarrelMat = new THREE.MeshStandardMaterial({
+    color: 0xc2cbc6,
+    map: textures.flashlightBarrelMap,
+    bumpMap: textures.flashlightBarrelBump,
+    bumpScale: 0.0028,
+    metalness: 0.8,
+    roughness: 0.36,
+    envMapIntensity: 1.9,
+    emissive: new THREE.Color(0x121816),
+    emissiveIntensity: 0.26,
+  });
+
+  const brushedHeadMat = new THREE.MeshStandardMaterial({
+    color: 0xc8d0cb,
+    bumpMap: textures.flashlightBarrelBump,
+    bumpScale: 0.001,
+    metalness: 0.84,
+    roughness: 0.34,
+    envMapIntensity: 1.85,
+    emissive: new THREE.Color(0x161b18),
+    emissiveIntensity: 0.22,
+  });
+
+  const bezelRimMat = new THREE.MeshStandardMaterial({
+    color: 0xd2bc8e,
+    metalness: 0.86,
+    roughness: 0.26,
+    envMapIntensity: 2.0,
+    emissive: new THREE.Color(0xffd28a),
+    emissiveIntensity: 0.48,
+  });
+
+  const gunmetalCapMat = new THREE.MeshStandardMaterial({
+    color: 0x353b3a,
+    metalness: 0.68,
+    roughness: 0.56,
+    envMapIntensity: 1.4,
+    emissive: new THREE.Color(0x0a0d0c),
+    emissiveIntensity: 0.2,
+  });
+
+  const matteBakeliteMat = new THREE.MeshStandardMaterial({
+    color: 0x181b1a,
+    metalness: 0.08,
+    roughness: 0.86,
+    envMapIntensity: 0.8,
+  });
+
+  const redSwitchMat = new THREE.MeshStandardMaterial({
+    color: 0xa4281e,
+    metalness: 0.12,
+    roughness: 0.52,
+    emissive: new THREE.Color(0x3a0c08),
+    emissiveIntensity: 0.42,
+  });
+
+  const brassAccentMat = new THREE.MeshStandardMaterial({
+    color: 0xdcb55c,
+    metalness: 0.88,
+    roughness: 0.24,
+    envMapIntensity: 2.1,
+  });
+
+  const reflectorMat = new THREE.MeshStandardMaterial({
+    color: 0xf4f0e4,
+    metalness: 0.95,
+    roughness: 0.1,
+    side: THREE.DoubleSide,
+    emissive: new THREE.Color(0xffdd9c),
+    emissiveIntensity: 1.15,
+  });
+
+  const bulbMat = new THREE.MeshStandardMaterial({
+    color: 0xfff8e6,
+    roughness: 0.12,
+    metalness: 0.05,
+    emissive: new THREE.Color(0xffefc4),
+    emissiveIntensity: 3.4,
+  });
+
+  const glassLensMat = new THREE.MeshStandardMaterial({
+    color: 0xfff6e2,
+    roughness: 0.08,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    emissive: new THREE.Color(0xffe4ad),
+    emissiveIntensity: 0.85,
+  });
+
+  const lensGlowMat = new THREE.MeshBasicMaterial({
+    map: textures.flashlightCookieMap,
+    color: 0xffe9be,
+    transparent: true,
+    opacity: 0.52,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  // 1. Screw-on knurled tailcap (LatheGeometry rotated to +Z)
+  const tailProfile = [
+    new THREE.Vector2(0.0, -0.115),
+    new THREE.Vector2(0.0175, -0.115),
+    new THREE.Vector2(0.0205, -0.11),
+    new THREE.Vector2(0.0208, -0.092),
+    new THREE.Vector2(0.0196, -0.088),
+  ];
+  const tailCapGeo = new THREE.LatheGeometry(tailProfile, 24);
+  tailCapGeo.rotateX(Math.PI / 2);
+  const tailCapMesh = new THREE.Mesh(tailCapGeo, gunmetalCapMat);
+  group.add(tailCapMesh);
+
+  // 2. Chrome rear hanging lanyard wire loop
+  const lanyardRing = new THREE.Mesh(new THREE.TorusGeometry(0.0105, 0.0016, 8, 18), brushedHeadMat);
+  lanyardRing.position.set(0, -0.007, -0.117);
+  lanyardRing.rotation.x = Math.PI / 2.2;
+  group.add(lanyardRing);
+
+  // 3. Ribbed 1999 iron-shell cylindrical barrel (slender & authentic)
+  const barrelGeo = new THREE.CylinderGeometry(0.0196, 0.0196, 0.138, 28, 1, false);
+  barrelGeo.rotateX(Math.PI / 2);
+  const barrelMesh = new THREE.Mesh(barrelGeo, chromeBarrelMat);
+  barrelMesh.position.set(0, 0, -0.019);
+  group.add(barrelMesh);
+
+  // 4. Four stamped grip reinforcement rings along the barrel
+  [-0.082, -0.052, -0.022, 0.022].forEach((rz) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0201, 0.0014, 8, 24), gunmetalCapMat);
+    ring.position.set(0, 0, rz);
+    group.add(ring);
+  });
+
+  // 5. Matte dark bakelite grip collar separating barrel from stepped lamp head
+  const collarGeo = new THREE.CylinderGeometry(0.0212, 0.0206, 0.022, 24);
+  collarGeo.rotateX(Math.PI / 2);
+  const collarMesh = new THREE.Mesh(collarGeo, matteBakeliteMat);
+  collarMesh.position.set(0, 0, 0.042);
+  group.add(collarMesh);
+
+  // 6. Stamped thumb-switch housing saddle angled toward player's eye (top-left of right-hand grip)
+  const switchMount = new THREE.Group();
+  switchMount.rotation.z = 0.56;
+  const switchSaddle = new THREE.Mesh(new THREE.BoxGeometry(0.0115, 0.005, 0.042), gunmetalCapMat);
+  switchSaddle.position.set(0, 0.0208, 0.006);
+  switchMount.add(switchSaddle);
+
+  // 7. Animated sliding crimson-bakelite thumb switch + brass contact ribs
+  const switchSlide = new THREE.Group();
+  const sliderBody = new THREE.Mesh(new THREE.BoxGeometry(0.0085, 0.0062, 0.0165), redSwitchMat);
+  sliderBody.position.set(0, 0.0246, 0);
+  const sliderRidge1 = new THREE.Mesh(new THREE.BoxGeometry(0.0088, 0.0018, 0.0022), brassAccentMat);
+  sliderRidge1.position.set(0, 0.0281, -0.0032);
+  const sliderRidge2 = new THREE.Mesh(new THREE.BoxGeometry(0.0088, 0.0018, 0.0022), brassAccentMat);
+  sliderRidge2.position.set(0, 0.0281, 0.0032);
+  switchSlide.add(sliderBody, sliderRidge1, sliderRidge2);
+  switchSlide.position.set(0, 0, 0.012);
+  switchMount.add(switchSlide);
+  group.add(switchMount);
+
+  // 8. Classic 1999 stepped conical flared lamp head (crisp chamfers, NOT bulbous)
+  const headProfile = [
+    new THREE.Vector2(0.0208, 0.053),
+    new THREE.Vector2(0.0222, 0.058),
+    new THREE.Vector2(0.0285, 0.082),
+    new THREE.Vector2(0.0322, 0.096),
+    new THREE.Vector2(0.0332, 0.098),
+    new THREE.Vector2(0.0332, 0.114),
+    new THREE.Vector2(0.0305, 0.116),
+    new THREE.Vector2(0.0286, 0.111),
+  ];
+  const headGeo = new THREE.LatheGeometry(headProfile, 30);
+  headGeo.rotateX(Math.PI / 2);
+  const headMesh = new THREE.Mesh(headGeo, brushedHeadMat);
+  group.add(headMesh);
+
+  // 9. Machined step collar + front knurled retaining bezel lip ring
+  const headStepRing = new THREE.Mesh(new THREE.TorusGeometry(0.0328, 0.0015, 8, 28), gunmetalCapMat);
+  headStepRing.position.set(0, 0, 0.097);
+  const bezelLip = new THREE.Mesh(new THREE.TorusGeometry(0.0315, 0.0022, 10, 28), bezelRimMat);
+  bezelLip.position.set(0, 0, 0.1145);
+  group.add(headStepRing, bezelLip);
+
+  // 10. Inner mirror parabolic reflector dish
+  const reflectorProfile = [
+    new THREE.Vector2(0.0065, 0.073),
+    new THREE.Vector2(0.015, 0.081),
+    new THREE.Vector2(0.0235, 0.095),
+    new THREE.Vector2(0.0292, 0.111),
+  ];
+  const reflectorGeo = new THREE.LatheGeometry(reflectorProfile, 26);
+  reflectorGeo.rotateX(Math.PI / 2);
+  const reflectorMesh = new THREE.Mesh(reflectorGeo, reflectorMat);
+  group.add(reflectorMesh);
+
+  // 11. Glowing tungsten incandescent bulb, front glass lens & additive nozzle halo
+  const bulbBase = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.006, 0.01, 12), brassAccentMat);
+  bulbBase.rotation.x = Math.PI / 2;
+  bulbBase.position.set(0, 0, 0.075);
+  const bulbGlass = new THREE.Mesh(new THREE.SphereGeometry(0.0082, 14, 12), bulbMat);
+  bulbGlass.position.set(0, 0, 0.085);
+  group.add(bulbBase, bulbGlass);
+
+  const frontLens = new THREE.Mesh(new THREE.CircleGeometry(0.0295, 26), glassLensMat);
+  frontLens.position.set(0, 0, 0.1128);
+  group.add(frontLens);
+
+  const lensGlowDisc = new THREE.Mesh(new THREE.CircleGeometry(0.036, 24), lensGlowMat);
+  lensGlowDisc.position.set(0, 0, 0.1165);
+  lensGlowDisc.renderOrder = 6;
+  group.add(lensGlowDisc);
+
+  // Exact world-space beam emission anchor centered at the front glass lens
+  const lensAnchor = new THREE.Object3D();
+  lensAnchor.position.set(0, 0, 0.115);
+  group.add(lensAnchor);
+
+  // Never cast or receive shadows so the flashlight SpotLight at lensAnchor cannot self-shadow the bezel
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+    }
+  });
+
+  const updateState = (
+    intensityScale: number,
+    beamColor: THREE.Color,
+    isSwitchOn: boolean,
+    dt: number
+  ) => {
+    const clamped = Math.max(0, Math.min(1.25, intensityScale));
+    // Slide physical thumb switch forward when switched on, back when off
+    const targetSwitchZ = isSwitchOn ? 0.0135 : -0.0015;
+    switchSlide.position.z = THREE.MathUtils.damp(switchSlide.position.z, targetSwitchZ, 18, dt);
+
+    bulbMat.emissive.copy(beamColor);
+    bulbMat.emissiveIntensity = clamped > 0.005 ? 0.4 + clamped * 3.6 : 0;
+
+    reflectorMat.emissive.copy(beamColor);
+    reflectorMat.emissiveIntensity = clamped > 0.005 ? clamped * 1.25 : 0;
+
+    glassLensMat.emissive.copy(beamColor);
+    glassLensMat.emissiveIntensity = clamped > 0.005 ? clamped * 0.95 : 0;
+    glassLensMat.opacity = 0.18 + clamped * 0.24;
+
+    bezelRimMat.emissive.copy(beamColor);
+    bezelRimMat.emissiveIntensity = 0.06 + clamped * 0.42;
+
+    lensGlowMat.color.copy(beamColor);
+    lensGlowMat.opacity = Math.min(0.72, clamped * 0.58);
+    lensGlowDisc.visible = lensGlowMat.opacity > 0.008;
+  };
+
+  return { group, lensAnchor, switchSlide, updateState };
+}
+

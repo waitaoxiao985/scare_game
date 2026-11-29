@@ -273,6 +273,9 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
             ? '前方拐角探出一张苍白扭曲的脸——快移开视线，别直视她！'
             : '黑暗走廊深处浮现一道湿冷寿衣女鬼——心率正在飙升！'
         );
+      } else if (payload.justLitSnap) {
+        ambientAudio.playGhostBeamSnap();
+        setToast('手电光扫过那道身影的瞬间，她猛地折颈转头盯住了你！');
       } else if (payload.justFlickerStepped) {
         ambientAudio.playGhostWhisper(0.96);
         setToast('灯光闪灭一瞬，那道苍白寿衣身影猛地逼近了一步！');
@@ -843,6 +846,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         stompTimestamp={stompTimestamp}
         activeTrigger={activeTrigger}
         heartbeatTension={heartbeatState.tension}
+        cardiacOverloadRatio={overloadRatio}
         lastHeartbeatAt={lastHeartbeatAt}
         hallucinationCssFilter={!isSceneFrozen && activeHallucination ? activeHallucination.cssFilter : null}
         batteryPercent={batteryPercent}

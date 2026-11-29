@@ -1,11 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ambientAudio } from '../audio/ambientAudio';
 import {
   createBatteryPickupGroup,
   createCorridorLampGroup,
   createDoor404Group,
+  createHandheldFlashlightGroup,
   createMeterBoxGroup,
   createPaleGhostGroup,
   createRedShoesGroup,
@@ -25,9 +31,22 @@ import {
   BATTERY_CONFIG,
   canCollectPickup,
   computeFlashlightOutput,
+  computeLowBatteryWarningState,
   findNearestPickup,
   INITIAL_BATTERY_PICKUPS,
 } from '../utils/batteryEngine';
+import {
+  createCorridorDustPointCloud,
+  createInitialFlashlightState,
+  DUST_PARTICLE_COUNT,
+  stepFlashlightKinematics,
+  type FlashlightKinematicState,
+} from '../utils/flashlightDustEngine';
+import {
+  ANALOG_HORROR_FILM_SHADER,
+  computeHorrorPostParams,
+  createVolumetricBeamMaterial,
+} from '../utils/postProcessEngine';
 import {
   ALL_COLLIDERS,
   computeDynamicVoidFogDensity,
@@ -70,11 +89,13 @@ export interface ActiveHorrorTriggerState {
 export interface GhostTelemetryPayload {
   mode: GhostBehaviorMode;
   gazeIntensity: number;
+  beamHitIntensity: number;
   distance: number;
   isStationary: boolean;
   encounterCount: number;
   justManifested: boolean;
   justFlickerStepped: boolean;
+  justLitSnap: boolean;
 }
 
 interface Corridor3DSceneProps {
@@ -85,6 +106,7 @@ interface Corridor3DSceneProps {
   stompTimestamp: number;
   activeTrigger: ActiveHorrorTriggerState | null;
   heartbeatTension: number;
+  cardiacOverloadRatio?: number;
   lastHeartbeatAt: number;
   hallucinationCssFilter: string | null;
   batteryPercent: number;
@@ -102,9 +124,15 @@ interface Corridor3DSceneProps {
 }
 
 // Module-scope reusable scratch objects (zero GC in render loop)
-const _dummy = new THREE.Object3D();
 const _targetLook = new THREE.Vector3();
 const _flashTarget = new THREE.Vector3();
+const _flashDirScratch = new THREE.Vector3();
+const _beamDirScratch = new THREE.Vector3();
+const _lensWorldPos = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _camUp = new THREE.Vector3();
+const _camBack = new THREE.Vector3();
+const _camForward = new THREE.Vector3();
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
 const _amberColor = new THREE.Color(0xdc9a42);
@@ -170,6 +198,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   stompTimestamp,
   activeTrigger,
   heartbeatTension,
+  cardiacOverloadRatio = 0,
   lastHeartbeatAt,
   hallucinationCssFilter,
   batteryPercent,
@@ -196,6 +225,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     stompTimestamp,
     activeTrigger,
     heartbeatTension,
+    cardiacOverloadRatio,
     lastHeartbeatAt,
     batteryPercent,
     collectedSet: new Set(collectedPickupIds),
@@ -220,6 +250,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       stompTimestamp,
       activeTrigger,
       heartbeatTension,
+      cardiacOverloadRatio,
       lastHeartbeatAt,
       batteryPercent,
       collectedSet: new Set(collectedPickupIds),
@@ -242,6 +273,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     stompTimestamp,
     activeTrigger,
     heartbeatTension,
+    cardiacOverloadRatio,
     lastHeartbeatAt,
     batteryPercent,
     collectedPickupIds,
@@ -328,13 +360,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     const textures = createCorridorTextures(renderer.capabilities.getMaxAnisotropy());
 
     // ================= EXPANDED 26M MULTI-CORNER ARCHITECTURE =================
+    // Wet PBR roughness maps: glossy wet puddles on dry terrazzo + glossy green enamel dado vs matte plaster
     const floorMat = new THREE.MeshStandardMaterial({
       color: 0xd0d4cc,
       map: textures.terrazzoMap,
       bumpMap: textures.terrazzoBump,
       bumpScale: 0.015,
-      roughness: 0.76,
+      roughnessMap: textures.terrazzoRoughnessMap,
+      roughness: 1.0,
       metalness: 0.08,
+      envMapIntensity: 1.35,
     });
     const ceilMat = new THREE.MeshStandardMaterial({
       color: 0x222620,
@@ -346,9 +381,21 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       map: textures.wallMap,
       bumpMap: textures.wallBump,
       bumpScale: 0.02,
-      roughness: 0.82,
+      roughnessMap: textures.wallRoughnessMap,
+      roughness: 1.0,
       metalness: 0.06,
+      envMapIntensity: 1.15,
     });
+
+    const enablePropShadows = (root: THREE.Object3D) => {
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+        if (mat && mat.transparent && (!mat.depthWrite || mat.opacity < 0.35)) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      });
+    };
 
     for (const slab of FLOOR_SLABS) {
       const fGeo = new THREE.PlaneGeometry(slab.width, slab.depth);
@@ -375,6 +422,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       const wallMesh = new THREE.Mesh(wGeo, wallMat);
       wallMesh.position.set((seg.x1 + seg.x2) / 2, FLOOR_HEIGHT / 2, (seg.z1 + seg.z2) / 2);
       wallMesh.rotation.y = -Math.atan2(dz, dx);
+      wallMesh.castShadow = true;
       wallMesh.receiveShadow = true;
       scene.add(wallMesh);
     }
@@ -410,11 +458,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     // 1. Door 404 + Red Shoes at far north end of elongated main corridor (z = -19.28)
     const door404 = createDoor404Group(textures);
     door404.group.position.set(0, 0, -19.28);
+    enablePropShadows(door404.group);
     scene.add(door404.group);
 
     const redShoes = createRedShoesGroup(textures);
     redShoes.baseZ = -18.42;
     redShoes.group.position.set(-0.26, 0, redShoes.baseZ);
+    enablePropShadows(redShoes.group);
     scene.add(redShoes.group);
 
     // 2. Seven multi-unit residential iron security doors across all 4 staggered branches
@@ -431,6 +481,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       const doorMesh = createResidentDoorGroup(dp.unit, textures);
       doorMesh.position.set(dp.x, 0, dp.z);
       doorMesh.rotation.y = dp.rotY;
+      enablePropShadows(doorMesh);
       scene.add(doorMesh);
     }
 
@@ -438,46 +489,56 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     const mailboxBank = createMailboxBankGroup(textures);
     mailboxBank.position.set(-2.6, 0, 3.45);
     mailboxBank.rotation.y = Math.PI / 2;
+    enablePropShadows(mailboxBank);
     scene.add(mailboxBank);
 
     const bulletinBoard = createBulletinBoardGroup(textures);
     bulletinBoard.position.set(2.58, 1.56, 3.45);
     bulletinBoard.rotation.y = -Math.PI / 2;
+    enablePropShadows(bulletinBoard);
     scene.add(bulletinBoard);
 
     const foyerGate = createFoyerIronGateGroup();
     foyerGate.position.set(0, 0, 6.48);
+    enablePropShadows(foyerGate);
     scene.add(foyerGate);
 
     // 4. Hallway clutter piles matched 1:1 with OBSTACLE_COLLIDERS across all wings
     const swCrates = createClutterCratesGroup(textures, false);
     swCrates.position.set(-5.5, 0, 0.34);
+    enablePropShadows(swCrates);
     scene.add(swCrates);
 
     const swBike = createVintageBicycleGroup(textures);
     swBike.position.set(-8.0, 0, 0.44);
+    enablePropShadows(swBike);
     scene.add(swBike);
 
     const eastBoxes = createClutterCratesGroup(textures, true);
     eastBoxes.position.set(7.6, 0, 0.5);
+    enablePropShadows(eastBoxes);
     scene.add(eastBoxes);
 
     const nwCrates = createClutterCratesGroup(textures, false);
     nwCrates.position.set(-5.7, 0, -9.24);
+    enablePropShadows(nwCrates);
     scene.add(nwCrates);
 
     const neBike = createVintageBicycleGroup(textures);
     neBike.position.set(4.2, 0, -15.22);
     neBike.rotation.y = Math.PI;
+    enablePropShadows(neBike);
     scene.add(neBike);
 
     const neCrates = createClutterCratesGroup(textures, true);
     neCrates.position.set(9.35, 0, -9.05);
+    enablePropShadows(neCrates);
     scene.add(neCrates);
 
     // 5. Four Seamless Endless Darkness Void Extensions (zero dead-end clipping)
     const stairwell = createStairwellAssemblyGroup(textures);
     stairwell.position.set(7.7, 0, -2.0);
+    enablePropShadows(stairwell);
     scene.add(stairwell);
 
     const swVoidExt = createWestVoidExtensionGroup(textures, 3.6);
@@ -498,6 +559,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       const rig = createMeterBoxGroup(textures);
       rig.group.position.set(spec.x, spec.y, spec.z);
       rig.group.rotation.y = spec.rotY;
+      enablePropShadows(rig.group);
       scene.add(rig.group);
       return { spec, rig, doorAngle: 0 };
     });
@@ -536,50 +598,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     });
     const batteryHitboxes = batteryPickups.map((item) => item.rig.hitboxMesh);
 
-    // ================= INSTANCED FLOATING DUST MOTES (96 particles across all 6 zones) =================
-    const dustCount = 96;
-    const dustGeo = new THREE.BoxGeometry(0.009, 0.009, 0.009);
-    const dustMat = new THREE.MeshBasicMaterial({
-      color: 0xd0c8a8,
-      transparent: true,
-      opacity: 0.34,
-    });
-    const dustMesh = new THREE.InstancedMesh(dustGeo, dustMat, dustCount);
-    dustMesh.frustumCulled = false;
-    const dustSeeds = Array.from({ length: dustCount }, (_, i) => {
-      const zoneIdx = i % 6;
-      const t1 = ((i * 37) % 100) / 100;
-      const t2 = ((i * 71) % 100) / 100;
-      let x = 0;
-      let z = 0;
-      if (zoneIdx === 0) {
-        x = (t1 - 0.5) * 4.6;
-        z = 2.4 + t2 * 3.8;
-      } else if (zoneIdx === 1) {
-        x = (t1 - 0.5) * 3.8;
-        z = -18.5 + t2 * 20.0;
-      } else if (zoneIdx === 2) {
-        x = -9.0 + t1 * 6.4;
-        z = -5.4 + t2 * 5.8;
-      } else if (zoneIdx === 3) {
-        x = 2.6 + t1 * 6.2;
-        z = -3.4 + t2 * 3.8;
-      } else if (zoneIdx === 4) {
-        x = -9.4 + t1 * 6.6;
-        z = -15.6 + t2 * 6.4;
-      } else {
-        x = 2.8 + t1 * 6.6;
-        z = -15.2 + t2 * 6.4;
-      }
-      return {
-        x,
-        y: 0.35 + (((i * 53) % 100) / 100) * 2.45,
-        z,
-        phase: i * 0.65,
-        speed: 0.14 + (i % 5) * 0.05,
-      };
-    });
-    scene.add(dustMesh);
+    // ================= 1999 ANALOG GPU FLOATING DUST POINT CLOUD (420 motes across 6 zones) =================
+    const dustCloud = createCorridorDustPointCloud(DUST_PARTICLE_COUNT);
+    dustCloud.material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+    scene.add(dustCloud.points);
 
     // ================= DARKER NOCTURNAL HORROR LIGHTING RIG (<= 5 PointLights) =================
     const hemiLight = new THREE.HemisphereLight(0x283e36, 0x050706, 0.09);
@@ -588,19 +610,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     const dirKey = new THREE.DirectionalLight(0xc29862, 0.07);
     dirKey.position.set(1.8, 4.8, 3.0);
     dirKey.target.position.set(-0.5, 0.8, -6.2);
+    dirKey.castShadow = false;
     scene.add(dirKey, dirKey.target);
-    if (!isSoftwareGl) {
-      dirKey.castShadow = true;
-      dirKey.shadow.mapSize.set(1024, 1024);
-      dirKey.shadow.camera.left = -10;
-      dirKey.shadow.camera.right = 10;
-      dirKey.shadow.camera.top = 10;
-      dirKey.shadow.camera.bottom = -10;
-      dirKey.shadow.camera.near = 0.5;
-      dirKey.shadow.camera.far = 22;
-      dirKey.shadow.bias = -0.0005;
-      dirKey.shadow.normalBias = 0.02;
-    }
 
     // 4 dim zone PointLights (1 follows player's deep north sector) + 1 arc light = 5 total
     const foyerLight = new THREE.PointLight(0xdc9a42, 1.85, 8.8, 1.9);
@@ -623,13 +634,75 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     arcLight.position.set(FLOOR_METER_BOXES[0].x + 0.35, 1.54, FLOOR_METER_BOXES[0].z);
     scene.add(arcLight);
 
-    // Focused high-contrast handheld iron-shell flashlight SpotLight
-    const flashlight = new THREE.SpotLight(0xffe9be, 22.0, 22.0, Math.PI / 4.8, 0.58, 1.38);
+    // Single real-time shadow caster: 1999 iron-shell tungsten flashlight with concentric reflector cookie
+    const handheldFlashlight = createHandheldFlashlightGroup(textures);
+    scene.add(handheldFlashlight.group);
+    document.body.dataset.flashlightModel = 'visible';
+
+    const flashlight = new THREE.SpotLight(0xffe9be, 28.0, 22.5, Math.PI / 4.35, 0.48, 1.32);
+    flashlight.map = textures.flashlightCookieMap;
     flashlight.position.copy(camera.position);
     flashlight.target.position.set(0, 1.4, -2.5);
+    if (!isSoftwareGl) {
+      flashlight.castShadow = true;
+      flashlight.shadow.mapSize.set(1024, 1024);
+      flashlight.shadow.camera.near = 0.14;
+      flashlight.shadow.camera.far = 22.5;
+      flashlight.shadow.bias = -0.0004;
+      flashlight.shadow.normalBias = 0.025;
+      flashlight.shadow.focus = 1;
+    }
     scene.add(flashlight, flashlight.target);
 
+    // Wide soft peripheral bezel spill light (non-shadow-casting, adds realistic close-range bounce)
+    const flashlightSpill = new THREE.SpotLight(0xffe0aa, 4.6, 13.5, Math.PI / 2.65, 0.92, 1.65);
+    flashlightSpill.castShadow = false;
+    flashlightSpill.position.copy(camera.position);
+    flashlightSpill.target.position.set(0, 1.4, -2.5);
+    scene.add(flashlightSpill, flashlightSpill.target);
+
+    // Dual-shell coaxial volumetric flashlight shafts sized to match the 3D flashlight lens radius (0.023m)
+    const volBeamLen = 9.2;
+    const volBeamGeo = new THREE.CylinderGeometry(0.023, 2.05, volBeamLen, 28, 1, true);
+    volBeamGeo.rotateX(-Math.PI / 2);
+    volBeamGeo.translate(0, 0, volBeamLen / 2);
+    const volBeamMat = createVolumetricBeamMaterial();
+    const volBeamMesh = new THREE.Mesh(volBeamGeo, volBeamMat);
+    volBeamMesh.frustumCulled = false;
+    volBeamMesh.renderOrder = 5;
+    scene.add(volBeamMesh);
+
+    const volCoreLen = 7.6;
+    const volCoreGeo = new THREE.CylinderGeometry(0.014, 0.68, volCoreLen, 22, 1, true);
+    volCoreGeo.rotateX(-Math.PI / 2);
+    volCoreGeo.translate(0, 0, volCoreLen / 2);
+    const volCoreMat = createVolumetricBeamMaterial();
+    const volCoreMesh = new THREE.Mesh(volCoreGeo, volCoreMat);
+    volCoreMesh.frustumCulled = false;
+    volCoreMesh.renderOrder = 5;
+    scene.add(volCoreMesh);
+
+    // Hardware-GPU 1999 analog-film post-processing pipeline (half-res Bloom -> OutputPass -> Film/Chroma)
+    const initialW = container.clientWidth || window.innerWidth;
+    const initialH = Math.max(1, container.clientHeight || window.innerHeight);
+    let composer: EffectComposer | null = null;
+    let bloomPass: UnrealBloomPass | null = null;
+    let filmPass: ShaderPass | null = null;
     if (!isSoftwareGl) {
+      composer = new EffectComposer(renderer);
+      composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      composer.setSize(initialW, initialH);
+      composer.addPass(new RenderPass(scene, camera));
+      bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, Math.floor(initialW / 2)), Math.max(1, Math.floor(initialH / 2))),
+        0.34,
+        0.44,
+        0.84
+      );
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+      filmPass = new ShaderPass(ANALOG_HORROR_FILM_SHADER);
+      composer.addPass(filmPass);
       renderer.compile(scene, camera);
     }
 
@@ -669,11 +742,18 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       stepPhase: FOOTSTEP_CADENCE_RAD * 0.65,
     };
 
+    let flashlightState: FlashlightKinematicState = createInitialFlashlightState(
+      camState.yaw,
+      camState.pitch,
+      propsRef.current.flashlightOn && propsRef.current.batteryPercent > 0
+    );
+
     let ghostState: GhostRuntimeState = forceGhostOnStart
       ? createForcedAheadGhostState(camState.x, camState.z, camState.yaw)
       : createInitialGhostState(6.2);
     let lastForceGhostTick = propsRef.current.forceGhostTick;
     let lastGhostTelemetryPush = 0;
+    let ghostSnapCount = 0;
 
     let isDragging = false;
     let pointerDownX = 0;
@@ -729,6 +809,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     document.body.dataset.playerYaw = camState.yaw.toFixed(2);
     document.body.dataset.ghostMode = ghostState.mode;
     document.body.dataset.ghostGaze = '0.00';
+    document.body.dataset.ghostBeamHit = '0.00';
+    document.body.dataset.ghostSnapCount = '0';
+    document.body.dataset.postPipeline = composer ? 'composer' : 'direct';
+    document.body.dataset.postChroma = '0.00090';
+    document.body.dataset.dustCount = String(dustCloud.count);
+    document.body.dataset.flashSweepSpeed = '0.00';
+    document.body.dataset.flashWarmup = flashlightState.warmupFactor.toFixed(2);
 
     const onPointerDown = (e: PointerEvent) => {
       if (propsRef.current.paused || e.button !== 0) return;
@@ -824,6 +911,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      if (composer) {
+        composer.setSize(w, h);
+      }
+      if (bloomPass) {
+        bloomPass.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
+      }
     };
     window.addEventListener('resize', onResize);
 
@@ -867,6 +960,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         stompTimestamp: stompTs,
         activeTrigger: triggerState,
         heartbeatTension: hbTension,
+        cardiacOverloadRatio: overloadRatio,
         lastHeartbeatAt: hbLastAt,
         batteryPercent: chargePercent,
         collectedSet,
@@ -982,28 +1076,44 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           paleGhost.group.position.set(ghostState.x, 0, ghostState.z);
           paleGhost.group.rotation.y = ghostState.yaw;
           paleGhost.setOpacity(ghostState.opacity);
-          paleGhost.animate(elapsed, ghostState.peekAmount, ghostState.leanSign, ghostStep.gazeIntensity);
+          paleGhost.animate(
+            elapsed,
+            ghostState.peekAmount,
+            ghostState.leanSign,
+            ghostStep.gazeIntensity,
+            ghostStep.beamHitIntensity,
+            ghostState.beamSnapPulse
+          );
+        }
+
+        if (ghostStep.justLitSnap) {
+          ghostSnapCount += 1;
         }
 
         if (
           ghostStep.justManifested ||
           ghostStep.justFlickerStepped ||
+          ghostStep.justLitSnap ||
           now - lastGhostTelemetryPush >= 120
         ) {
           lastGhostTelemetryPush = now;
           document.body.dataset.ghostMode = ghostState.mode;
           document.body.dataset.ghostGaze = ghostStep.gazeIntensity.toFixed(2);
+          document.body.dataset.ghostBeamHit = ghostStep.beamHitIntensity.toFixed(2);
+          document.body.dataset.ghostSnapCount = String(ghostSnapCount);
           document.body.dataset.ghostDist = Number.isFinite(ghostStep.distanceToPlayer)
             ? ghostStep.distanceToPlayer.toFixed(2)
             : '99';
           reportGhostTelemetry?.({
             mode: ghostState.mode,
             gazeIntensity: ghostStep.gazeIntensity,
+            beamHitIntensity: ghostStep.beamHitIntensity,
             distance: ghostStep.distanceToPlayer,
             isStationary,
             encounterCount: ghostState.encounterCount,
             justManifested: ghostStep.justManifested,
             justFlickerStepped: ghostStep.justFlickerStepped,
+            justLitSnap: ghostStep.justLitSnap,
           });
         }
 
@@ -1073,16 +1183,50 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           }
         }
 
-        // 6. Hand-held flashlight tracking + low-battery sputter + ghost flicker dip
-        const rightX = Math.cos(effYaw);
-        const rightZ = -Math.sin(effYaw);
-        flashlight.position.set(
-          camState.x + rightX * 0.16 + dirX * 0.08,
-          1.42 + bobY * 0.6,
-          camState.z + rightZ * 0.16 + dirZ * 0.08
-        );
-        _flashTarget.lerp(_targetLook, 1 - Math.exp(-14 * dt));
+        // 6. Realistic 1999 iron-shell 3D handheld flashlight (right side) + lens-emitted beam & dust
+        const flashOutput = computeFlashlightOutput(chargePercent, isFlashOn, elapsed);
+        const flashKin = stepFlashlightKinematics(flashlightState, {
+          targetYaw: effYaw,
+          targetPitch: effPitch,
+          walkPhase: camState.walkPhase,
+          isMoving: !isStationary,
+          elapsedSec: elapsed,
+          dt,
+          effectiveOn: flashOutput.effectiveOn,
+          heartbeatTension: hbTension,
+          reducedMotion: prefersReducedMotion,
+        });
+        flashlightState = flashKin.state;
+
+        // Position the 3D iron-shell flashlight in the lower-right foreground using camera basis vectors
+        // so it tracks look yaw/pitch + wrist inertia and stays safely inside PLAYER_RADIUS (0.38m).
+        camera.updateMatrixWorld(true);
+        camera.matrixWorld.extractBasis(_camRight, _camUp, _camBack);
+        _camForward.copy(_camBack).negate();
+
+        const swayRight = (flashKin.originOffsetRight - 0.13) * 0.65;
+        const swayUp = (flashKin.originOffsetUp + 0.08) * 0.65;
+        const offRelaxDrop = isFlashOn ? 0 : -0.016;
+        handheldFlashlight.group.position
+          .copy(camera.position)
+          .addScaledVector(_camRight, 0.195 + swayRight)
+          .addScaledVector(_camUp, -0.092 + swayUp + offRelaxDrop)
+          .addScaledVector(_camForward, 0.258);
+
+        _flashDirScratch.set(flashKin.dirX, flashKin.dirY, flashKin.dirZ).normalize();
+        _flashTarget.copy(camera.position).addScaledVector(_flashDirScratch, 6.5);
+        handheldFlashlight.group.lookAt(_flashTarget);
+        handheldFlashlight.group.updateMatrixWorld(true);
+
+        // Emit SpotLight, peripheral spill, volumetric beam cones & dust illumination directly from the front lens!
+        handheldFlashlight.lensAnchor.getWorldPosition(_lensWorldPos);
+        _beamDirScratch.subVectors(_flashTarget, _lensWorldPos).normalize();
+
+        flashlight.position.copy(_lensWorldPos).addScaledVector(_beamDirScratch, -0.035);
         flashlight.target.position.copy(_flashTarget);
+        flashlightSpill.position.copy(_lensWorldPos);
+        flashlightSpill.target.position.copy(_flashTarget);
+
         const ghostFlashFlicker =
           ghostStep.justFlickerStepped || (ghostStep.gazeIntensity > 0.65 && Math.sin(elapsed * 41) > 0.88)
             ? 0.62
@@ -1091,20 +1235,125 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           ((triggerId === 'opera_whisper_flicker' || triggerId === 'door_404_hands') && triggerStrobe > 0.35
             ? 0.36
             : 1) * ghostFlashFlicker;
-        const flashOutput = computeFlashlightOutput(chargePercent, isFlashOn, elapsed);
         const voidLightFalloff = 1 - voidProximity * 0.22;
-        flashlight.intensity = flashOutput.effectiveOn
-          ? 22.0 * flashOutput.intensityMultiplier * flashFlicker * voidLightFalloff
-          : 0;
+        const warmIntensityScale =
+          flashKin.warmupFactor * flashOutput.intensityMultiplier * flashFlicker * voidLightFalloff;
+
+        flashlight.intensity = warmIntensityScale > 0.002 ? 29.0 * warmIntensityScale : 0;
+        flashlightSpill.intensity = warmIntensityScale > 0.002 ? 4.8 * warmIntensityScale : 0;
         _flashColorScratch
           .copy(_flashNormalColor)
-          .lerp(_flashDyingColor, flashOutput.warmthShift);
+          .lerp(_flashDyingColor, Math.min(1, flashOutput.warmthShift + (1 - flashKin.warmupFactor) * 0.45));
         flashlight.color.copy(_flashColorScratch);
-        flashlight.distance = flashOutput.effectiveOn
-          ? 22.0 * flashOutput.rangeMultiplier * (1 - voidProximity * 0.2)
-          : 0.1;
-        flashlight.angle = 0.60 * (prefersReducedMotion ? 1 : flashOutput.coneMultiplier);
-        flashlight.penumbra = 0.58 + (prefersReducedMotion ? 0 : flashOutput.flickerDip * 0.22);
+        flashlightSpill.color.copy(_flashColorScratch);
+
+        handheldFlashlight.updateState(warmIntensityScale, _flashColorScratch, isFlashOn, dt);
+
+        const activeRange =
+          flashKin.warmupFactor > 0.01
+            ? 22.5 * flashOutput.rangeMultiplier * (1 - voidProximity * 0.18)
+            : 0.1;
+        flashlight.distance = activeRange;
+        flashlightSpill.distance = flashKin.warmupFactor > 0.01 ? 13.5 * flashOutput.rangeMultiplier : 0.1;
+        const primaryAngle = 0.68 * (prefersReducedMotion ? 1 : flashOutput.coneMultiplier);
+        flashlight.angle = primaryAngle;
+        flashlight.penumbra = 0.46 + (prefersReducedMotion ? 0 : flashOutput.flickerDip * 0.24);
+
+        // Dual-shell coaxial volumetric beam cones attached directly to the 3D flashlight lens mouth
+        const coneScaleXY = prefersReducedMotion ? 1 : 0.92 + flashOutput.coneMultiplier * 0.08;
+
+        volBeamMesh.position.copy(_lensWorldPos);
+        volBeamMesh.lookAt(_flashTarget);
+        volBeamMesh.scale.set(coneScaleXY, coneScaleXY, flashOutput.rangeMultiplier);
+        volBeamMat.uniforms.uTime.value = elapsed;
+        volBeamMat.uniforms.uColor.value.copy(_flashColorScratch);
+        const targetBeamOpacity = Math.min(0.18, 0.135 * warmIntensityScale);
+        volBeamMat.uniforms.uOpacity.value = THREE.MathUtils.damp(
+          volBeamMat.uniforms.uOpacity.value,
+          targetBeamOpacity,
+          12,
+          dt
+        );
+        volBeamMesh.visible = volBeamMat.uniforms.uOpacity.value > 0.003;
+
+        volCoreMesh.position.copy(_lensWorldPos);
+        volCoreMesh.lookAt(_flashTarget);
+        volCoreMesh.scale.set(coneScaleXY, coneScaleXY, flashOutput.rangeMultiplier);
+        volCoreMat.uniforms.uTime.value = elapsed * 1.15;
+        volCoreMat.uniforms.uColor.value.copy(_flashColorScratch);
+        const targetCoreOpacity = Math.min(0.17, 0.125 * warmIntensityScale);
+        volCoreMat.uniforms.uOpacity.value = THREE.MathUtils.damp(
+          volCoreMat.uniforms.uOpacity.value,
+          targetCoreOpacity,
+          14,
+          dt
+        );
+        volCoreMesh.visible = volCoreMat.uniforms.uOpacity.value > 0.003;
+
+        // Update GPU floating dust point-cloud uniforms (emitted from the exact 3D flashlight lens)
+        const dUniforms = dustCloud.material.uniforms;
+        dUniforms.uTime.value = elapsed;
+        dUniforms.uPixelRatio.value = renderer.getPixelRatio();
+        dUniforms.uFlashPos.value.copy(_lensWorldPos);
+        dUniforms.uFlashDir.value.copy(_beamDirScratch);
+        dUniforms.uFlashColor.value.copy(_flashColorScratch);
+        dUniforms.uFlashIntensity.value = warmIntensityScale;
+        dUniforms.uFlashCosOuter.value = Math.cos(primaryAngle * 1.05);
+        dUniforms.uFlashCosInner.value = Math.cos(primaryAngle * 0.42);
+        dUniforms.uFlashRange.value = Math.min(15.5, activeRange * 0.72);
+        dUniforms.uSweepVelocity.value = prefersReducedMotion ? 0 : flashKin.sweepIntensity;
+        if (scene.fog instanceof THREE.FogExp2) {
+          dUniforms.uFogDensity.value = scene.fog.density;
+        }
+
+        // Sync 1999 analog-film post-processing uniforms (damped to prevent snapping)
+        const lowBatWarn = computeLowBatteryWarningState(chargePercent, isFlashOn, elapsed);
+        const postParams = computeHorrorPostParams({
+          heartbeatTension: hbTension,
+          ghostGazeIntensity: ghostStep.gazeIntensity,
+          beamHitIntensity: ghostStep.beamHitIntensity,
+          triggerIntensity,
+          lowBatterySeverity: lowBatWarn.severity,
+          cardiacOverloadRatio: overloadRatio,
+        });
+        if (bloomPass) {
+          bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, postParams.bloomStrength, 8, dt);
+          bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, postParams.bloomRadius, 8, dt);
+          bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, postParams.bloomThreshold, 8, dt);
+        }
+        if (filmPass) {
+          filmPass.uniforms.uTime.value = elapsed;
+          filmPass.uniforms.uGrainAmount.value = THREE.MathUtils.damp(
+            filmPass.uniforms.uGrainAmount.value,
+            postParams.grainAmount,
+            8,
+            dt
+          );
+          const targetChroma = prefersReducedMotion ? postParams.chromaShift * 0.35 : postParams.chromaShift;
+          filmPass.uniforms.uChromaShift.value = THREE.MathUtils.damp(
+            filmPass.uniforms.uChromaShift.value,
+            targetChroma,
+            10,
+            dt
+          );
+          filmPass.uniforms.uVignetteStrength.value = THREE.MathUtils.damp(
+            filmPass.uniforms.uVignetteStrength.value,
+            postParams.vignetteStrength,
+            8,
+            dt
+          );
+          filmPass.uniforms.uLensWarp.value = THREE.MathUtils.damp(
+            filmPass.uniforms.uLensWarp.value,
+            prefersReducedMotion ? 0 : postParams.lensWarp,
+            8,
+            dt
+          );
+        }
+        if (now - lastTelemetryPush < 50) {
+          document.body.dataset.postChroma = postParams.chromaShift.toFixed(5);
+          document.body.dataset.flashSweepSpeed = flashKin.sweepIntensity.toFixed(2);
+          document.body.dataset.flashWarmup = flashKin.warmupFactor.toFixed(2);
+        }
 
         // 7. Battery pickups visibility, hover/nearby damped highlight & proximity check
         for (let b = 0; b < batteryPickups.length; b++) {
@@ -1315,25 +1564,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           triggerIntensity > 0.1 ? 0.25 : 0,
           1 - Math.exp(-8 * dt)
         );
-
-        // 11. Update InstancedMesh floating dust motes (cull within 0.65m of lens)
-        for (let i = 0; i < dustCount; i++) {
-          const d = dustSeeds[i];
-          const py = ((d.y + elapsed * d.speed * 0.16) % 2.65) + 0.22;
-          const px = d.x + Math.sin(elapsed * 0.6 + d.phase) * 0.09;
-          const distToCamSq =
-            (px - camState.x) * (px - camState.x) +
-            (py - 1.56) * (py - 1.56) +
-            (d.z - camState.z) * (d.z - camState.z);
-          _dummy.position.set(px, py, d.z);
-          _dummy.scale.setScalar(distToCamSq < 0.42 ? 0 : 1);
-          _dummy.updateMatrix();
-          dustMesh.setMatrixAt(i, _dummy.matrix);
-        }
-        dustMesh.instanceMatrix.needsUpdate = true;
       }
 
-      renderer.render(scene, camera);
+      if (composer) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
 
       if (isSoftwareGl) {
         afterDraw(tick);
@@ -1367,10 +1604,22 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       delete document.body.dataset.playerYaw;
       delete document.body.dataset.ghostMode;
       delete document.body.dataset.ghostGaze;
+      delete document.body.dataset.ghostBeamHit;
+      delete document.body.dataset.ghostSnapCount;
       delete document.body.dataset.ghostDist;
+      delete document.body.dataset.postChroma;
+      delete document.body.dataset.postPipeline;
+      delete document.body.dataset.dustCount;
+      delete document.body.dataset.flashSweepSpeed;
+      delete document.body.dataset.flashWarmup;
+      delete document.body.dataset.flashlightModel;
 
       scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
+        if (
+          obj instanceof THREE.Mesh ||
+          obj instanceof THREE.InstancedMesh ||
+          obj instanceof THREE.Points
+        ) {
           obj.geometry.dispose();
           if (Array.isArray(obj.material)) {
             obj.material.forEach((m) => m.dispose());
@@ -1379,6 +1628,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           }
         }
       });
+      composer?.dispose();
+      bloomPass?.dispose();
+      filmPass?.dispose();
       textures.dispose();
       envTarget.dispose();
       renderer.dispose();

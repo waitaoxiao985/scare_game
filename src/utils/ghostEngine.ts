@@ -46,6 +46,12 @@ export interface GhostRuntimeState {
   staredAtSec: number;
   /** Total times the ghost manifested during this patrol */
   encounterCount: number;
+  /** Whether the player's flashlight beam was illuminating the ghost on the prior tick */
+  wasLitByBeam: boolean;
+  /** Cooldown seconds before another sudden head-snap reaction can trigger */
+  beamSnapCooldownSec: number;
+  /** 0..1 decaying surge pulse driving violent snapped-neck lock-on & shroud shiver */
+  beamSnapPulse: number;
 }
 
 export interface GhostStepInput {
@@ -65,12 +71,16 @@ export interface GhostStepOutput {
   state: GhostRuntimeState;
   /** 0..1 direct gaze terror intensity (0 when hidden or occluded by walls) */
   gazeIntensity: number;
+  /** 0..1 normalized flashlight cone illumination hitting the ghost */
+  beamHitIntensity: number;
   /** Horizontal distance from player to ghost */
   distanceToPlayer: number;
   /** True on the exact tick a new manifestation begins (for whisper/rattle audio cue) */
   justManifested: boolean;
   /** True on the exact tick a flicker-step blink jumps closer */
   justFlickerStepped: boolean;
+  /** True on the exact tick the flashlight beam first sweeps across the ghost -> head-snap reaction */
+  justLitSnap: boolean;
 }
 
 /**
@@ -196,6 +206,9 @@ export function createInitialGhostState(initialDelaySec?: number): GhostRuntimeS
     leanSign: 1,
     staredAtSec: 0,
     encounterCount: 0,
+    wasLitByBeam: false,
+    beamSnapCooldownSec: 0,
+    beamSnapPulse: 0,
   };
 }
 
@@ -313,6 +326,55 @@ export function computeGhostGazeIntensity(
 }
 
 /**
+ * Evaluates normalized [0..1] flashlight cone illumination hitting the visible ghost.
+ * Returns 0 when flashlight is off/depleted, ghost is hidden, outside beam cone/range, or behind a wall.
+ */
+export function computeFlashlightBeamHit(
+  playerX: number,
+  playerZ: number,
+  playerYaw: number,
+  ghostX: number,
+  ghostZ: number,
+  ghostOpacity: number,
+  flashlightEffectiveOn: boolean,
+  wallColliders: readonly Aabb2D[] = WALL_COLLIDERS
+): { beamHitIntensity: number; inBeam: boolean } {
+  if (!flashlightEffectiveOn || ghostOpacity < 0.16) {
+    return { beamHitIntensity: 0, inBeam: false };
+  }
+
+  const toX = ghostX - playerX;
+  const toZ = ghostZ - playerZ;
+  const distance = Math.hypot(toX, toZ);
+  if (distance < 0.12 || distance > 15.5) {
+    return { beamHitIntensity: 0, inBeam: false };
+  }
+
+  const fwdX = -Math.sin(playerYaw);
+  const fwdZ = -Math.cos(playerYaw);
+  const dot = (fwdX * toX + fwdZ * toZ) / distance;
+  // Matches SpotLight cone (~32° half-angle => cos ~0.848)
+  if (dot < 0.84) {
+    return { beamHitIntensity: 0, inBeam: false };
+  }
+
+  if (!hasLineOfSight2D(playerX, playerZ, ghostX, ghostZ, wallColliders)) {
+    return { beamHitIntensity: 0, inBeam: false };
+  }
+
+  const coneFocus = Math.max(0, Math.min(1, (dot - 0.84) / 0.14));
+  const rangeFalloff = Math.max(0, Math.min(1, 1 - (distance - 1.5) / 14.0));
+  const intensity = Math.max(
+    0,
+    Math.min(1, coneFocus * (0.35 + rangeFalloff * 0.65) * Math.min(1, ghostOpacity * 1.15))
+  );
+  return {
+    beamHitIntensity: Number(intensity.toFixed(4)),
+    inBeam: intensity >= 0.34,
+  };
+}
+
+/**
  * Selects the best blind-corner peek anchor ahead of the player within [minSpawnDist, maxSpawnDist].
  */
 export function pickCornerPeekAnchor(
@@ -424,6 +486,9 @@ export function createForcedAheadGhostState(
     leanSign: 1,
     staredAtSec: 0,
     encounterCount: 1,
+    wasLitByBeam: false,
+    beamSnapCooldownSec: 0,
+    beamSnapPulse: 0.92,
   };
 }
 
@@ -589,6 +654,8 @@ export function stepGhostBehavior(
       next.opacity = 0;
       next.peekAmount = 0;
       next.staredAtSec = 0;
+      next.wasLitByBeam = false;
+      next.beamSnapPulse = 0;
       const span = GHOST_CONFIG.cooldownMaxSec - GHOST_CONFIG.cooldownMinSec;
       next.timerSec = GHOST_CONFIG.cooldownMinSec + rng() * span;
       next.elapsedInModeSec = 0;
@@ -606,6 +673,30 @@ export function stepGhostBehavior(
     WALL_COLLIDERS
   );
 
+  const beam = computeFlashlightBeamHit(
+    input.playerX,
+    input.playerZ,
+    input.playerYaw,
+    next.x,
+    next.z,
+    next.opacity,
+    flashEffectiveOn,
+    WALL_COLLIDERS
+  );
+
+  next.beamSnapCooldownSec = Math.max(0, next.beamSnapCooldownSec - dt);
+  next.beamSnapPulse = Math.max(0, next.beamSnapPulse - dt * 1.45);
+
+  let justLitSnap = false;
+  if (next.mode !== 'hidden' && beam.inBeam && !next.wasLitByBeam && next.beamSnapCooldownSec <= 0) {
+    justLitSnap = true;
+    next.beamSnapPulse = 1.0;
+    next.beamSnapCooldownSec = 3.2;
+    // Immediately snap ghost body yaw straight toward the player's light source
+    next.yaw = Math.atan2(input.playerX - next.x, input.playerZ - next.z);
+  }
+  next.wasLitByBeam = next.mode !== 'hidden' && beam.inBeam;
+
   if (gaze.gazeIntensity > 0.22) {
     next.staredAtSec += dt;
   }
@@ -613,8 +704,10 @@ export function stepGhostBehavior(
   return {
     state: next,
     gazeIntensity: gaze.gazeIntensity,
+    beamHitIntensity: beam.beamHitIntensity,
     distanceToPlayer: gaze.distance,
     justManifested,
     justFlickerStepped,
+    justLitSnap,
   };
 }

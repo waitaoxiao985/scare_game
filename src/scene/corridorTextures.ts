@@ -5,8 +5,10 @@ export type ResidentUnitId = '101' | '102' | '103' | '104' | '105' | '106' | '10
 export interface CorridorTextureSet {
   terrazzoMap: THREE.CanvasTexture;
   terrazzoBump: THREE.CanvasTexture;
+  terrazzoRoughnessMap: THREE.CanvasTexture;
   wallMap: THREE.CanvasTexture;
   wallBump: THREE.CanvasTexture;
+  wallRoughnessMap: THREE.CanvasTexture;
   hazardSignMap: THREE.CanvasTexture;
   coupletMap: THREE.CanvasTexture;
   doorPlaqueMap: THREE.CanvasTexture;
@@ -17,6 +19,9 @@ export interface CorridorTextureSet {
   batteryLabelMap: THREE.CanvasTexture;
   ghostShroudMap: THREE.CanvasTexture;
   ghostFaceMap: THREE.CanvasTexture;
+  flashlightCookieMap: THREE.CanvasTexture;
+  flashlightBarrelMap: THREE.CanvasTexture;
+  flashlightBarrelBump: THREE.CanvasTexture;
   unitPlaques: Record<ResidentUnitId, THREE.CanvasTexture>;
   dispose: () => void;
 }
@@ -59,14 +64,18 @@ function buildEnamelPlaqueTexture(
  * Generates 100% procedural 1999 Chinese residential corridor & pale-shroud Onryo ghost textures.
  */
 export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSet {
-  // 1. Speckled Terrazzo Floor (Color + Bump)
+  // 1. Speckled Terrazzo Floor (Color + Bump + Wet Puddle Roughness Map)
   const [tCanvas, tCtx] = createCanvas(256, 256);
   const [tbCanvas, tbCtx] = createCanvas(256, 256);
+  const [trCanvas, trCtx] = createCanvas(256, 256);
 
   tCtx.fillStyle = '#363a33';
   tCtx.fillRect(0, 0, 256, 256);
   tbCtx.fillStyle = '#808080';
   tbCtx.fillRect(0, 0, 256, 256);
+  // High-roughness dry concrete/terrazzo base (~0.84)
+  trCtx.fillStyle = 'rgb(214,214,214)';
+  trCtx.fillRect(0, 0, 256, 256);
 
   tCtx.strokeStyle = 'rgba(128, 118, 88, 0.32)';
   tCtx.lineWidth = 2;
@@ -81,6 +90,14 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   tbCtx.strokeRect(129, 1, 126, 126);
   tbCtx.strokeRect(1, 129, 126, 126);
   tbCtx.strokeRect(129, 129, 126, 126);
+
+  // Brass terrazzo divider strips catch subtle specular glints (lower roughness)
+  trCtx.strokeStyle = 'rgb(115,115,115)';
+  trCtx.lineWidth = 2;
+  trCtx.strokeRect(1, 1, 126, 126);
+  trCtx.strokeRect(129, 1, 126, 126);
+  trCtx.strokeRect(1, 129, 126, 126);
+  trCtx.strokeRect(129, 129, 126, 126);
 
   const chipColors = ['#5e6357', '#20231e', '#827e6a', '#464b40', '#181b16'];
   let seed = 19991127;
@@ -100,6 +117,33 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
     tbCtx.fillRect(x, y, s, s);
   }
 
+  // Irregular damp seepage & wet puddle patches across terrazzo (roughness ~0.16..0.28)
+  for (let p = 0; p < 7; p++) {
+    const px = 28 + rand() * 200;
+    const py = 28 + rand() * 200;
+    const pr = 18 + rand() * 34;
+
+    // Slight darkening on albedo where water pooled
+    const albedoWet = tCtx.createRadialGradient(px, py, pr * 0.15, px, py, pr);
+    albedoWet.addColorStop(0, 'rgba(10, 14, 12, 0.34)');
+    albedoWet.addColorStop(0.65, 'rgba(12, 16, 14, 0.16)');
+    albedoWet.addColorStop(1, 'rgba(12, 16, 14, 0)');
+    tCtx.fillStyle = albedoWet;
+    tCtx.beginPath();
+    tCtx.ellipse(px, py, pr * 1.15, pr * 0.82, rand() * Math.PI, 0, Math.PI * 2);
+    tCtx.fill();
+
+    // Smooth mirror-like glossy puddle roughness patch (dark pixel = low roughness)
+    const roughWet = trCtx.createRadialGradient(px, py, pr * 0.12, px, py, pr);
+    roughWet.addColorStop(0, 'rgba(38, 38, 38, 0.96)');
+    roughWet.addColorStop(0.58, 'rgba(72, 72, 72, 0.82)');
+    roughWet.addColorStop(1, 'rgba(214, 214, 214, 0)');
+    trCtx.fillStyle = roughWet;
+    trCtx.beginPath();
+    trCtx.ellipse(px, py, pr * 1.15, pr * 0.82, rand() * Math.PI, 0, Math.PI * 2);
+    trCtx.fill();
+  }
+
   const terrazzoMap = new THREE.CanvasTexture(tCanvas);
   terrazzoMap.colorSpace = THREE.SRGBColorSpace;
   terrazzoMap.wrapS = terrazzoMap.wrapT = THREE.RepeatWrapping;
@@ -110,14 +154,24 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   terrazzoBump.wrapS = terrazzoBump.wrapT = THREE.RepeatWrapping;
   terrazzoBump.repeat.set(1, 1);
 
-  // 2. Corridor Wall: Peeling Yellowed Plaster (top 54%) + Dark Green Enamel Wainscot (bottom 46%)
+  const terrazzoRoughnessMap = new THREE.CanvasTexture(trCanvas);
+  terrazzoRoughnessMap.colorSpace = THREE.NoColorSpace;
+  terrazzoRoughnessMap.wrapS = terrazzoRoughnessMap.wrapT = THREE.RepeatWrapping;
+  terrazzoRoughnessMap.repeat.set(1, 1);
+  terrazzoRoughnessMap.anisotropy = maxAnisotropy;
+
+  // 2. Corridor Wall: Peeling Yellowed Plaster (top 54%, matte) + Dark Green Enamel Wainscot (bottom 46%, glossy damp oil-paint)
   const [wCanvas, wCtx] = createCanvas(256, 256);
   const [wbCanvas, wbCtx] = createCanvas(256, 256);
+  const [wrCanvas, wrCtx] = createCanvas(256, 256);
 
   wCtx.fillStyle = '#928868';
   wCtx.fillRect(0, 0, 256, 140);
   wbCtx.fillStyle = '#8a8a8a';
   wbCtx.fillRect(0, 0, 256, 140);
+  // Upper chalky plaster: matte high roughness (~0.90)
+  wrCtx.fillStyle = 'rgb(230,230,230)';
+  wrCtx.fillRect(0, 0, 256, 140);
 
   for (let i = 0; i < 95; i++) {
     const x = rand() * 256;
@@ -128,26 +182,43 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
     wCtx.fillRect(x, y, rw, rh);
     wbCtx.fillStyle = rand() > 0.5 ? '#6e6e6e' : '#a8a8a8';
     wbCtx.fillRect(x, y, rw, rh);
+    if (rand() > 0.72) {
+      // Occasional damp seepage patch on upper plaster slightly lowers roughness
+      wrCtx.fillStyle = 'rgba(135, 135, 135, 0.45)';
+      wrCtx.fillRect(x, y, rw, rh);
+    }
   }
 
   wCtx.fillStyle = '#1b3527';
   wCtx.fillRect(0, 140, 256, 116);
   wbCtx.fillStyle = '#707070';
   wbCtx.fillRect(0, 140, 256, 116);
+  // Lower 1999 green oil-paint wainscot: noticeably glossier (~0.30) to catch cold flashlight sheen
+  wrCtx.fillStyle = 'rgb(78,78,78)';
+  wrCtx.fillRect(0, 140, 256, 116);
 
   wCtx.fillStyle = '#112018';
   wCtx.fillRect(0, 138, 256, 5);
   wbCtx.fillStyle = '#b4b4b4';
   wbCtx.fillRect(0, 138, 256, 5);
+  wrCtx.fillStyle = 'rgb(64,64,64)';
+  wrCtx.fillRect(0, 138, 256, 5);
 
+  // Vertical damp condensation streaks & scuffed matte patches on green oil-paint dado
   for (let i = 0; i < 55; i++) {
     const x = rand() * 256;
     const y = 148 + rand() * 96;
+    const rw = 4 + rand() * 14;
+    const rh = 2 + rand() * 8;
     wCtx.fillStyle = 'rgba(8, 15, 11, 0.3)';
-    wCtx.fillRect(x, y, 4 + rand() * 14, 2 + rand() * 8);
+    wCtx.fillRect(x, y, rw, rh);
+    wrCtx.fillStyle = rand() > 0.45 ? 'rgba(42, 42, 42, 0.65)' : 'rgba(155, 155, 155, 0.5)';
+    wrCtx.fillRect(x, y, rw, rh * 1.6);
   }
   wCtx.fillStyle = '#0e1510';
   wCtx.fillRect(0, 240, 256, 16);
+  wrCtx.fillStyle = 'rgb(185,185,185)';
+  wrCtx.fillRect(0, 240, 256, 16);
 
   const wallMap = new THREE.CanvasTexture(wCanvas);
   wallMap.colorSpace = THREE.SRGBColorSpace;
@@ -160,6 +231,13 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   wallBump.wrapS = THREE.RepeatWrapping;
   wallBump.wrapT = THREE.ClampToEdgeWrapping;
   wallBump.repeat.set(1, 1);
+
+  const wallRoughnessMap = new THREE.CanvasTexture(wrCanvas);
+  wallRoughnessMap.colorSpace = THREE.NoColorSpace;
+  wallRoughnessMap.wrapS = THREE.RepeatWrapping;
+  wallRoughnessMap.wrapT = THREE.ClampToEdgeWrapping;
+  wallRoughnessMap.repeat.set(1, 1);
+  wallRoughnessMap.anisotropy = maxAnisotropy;
 
   // 3. High-Voltage Yellow Lightning Hazard Sign for Electric Meter Box
   const [hCanvas, hCtx] = createCanvas(128, 128);
@@ -443,11 +521,154 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
   ghostFaceMap.colorSpace = THREE.SRGBColorSpace;
   ghostFaceMap.anisotropy = maxAnisotropy;
 
+  // 13. Procedural 1999 Iron-Shell Tungsten Flashlight Reflector Cookie/Gobo (Soft Photorealistic Rings + Hot-Spot)
+  const [fcCanvas, fcCtx] = createCanvas(256, 256);
+  fcCtx.fillStyle = '#000000';
+  fcCtx.fillRect(0, 0, 256, 256);
+
+  const cx = 128;
+  const cy = 128;
+  // Smooth continuous incandescent parabolic falloff with subtle organic corona ridges
+  const outerGrad = fcCtx.createRadialGradient(cx, cy, 4, cx, cy, 122);
+  outerGrad.addColorStop(0.0, 'rgba(255, 252, 238, 1.0)');
+  outerGrad.addColorStop(0.18, 'rgba(255, 246, 218, 0.94)');
+  outerGrad.addColorStop(0.32, 'rgba(244, 224, 182, 0.72)');
+  outerGrad.addColorStop(0.42, 'rgba(250, 232, 190, 0.78)');
+  outerGrad.addColorStop(0.56, 'rgba(218, 194, 152, 0.50)');
+  outerGrad.addColorStop(0.68, 'rgba(228, 204, 160, 0.54)');
+  outerGrad.addColorStop(0.84, 'rgba(148, 130, 98, 0.18)');
+  outerGrad.addColorStop(0.96, 'rgba(0, 0, 0, 0.0)');
+  fcCtx.fillStyle = outerGrad;
+  fcCtx.fillRect(0, 0, 256, 256);
+
+  // Subtle off-center incandescent filament hot-spot asymmetry
+  const filamentGrad = fcCtx.createRadialGradient(cx + 4, cy - 3, 2, cx + 2, cy - 1, 44);
+  filamentGrad.addColorStop(0.0, 'rgba(255, 255, 246, 0.72)');
+  filamentGrad.addColorStop(0.55, 'rgba(255, 238, 198, 0.28)');
+  filamentGrad.addColorStop(1.0, 'rgba(255, 220, 165, 0.0)');
+  fcCtx.fillStyle = filamentGrad;
+  fcCtx.fillRect(0, 0, 256, 256);
+
+  // Optically defocused subtle aluminum parabolic reflector rings & glass-lens dust
+  fcCtx.save();
+  fcCtx.filter = 'blur(4px)';
+  const ringSpecs = [
+    { r: 44, lw: 4.0, alpha: 0.09, dark: true },
+    { r: 58, lw: 5.5, alpha: 0.13, dark: false },
+    { r: 78, lw: 5.0, alpha: 0.10, dark: true },
+    { r: 92, lw: 6.0, alpha: 0.11, dark: false },
+  ];
+  for (const ring of ringSpecs) {
+    fcCtx.strokeStyle = ring.dark
+      ? `rgba(22, 18, 12, ${ring.alpha})`
+      : `rgba(255, 242, 206, ${ring.alpha})`;
+    fcCtx.lineWidth = ring.lw;
+    fcCtx.beginPath();
+    fcCtx.arc(cx + 1.5, cy - 1, ring.r, 0, Math.PI * 2);
+    fcCtx.stroke();
+  }
+
+  for (let d = 0; d < 24; d++) {
+    const ang = rand() * Math.PI * 2;
+    const rad = 16 + rand() * 84;
+    const dx = cx + Math.cos(ang) * rad;
+    const dy = cy + Math.sin(ang) * rad;
+    fcCtx.fillStyle = `rgba(18, 14, 10, ${0.05 + rand() * 0.08})`;
+    fcCtx.beginPath();
+    fcCtx.ellipse(dx, dy, 2.0 + rand() * 5.0, 1.5 + rand() * 3.5, rand() * Math.PI, 0, Math.PI * 2);
+    fcCtx.fill();
+  }
+  fcCtx.restore();
+
+  // Smooth circular edge fade so SpotLight.map never bleeds a rectangular seam
+  fcCtx.globalCompositeOperation = 'destination-in';
+  const maskGrad = fcCtx.createRadialGradient(cx, cy, 86, cx, cy, 124);
+  maskGrad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  maskGrad.addColorStop(0.82, 'rgba(255, 255, 255, 0.42)');
+  maskGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  fcCtx.fillStyle = maskGrad;
+  fcCtx.fillRect(0, 0, 256, 256);
+  fcCtx.globalCompositeOperation = 'source-over';
+
+  const flashlightCookieMap = new THREE.CanvasTexture(fcCanvas);
+  flashlightCookieMap.colorSpace = THREE.SRGBColorSpace;
+  flashlightCookieMap.wrapS = THREE.ClampToEdgeWrapping;
+  flashlightCookieMap.wrapT = THREE.ClampToEdgeWrapping;
+  flashlightCookieMap.anisotropy = maxAnisotropy;
+
+  // 14. 1999 Vintage Chinese Iron-Shell Flashlight Ribbed Barrel Texture & Bump Map
+  const [fbCanvas, fbCtx] = createCanvas(256, 256);
+  const [fbbCanvas, fbbCtx] = createCanvas(256, 256);
+
+  // Brushed vintage chrome-nickel steel base with subtle cylindrical sheen
+  const barrelGrad = fbCtx.createLinearGradient(0, 0, 256, 0);
+  barrelGrad.addColorStop(0.0, '#78827e');
+  barrelGrad.addColorStop(0.22, '#aeb8b2');
+  barrelGrad.addColorStop(0.48, '#d0d8d2');
+  barrelGrad.addColorStop(0.75, '#96a09a');
+  barrelGrad.addColorStop(1.0, '#78827e');
+  fbCtx.fillStyle = barrelGrad;
+  fbCtx.fillRect(0, 0, 256, 256);
+
+  fbbCtx.fillStyle = '#808080';
+  fbbCtx.fillRect(0, 0, 256, 256);
+
+  // Stamped horizontal grip ribs across middle/lower barrel (classic 1999 iron-shell pattern)
+  for (let y = 24; y < 232; y += 10) {
+    if (y > 46 && y < 86) continue;
+    fbCtx.fillStyle = 'rgba(28, 34, 32, 0.44)';
+    fbCtx.fillRect(0, y, 256, 3);
+    fbCtx.fillStyle = 'rgba(235, 242, 238, 0.36)';
+    fbCtx.fillRect(0, y + 3, 256, 2);
+
+    fbbCtx.fillStyle = '#323232';
+    fbbCtx.fillRect(0, y, 256, 3);
+    fbbCtx.fillStyle = '#d4d4d4';
+    fbbCtx.fillRect(0, y + 3, 256, 3);
+  }
+
+  // Subtle vertical knurling & stamped seam lines
+  for (let x = 0; x < 256; x += 6) {
+    fbCtx.fillStyle = x % 12 === 0 ? 'rgba(255, 255, 255, 0.08)' : 'rgba(20, 24, 22, 0.10)';
+    fbCtx.fillRect(x, 90, 2, 134);
+    fbbCtx.fillStyle = x % 12 === 0 ? '#a2a2a2' : '#5e5e5e';
+    fbbCtx.fillRect(x, 90, 2, 134);
+  }
+
+  // Classic 1999 weathered crimson-and-brass brand collar band near upper barrel
+  fbCtx.fillStyle = '#75231d';
+  fbCtx.fillRect(0, 52, 256, 28);
+  fbCtx.fillStyle = '#d2aa58';
+  fbCtx.fillRect(0, 50, 256, 3);
+  fbCtx.fillRect(0, 79, 256, 3);
+
+  // Subtle worn specular scratches & aged oxidation flecks
+  for (let s = 0; s < 55; s++) {
+    const sx = rand() * 256;
+    const sy = rand() * 256;
+    const sw = 4 + rand() * 26;
+    fbCtx.fillStyle = rand() > 0.5 ? 'rgba(244, 248, 244, 0.16)' : 'rgba(34, 28, 22, 0.22)';
+    fbCtx.fillRect(sx, sy, sw, 1.2);
+  }
+
+  const flashlightBarrelMap = new THREE.CanvasTexture(fbCanvas);
+  flashlightBarrelMap.colorSpace = THREE.SRGBColorSpace;
+  flashlightBarrelMap.wrapS = THREE.RepeatWrapping;
+  flashlightBarrelMap.wrapT = THREE.ClampToEdgeWrapping;
+  flashlightBarrelMap.anisotropy = maxAnisotropy;
+
+  const flashlightBarrelBump = new THREE.CanvasTexture(fbbCanvas);
+  flashlightBarrelBump.wrapS = THREE.RepeatWrapping;
+  flashlightBarrelBump.wrapT = THREE.ClampToEdgeWrapping;
+  flashlightBarrelBump.anisotropy = maxAnisotropy;
+
   return {
     terrazzoMap,
     terrazzoBump,
+    terrazzoRoughnessMap,
     wallMap,
     wallBump,
+    wallRoughnessMap,
     hazardSignMap,
     coupletMap,
     doorPlaqueMap,
@@ -458,12 +679,17 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
     batteryLabelMap,
     ghostShroudMap,
     ghostFaceMap,
+    flashlightCookieMap,
+    flashlightBarrelMap,
+    flashlightBarrelBump,
     unitPlaques,
     dispose: () => {
       terrazzoMap.dispose();
       terrazzoBump.dispose();
+      terrazzoRoughnessMap.dispose();
       wallMap.dispose();
       wallBump.dispose();
+      wallRoughnessMap.dispose();
       hazardSignMap.dispose();
       coupletMap.dispose();
       doorPlaqueMap.dispose();
@@ -474,6 +700,9 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
       batteryLabelMap.dispose();
       ghostShroudMap.dispose();
       ghostFaceMap.dispose();
+      flashlightCookieMap.dispose();
+      flashlightBarrelMap.dispose();
+      flashlightBarrelBump.dispose();
       (Object.keys(unitPlaques) as ResidentUnitId[]).forEach((k) => unitPlaques[k].dispose());
     },
   };

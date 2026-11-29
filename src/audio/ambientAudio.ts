@@ -742,6 +742,37 @@ class CorridorAmbientAudio {
     flat.stop(now + 2.85);
   }
 
+  /**
+   * Short, chilling bone/neck-snap crack + cold breath hiss triggered when the player's
+   * flashlight beam suddenly sweeps across the pale Onryo and she snaps her head to stare.
+   */
+  public playGhostBeamSnap(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+    // Two rapid dry cervical-crack transients (0ms and +48ms)
+    [0, 0.048].forEach((offset, idx) => {
+      const start = now + offset;
+      this.spawnNoiseBurst(ctx, start, 0.036, idx === 0 ? 1850 : 2450, idx === 0 ? 0.34 : 0.24);
+      const pop = ctx.createOscillator();
+      const popGain = ctx.createGain();
+      pop.type = 'triangle';
+      pop.frequency.setValueAtTime(idx === 0 ? 340 : 480, start);
+      pop.frequency.exponentialRampToValueAtTime(75, start + 0.04);
+      popGain.gain.setValueAtTime(idx === 0 ? 0.28 : 0.2, start);
+      popGain.gain.exponentialRampToValueAtTime(0.001, start + 0.045);
+      pop.connect(popGain);
+      popGain.connect(this.sfxGain!);
+      pop.start(start);
+      pop.stop(start + 0.05);
+    });
+
+    // Sudden hollow cold-air intake hiss
+    this.spawnNoiseBurst(ctx, now + 0.055, 0.32, 1180, 0.2);
+  }
+
   private spawnNoiseBurst(
     ctx: AudioContext,
     startTime: number,
