@@ -24,6 +24,12 @@ class CorridorAmbientAudio {
   private buzzOsc: OscillatorNode | null = null;
   private running = false;
   private muted = false;
+  private masterVolume = 0.75;
+
+  private getEffectiveMasterGain(): number {
+    if (this.muted || this.masterVolume <= 0.001) return 0.0001;
+    return Math.min(1, Math.max(0.0001, this.masterVolume * 0.96));
+  }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -34,7 +40,7 @@ class CorridorAmbientAudio {
     if (!this.ctx) {
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0.0001 : 0.72;
+      this.masterGain.gain.value = this.getEffectiveMasterGain();
       this.masterGain.connect(this.ctx.destination);
 
       this.ambientGain = this.ctx.createGain();
@@ -56,12 +62,26 @@ class CorridorAmbientAudio {
     this.ensureContext();
   }
 
+  public setMasterVolume(percent: number): void {
+    const clamped = Math.min(100, Math.max(0, Number.isFinite(percent) ? percent : 75));
+    this.masterVolume = clamped / 100;
+    if (this.ctx && this.masterGain) {
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setTargetAtTime(this.getEffectiveMasterGain(), now, 0.05);
+    }
+  }
+
+  public getMasterVolume(): number {
+    return Math.round(this.masterVolume * 100);
+  }
+
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(muted ? 0.0001 : 0.72, now, 0.06);
+      this.masterGain.gain.setTargetAtTime(this.getEffectiveMasterGain(), now, 0.06);
     }
   }
 

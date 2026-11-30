@@ -34,6 +34,11 @@ import {
   type SceneWarmupStageId,
 } from '../utils/sceneWarmupEngine';
 import {
+  DEFAULT_GAME_SETTINGS,
+  getGraphicsQualityPreset,
+  type GameSettings,
+} from '../utils/gameSettings';
+import {
   createCircuitBreakerGroup,
   createDiegeticSignGroup,
   createInteractiveDoorGroup,
@@ -181,6 +186,7 @@ interface Corridor3DSceneProps {
   onGhostTelemetry?: (payload: GhostTelemetryPayload) => void;
   onLoadProgress?: (percent: number, label: string) => void;
   onSceneReady?: () => void;
+  gameSettings?: GameSettings;
 }
 
 // Module-scope reusable scratch objects (zero GC in render loop)
@@ -276,6 +282,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   onGhostTelemetry,
   onLoadProgress,
   onSceneReady,
+  gameSettings = DEFAULT_GAME_SETTINGS,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -318,9 +325,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     onGhostTelemetry,
     onLoadProgress,
     onSceneReady,
+    gameSettings,
   });
 
   propsRef.current.paused = paused;
+  propsRef.current.gameSettings = gameSettings;
   propsRef.current.flashlightOn = flashlightOn;
   propsRef.current.floorNumber = floorNumber;
   propsRef.current.openMeterSet = new Set(openMeterIds);
@@ -405,7 +414,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         return;
       }
 
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1 : 2));
+      const initialQualityPreset = getGraphicsQualityPreset(propsRef.current.gameSettings.graphicsQuality);
+      let appliedQuality = propsRef.current.gameSettings.graphicsQuality;
+      renderer.setPixelRatio(
+        Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1 : initialQualityPreset.maxPixelRatio)
+      );
       renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -448,7 +461,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       pmrem.dispose();
       cleanupStack.push(() => envTarget.dispose());
 
-      const baseFov = 62;
+      const baseFov = propsRef.current.gameSettings.fov;
       const camera = new THREE.PerspectiveCamera(
         baseFov,
         (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight),
@@ -1143,11 +1156,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           document.body.dataset.lookSpikesRejected = String(lookSpikesRejected);
           return;
         }
+        const sens = propsRef.current.gameSettings.mouseSensitivity;
+        const ySign = propsRef.current.gameSettings.invertY ? -1 : 1;
         const nextPose = applyCameraLookStep(
           camState.targetYaw,
           camState.targetPitch,
-          filtered.result.deltaYaw,
-          filtered.result.deltaPitch
+          filtered.result.deltaYaw * sens,
+          filtered.result.deltaPitch * sens * ySign
         );
         camState.targetYaw = nextPose.targetYaw;
         camState.targetPitch = nextPose.targetPitch;
@@ -1175,11 +1190,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           document.body.dataset.lookSpikesRejected = String(lookSpikesRejected);
           return;
         }
+        const sens = propsRef.current.gameSettings.mouseSensitivity;
+        const ySign = propsRef.current.gameSettings.invertY ? -1 : 1;
         const nextPose = applyCameraLookStep(
           camState.targetYaw,
           camState.targetPitch,
-          dragRes.deltaYaw,
-          dragRes.deltaPitch
+          dragRes.deltaYaw * sens,
+          dragRes.deltaPitch * sens * ySign
         );
         camState.targetYaw = nextPose.targetYaw;
         camState.targetPitch = nextPose.targetPitch;
@@ -1628,8 +1645,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         const dreadFovNarrow = prefersReducedMotion
           ? 0
           : -hbTension * 4.2 - beatPulse * hbTension * 1.4 - ghostStep.gazeIntensity * 3.0;
+        const desiredFov = propsRef.current.gameSettings.fov;
         const targetFov =
-          (hidingWardrobe ? 54 : baseFov) +
+          (hidingWardrobe ? Math.min(54, desiredFov) : desiredFov) +
           dreadFovNarrow +
           (triggerState && !prefersReducedMotion ? triggerIntensity * triggerState.event.fovKick : 0);
         if (Math.abs(camera.fov - targetFov) > 0.05) {
@@ -2070,7 +2088,20 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         }
       }
 
-      if (composer) {
+      const currentQuality = propsRef.current.gameSettings.graphicsQuality;
+      const qualityPreset = getGraphicsQualityPreset(currentQuality);
+      if (currentQuality !== appliedQuality) {
+        appliedQuality = currentQuality;
+        const nextDpr = Math.min(
+          window.devicePixelRatio || 1,
+          isSoftwareGl ? 1 : qualityPreset.maxPixelRatio
+        );
+        renderer.setPixelRatio(nextDpr);
+        composer?.setPixelRatio(nextDpr);
+        document.body.dataset.graphicsQuality = currentQuality;
+      }
+
+      if (composer && qualityPreset.enablePostProcessing) {
         composer.render();
       } else {
         renderer.render(scene, camera);

@@ -1,9 +1,10 @@
 # 幸福里 404：夜间抄表守则
 
-> **v2.4.1** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏  
-> **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite`  
+> **v2.4.2** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏  
+> **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`  
 > **在线游玩**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)  
-> **最新发布**：[v2.4.1 Release](https://github.com/waitaoxiao985/scare_game/releases/tag/v2.4.1)
+> **最新发布**：[v2.4.2 Release](https://github.com/waitaoxiao985/scare_game/releases/tag/v2.4.2)  
+> **Windows 桌面版**：[下载绿色免安装 .exe / Setup.exe](https://github.com/waitaoxiao985/scare_game/releases/latest)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员，手握接触不良的铁壳手电与一册《夜间抄表与巡楼守则》，必须在凌晨六点前完成即将拆迁的 **幸福里 4 号楼（1F–7F）** 夜间抄表任务——照着夹板上写的做，别自己拿主意。
 
@@ -15,6 +16,7 @@
 
 - [最新更新](#最新更新)
 - [实机截图](#实机截图)
+- [Windows 桌面版](#windows-桌面版)
 - [核心循环](#核心循环)
 - [七层巡楼](#七层巡楼)
 - [规则与异常](#规则与异常)
@@ -34,21 +36,22 @@
 
 ## 最新更新
 
-### v2.4.1 · 场景预热与老楼质感
+### v2.4.2 · Windows 桌面版、单机设置与 PWA
 
-- **6 阶段异步 3D 预热**：进入巡楼前播放 1999 CRT 预热幕，分阶段初始化渲染器、程序化纹理、楼层几何、女鬼材质与着色器缓存，最后渲染一帧真实画面再交还操作。
-- **世界空间湿地面着色**：水磨石地板使用 FBM 生成连续积水、变暗与粗糙度下降，替代重复的圆形水渍贴图；3F 天井与 7F 天台水汽最重。
-- **民俗环境动态**：天花板线缆、管道、蛛网，各楼层专属粒子生态；跺脚冲击波会震起 5F 纸钱、扰动 6F 余烬。
-- **静态楼层合批**：地板、天花板、横梁与墙体合并为少量 draw call，全楼控制在 ≤11 个 draw call，让大建筑保持稳定帧率。
-- 修正 Three.js r187 已移除的 `PCFSoftShadowMap` 引用。
+- **Windows 桌面客户端**：新增 Electron 打包流程，GitHub Actions 在推送 `v*` 标签时自动产出 **绿色免安装版 .exe** 与 **安装版 Setup.exe**，无需本机安装 Node.js。
+- **PC 系统设置**：新增 1999 客户端风格设置弹窗——渲染品质（流畅 / 标准 / 极高）、FOV `60–88`、鼠标灵敏度、反转 Y 轴、主音量、全屏切换与退出桌面版。
+- **PWA 离线安装**：接入 `vite-plugin-pwa`、Web App Manifest、Service Worker 与 1999 复古 404 应用图标；Chrome / Edge 可直接安装为独立窗口并从缓存离线启动。
+- **桌面端细节**：自定义 `app://` 安全协议、单实例锁、隐藏菜单栏、`F11 / Alt+Enter` 全屏、桌面版退出按钮。
+- **3D 预热与女鬼首帧**：保留 6 阶段预热、女鬼材质与着色器预编译，首次进楼和首次遭遇女鬼不再卡顿。
+- **无缝世界坐标湿地面**：保留世界空间 FBM 水渍与积水 PBR，避免平铺贴图露出重复圆纹。
 
-> v2.4.0 的大型玩法扩建（七层独立拓扑、可进入房间、钥匙/配电闸/衣柜躲鬼、规则引擎、持久档案）仍完整保留。
+> v2.4.0 / v2.4.1 的七层独立拓扑、可进入房间、钥匙/配电闸/衣柜躲鬼、规则引擎、持久档案、湿地面与环境动态均完整保留。
 
 ---
 
 ## 实机截图
 
-| 标题封面 | 1999 CRT 场景预热 | 1F 井字双环廊 |
+| 标题封面（桌面版入口） | 1999 CRT 场景预热 | 1F 井字双环廊 |
 | :---: | :---: | :---: |
 | ![标题封面](docs/screenshots/title.png) | ![场景预热](docs/screenshots/scene_warmup.png) | ![1F 井字双环廊](docs/screenshots/corridor_entry.png) |
 
@@ -60,9 +63,50 @@
 | :---: | :---: | :---: |
 | ![7F 天台机房群](docs/screenshots/floor7_rooftop.png) | ![电表特写核对](docs/screenshots/meter_box.png) | ![异常档案](docs/screenshots/archive.png) |
 
-| 《夜间抄表守则》夹板 | 衣柜躲鬼 · 百叶门缝窥视 |
-| :---: | :---: |
-| ![夜间抄表守则](docs/screenshots/clipboard.png) | ![衣柜躲鬼](docs/screenshots/wardrobe_peek.png) |
+| 《夜间抄表守则》夹板 | 衣柜躲鬼 · 百叶门缝窥视 | PC 系统设置 |
+| :---: | :---: | :---: |
+| ![夜间抄表守则](docs/screenshots/clipboard.png) | ![衣柜躲鬼](docs/screenshots/wardrobe_peek.png) | ![PC 系统设置](docs/screenshots/settings.png) |
+
+---
+
+## Windows 桌面版
+
+![桌面版与 .exe 安装指南](docs/screenshots/desktop_client.png)
+
+最新 release 会附带两类 Windows 产物：
+
+| 产物 | 说明 |
+| :--- | :--- |
+| `幸福里404-绿色免安装版-2.4.2.exe` | 单文件绿色版，双击即玩，无需安装 |
+| `幸福里404-安装程序-Setup-2.4.2.exe` | NSIS 安装包，可选择安装目录、创建桌面与开始菜单快捷方式 |
+
+**下载地址**：[GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
+
+**云端自动打包**：推送任意 `v*` 标签后，`.github/workflows/build-windows-exe.yml` 会在 `windows-latest` 上执行：
+
+1. 安装 Web 依赖与 `desktop/` 下的 Electron 依赖
+2. 生成 `.ico` / PWA 图标
+3. 构建 Vite 生产包并复制到 `desktop/app/`
+4. 运行 `electron-builder` 产出 portable `.exe` + NSIS `Setup.exe`
+5. 上传 Actions Artifact，并自动附加到对应 GitHub Release
+
+**本机打包**（Windows + Node.js 22+）：
+
+```bash
+npm install
+npm run dist:win            # 绿色免安装版 + Setup.exe
+npm run dist:win:portable   # 只生成绿色免安装版
+```
+
+产物输出到 `release/`。桌面版使用自定义 `app://` 安全协议加载离线资源，支持 `F11 / Alt+Enter` 全屏、单实例运行与本地存档。
+
+> Windows 可能对未签名 exe 显示 SmartScreen 提示：点击「更多信息」→「仍要运行」即可。
+
+### PWA 离线安装
+
+- 使用 Chrome / Edge 打开在线版，地址栏右侧会出现安装图标。
+- 安装后以独立窗口运行，Service Worker 会缓存应用资源与 Google Fonts，可离线启动。
+- 桌面版与 PWA 都读取同一套 `localStorage` 设置与档案（不同来源下各自独立）。
 
 ---
 
@@ -168,6 +212,17 @@
   - **「侥幸下班」**：普通结局。
   - **「404 结案」**：收集 ≥3 页老周笔记或 ≥4 种异常后解锁真结局。
 
+### PC 系统设置
+
+标题页或暂停菜单可打开 1999 客户端风格的「系统设置」：
+
+- **画面与显示**：流畅 / 标准 / 极高画质，控制像素比、后处理与泛光；`F11` 或 `Alt+Enter` 切换全屏。
+- **第一人称视野（FOV）**：`60°–88°` 可调。
+- **键鼠操控**：鼠标灵敏度 `0.3x–2.5x`，可反转垂直视角。
+- **声音与环境底噪**：主音量 `0–100`，可一键静音。
+- **桌面版专属**：设置弹窗内可直接退出桌面客户端。
+- 设置保存在 `localStorage`（`xingfuli404_settings_v1`），刷新或重启后保留。
+
 ---
 
 ## 技术亮点
@@ -180,6 +235,9 @@
 - **世界空间湿地面**：FBM 连续积水与粗糙度注入，1F/2F 潮湿、3F 天井与 7F 天台最重，4F/6F 相对干燥。
 - **民俗环境动态**：天花板线缆/管道/蛛网、楼层专属粒子（飞蛾、滴水、纸钱、余烬、香烟）；跺脚冲击波会扰动纸钱与余烬。
 - **静态楼层合批**：地板、天花板、横梁与墙体合并为少量 draw call（≤11），配合材质预热保持大建筑帧率。
+- **Electron PC 客户端**：自定义 `app://` 安全协议、单实例锁、隐藏菜单栏、`F11 / Alt+Enter` 全屏与本地存档；GitHub Actions 在 `windows-latest` 上自动打包 portable `.exe` 与 NSIS `Setup.exe`。
+- **PWA 离线安装**：Web App Manifest + Service Worker 缓存应用与字体资源，Chrome / Edge 可安装为独立窗口并离线启动，配套 1999 复古 404 图标。
+- **PC 系统设置**：画质三档、FOV、鼠标灵敏度、反转 Y 轴、主音量与全屏状态保存到 `localStorage`。
 - **程序化室内外装饰**：晾衣绳风摆、蜂窝煤炉余烬与白汽、水缸涟漪、白事香案、天花板漏水、湿脚印、天台水箱与电视天线；室内木地板/瓷砖/配电房水泥地区分材质。
 - **零外部音频资产**：环境底噪、脚步声、心跳、木门、铁闸、戏腔与恐怖 sting 均由 `Web Audio API` 实时合成。
 - **动作化规则博弈**：查表、拒签、敲门、拉闸、躲柜、红灯屏息与戏腔低头共同构成一套可学习的生存规则。
@@ -202,6 +260,7 @@
 | `F` | 开关手电筒 |
 | `Space` | 用力跺脚震亮声控灯 |
 | `H` | 折叠 / 展开底部提示栏 |
+| `F11` / `Alt+Enter` | 桌面版切换全屏（浏览器可用设置弹窗的全屏按钮） |
 
 > 右上角提供手电筒开关、楼道环境音开关、静音与暂停按钮。环境音开关（波浪图标）可独立于静音关闭背景底噪。  
 > 开场剧情播放期间按 `Space`、`Enter` 或 `Esc` 可跳过，直接进入 1F 巡楼。  
@@ -237,6 +296,15 @@ npx tsx --test "src/**/*.test.ts"
 
 当前测试覆盖：楼层编译与 BFS 连通性、门锁/配电闸、电表判定、禁忌状态机、衣柜隐匿、心跳、电量、幽灵、湿地面、场景预热与静态合批等。
 
+Windows 桌面版打包（Electron）：
+
+```bash
+npm run dist:win            # 绿色免安装版 + Setup.exe，输出到 release/
+npm run dist:win:portable   # 只生成绿色免安装版
+```
+
+> 首次打包会自动在 `desktop/` 内安装 Electron 与 electron-builder；云端打包由 `.github/workflows/build-windows-exe.yml` 在推送 `v*` 标签时执行。
+
 ---
 
 ## 常用脚本
@@ -247,6 +315,9 @@ npx tsx --test "src/**/*.test.ts"
 | `npm run lint` | TypeScript 类型检查 |
 | `npm run build` | 生产构建到 `dist/` |
 | `npm run preview` | 预览生产构建 |
+| `npm run icons:generate` | 生成 PWA 图标与 Windows `.ico` |
+| `npm run dist:win` | 打包 Windows 绿色版 `.exe` + `Setup.exe` |
+| `npm run dist:win:portable` | 只打包 Windows 绿色免安装版 |
 | `npx tsx --test "src/**/*.test.ts"` | 运行全部 Node 单元测试 |
 | `node scripts/shot.mjs "<url>" "<out.png>" [waitMs] [w] [h] [evalJs]` | 通过 Chrome DevTools 协议无头截图 |
 
@@ -261,16 +332,27 @@ scare_game/
 ├── index.html                          # 应用入口
 ├── GAME_DESIGN.md                      # 完整游戏设计方案（GDD & TDD）
 ├── docs/screenshots/                   # README 实机截图
-├── public/                             # 静态资源
-├── scripts/shot.mjs                    # Chrome DevTools 无头截图脚本
-├── .github/workflows/deploy.yml        # GitHub Pages 自动部署
+├── public/                             # 图标、PWA manifest 资源与静态文件
+├── desktop/                            # Electron 桌面客户端
+│   ├── main.cjs                        # 主进程、app:// 协议、窗口与 IPC
+│   ├── preload.cjs                     # 安全桥接 desktopGame
+│   └── package.json                    # electron-builder 打包配置
+├── scripts/
+│   ├── shot.mjs                        # Chrome DevTools 无头截图
+│   ├── generate-app-icons.mjs          # 1999 复古 PWA/.ico 图标生成
+│   └── build-exe.mjs                   # Windows/macOS/Linux 打包入口
+├── .github/workflows/
+│   ├── deploy.yml                      # GitHub Pages 自动部署
+│   └── build-windows-exe.yml           # v* 标签自动构建 Windows EXE
 └── src/
-    ├── App.tsx                         # 应用阶段、封面、开场与全局状态
+    ├── App.tsx                         # 应用阶段、封面、开场、设置与桌面桥接
     ├── main.tsx                        # React 渲染入口
     ├── index.css                       # Tailwind 与全局样式
     ├── assets/images/                  # 封面与标题参考图
     ├── audio/
     │   └── ambientAudio.ts             # Web Audio 环境底噪、脚步、心跳与恐怖音效
+    ├── hooks/
+    │   └── usePWAInstall.ts            # PWA 安装、在线状态与全屏状态
     ├── components/
     │   ├── CorridorPreview.tsx         # 巡楼主界面、HUD、规则/电表/档案/结局流程
     │   ├── Corridor3DScene.tsx         # Three.js 建筑、交互道具、女鬼与手电
@@ -279,6 +361,8 @@ scare_game/
     │   ├── StoryNoteModal.tsx          # 老周手写笔记
     │   ├── ArchiveModal.tsx            # 异常档案、笔记与结局统计
     │   ├── ClipboardModal.tsx          # 《夜间抄表守则》夹板
+    │   ├── SettingsModal.tsx           # PC 系统设置（画质/FOV/灵敏度/音量）
+    │   ├── DesktopClientModal.tsx      # 桌面版安装指南与 PWA 安装按钮
     │   ├── FloorTransitionOverlay.tsx  # 楼层切换幕
     │   ├── CoverStage.tsx              # 标题封面
     │   ├── CoverStudioDrawer.tsx       # 封面工作室
@@ -303,6 +387,7 @@ scare_game/
         ├── archiveStore.ts             # 异常/笔记/结局的 localStorage 持久档案
         ├── sceneWarmupEngine.ts        # 6 阶段预热进度与楼层湿度配置
         ├── environmentDynamics.ts      # 楼层粒子生态、环境细节与冲击波
+        ├── gameSettings.ts             # 画质/FOV/灵敏度/音量与桌面桥接
         ├── introSequenceEngine.ts      # 开机自检与四幕开场时间轴
         ├── floorLayout.ts              # 基础尺寸、碰撞与区域定义
         ├── ghostEngine.ts              # 女鬼巡游/凝视/衣柜隐匿
@@ -336,10 +421,12 @@ scare_game/
 
 ## 性能与兼容性
 
-- **目标平台**：桌面 Chrome / Edge，键盘 + 鼠标；需要 WebGL2。手机与触屏设备未做完整适配。
+- **目标平台**：桌面 Chrome / Edge 与 Windows Electron 客户端，键盘 + 鼠标；需要 WebGL2。手机与触屏设备未做完整适配。
 - **首次进入**：需要完成 6 阶段场景预热；在软件 WebGL / 低端核显上可能耗时更久，预热幕会显示真实进度。
-- **降级策略**：检测到软件 WebGL 时会关闭阴影、降低部分后处理与粒子开销。
+- **降级策略**：检测到软件 WebGL 时会关闭阴影、降低部分后处理与粒子开销；设置中也可手动选择「流畅」画质。
 - **渲染优化**：静态楼层合批（≤11 draw call）、女鬼与材质预热、按楼层重建外壳、实例化粒子。
+- **桌面版**：Electron 客户端使用本地 `desktop/app/` 离线资源，不依赖网络；可作为绿色单文件或安装版运行。
+- **PWA**：Service Worker 预缓存应用与字体资源，首次安装并加载后可离线启动。
 - **存档**：异常/笔记/结局写入 `localStorage`；清理浏览器站点数据会重置档案。
 - **指针锁定**：若浏览器拒绝 pointer lock，可按住左键拖拽转向；`Esc` 解锁，双击退出。
 
@@ -355,6 +442,16 @@ scare_game/
 4. 上传 `dist/` 并部署到 GitHub Pages
 
 Vite 使用相对 `base: './'`，封面与开场图通过 `new URL(..., import.meta.url)` 打包，兼容 `/<repo>/` 子路径部署。
+
+推送 `v*` 标签还会触发 `.github/workflows/build-windows-exe.yml`：
+
+1. `actions/checkout` + Node.js 22（`windows-latest`）
+2. 安装 Web 依赖与 `desktop/` 下的 Electron 依赖
+3. 生成 `.ico` / PWA 图标
+4. `npm run dist:win` 构建 portable `.exe` + NSIS `Setup.exe`
+5. 上传 Actions Artifact，并通过 `softprops/action-gh-release` 附加到对应 GitHub Release
+
+因此发布新版本只需：更新版本号 → 提交 → `git push origin main` → 打并推送 `v*` 标签。
 
 ---
 
@@ -381,12 +478,25 @@ A：正常刷新不会丢，数据保存在浏览器 `localStorage`；清理站�
 **Q：可以只用键盘吗？**  
 A：移动、交互、手电与跺脚都可键盘完成；视角仍需鼠标或拖拽。
 
+**Q：Windows `.exe` 在哪里下载？**  
+A：打开最新 Release，下载 `幸福里404-绿色免安装版-x.x.x.exe`（双击即玩）或 `幸福里404-安装程序-Setup-x.x.x.exe`（带快捷方式）。Actions 构建页也能下载临时 Artifact。
+
+**Q：Windows 提示“已保护你的电脑”怎么办？**  
+A：当前 exe 未做代码签名，SmartScreen 会拦截未知发布者。点击「更多信息」→「仍要运行」即可；介意的话可自行从源码执行 `npm run dist:win` 打包。
+
+**Q：PWA 怎么安装？**  
+A：用 Chrome / Edge 打开在线版，点击地址栏右侧安装图标；安装后为独立窗口，Service Worker 会缓存资源以支持离线启动。
+
+**Q：桌面版和网页版存档互通吗？**  
+A：两者都使用 `localStorage`，但来源不同（`https://...` 与 `app://...`），存档各自独立。
+
 ---
 
 ## 版本记录
 
 | 版本 | 主要内容 |
 | :---: | :--- |
+| **v2.4.2** | Windows Electron 桌面版、云端 `.exe` 自动打包、PC 系统设置、PWA 离线安装与 1999 复古应用图标 |
 | **v2.4.1** | 6 阶段场景预热、世界空间湿地面、民俗环境动态、静态楼层合批、阴影类型修正 |
 | **v2.4.0** | 七层独立拓扑、3–5 间可进入房间、钥匙/门锁/配电闸、衣柜躲鬼、电表特写、规则引擎、老周笔记与持久档案、移除小地图 |
 | **v2.3.1** | 1999 CRT 开机自检、10.5 秒四幕开场、圆形迷雾雷达 |

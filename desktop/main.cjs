@@ -1,0 +1,159 @@
+const { app, BrowserWindow, ipcMain, Menu, protocol, net } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const APP_SCHEME = 'app';
+const APP_HOST = 'xingfuli404';
+const APP_DIST_DIR = path.join(__dirname, 'app');
+
+// Register secure custom protocol before app ready so WebGL2, ES Modules,
+// Web Audio, and localStorage persist cleanly without file:// CORS restrictions.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: APP_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true,
+    },
+  },
+]);
+
+// Prevent multiple instances from fighting over local save state & audio
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+}
+
+let mainWindow = null;
+
+function resolveAssetPath(requestUrl) {
+  const parsed = new URL(requestUrl);
+  let pathname = decodeURIComponent(parsed.pathname);
+  if (!pathname || pathname === '/') {
+    pathname = '/index.html';
+  }
+  const normalized = path.normalize(path.join(APP_DIST_DIR, pathname));
+  // Strict path traversal containment check
+  if (!normalized.startsWith(APP_DIST_DIR)) {
+    return path.join(APP_DIST_DIR, 'index.html');
+  }
+  if (fs.existsSync(normalized) && fs.statSync(normalized).isFile()) {
+    return normalized;
+  }
+  return path.join(APP_DIST_DIR, 'index.html');
+}
+
+function createGameWindow() {
+  Menu.setApplicationMenu(null);
+
+  const iconCandidate =
+    process.platform === 'win32'
+      ? path.join(__dirname, 'build', 'icon.ico')
+      : path.join(__dirname, 'build', 'icon.png');
+
+  mainWindow = new BrowserWindow({
+    width: 1366,
+    height: 768,
+    minWidth: 1024,
+    minHeight: 600,
+    title: '幸福里 404：夜间抄表守则',
+    backgroundColor: '#050706',
+    show: false,
+    autoHideMenuBar: true,
+    icon: fs.existsSync(iconCandidate) ? iconCandidate : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+      spellcheck: false,
+    },
+  });
+
+  // Native PC game keyboard shortcuts (F11 / Alt+Enter fullscreen toggle)
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    if (input.key === 'F11' || (input.alt && input.key === 'Enter')) {
+      event.preventDefault();
+      if (mainWindow) {
+        mainWindow.setFullScreen(!mainWindow.isFullScreen());
+      }
+    }
+    if (process.argv.includes('--debug') && input.key === 'F12') {
+      mainWindow?.webContents.toggleDevTools();
+    }
+  });
+
+  // Block untrusted external popups inside the standalone game client
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+    mainWindow?.focus();
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+
+  const devUrl = process.env.ELECTRON_START_URL;
+  if (devUrl) {
+    void mainWindow.loadURL(devUrl);
+  } else {
+    void mainWindow.loadURL(`${APP_SCHEME}://${APP_HOST}/index.html`);
+  }
+}
+
+app.on('second-instance', () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+});
+
+app.whenReady().then(() => {
+  protocol.handle(APP_SCHEME, (request) => {
+    const filePath = resolveAssetPath(request.url);
+    return net.fetch(pathToFileURL(filePath).toString());
+  });
+
+  ipcMain.handle('game:is-fullscreen', () => {
+    return mainWindow ? mainWindow.isFullScreen() : false;
+  });
+
+  ipcMain.handle('game:set-fullscreen', (_event, flag) => {
+    if (!mainWindow) return false;
+    const next = Boolean(flag);
+    mainWindow.setFullScreen(next);
+    return mainWindow.isFullScreen();
+  });
+
+  ipcMain.handle('game:toggle-fullscreen', () => {
+    if (!mainWindow) return false;
+    mainWindow.setFullScreen(!mainWindow.isFullScreen());
+    return mainWindow.isFullScreen();
+  });
+
+  ipcMain.on('game:quit', () => {
+    app.quit();
+  });
+
+  createGameWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createGameWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});

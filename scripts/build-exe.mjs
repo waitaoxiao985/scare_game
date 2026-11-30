@@ -1,0 +1,75 @@
+/**
+ * Single-command Windows .exe / macOS .dmg / Linux AppImage packager for 《幸福里 404》.
+ *
+ * Usage:
+ *   node scripts/build-exe.mjs                 (builds Windows portable .exe + Setup.exe)
+ *   node scripts/build-exe.mjs --portable      (builds Windows single-file portable .exe only)
+ *   node scripts/build-exe.mjs --mac           (builds macOS .dmg)
+ *   node scripts/build-exe.mjs --linux         (builds Linux .AppImage)
+ *   node scripts/build-exe.mjs --stage-only    (prepares desktop/app & desktop/build without launching electron-builder)
+ */
+
+import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const DESKTOP_DIR = path.join(ROOT, 'desktop');
+const DIST_DIR = path.join(ROOT, 'dist');
+const BUILD_DIR = path.join(ROOT, 'build');
+const DESKTOP_APP_DIR = path.join(DESKTOP_DIR, 'app');
+const DESKTOP_BUILD_DIR = path.join(DESKTOP_DIR, 'build');
+const RELEASE_DIR = path.join(ROOT, 'release');
+
+const args = new Set(process.argv.slice(2));
+const stageOnly = args.has('--stage-only');
+
+function run(cmd, cwd = ROOT) {
+  console.log(`\n[build-exe] > ${cmd} (cwd: ${path.relative(ROOT, cwd) || '.'})`);
+  execSync(cmd, { cwd, stdio: 'inherit' });
+}
+
+// 1. Ensure 1999 app icons (.ico + PNGs) are up to date
+run('node scripts/generate-app-icons.mjs');
+
+// 2. Build Vite production bundle
+run('npm run build');
+
+if (!fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
+  throw new Error('Vite build did not produce dist/index.html');
+}
+
+// 3. Stage clean offline bundle + icons inside desktop/
+fs.rmSync(DESKTOP_APP_DIR, { recursive: true, force: true });
+fs.cpSync(DIST_DIR, DESKTOP_APP_DIR, { recursive: true });
+
+fs.rmSync(DESKTOP_BUILD_DIR, { recursive: true, force: true });
+fs.cpSync(BUILD_DIR, DESKTOP_BUILD_DIR, { recursive: true });
+
+console.log('[build-exe] Staged dist/ and build/ icons into desktop/ successfully.');
+
+if (stageOnly) {
+  console.log('[build-exe] --stage-only completed.');
+  process.exit(0);
+}
+
+// 4. Install Electron & electron-builder inside desktop/ if not yet installed
+if (!fs.existsSync(path.join(DESKTOP_DIR, 'node_modules', 'electron-builder'))) {
+  run('npm install', DESKTOP_DIR);
+}
+
+// 5. Run electron-builder for target platform
+let scriptName = 'pack:win';
+if (args.has('--portable')) scriptName = 'pack:win:portable';
+else if (args.has('--mac')) scriptName = 'pack:mac';
+else if (args.has('--linux')) scriptName = 'pack:linux';
+
+run(`npm run ${scriptName}`, DESKTOP_DIR);
+
+if (fs.existsSync(RELEASE_DIR)) {
+  const outputs = fs.readdirSync(RELEASE_DIR).filter((f) => /\.(exe|dmg|AppImage)$/i.test(f));
+  console.log('\n[build-exe] Finished! Distributable game software ready in release/:');
+  for (const file of outputs) {
+    console.log(`  -> release/${file}`);
+  }
+}

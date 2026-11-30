@@ -1,0 +1,72 @@
+{
+  "name": "xingfuli-404-desktop",
+  "version": "2.4.2",
+  "description": "幸福里 404：夜间抄表守则 — 独立 PC 单机游戏客户端",
+  "author": "幸福里 404 工作室",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "pack:win": "electron-builder --win",
+    "pack:win:portable": "electron-builder --win portable",
+    "pack:mac": "electron-builder --mac",
+    "pack:linux": "electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.xingfuli404.nightmeter",
+    "productName": "幸福里404-夜间抄表守则",
+    "copyright": "Copyright © 1999-2026 幸福里 404",
+    "asar": true,
+    "directories": {
+      "buildResources": "build",
+      "output": "../release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "build/**/*",
+      "app/**/*"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        },
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "幸福里404-绿色免安装版-${version}.exe"
+    },
+    "nsis": {
+      "artifactName": "幸福里404-安装程序-Setup-${version}.exe",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "幸福里 404",
+      "installerLanguages": ["zh_CN"],
+      "language": "2052"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.games",
+      "target": ["dmg"]
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Game",
+      "target": ["AppImage"]
+    }
+  }
+}

@@ -1,6 +1,12 @@
 node_modules/
 build/
 dist/
+dev-dist/
+release/
+desktop/node_modules/
+desktop/app/
+desktop/build/
+.playwright-cli/
 coverage/
 .aistudio/
 .DS_Store

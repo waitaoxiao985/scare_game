@@ -4,18 +4,40 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpen, FileText, Flashlight, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
+import {
+  BookOpen,
+  FileText,
+  Flashlight,
+  LogOut,
+  Settings,
+  SlidersHorizontal,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { ambientAudio } from './audio/ambientAudio';
 import { ArchiveModal } from './components/ArchiveModal';
 import { ClipboardModal } from './components/ClipboardModal';
 import { CorridorPreview } from './components/CorridorPreview';
 import { CoverStage } from './components/CoverStage';
 import { CoverStudioDrawer } from './components/CoverStudioDrawer';
+import {
+  DesktopClientModal,
+  OfflineIndicator,
+  PWAInstallButton,
+} from './components/DesktopClientModal';
 import { OpeningIntroOverlay } from './components/OpeningIntroOverlay';
+import { SettingsModal } from './components/SettingsModal';
 import { TitleBootLoader } from './components/TitleBootLoader';
 import { TitleEmblem } from './components/TitleEmblem';
 import { COVER_PRESETS, GAME_META, LIGHTING_MOODS } from './data/gameData';
+import { useFullscreenState } from './hooks/usePWAInstall';
 import type { CoverConfig } from './utils/coverRenderer';
+import {
+  getDesktopBridge,
+  loadGameSettings,
+  saveGameSettings,
+  type GameSettings,
+} from './utils/gameSettings';
 
 type GamePhase = 'title' | 'intro' | 'playing' | 'paused' | 'gameover';
 
@@ -62,9 +84,34 @@ export default function App() {
   const [studioOpen, setStudioOpen] = useState(false);
   const [clipboardOpen, setClipboardOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [desktopModalOpen, setDesktopModalOpen] = useState(false);
+  const [gameSettings, setGameSettings] = useState<GameSettings>(() => loadGameSettings());
   const [audioOn, setAudioOn] = useState(false);
+  const [muted, setMuted] = useState(() => ambientAudio.isMuted());
   const [flashlightOn, setFlashlightOn] = useState(true);
   const [stompTimestamp, setStompTimestamp] = useState(0);
+
+  const desktopBridge = useMemo(() => getDesktopBridge(), []);
+  const isDesktopExe = desktopBridge !== null;
+  const { isFullscreen, toggleFullscreen } = useFullscreenState();
+
+  // Keep Web Audio master volume & localStorage in sync with PC client settings
+  useEffect(() => {
+    saveGameSettings(gameSettings);
+    ambientAudio.setMasterVolume(gameSettings.masterVolume);
+  }, [gameSettings]);
+
+  const handleToggleMute = useCallback(() => {
+    const nextMuted = !ambientAudio.isMuted();
+    ambientAudio.setMuted(nextMuted);
+    setMuted(nextMuted);
+  }, []);
+
+  const handleQuitDesktop = useCallback(() => {
+    ambientAudio.stop();
+    desktopBridge?.quit();
+  }, [desktopBridge]);
 
   const activePreset = useMemo(
     () => COVER_PRESETS.find((p) => p.id === config.presetId) ?? COVER_PRESETS[0],
@@ -101,6 +148,8 @@ export default function App() {
     setStudioOpen(false);
     setClipboardOpen(false);
     setArchiveOpen(false);
+    setSettingsOpen(false);
+    setDesktopModalOpen(false);
     setFlashlightOn(true);
     setSessionKey((k) => k + 1);
     setPhase('playing');
@@ -120,6 +169,8 @@ export default function App() {
     setStudioOpen(false);
     setClipboardOpen(false);
     setArchiveOpen(false);
+    setSettingsOpen(false);
+    setDesktopModalOpen(false);
     setFlashlightOn(true);
     setPhase('intro');
     document.body.dataset.state = 'intro';
@@ -161,7 +212,13 @@ export default function App() {
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
       if (inInput) return;
 
-      if (e.key.toLowerCase() === 'f' && phase !== 'gameover' && phase !== 'intro' && bootComplete) {
+      if (e.key === 'F11' && !isDesktopExe) {
+        e.preventDefault();
+        void toggleFullscreen();
+        return;
+      }
+
+      if (e.key.toLowerCase() === 'f' && phase !== 'gameover' && phase !== 'intro' && bootComplete && !settingsOpen && !desktopModalOpen) {
         e.preventDefault();
         toggleFlashlight();
         return;
@@ -171,6 +228,8 @@ export default function App() {
         e.key === 'Tab' &&
         !archiveOpen &&
         !studioOpen &&
+        !settingsOpen &&
+        !desktopModalOpen &&
         bootComplete &&
         phase !== 'intro' &&
         phase !== 'paused' &&
@@ -184,7 +243,7 @@ export default function App() {
         return;
       }
 
-      if (phase === 'title' && bootComplete && !studioOpen && !clipboardOpen && !archiveOpen) {
+      if (phase === 'title' && bootComplete && !studioOpen && !clipboardOpen && !archiveOpen && !settingsOpen && !desktopModalOpen) {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           startPatrol();
@@ -194,7 +253,19 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, bootComplete, studioOpen, clipboardOpen, archiveOpen, startPatrol, toggleFlashlight]);
+  }, [
+    phase,
+    bootComplete,
+    studioOpen,
+    clipboardOpen,
+    archiveOpen,
+    settingsOpen,
+    desktopModalOpen,
+    isDesktopExe,
+    startPatrol,
+    toggleFlashlight,
+    toggleFullscreen,
+  ]);
 
   // Clean up procedural audio on unmount
   useEffect(() => {
@@ -268,6 +339,19 @@ export default function App() {
             >
               {audioOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
             </button>
+
+            <button
+              type="button"
+              data-testid="title-settings-btn"
+              onClick={() => setSettingsOpen(true)}
+              aria-label="打开系统设置"
+              title="系统设置（画质、灵敏度、全屏、音量）"
+              className="flex h-10 w-10 cursor-pointer items-center justify-center border border-[#588060]/35 bg-[#080d0a]/80 text-[#a5b5a0] transition-colors hover:border-[#e2b857]/65 hover:text-[#f2ead0]"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+
+            <PWAInstallButton onOpenDesktopGuide={() => setDesktopModalOpen(true)} />
 
             <button
               type="button"
@@ -360,6 +444,28 @@ export default function App() {
                         <span>异常档案</span>
                       </button>
                     </div>
+
+                    <div className="flex w-full max-w-[270px] items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setSettingsOpen(true)}
+                        className="flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap border border-[#588060]/35 bg-[#0a130e]/80 px-3 py-2 text-xs font-medium tracking-[0.2em] text-[#cbd4c0] transition-colors hover:border-[#e2b857]/60 hover:bg-[#15241b] hover:text-[#f4ebd0]"
+                      >
+                        <Settings className="h-3.5 w-3.5 shrink-0 text-[#8fb894]" />
+                        <span>系统设置</span>
+                      </button>
+
+                      {isDesktopExe && (
+                        <button
+                          type="button"
+                          onClick={handleQuitDesktop}
+                          className="flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap border border-[#7c2e2a]/55 bg-[#1b0908]/85 px-3 py-2 text-xs font-medium tracking-[0.2em] text-[#ebbdb7] transition-colors hover:border-[#d94136] hover:bg-[#31100e]"
+                        >
+                          <LogOut className="h-3.5 w-3.5 shrink-0 text-[#d94136]" />
+                          <span>退出游戏</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -426,6 +532,9 @@ export default function App() {
           gameOver={phase === 'gameover'}
           clipboardOpen={clipboardOpen}
           archiveOpen={archiveOpen}
+          settingsOpen={settingsOpen}
+          gameSettings={gameSettings}
+          isDesktopExe={isDesktopExe}
           flashlightOn={flashlightOn}
           stompTimestamp={stompTimestamp}
           audioOn={audioOn}
@@ -436,17 +545,21 @@ export default function App() {
             ambientAudio.playPaperFlip();
             setClipboardOpen(true);
           }}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onQuitDesktop={handleQuitDesktop}
           onPause={() => setPhase('paused')}
           onResume={() => setPhase('playing')}
           onCardiacArrest={() => {
             setClipboardOpen(false);
             setArchiveOpen(false);
+            setSettingsOpen(false);
             setPhase('gameover');
           }}
           onRestartPatrol={beginDirectPatrol}
           onReturnTitle={() => {
             setClipboardOpen(false);
             setArchiveOpen(false);
+            setSettingsOpen(false);
             setPhase('title');
           }}
         />
@@ -465,6 +578,19 @@ export default function App() {
       {/* ================= AUTHENTIC GAME MODALS ================= */}
       <ClipboardModal open={clipboardOpen} onClose={() => setClipboardOpen(false)} />
       <ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
+      <SettingsModal
+        open={settingsOpen}
+        settings={gameSettings}
+        isFullscreen={isFullscreen}
+        muted={muted}
+        isDesktopExe={isDesktopExe}
+        onChangeSettings={setGameSettings}
+        onToggleFullscreen={() => void toggleFullscreen()}
+        onToggleMute={handleToggleMute}
+        onClose={() => setSettingsOpen(false)}
+      />
+      <DesktopClientModal open={desktopModalOpen} onClose={() => setDesktopModalOpen(false)} />
+      <OfflineIndicator />
     </main>
   );
 }

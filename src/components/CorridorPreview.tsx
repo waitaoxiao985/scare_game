@@ -6,9 +6,11 @@ import {
   FileText,
   Flashlight,
   HeartPulse,
+  LogOut,
   Pause,
   Play,
   RotateCcw,
+  Settings,
   ShieldAlert,
   Sparkles,
   Volume2,
@@ -29,6 +31,7 @@ import { SceneWarmupOverlay } from './SceneWarmupOverlay';
 import { StoryNoteModal } from './StoryNoteModal';
 import { FLOOR_THEMES, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
 import { SCENE_WARMUP_STAGES } from '../utils/sceneWarmupEngine';
+import { DEFAULT_GAME_SETTINGS, type GameSettings } from '../utils/gameSettings';
 import {
   loadArchiveState,
   recordDeathInArchive,
@@ -160,6 +163,9 @@ interface CorridorPreviewProps {
   gameOver: boolean;
   clipboardOpen: boolean;
   archiveOpen: boolean;
+  settingsOpen?: boolean;
+  gameSettings?: GameSettings;
+  isDesktopExe?: boolean;
   flashlightOn: boolean;
   stompTimestamp: number;
   audioOn: boolean;
@@ -167,6 +173,8 @@ interface CorridorPreviewProps {
   onToggleAudio: () => void;
   onStomp: () => void;
   onOpenClipboard: () => void;
+  onOpenSettings?: () => void;
+  onQuitDesktop?: () => void;
   onPause: () => void;
   onResume: () => void;
   onCardiacArrest: () => void;
@@ -185,6 +193,9 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   gameOver,
   clipboardOpen,
   archiveOpen,
+  settingsOpen = false,
+  gameSettings = DEFAULT_GAME_SETTINGS,
+  isDesktopExe = false,
   flashlightOn,
   stompTimestamp,
   audioOn,
@@ -192,6 +203,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   onToggleAudio,
   onStomp,
   onOpenClipboard,
+  onOpenSettings,
+  onQuitDesktop,
   onPause,
   onResume,
   onCardiacArrest,
@@ -339,7 +352,10 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const hidingWardrobeIdRef = useRef<string | null>(null);
 
   const isModalOverlayOpen =
-    inspectingMeterId !== null || activeStoryNote !== null || floorTransition !== null;
+    inspectingMeterId !== null ||
+    activeStoryNote !== null ||
+    floorTransition !== null ||
+    settingsOpen;
   const isSceneFrozen = paused || !sceneReady || gameOver || runComplete || isModalOverlayOpen;
 
   // Release pointer lock whenever any modal opens so the player immediately regains cursor control.
@@ -1678,6 +1694,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         onGhostTelemetry={handleGhostTelemetry}
         onLoadProgress={handleSceneLoadProgress}
         onSceneReady={handleSceneReady}
+        gameSettings={gameSettings}
       />
 
       {/* Real 3D WebGL Engine & Ghost Shader Pre-Warm Curtain (lifts only after live frame 1 is painted) */}
@@ -2463,6 +2480,17 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                   <Play className="h-4 w-4" />
                   <span>继续巡楼</span>
                 </button>
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    data-testid="pause-settings-btn"
+                    onClick={onOpenSettings}
+                    className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#588060]/50 bg-[#121e16] py-3 text-sm tracking-[0.25em] text-[#dfe5d2] transition-colors hover:border-[#e2b857] hover:text-[#f5eac8]"
+                  >
+                    <Settings className="h-4 w-4" />
+                    <span>系统设置</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onReturnTitle}
@@ -2471,6 +2499,16 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                   <RotateCcw className="h-4 w-4" />
                   <span>返回游戏封面</span>
                 </button>
+                {isDesktopExe && onQuitDesktop && (
+                  <button
+                    type="button"
+                    onClick={onQuitDesktop}
+                    className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#7c2e2a]/60 bg-[#220c0b] py-2.5 text-xs tracking-[0.25em] text-[#f0c7c2] transition-colors hover:border-[#d94136] hover:bg-[#3a1210]"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>退出游戏</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
