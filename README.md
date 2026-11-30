@@ -1,9 +1,9 @@
 # 幸福里 404：夜间抄表守则
 
-> **v2.4.2** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏  
+> **v2.4.3** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏  
 > **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`  
 > **在线游玩**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)  
-> **最新发布**：[v2.4.2 Release](https://github.com/waitaoxiao985/scare_game/releases/tag/v2.4.2)  
+> **最新发布**：[web-2.4.3 网页补丁](https://github.com/waitaoxiao985/scare_game/releases/tag/web-2.4.3)  
 > **Windows 桌面版**：[下载绿色免安装 .exe / Setup.exe](https://github.com/waitaoxiao985/scare_game/releases/latest)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员，手握接触不良的铁壳手电与一册《夜间抄表与巡楼守则》，必须在凌晨六点前完成即将拆迁的 **幸福里 4 号楼（1F–7F）** 夜间抄表任务——照着夹板上写的做，别自己拿主意。
@@ -35,6 +35,18 @@
 ---
 
 ## 最新更新
+
+### v2.4.3 · 网页补丁：加载卡顿、关灯黑帧与流畅度
+
+- **修复 68% 加载卡死**：根因是旧预热用 `renderer.compile()` 编译了「直出画布」的着色器变体，而实际渲染走 `EffectComposer` 的 RenderTarget（线性空间、无色调映射），真正需要的变体从未被预编译，首次 `composer.render()` 仍会阻塞数秒。现改为先绑定 composer 写缓冲，再用 `compileAsync` 按场景分组分片预编译，并单独编译泛光 / 胶片颗粒 / 输出等后期材质。
+- **修复关手电瞬间黑帧**：原因是灯丝亮度被 `warmupFactor × intensityMultiplier` 瞬间乘成 0，把 0.7s 的余辉衰减直接抹掉。新增 `computeFlashlightTransition()` 纯函数，在 0.36s 灯丝冷却期内保留最后一次点亮的锥体形态，并同步驱动暗适应，关灯后是平滑余辉 + 同步暗适应，不再有黑屏下坠与随后回弹。
+- **降低场景构建阻塞**：楼层架构、道具、贴图上传、着色器预编译全部改为分帧切片；`buildBatchedFloorArchitectureAsync()` 让 35m 楼层合批不再一次性占满主线程；进度条改为 RAF 插值并带静默期缓慢爬行，任何阶段都不会看起来冻住。
+- **画质档位与默认值**：默认画质改为 `medium`，三档预设完整接通 DPR、阴影贴图尺寸、湿地面着色器精度、泛光强度与分辨率、体积光双层锥、尘埃绘制比例；高档 DPR 上限由 2.0 收紧到 1.75。
+- **合批与阴影裁剪**：新增 `propBatchUtils.ts`，衣柜 35→≤10、电表 32→≤15、怨灵约 45→≤14 个 mesh；墙体、门扇、柜体、鬼体保留投影，铝盘 / 百叶 / 锁具 / 发丝等小件关闭投影，视觉无损。
+- **环境反射贴图提速**：IBL 由 `RoomEnvironment`（重建房间场景 + 6 面立方体渲染 + 256px PMREM 卷积）改为 32×16 程序化等距柱状渐变，观感一致但启动省下约 1.7–3s。
+- **设置新增实时 FPS**：设置弹窗内可开启实时帧率与帧耗时显示，方便自行核对流畅度。
+
+> 本补丁仅更新网页端与源码，**Windows .exe 未重新打包**，桌面版仍为 v2.4.2。
 
 ### v2.4.2 · Windows 桌面版、单机设置与 PWA
 
@@ -496,6 +508,7 @@ A：两者都使用 `localStorage`，但来源不同（`https://...` 与 `app://
 
 | 版本 | 主要内容 |
 | :---: | :--- |
+| **v2.4.3** | 网页补丁：修复 68% 加载卡死、关手电黑帧与场景构建卡顿；默认画质 medium；新增实时 FPS 开关（Windows .exe 未重新打包） |
 | **v2.4.2** | Windows Electron 桌面版、云端 `.exe` 自动打包、PC 系统设置、PWA 离线安装与 1999 复古应用图标 |
 | **v2.4.1** | 6 阶段场景预热、世界空间湿地面、民俗环境动态、静态楼层合批、阴影类型修正 |
 | **v2.4.0** | 七层独立拓扑、3–5 间可进入房间、钥匙/门锁/配电闸、衣柜躲鬼、电表特写、规则引擎、老周笔记与持久档案、移除小地图 |

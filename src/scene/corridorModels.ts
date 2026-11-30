@@ -1,5 +1,15 @@
 import * as THREE from 'three';
 import type { CorridorTextureSet } from './corridorTextures';
+import { mergeStaticSubtreeMeshes } from './propBatchUtils';
+
+function markNoShadowCast(obj: THREE.Object3D): void {
+  obj.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.castShadow = false;
+      child.userData.noShadowCast = true;
+    }
+  });
+}
 
 export interface MeterBoxRig {
   group: THREE.Group;
@@ -119,6 +129,8 @@ export function createMeterBoxGroup(textures: CorridorTextureSet): MeterBoxRig {
   // 1. Cabinet shell (top, bottom, left, right, back) so opening door reveals interior cavity
   const back = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.94, 0.04), innerBackMat);
   back.position.set(0, 0, -0.11);
+  back.receiveShadow = true;
+  markNoShadowCast(back);
   group.add(back);
 
   const topPanel = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.05, 0.26), cabinetMat);
@@ -129,6 +141,10 @@ export function createMeterBoxGroup(textures: CorridorTextureSet): MeterBoxRig {
   leftPanel.position.set(-0.375, 0, 0);
   const rightPanel = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.94, 0.26), cabinetMat);
   rightPanel.position.set(0.375, 0, 0);
+  [topPanel, botPanel, leftPanel, rightPanel].forEach((p) => {
+    p.castShadow = true;
+    p.receiveShadow = true;
+  });
   group.add(topPanel, botPanel, leftPanel, rightPanel);
 
   // 2. Top and bottom industrial iron conduit pipes
@@ -139,6 +155,10 @@ export function createMeterBoxGroup(textures: CorridorTextureSet): MeterBoxRig {
   pipe2.position.set(-0.08, 1.05, -0.02);
   const pipeBot = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.1, 12), conduitMat);
   pipeBot.position.set(0, -1.02, -0.02);
+  [pipe1, pipe2, pipeBot].forEach((p) => {
+    p.receiveShadow = true;
+    markNoShadowCast(p);
+  });
   group.add(pipe1, pipe2, pipeBot);
 
   // 3. Four analog glass-domed electric meters + spinning aluminum discs
@@ -157,10 +177,12 @@ export function createMeterBoxGroup(textures: CorridorTextureSet): MeterBoxRig {
     const meterBase = new THREE.Mesh(meterCylGeo, meterBodyMat);
     meterBase.rotation.x = Math.PI / 2;
     meterBase.position.set(mx, my, -0.055);
+    markNoShadowCast(meterBase);
     group.add(meterBase);
 
     const disc = new THREE.Mesh(discGeo, discMat);
     disc.position.set(mx, my - 0.02, -0.005);
+    markNoShadowCast(disc);
     group.add(disc);
     discs.push(disc);
 
@@ -168,15 +190,17 @@ export function createMeterBoxGroup(textures: CorridorTextureSet): MeterBoxRig {
     dome.rotation.x = Math.PI / 2;
     dome.position.set(mx, my, 0.005);
     dome.renderOrder = 3;
+    markNoShadowCast(dome);
     group.add(dome);
   });
 
   // 4. Center crimson indicator LED
   const led = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.085, 0.04), ledMat);
   led.position.set(0, 0.02, -0.05);
+  markNoShadowCast(led);
   group.add(led);
 
-  // 5. Electric arc spark cluster (hidden until meter_arc_jolt trigger)
+  // 5. Electric arc spark cluster (hidden until meter_arc_jolt trigger — merged into 1 draw call)
   const sparkGroup = new THREE.Group();
   const sparkMat = new THREE.MeshBasicMaterial({ color: 0x9ce2ff });
   const sparkGeo = new THREE.BoxGeometry(0.018, 0.018, 0.09);
@@ -189,8 +213,10 @@ export function createMeterBoxGroup(textures: CorridorTextureSet): MeterBoxRig {
       0.06 + (i % 3) * 0.04
     );
     s.rotation.set(angle * 0.5, angle, angle * 0.7);
+    markNoShadowCast(s);
     sparkGroup.add(s);
   }
+  mergeStaticSubtreeMeshes(sparkGroup);
   sparkGroup.visible = false;
   group.add(sparkGroup);
 
@@ -200,17 +226,27 @@ export function createMeterBoxGroup(textures: CorridorTextureSet): MeterBoxRig {
 
   const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.92, 0.03), cabinetMat);
   doorLeaf.position.set(-0.39, 0, 0);
+  doorLeaf.castShadow = true;
+  doorLeaf.receiveShadow = true;
   doorPivot.add(doorLeaf);
 
   const hazardPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), hazardMat);
   hazardPlate.position.set(-0.39, 0.04, 0.017);
+  hazardPlate.receiveShadow = true;
+  markNoShadowCast(hazardPlate);
   doorPivot.add(hazardPlate);
 
   const latch = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.11, 0.04), conduitMat);
   latch.position.set(-0.72, 0, 0.025);
+  markNoShadowCast(latch);
   doorPivot.add(latch);
 
   group.add(doorPivot);
+
+  // Merge static cabinet shell, conduits, meter housings, and glass domes (skip animated door, sparks, discs)
+  mergeStaticSubtreeMeshes(group, {
+    skipObjects: new Set<THREE.Object3D>([doorPivot, sparkGroup, led, ...discs]),
+  });
 
   return { group, doorPivot, discs, ledMat, sparkGroup };
 }
@@ -445,6 +481,8 @@ export function createCorridorLampGroup(): CorridorLampRig {
   bulb.position.set(0, -0.43, 0);
 
   group.add(canopy, cord, socket, shade, bulb);
+  markNoShadowCast(group);
+  mergeStaticSubtreeMeshes(group);
   return { group, bulbMat };
 }
 
@@ -664,6 +702,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
   const groundShadow = new THREE.Mesh(new THREE.CircleGeometry(0.46, 18), shadowMat);
   groundShadow.rotation.x = -Math.PI / 2;
   groundShadow.position.set(0, 0.015, 0);
+  markNoShadowCast(groundShadow);
   bodyPivot.add(groundShadow);
 
   // 2. Sculpted clinging damp burial shroud gown via high-segment LatheGeometry (ankle to collar)
@@ -730,6 +769,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
   veilGeo.computeVertexNormals();
   const tatteredVeil = new THREE.Mesh(veilGeo, hemMat);
   tatteredVeil.scale.set(1.05, 1.0, 0.78);
+  markNoShadowCast(tatteredVeil);
   bodyPivot.add(tatteredVeil);
   hemStrips.push(tatteredVeil);
 
@@ -763,6 +803,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
   const sashTail = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.44, 0.018), sashMat);
   sashTail.position.set(0.04, 0.86, 0.136);
   sashTail.rotation.z = -0.08;
+  [lapelLeft, lapelRight, waistSash, sashTail].forEach(markNoShadowCast);
   bodyPivot.add(lapelLeft, lapelRight, waistSash, sashTail);
 
   // 5. Seamless Continuous Tapered Funerary Sleeves + Gaunt Corpse-Pale Forearms & Crooked Fingers
@@ -790,13 +831,13 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
     const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.018, 0.22, 10), skinMat);
     forearm.position.set(side * 0.032, -0.61, 0.095);
     forearm.rotation.x = -0.24;
-    forearm.castShadow = true;
+    markNoShadowCast(forearm);
     arm.add(forearm);
 
     const palm = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.085, 0.022), skinMat);
     palm.position.set(side * 0.032, -0.73, 0.125);
     palm.rotation.x = -0.16;
-    palm.castShadow = true;
+    markNoShadowCast(palm);
     arm.add(palm);
 
     const fingerGeo = new THREE.CapsuleGeometry(0.0072, 0.072, 4, 6);
@@ -808,14 +849,18 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
         0.138 + (f % 2) * 0.006
       );
       finger.rotation.x = -0.26 - f * 0.05;
+      markNoShadowCast(finger);
       arm.add(finger);
     }
     const thumb = new THREE.Mesh(fingerGeo, skinMat);
     thumb.scale.set(1, 0.78, 1);
     thumb.position.set(side * 0.006, -0.75, 0.148);
     thumb.rotation.set(-0.35, 0, side * -0.45);
+    markNoShadowCast(thumb);
     arm.add(thumb);
 
+    // Batch forearm + palm + 5 fingers into 1 skin mesh (sleeve stays 1 shroud mesh)
+    mergeStaticSubtreeMeshes(arm);
     return arm;
   };
 
@@ -855,6 +900,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
     sclera.position.set(ex, 0.125, 0.113);
     const pupil = new THREE.Mesh(pupilGeo, eyeSocketMat);
     pupil.position.set(ex, 0.125, 0.121);
+    [sock, sclera, pupil].forEach(markNoShadowCast);
     headPivot.add(sock, sclera, pupil);
   });
 
@@ -862,6 +908,7 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
   const mouthCavity = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), eyeSocketMat);
   mouthCavity.scale.set(1.05, 0.72, 0.45);
   mouthCavity.position.set(0, 0.046, 0.104);
+  markNoShadowCast(mouthCavity);
   headPivot.add(mouthCavity);
 
   // 7. Glossy wet-black clearcoat hair crown + gravity-draping curved TubeGeometry hair curtains
@@ -977,9 +1024,18 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
     );
     const tubeGeo = new THREE.TubeGeometry(curve, 12, def.radius, 6, false);
     const strand = new THREE.Mesh(tubeGeo, wetHairMat);
-    strand.castShadow = true;
+    markNoShadowCast(strand);
     gravityHairPivot.add(strand);
   }
+
+  // Merge all 14 wet-hair TubeGeometry strands into 1 draw call (preserves local-space vertex shader ripple!)
+  mergeStaticSubtreeMeshes(gravityHairPivot);
+  // Merge static facial cavities/sclerae on headPivot while preserving gravityHairPivot
+  mergeStaticSubtreeMeshes(headPivot, { skipObjects: new Set<THREE.Object3D>([gravityHairPivot]) });
+  // Merge static body parts (shroudGown+mantle, lapels+sash) while preserving animated children
+  mergeStaticSubtreeMeshes(bodyPivot, {
+    skipObjects: new Set<THREE.Object3D>([tatteredVeil, leftArm, rightArm, headPivot, groundShadow]),
+  });
 
   // Default unnatural broken-neck tilt + counter-rotated gravity hair
   headPivot.rotation.set(0.14, 0, 0.72);
@@ -1169,6 +1225,9 @@ export function createBatteryPickupGroup(
   hitboxMesh.position.set(0, 0.14, 0);
   hitboxMesh.userData.batteryPickupId = pickupId ?? '';
   group.add(hitboxMesh);
+
+  markNoShadowCast(group);
+  mergeStaticSubtreeMeshes(group, { skipObjects: new Set<THREE.Object3D>([glintRing, hitboxMesh]) });
 
   return { group, glintMat, glintRing, brassMat, hitboxMesh };
 }
@@ -1415,7 +1474,14 @@ export function createHandheldFlashlightGroup(textures: CorridorTextureSet): Han
     if (obj instanceof THREE.Mesh) {
       obj.castShadow = false;
       obj.receiveShadow = false;
+      obj.userData.noShadowCast = true;
     }
+  });
+
+  // Merge static flashlight body parts & thumb slider ridges to minimize every-frame viewmodel draw calls
+  mergeStaticSubtreeMeshes(switchSlide);
+  mergeStaticSubtreeMeshes(group, {
+    skipObjects: new Set<THREE.Object3D>([switchMount, lensAnchor, lensGlowDisc]),
   });
 
   const updateState = (
@@ -1530,6 +1596,9 @@ export function createStoryNotePickupGroup(textures: CorridorTextureSet): StoryN
   pencil.rotation.y = -0.35;
   pencil.position.set(0.05, 0.033, 0.04);
   group.add(pencil);
+
+  markNoShadowCast(group);
+  mergeStaticSubtreeMeshes(group, { skipObjects: new Set<THREE.Object3D>([glintRing]) });
 
   return { group, glintMat, paperMat };
 }

@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeDustBeamIllumination,
+  computeFlashlightTransition,
   createInitialFlashlightState,
   DUST_PARTICLE_COUNT,
+  FLASHLIGHT_COOLDOWN_SEC,
   generateDustParticleAttributes,
   stepFlashlightKinematics,
 } from './flashlightDustEngine';
@@ -133,4 +135,62 @@ test('computeDustBeamIllumination lights motes inside the cone and stays dark ou
   assert.ok(edgeLit > 0 && edgeLit < centerLit, 'outer cone edge should be dimmer than center');
   assert.equal(behindDark, 0);
   assert.equal(offDark, 0);
+});
+
+test('computeFlashlightTransition fades beam smoothly on switch-off without black-trough dip and synchronizes dark adaptation', () => {
+  let state = createInitialFlashlightState(0, 0, true);
+  let lastInt = 1;
+  let lastRange = 1;
+  let lastWarmth = 0.05;
+
+  const beams: number[] = [];
+  const adapts: number[] = [];
+  const dt = 0.04;
+  const steps = Math.ceil(FLASHLIGHT_COOLDOWN_SEC / dt) + 2;
+
+  for (let i = 0; i < steps; i++) {
+    const kin = stepFlashlightKinematics(state, {
+      targetYaw: 0,
+      targetPitch: 0,
+      walkPhase: 0,
+      isMoving: false,
+      elapsedSec: i * dt,
+      dt,
+      effectiveOn: false,
+      heartbeatTension: 0,
+      reducedMotion: false,
+    });
+    state = kin.state;
+
+    // Even though batteryEngine returns liveIntensityMultiplier = 0 when switched off,
+    // transition must preserve lastLitIntensity until warmupFactor reaches 0.
+    const trans = computeFlashlightTransition({
+      effectiveOn: false,
+      warmupFactor: kin.warmupFactor,
+      liveIntensityMultiplier: 0,
+      liveRangeMultiplier: 0,
+      liveWarmthShift: 1,
+      lastLitIntensityMultiplier: lastInt,
+      lastLitRangeMultiplier: lastRange,
+      lastLitWarmthShift: lastWarmth,
+      flickerScale: 1,
+    });
+    lastInt = trans.nextLastLitIntensity;
+    lastRange = trans.nextLastLitRange;
+    lastWarmth = trans.nextLastLitWarmth;
+    beams.push(trans.beamIntensityScale);
+    adapts.push(trans.targetDarkAdapt);
+  }
+
+  // First frame after pressing F must NOT snap to 0 (no instant blackout flash)
+  assert.ok(beams[0] > 0.7, `expected smooth afterglow on first off frame, got ${beams[0]}`);
+  // Final settled frame must reach 0 beam and full dark adaptation
+  assert.equal(beams[beams.length - 1], 0);
+  assert.equal(adapts[adapts.length - 1], 1);
+
+  // Beam must decrease monotonically while dark adaptation increases monotonically in lockstep
+  for (let i = 1; i < beams.length; i++) {
+    assert.ok(beams[i] <= beams[i - 1] + 1e-6, 'beam intensity must decrease monotonically');
+    assert.ok(adapts[i] >= adapts[i - 1] - 1e-6, 'dark adaptation must increase monotonically');
+  }
 });

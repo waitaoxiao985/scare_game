@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { buildCorridorEnvData } from '../scene/corridorEnvTexture';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -27,7 +27,7 @@ import {
   syncFloorWetnessUniforms,
 } from '../scene/floorWetnessShader';
 import { createRooftopSky, type RooftopSkyRig } from '../scene/rooftopSky';
-import { buildBatchedFloorArchitecture, type BatchedFloorArchitecture } from '../scene/staticFloorBatcher';
+import { buildBatchedFloorArchitectureAsync, type BatchedFloorArchitecture } from '../scene/staticFloorBatcher';
 import {
   getFloorWetnessProfile,
   getSceneWarmupStage,
@@ -73,6 +73,7 @@ import {
   type CompiledFloorData,
 } from '../utils/buildingLayouts';
 import {
+  computeFlashlightTransition,
   createCorridorDustPointCloud,
   createInitialFlashlightState,
   DUST_PARTICLE_COUNT,
@@ -148,6 +149,8 @@ export interface LocationTelemetryPayload {
 
 interface Corridor3DSceneProps {
   paused: boolean;
+  /** Suspends render loop after prewarm completes (used while OpeningIntroOverlay covers viewport) */
+  suspendLoop?: boolean;
   flashlightOn: boolean;
   /** Active building floor (1..7), compiled dynamically with unique winding topology & enterable rooms */
   floorNumber?: number;
@@ -186,6 +189,7 @@ interface Corridor3DSceneProps {
   onGhostTelemetry?: (payload: GhostTelemetryPayload) => void;
   onLoadProgress?: (percent: number, label: string) => void;
   onSceneReady?: () => void;
+  onFpsSample?: (sample: { fps: number; frameMs: number }) => void;
   gameSettings?: GameSettings;
 }
 
@@ -243,8 +247,9 @@ function wrapAngleDelta(delta: number): number {
  * circuit breakers, collectible keys, slatted hiding wardrobes, diegetic 3D signage, dynamic
  * 4-PointLight lamp pooling, and a procedural East Asian Onryo ghost).
  */
-export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
+export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   paused,
+  suspendLoop = false,
   flashlightOn,
   floorNumber = 1,
   openMeterIds,
@@ -282,15 +287,25 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   onGhostTelemetry,
   onLoadProgress,
   onSceneReady,
+  onFpsSample,
   gameSettings = DEFAULT_GAME_SETTINGS,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const wakeLoopRef = useRef<(() => void) | null>(null);
   const [contextLost, setContextLost] = useState(false);
 
   const propsRef = useRef({
     paused,
+    suspendLoop,
     flashlightOn,
     floorNumber,
+    openMeterIdsRef: openMeterIds,
+    checkedMeterIdsRef: checkedMeterIds,
+    openDoorIdsRef: openDoorIds,
+    unlockedDoorIdsRef: unlockedDoorIds,
+    collectedKeyIdsRef: collectedKeyIds,
+    collectedNoteIdsRef: collectedNoteIds,
+    collectedPickupIdsRef: collectedPickupIds,
     openMeterSet: new Set(openMeterIds),
     checkedMeterSet: new Set(checkedMeterIds),
     openDoorSet: new Set(openDoorIds),
@@ -325,21 +340,45 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     onGhostTelemetry,
     onLoadProgress,
     onSceneReady,
+    onFpsSample,
     gameSettings,
   });
 
   propsRef.current.paused = paused;
+  propsRef.current.suspendLoop = suspendLoop;
   propsRef.current.gameSettings = gameSettings;
   propsRef.current.flashlightOn = flashlightOn;
   propsRef.current.floorNumber = floorNumber;
-  propsRef.current.openMeterSet = new Set(openMeterIds);
-  propsRef.current.checkedMeterSet = new Set(checkedMeterIds);
-  propsRef.current.openDoorSet = new Set(openDoorIds);
-  propsRef.current.unlockedDoorSet = new Set(unlockedDoorIds);
-  propsRef.current.collectedKeySet = new Set(collectedKeyIds);
+  if (propsRef.current.openMeterIdsRef !== openMeterIds) {
+    propsRef.current.openMeterIdsRef = openMeterIds;
+    propsRef.current.openMeterSet = new Set(openMeterIds);
+  }
+  if (propsRef.current.checkedMeterIdsRef !== checkedMeterIds) {
+    propsRef.current.checkedMeterIdsRef = checkedMeterIds;
+    propsRef.current.checkedMeterSet = new Set(checkedMeterIds);
+  }
+  if (propsRef.current.openDoorIdsRef !== openDoorIds) {
+    propsRef.current.openDoorIdsRef = openDoorIds;
+    propsRef.current.openDoorSet = new Set(openDoorIds);
+  }
+  if (propsRef.current.unlockedDoorIdsRef !== unlockedDoorIds) {
+    propsRef.current.unlockedDoorIdsRef = unlockedDoorIds;
+    propsRef.current.unlockedDoorSet = new Set(unlockedDoorIds);
+  }
+  if (propsRef.current.collectedKeyIdsRef !== collectedKeyIds) {
+    propsRef.current.collectedKeyIdsRef = collectedKeyIds;
+    propsRef.current.collectedKeySet = new Set(collectedKeyIds);
+  }
+  if (propsRef.current.collectedNoteIdsRef !== collectedNoteIds) {
+    propsRef.current.collectedNoteIdsRef = collectedNoteIds;
+    propsRef.current.collectedNoteSet = new Set(collectedNoteIds);
+  }
+  if (propsRef.current.collectedPickupIdsRef !== collectedPickupIds) {
+    propsRef.current.collectedPickupIdsRef = collectedPickupIds;
+    propsRef.current.collectedSet = new Set(collectedPickupIds);
+  }
   propsRef.current.powerRestored = powerRestored;
   propsRef.current.hidingWardrobeId = hidingWardrobeId;
-  propsRef.current.collectedNoteSet = new Set(collectedNoteIds);
   propsRef.current.activeTaboo = activeTaboo;
   propsRef.current.stompTimestamp = stompTimestamp;
   propsRef.current.activeTrigger = activeTrigger;
@@ -347,7 +386,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   propsRef.current.cardiacOverloadRatio = cardiacOverloadRatio;
   propsRef.current.lastHeartbeatAt = lastHeartbeatAt;
   propsRef.current.batteryPercent = batteryPercent;
-  propsRef.current.collectedSet = new Set(collectedPickupIds);
   propsRef.current.voidFogConfig = voidFogConfig;
   propsRef.current.forceGhostTick = forceGhostTick;
   propsRef.current.onNearbyPickupChange = onNearbyPickupChange;
@@ -366,6 +404,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   propsRef.current.onGhostTelemetry = onGhostTelemetry;
   propsRef.current.onLoadProgress = onLoadProgress;
   propsRef.current.onSceneReady = onSceneReady;
+  propsRef.current.onFpsSample = onFpsSample;
+
+  useEffect(() => {
+    if (!suspendLoop) {
+      wakeLoopRef.current?.();
+    }
+  }, [suspendLoop]);
+
+  // The 3D scene must finish warming up even while the cinematic covers it, so `paused` must not
+  // gate the boot sequence. Only user-visible simulation is paused; the boot path always runs.
 
   useEffect(() => {
     const container = mountRef.current;
@@ -379,8 +427,46 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
 
     const yieldPaint = () =>
       new Promise<void>((resolve) => {
-        window.requestAnimationFrame(() => resolve());
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          window.clearTimeout(fallbackTimer);
+          resolve();
+        };
+        const fallbackTimer = window.setTimeout(finish, 90);
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(finish);
+        });
       });
+
+    const yieldSlice = () =>
+      new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          window.clearTimeout(fallbackTimer);
+          resolve();
+        };
+        const fallbackTimer = window.setTimeout(finish, 48);
+        window.requestAnimationFrame(finish);
+      });
+
+    const reportProgress = (percent: number, label: string) => {
+      if (disposed) return;
+      propsRef.current.onLoadProgress?.(percent, label);
+    };
+
+    // Lightweight warm-up stage timings (exposed on body.dataset for profiling / regression checks)
+    const warmupTimings: Record<string, number> = {};
+    let stageStartedAt = performance.now();
+    const markStage = (name: string) => {
+      const now = performance.now();
+      warmupTimings[name] = Number((now - stageStartedAt).toFixed(1));
+      stageStartedAt = now;
+      document.body.dataset.warmupTimings = JSON.stringify(warmupTimings);
+    };
 
     const reportStage = (stageId: SceneWarmupStageId) => {
       if (disposed) return;
@@ -391,6 +477,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     async function bootScene() {
       if (!container || disposed) return;
 
+      // Assigned once the render loop helpers exist, so the failure path can still recover.
+      let recoverFromBootFailure: (() => void) | null = null;
+
+      try {
       // ================= STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT =================
       reportStage('init_renderer');
       await yieldPaint();
@@ -416,22 +506,26 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
 
       const initialQualityPreset = getGraphicsQualityPreset(propsRef.current.gameSettings.graphicsQuality);
       let appliedQuality = propsRef.current.gameSettings.graphicsQuality;
-      renderer.setPixelRatio(
-        Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1 : initialQualityPreset.maxPixelRatio)
+      let appliedShadowMapSize = initialQualityPreset.shadowMapSize;
+      const initialDpr = Math.min(
+        window.devicePixelRatio || 1,
+        isSoftwareGl ? 1 : initialQualityPreset.maxPixelRatio
       );
+      renderer.setPixelRatio(initialDpr);
       renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.88;
       renderer.shadowMap.enabled = !isSoftwareGl;
       // three r187 removed PCFSoftShadowMap; PCFShadowMap is the soft-filtered default now.
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.domElement.style.display = 'block';
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
       renderer.domElement.style.touchAction = 'none';
       renderer.domElement.style.cursor = 'grab';
       container.appendChild(renderer.domElement);
+      document.body.dataset.graphicsQuality = appliedQuality;
 
       const onContextLost = (e: Event) => {
         e.preventDefault();
@@ -454,8 +548,32 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       scene.background = new THREE.Color(0x010201);
       scene.fog = new THREE.FogExp2(0x010201, propsRef.current.voidFogConfig.baseDensity);
 
+      reportProgress(26, '构建老楼环境反射贴图 (IBL)');
+      await yieldSlice();
+      if (disposed) return;
+
       const pmrem = new THREE.PMREMGenerator(renderer);
-      const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+      // A 32×16 procedural gradient replaces RoomEnvironment's full room rebuild.
+      // Same IBL look (warm ceiling bounce, dark wet floor) at a fraction of the boot cost:
+      // the old path spent seconds rebuilding a room scene, rendering 6 cube faces and
+      // convolving a 256px PMREM before the loading bar could advance.
+      const envFloat = buildCorridorEnvData();
+      const envHalf = new Uint16Array(envFloat.length);
+      for (let i = 0; i < envFloat.length; i++) {
+        envHalf[i] = THREE.DataUtils.toHalfFloat(envFloat[i]);
+      }
+      const envSource = new THREE.DataTexture(
+        envHalf,
+        32,
+        16,
+        THREE.RGBAFormat,
+        THREE.HalfFloatType
+      );
+      envSource.mapping = THREE.EquirectangularReflectionMapping;
+      envSource.colorSpace = THREE.LinearSRGBColorSpace;
+      envSource.needsUpdate = true;
+      const envTarget = pmrem.fromEquirectangular(envSource);
+      envSource.dispose();
       scene.environment = envTarget.texture;
       scene.environmentIntensity = 0.24;
       pmrem.dispose();
@@ -468,24 +586,70 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         0.08,
         72
       );
+      markStage('rendererAndIBL');
+
+      // Helper to upload every unique texture in an object tree in small per-frame batches
+      // so turning around a corner to view signs/cobwebs/plaques never triggers a mid-game hitch
+      const uploadedTextures = new WeakSet<THREE.Texture>();
+      const uploadTexturesInObjectAsync = async (root: THREE.Object3D, batchSize = 6) => {
+        const pending: THREE.Texture[] = [];
+        const collectTex = (t: unknown) => {
+          if (t instanceof THREE.Texture && !uploadedTextures.has(t)) {
+            uploadedTextures.add(t);
+            pending.push(t);
+          }
+        };
+        root.traverse((obj) => {
+          const mat = (obj as THREE.Mesh).material;
+          if (!mat) return;
+          const list = Array.isArray(mat) ? mat : [mat];
+          for (let i = 0; i < list.length; i++) {
+            const m = list[i] as unknown as Record<string, unknown>;
+            collectTex(m.map);
+            collectTex(m.bumpMap);
+            collectTex(m.roughnessMap);
+            collectTex(m.emissiveMap);
+            collectTex(m.normalMap);
+            collectTex(m.alphaMap);
+          }
+        });
+        for (let i = 0; i < pending.length; i++) {
+          if (disposed) return;
+          renderer.initTexture(pending[i]);
+          if ((i + 1) % batchSize === 0 && i + 1 < pending.length) {
+            await yieldSlice();
+          }
+        }
+      };
 
       // ================= STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD =================
       reportStage('bake_textures');
       await yieldPaint();
       if (disposed) return;
 
-      const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+      const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       const textures = createCorridorTextures(maxAnisotropy);
       cleanupStack.push(() => textures.dispose());
 
-      // Pre-upload every procedural texture into VRAM upfront so runtime swaps & ghost spawns never hitch
-      for (const tex of textures.allTextures) {
+      // Pre-upload every procedural texture into VRAM in non-blocking batches
+      for (let i = 0; i < textures.allTextures.length; i++) {
+        if (disposed) return;
+        const tex = textures.allTextures[i];
+        uploadedTextures.add(tex);
         renderer.initTexture(tex);
+        if ((i + 1) % 6 === 0 && i + 1 < textures.allTextures.length) {
+          const uploadPct = 42 + Math.round(((i + 1) / textures.allTextures.length) * 12);
+          reportProgress(uploadPct, '上传老楼 PBR 贴图至显存');
+          await yieldSlice();
+        }
       }
+      if (disposed) return;
 
       const floorWetnessUniforms = createFloorWetnessUniforms(
-        getFloorWetnessProfile(propsRef.current.floorNumber)
+        getFloorWetnessProfile(propsRef.current.floorNumber),
+        initialQualityPreset.wetnessQuality
       );
+      markStage('textures');
 
       // ================= SHARED FLOOR MATERIALS =================
       const floorMat = new THREE.MeshStandardMaterial({
@@ -570,14 +734,23 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       await yieldPaint();
       if (disposed) return;
 
+    // Respect per-mesh batch/shadow authoring: meshes flagged noShadowCast (tiny internal parts,
+    // hair strands, glass domes, floor decals) never cast shadows, while merged silhouettes do.
     const enablePropShadows = (root: THREE.Object3D) => {
       if (isSoftwareGl) return;
       root.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh)) return;
-        const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-        if (mat && mat.transparent && (!mat.depthWrite || mat.opacity < 0.35)) return;
-        obj.castShadow = true;
         obj.receiveShadow = true;
+        if (obj.userData.noShadowCast) {
+          obj.castShadow = false;
+          return;
+        }
+        const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+        if (mat && mat.transparent && (!mat.depthWrite || mat.opacity < 0.35)) {
+          obj.castShadow = false;
+          return;
+        }
+        obj.castShadow = true;
       });
     };
 
@@ -656,7 +829,17 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       }
     };
 
-    const buildCompiledFloor = (floorData: CompiledFloorData, theme: FloorTheme) => {
+    // Chunked, frame-yielding floor construction so the warm-up progress bar (and the 10.5s
+    // opening cinematic running above it) never freezes while a 35m floor is assembled.
+    // Also reused for 1F→7F stairwell hot-swaps behind the floor-stamp curtain.
+    let floorSwapToken = 0;
+    const buildCompiledFloorAsync = async (
+      floorData: CompiledFloorData,
+      theme: FloorTheme,
+      onProgress?: (percent: number, label: string) => void
+    ) => {
+      const token = ++floorSwapToken;
+      const stillValid = () => !disposed && token === floorSwapToken;
       disposeCurrentFloor();
 
       floorMat.color.setHex(theme.floorTint);
@@ -668,8 +851,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         scene.fog.color.setHex(theme.fogColor);
       }
 
+      onProgress?.(69, '合批构筑当前楼层墙体、楼板与天花板');
+      await yieldSlice();
+      if (!stillValid()) return;
+
       // 1 & 2. Batched Static Architecture (Slabs, Ceilings, Beams, Walls, Lintels, Parapets & Copings)
-      batchedArch = buildBatchedFloorArchitecture(
+      batchedArch = await buildBatchedFloorArchitectureAsync(
         floorData,
         {
           floorMat,
@@ -682,11 +869,17 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           wallMat,
           roomPlasterMat,
         },
-        isSoftwareGl
+        isSoftwareGl,
+        yieldSlice
       );
+      if (!stillValid()) return;
       scene.add(batchedArch.group);
       document.body.dataset.staticBatchDraws = String(batchedArch.batchCount);
       document.body.dataset.staticUnbatchedCount = String(batchedArch.unbatchedCount);
+
+      onProgress?.(70, '铺设铸铁管道、悬垂电缆与梁角蛛网');
+      await yieldSlice();
+      if (!stillValid()) return;
 
       // 2b. Restrained 1999 Environment Details (Pipes, Hanging Cables, Cobwebs) & Per-Floor Instanced Particles
       envRig = createFloorEnvironmentRig(floorData, maxAnisotropy, isSoftwareGl);
@@ -707,22 +900,37 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         floorRootGroup.add(shaft);
       }
 
+      onProgress?.(71, '安装合页木门、铁门与挂锁');
+      await yieldSlice();
+      if (!stillValid()) return;
+
       // 4. Interactive Hinged Room / Iron / 404 Doors
-      for (const dSpec of floorData.doors) {
+      for (let i = 0; i < floorData.doors.length; i++) {
+        const dSpec = floorData.doors[i];
         const rig = createInteractiveDoorGroup(dSpec, textures, maxAnisotropy);
         enablePropShadows(rig.group);
         floorRootGroup.add(rig.group);
         doorRigs.push({ ...rig, currentAngle: 0 });
         floorDisposers.push(rig.dispose);
-      }
+        if ((i + 1) % 3 === 0) {
+          await yieldSlice();
+          if (!stillValid()) return;
+        }      }
+
+      onProgress?.(72, '安装百叶木柜、配电闸与钥匙');
+      await yieldSlice();
+      if (!stillValid()) return;
 
       // 5. Enterable Slatted Hiding Wardrobes
-      for (const wSpec of floorData.wardrobes) {
+      for (let i = 0; i < floorData.wardrobes.length; i++) {
+        const wSpec = floorData.wardrobes[i];
         const rig = createWardrobeGroup(wSpec, textures);
         enablePropShadows(rig.group);
         floorRootGroup.add(rig.group);
         wardrobeRigs.push({ ...rig, openAmount: 0 });
         floorDisposers.push(rig.dispose);
+        await yieldSlice();
+        if (!stillValid()) return;
       }
 
       // 6. 3D Knife-Switch Circuit Breaker Box
@@ -743,6 +951,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         floorDisposers.push(rig.dispose);
       }
 
+      onProgress?.(73, '喷涂门牌、导向牌与安全出口灯箱');
+      await yieldSlice();
+      if (!stillValid()) return;
+
       // 8. Diegetic 3D Wall Signs (Enamel Plaques, Directional Boards, Floor Stencils, Exit Lightboxes)
       const initialExitLit = !floorData.breaker || propsRef.current.powerRestored;
       for (const sSpec of floorData.signs) {
@@ -752,23 +964,43 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         floorDisposers.push(rig.dispose);
       }
 
+      onProgress?.(74, '布置各户室内陈设与家具');
+      await yieldSlice();
+      if (!stillValid()) return;
+
       // 9. Curated 1999 Room Interior Furniture Ensembles
-      for (const roomInfo of floorData.rooms) {
+      for (let i = 0; i < floorData.rooms.length; i++) {
+        const roomInfo = floorData.rooms[i];
         const furn = createRoomFurnitureGroup(roomInfo, textures);
         enablePropShadows(furn.group);
         floorRootGroup.add(furn.group);
         floorDisposers.push(furn.dispose);
+        await yieldSlice();
+        if (!stillValid()) return;
       }
 
+      onProgress?.(75, '安装集中电表箱与旋转铝盘');
+      await yieldSlice();
+      if (!stillValid()) return;
+
       // 10. Per-Floor Electric Meter Boxes
-      for (const mSpec of floorData.meters) {
+      for (let i = 0; i < floorData.meters.length; i++) {
+        const mSpec = floorData.meters[i];
         const rig = createMeterBoxGroup(textures);
         rig.group.position.set(mSpec.x, mSpec.y, mSpec.z);
         rig.group.rotation.y = mSpec.rotY;
         enablePropShadows(rig.group);
         floorRootGroup.add(rig.group);
         meterRigs.push({ spec: mSpec, rig, doorAngle: 0 });
+        if ((i + 1) % 2 === 0) {
+          await yieldSlice();
+          if (!stillValid()) return;
+        }
       }
+
+      onProgress?.(76, '吊装声控灯并投放备用电池');
+      await yieldSlice();
+      if (!stillValid()) return;
 
       // 11. Overhead Ceiling Lamps (Visual Bulbs — illuminated by 4-PointLight dynamic pool)
       for (const lSpec of floorData.lamps) {
@@ -819,23 +1051,49 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       }
     };
 
-    buildCompiledFloor(activeFloor, activeTheme);
+      await buildCompiledFloorAsync(activeFloor, activeTheme, reportProgress);
+      if (disposed) return;
+      markStage('floorBuild');
+
+      // Pre-upload every floor-bound dynamic CanvasTexture (plaques, signs, cobwebs, joss paper…)
+      // so the first glimpse of a new corridor corner never hitches on a synchronous GPU upload
+      reportProgress(78, '上传门牌、导向牌与蛛网贴图至显存');
+      await uploadTexturesInObjectAsync(floorRootGroup);
+      if (disposed) return;
+      // These are assigned inside the async floor builder, so read them through a widened cast
+      // (TypeScript's flow analysis would otherwise narrow them to `null` at this point).
+      const builtEnvRig = envRig as FloorEnvironmentRig | null;
+      if (builtEnvRig) {
+        await uploadTexturesInObjectAsync(builtEnvRig.group);
+      }
+      if (disposed) return;
+      const builtRooftopSky = rooftopSky as RooftopSkyRig | null;
+      if (builtRooftopSky) {
+        await uploadTexturesInObjectAsync(builtRooftopSky.group);
+      }
+      if (disposed) return;
+
+      reportProgress(80, '唤醒怨灵与漂浮尘埃粒子');
+      await yieldSlice();
+      if (disposed) return;
 
     // ================= PALE ONRYO FEMALE GHOST + FLOATING DUST =================
     const paleGhost = createPaleGhostGroup(textures);
     scene.add(paleGhost.group);
 
     const dustCloud = createCorridorDustPointCloud(DUST_PARTICLE_COUNT);
+    const applyDustDrawRatio = (ratio: number) => {
+      const safe = Math.max(0, Math.min(1, ratio));
+      dustCloud.geometry.setDrawRange(0, Math.max(1, Math.round(dustCloud.count * safe)));
+    };
+    applyDustDrawRatio(initialQualityPreset.dustDrawRatio);
     dustCloud.material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
     dustCloud.points.visible = !activeFloor.openSky;
     scene.add(dustCloud.points);
 
     // ================= DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) =================
-    const hemiLight = new THREE.HemisphereLight(
-      activeTheme.hemiColor,
-      0x070a08,
-      activeFloor.openSky ? 0.34 : activeFloor.hasCourtyard ? 0.28 : 0.16
-    );
+    let hemiBaseIntensity = activeFloor.openSky ? 0.34 : activeFloor.hasCourtyard ? 0.28 : 0.16;
+    const hemiLight = new THREE.HemisphereLight(activeTheme.hemiColor, 0x070a08, hemiBaseIntensity);
     scene.add(hemiLight);
 
     const dirKey = new THREE.DirectionalLight(0xc29862, activeFloor.openSky || activeFloor.hasCourtyard ? 0.24 : 0.11);
@@ -864,7 +1122,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       themeLampBase.setHex(theme.lampColor);
       themeLampScale = theme.lampIntensity;
       hemiLight.color.setHex(theme.hemiColor);
-      hemiLight.intensity = activeFloor.openSky ? 0.34 : activeFloor.hasCourtyard ? 0.28 : 0.16;
+      hemiBaseIntensity = activeFloor.openSky ? 0.34 : activeFloor.hasCourtyard ? 0.28 : 0.16;
+      hemiLight.intensity = hemiBaseIntensity;
       dirKey.intensity = activeFloor.openSky || activeFloor.hasCourtyard ? 0.24 : 0.11;
       if (theme.openSky) {
         themeStairColor.copy(_moonlightColor);
@@ -875,6 +1134,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       }
     };
     applyThemeLightColors(activeTheme);
+
+    reportProgress(82, '架设铁壳手电、体积光锥与后期胶片管线');
+    await yieldSlice();
+    if (disposed) return;
 
     // ================= 1999 HANDHELD FLASHLIGHT + VOLUMETRIC CONES =================
     const handheldFlashlight = createHandheldFlashlightGroup(textures);
@@ -887,7 +1150,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     flashlight.target.position.set(activeFloor.spawn.x, 1.4, activeFloor.spawn.z - 2.5);
     if (!isSoftwareGl) {
       flashlight.castShadow = true;
-      flashlight.shadow.mapSize.set(1024, 1024);
+      flashlight.shadow.mapSize.set(initialQualityPreset.shadowMapSize, initialQualityPreset.shadowMapSize);
       flashlight.shadow.camera.near = 0.14;
       flashlight.shadow.camera.far = 23.0;
       flashlight.shadow.bias = -0.0004;
@@ -921,6 +1184,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     volCoreMesh.frustumCulled = false;
     volCoreMesh.renderOrder = 5;
     scene.add(volCoreMesh);
+    // "流畅/标准" presets may render only the outer volumetric cone to halve additive fill-rate
+    let volCoreEnabled = initialQualityPreset.dualVolumetricBeam;
 
     // ================= POST-PROCESSING (HARDWARE GPU ONLY) =================
     const initialW = container.clientWidth || window.innerWidth;
@@ -928,22 +1193,201 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     let composer: EffectComposer | null = null;
     let bloomPass: UnrealBloomPass | null = null;
     let filmPass: ShaderPass | null = null;
+    let outputPass: OutputPass | null = null;
+    // bloomScale is the quality preset's share of full optical bloom strength
+    let bloomScale = initialQualityPreset.bloomScale;
+    let bloomResolutionDivisor = Math.max(2, initialQualityPreset.bloomResolutionDivisor);
     if (!isSoftwareGl) {
       composer = new EffectComposer(renderer);
-      composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      // Honour the active quality preset's pixel ratio instead of hard-coding 2x retina buffers
+      composer.setPixelRatio(initialDpr);
       composer.setSize(initialW, initialH);
       composer.addPass(new RenderPass(scene, camera));
       bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(Math.max(1, Math.floor(initialW / 2)), Math.max(1, Math.floor(initialH / 2))),
-        0.34,
+        new THREE.Vector2(
+          Math.max(1, Math.floor(initialW / bloomResolutionDivisor)),
+          Math.max(1, Math.floor(initialH / bloomResolutionDivisor))
+        ),
+        0.34 * bloomScale,
         0.44,
         0.84
       );
       composer.addPass(bloomPass);
-      composer.addPass(new OutputPass());
+      outputPass = new OutputPass();
+      composer.addPass(outputPass);
       filmPass = new ShaderPass(ANALOG_HORROR_FILM_SHADER);
       composer.addPass(filmPass);
     }
+    document.body.dataset.postPipeline = composer ? 'composer' : 'direct';
+
+      const renderFrame = () => {
+      if (composer && getGraphicsQualityPreset(appliedQuality).enablePostProcessing) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+    };
+
+    /**
+     * Async, frame-sliced shader pre-compilation.
+     *
+     * Critical detail: `renderer.compile(scene, camera)` compiles the program variant for
+     * "rendering straight to the canvas" (ACES tone mapping + sRGB output). The real pipeline
+     * draws the scene into an EffectComposer RenderTarget, which selects a DIFFERENT program
+     * variant (no tone mapping, linear working color space). The old synchronous warm-up
+     * therefore compiled the wrong variant and the first `composer.render()` still blocked for
+     * several seconds — which is exactly the frozen 68% progress bar.
+     *
+     * Here we bind the composer's write buffer first, then compile scene chunks plus every
+     * post-processing pass material with `compileAsync` so the GPU compiles in parallel
+     * (KHR_parallel_shader_compile) while the warm-up bar keeps animating.
+     */
+    const precompileSceneShaders = async () => {
+      if (disposed) return;
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      const prevTarget = renderer.getRenderTarget();
+      const prevAutoClear = renderer.autoClear;
+
+      // Bind the exact render target the composer uses for the scene pass so the compiled
+      // program variant matches what will actually be drawn at runtime.
+      let boundTarget: THREE.WebGLRenderTarget | null = null;
+      if (composer) {
+        const composerInternals = composer as unknown as {
+          renderTarget1?: THREE.WebGLRenderTarget;
+          writeBuffer?: THREE.WebGLRenderTarget;
+        };
+        boundTarget = composerInternals.writeBuffer ?? composerInternals.renderTarget1 ?? null;
+      }
+      if (boundTarget) {
+        renderer.setRenderTarget(boundTarget);
+      }
+      renderer.autoClear = false;
+
+      // Temporarily reveal dormant FX so their shader programs are linked during warm-up
+      const prevGhostVisible = paleGhost.group.visible;
+      const prevGhostOpacityMats = paleGhost.materials.map((m) => m.opacity);
+      const prevBeamVis = volBeamMesh.visible;
+      const prevCoreVis = volCoreMesh.visible;
+      const prevDustVis = dustCloud.points.visible;
+      const prevSparkVis = meterRigs[0]?.rig.sparkGroup.visible ?? false;
+      const prevArcIntensity = arcLight.intensity;
+
+      const ghostProbe = paleGhost.group;
+      ghostProbe.visible = true;
+      ghostProbe.position.set(camState.x, 0, camState.z - 2.6);
+      ghostProbe.rotation.y = camState.yaw + Math.PI;
+      paleGhost.setOpacity(1);
+      paleGhost.animate(0.1, 0, 1, 0.4, 0.4, 0);
+      volBeamMesh.visible = true;
+      volCoreMesh.visible = true;
+      dustCloud.points.visible = true;
+      arcLight.position.set(camState.x, 1.5, camState.z - 1.5);
+      arcLight.intensity = 1.2;
+      if (meterRigs[0]) meterRigs[0].rig.sparkGroup.visible = true;
+
+      // Compile in small chunks. `compileAsync` still runs a synchronous `compile()` pass first
+      // (program creation blocks), so each chunk must stay small: we compile the floor's prop
+      // children in batches instead of handing over the whole 35m floor at once.
+      const propChildren = [...floorRootGroup.children];
+      const propBatches: THREE.Object3D[][] = [];
+      const PROP_BATCH_SIZE = 6;
+      for (let i = 0; i < propChildren.length; i += PROP_BATCH_SIZE) {
+        propBatches.push(propChildren.slice(i, i + PROP_BATCH_SIZE));
+      }
+
+      const chunks: { label: string; percent: number; nodes: THREE.Object3D[] }[] = [
+        {
+          label: '预编译楼层架构与墙体着色器',
+          percent: 83,
+          nodes: batchedArch ? [batchedArch.group] : [],
+        },
+        {
+          label: '预编译怨灵寿衣、湿发与体积光着色器',
+          percent: 88,
+          nodes: [ghostProbe],
+        },
+        {
+          label: '预编译尘埃、雨幕与天空着色器',
+          percent: 90,
+          nodes: [dustCloud.points],
+        },
+      ];
+
+      try {
+        for (const chunk of chunks) {
+          if (disposed) break;
+          reportProgress(chunk.percent, chunk.label);
+          await yieldSlice();
+          if (disposed) break;
+          for (const node of chunk.nodes) {
+            if (disposed) break;
+            await renderer.compileAsync(node, camera, scene);
+          }
+        }
+
+        // Props: strictly monotonic 91%..94% band so the bar never steps backwards
+        for (let i = 0; i < propBatches.length; i++) {
+          if (disposed) break;
+          const pct = 91 + Math.round(((i + 1) / propBatches.length) * 3);
+          reportProgress(pct, `预编译楼道陈设与灯罩着色器 (${i + 1}/${propBatches.length})`);
+          await yieldSlice();
+          if (disposed) break;
+          for (const node of propBatches[i]) {
+            if (disposed) break;
+            await renderer.compileAsync(node, camera, scene);
+          }
+        }
+
+        // Post-processing materials: compiled one per frame so the main thread stays responsive
+        reportProgress(95, '预编译泛光、胶片颗粒与暗角色散后期管线');
+        await yieldSlice();
+        if (!disposed) {
+          const postMaterials: THREE.Material[] = [];
+          if (bloomPass) {
+            const bloom = bloomPass as unknown as {
+              materialHighPassFilter?: THREE.Material;
+              separableBlurMaterials?: THREE.Material[];
+              compositeMaterial?: THREE.Material;
+            };
+            if (bloom.materialHighPassFilter) postMaterials.push(bloom.materialHighPassFilter);
+            if (bloom.separableBlurMaterials) postMaterials.push(...bloom.separableBlurMaterials);
+            if (bloom.compositeMaterial) postMaterials.push(bloom.compositeMaterial);
+          }
+          if (outputPass?.material) postMaterials.push(outputPass.material);
+          if (filmPass?.material) postMaterials.push(filmPass.material);
+
+          const quadScene = new THREE.Scene();
+          const quadCam = new THREE.Camera();
+          const quadGeo = new THREE.PlaneGeometry(2, 2);
+          const quadMesh = new THREE.Mesh(quadGeo, postMaterials[0] ?? new THREE.MeshBasicMaterial());
+          quadScene.add(quadMesh);
+          for (let i = 0; i < postMaterials.length; i++) {
+            if (disposed) break;
+            quadMesh.material = postMaterials[i];
+            renderer.compile(quadScene, quadCam, quadScene);
+            // One pass material per frame keeps the main thread responsive
+            await yieldSlice();
+          }
+          quadGeo.dispose();
+          quadScene.clear();
+        }
+      } finally {
+        // Restore every temporarily revealed effect
+        ghostProbe.visible = prevGhostVisible;
+        paleGhost.materials.forEach((m, i) => {
+          m.opacity = prevGhostOpacityMats[i] ?? m.opacity;
+        });
+        if (prevGhostVisible && !forceGhostOnStart) paleGhost.setOpacity(0);
+        volBeamMesh.visible = prevBeamVis;
+        volCoreMesh.visible = prevCoreVis;
+        dustCloud.points.visible = prevDustVis;
+        if (meterRigs[0]) meterRigs[0].rig.sparkGroup.visible = prevSparkVis;
+        arcLight.intensity = prevArcIntensity;
+        renderer.autoClear = prevAutoClear;
+        renderer.setRenderTarget(prevTarget);
+        void gl;
+      }
+    };
 
     // ================= CAMERA, MOVEMENT, COLLISION & GHOST STATE =================
     const keys = new Set<string>();
@@ -1045,6 +1489,34 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     let lastProcessedStompTs = propsRef.current.stompTimestamp;
     let stompImpulseCount = 0;
     document.body.dataset.stompImpulseCount = '0';
+
+    // Last lit beam shape: preserved while the tungsten filament cools down after switching the
+    // flashlight off, so the beam fades smoothly instead of snapping to black on the next frame.
+    let lastLitIntensityMult = 1;
+    let lastLitRangeMult = 1;
+    let lastLitConeMult = 1;
+    let lastLitWarmthShift = 0;
+    let flashShadowActive = true;
+    let floorSwapInFlight = false;
+    // Live collider cache: rebuilt only when a door opens/closes, the hiding wardrobe changes,
+    // or the floor is swapped — instead of re-allocating the whole wall list every frame.
+    let cachedColliderFloor: CompiledFloorData | null = null;
+    let cachedColliderDoorSet: ReadonlySet<string> | null = null;
+    let cachedColliderHideId: string | null = null;
+    let cachedColliders: ReturnType<typeof buildActiveFloorColliders> = [];
+    const getLiveColliders = (
+      floor: CompiledFloorData,
+      doorSet: ReadonlySet<string>,
+      hideId: string | null
+    ): ReturnType<typeof buildActiveFloorColliders> => {
+      if (floor !== cachedColliderFloor || doorSet !== cachedColliderDoorSet || hideId !== cachedColliderHideId) {
+        cachedColliderFloor = floor;
+        cachedColliderDoorSet = doorSet;
+        cachedColliderHideId = hideId;
+        cachedColliders = buildActiveFloorColliders(floor, doorSet, hideId);
+      }
+      return cachedColliders;
+    };
 
     const raycastBatteryAt = (clientX: number, clientY: number): string | null => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -1269,13 +1741,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     document.addEventListener('pointerlockchange', onPointerLockChange);
 
     const onResize = () => {
-      const w = container.clientWidth || window.innerWidth;
-      const h = Math.max(1, container.clientHeight || window.innerHeight);
+      const w = container?.clientWidth || window.innerWidth;
+      const h = Math.max(1, container?.clientHeight || window.innerHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       composer?.setSize(w, h);
-      bloomPass?.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
+      bloomPass?.setSize(
+        Math.max(1, Math.floor(w / bloomResolutionDivisor)),
+        Math.max(1, Math.floor(h / bloomResolutionDivisor))
+      );
     };
     window.addEventListener('resize', onResize);
 
@@ -1283,6 +1758,38 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     let frameId = 0;
     let lastNow = performance.now();
     let elapsed = 0;
+    let loopRunning = false;
+    let sceneBooted = false;
+    let fpsAccumMs = 0;
+    let fpsAccumFrames = 0;
+    let fpsWindowStart = performance.now();
+
+    const startLoop = () => {
+      if (disposed || loopRunning || !sceneBooted) return;
+      loopRunning = true;
+      lastNow = performance.now();
+      if (isSoftwareGl) {
+        afterDraw(tick);
+      } else {
+        frameId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    // Called when the caller lifts `suspendLoop` (opening cinematic finished) — resumes instantly.
+    wakeLoopRef.current = () => {
+      startLoop();
+    };
+
+    const stopLoop = () => {
+      loopRunning = false;
+      window.cancelAnimationFrame(frameId);
+      window.clearTimeout(frameId);
+    };
+
+    recoverFromBootFailure = () => {
+      sceneBooted = true;
+      startLoop();
+    };
 
     function afterDraw(cb: () => void) {
       if (disposed) return;
@@ -1352,32 +1859,47 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       }
       wasPausedLastTick = isPaused;
 
-      if (!isPaused) {
+      if (!isPaused && !floorSwapInFlight) {
         elapsed += dt;
 
-        // 0. Hot-swap entire floor architecture when ascending floors (1F..7F)
+        // 0. Hot-swap entire floor architecture when ascending floors (1F..7F).
+        // Building happens across several frames behind the opaque stairwell curtain, then the
+        // new floor's shader programs are compiled asynchronously before the curtain lifts.
         if (currentFloor !== activeFloor.floorNumber) {
-          activeTheme = getFloorTheme(currentFloor);
-          activeFloor = compileFloorLayout(currentFloor);
-          buildCompiledFloor(activeFloor, activeTheme);
-          syncFloorWetnessUniforms(floorWetnessUniforms, getFloorWetnessProfile(activeFloor.floorNumber));
-          rainIntensitySmooth = activeTheme.rainIntensity;
-          hemiLight.color.setHex(activeTheme.hemiColor);
-          applyThemeLightColors(activeTheme);
-          dustCloud.points.visible = !activeFloor.openSky;
-          camState.x = activeFloor.spawn.x;
-          camState.z = activeFloor.spawn.z;
-          camState.yaw = activeFloor.spawn.yaw;
-          camState.targetYaw = activeFloor.spawn.yaw;
-          camState.pitch = activeFloor.spawn.pitch;
-          camState.targetPitch = activeFloor.spawn.pitch;
-          camState.walkPhase = 0;
-          camState.stepPhase = FOOTSTEP_CADENCE_RAD * 0.65;
-          savedPreHidePos = null;
-          lastHidingWardrobeId = null;
-          ghostState = createInitialGhostState(7.0);
-          renderer.compile(scene, camera);
-          document.body.dataset.floorNumber = String(activeFloor.floorNumber);
+          const nextFloorData = compileFloorLayout(currentFloor);
+          const nextTheme = getFloorTheme(currentFloor);
+          const prevFloorNumber = activeFloor.floorNumber;
+          activeTheme = nextTheme;
+          activeFloor = nextFloorData;
+          floorSwapInFlight = true;
+          void buildCompiledFloorAsync(nextFloorData, nextTheme).then(async () => {
+            if (disposed) return;
+            syncFloorWetnessUniforms(
+              floorWetnessUniforms,
+              getFloorWetnessProfile(nextFloorData.floorNumber)
+            );
+            rainIntensitySmooth = nextTheme.rainIntensity;
+            hemiLight.color.setHex(nextTheme.hemiColor);
+            applyThemeLightColors(nextTheme);
+            dustCloud.points.visible = !nextFloorData.openSky;
+            camState.x = nextFloorData.spawn.x;
+            camState.z = nextFloorData.spawn.z;
+            camState.yaw = nextFloorData.spawn.yaw;
+            camState.targetYaw = nextFloorData.spawn.yaw;
+            camState.pitch = nextFloorData.spawn.pitch;
+            camState.targetPitch = nextFloorData.spawn.pitch;
+            camState.walkPhase = 0;
+            camState.stepPhase = FOOTSTEP_CADENCE_RAD * 0.65;
+            savedPreHidePos = null;
+            lastHidingWardrobeId = null;
+            ghostState = createInitialGhostState(7.0);
+            camera.position.set(camState.x, 1.56, camState.z);
+            await precompileSceneShaders();
+            if (disposed) return;
+            document.body.dataset.floorNumber = String(nextFloorData.floorNumber);
+            floorSwapInFlight = false;
+          });
+          document.body.dataset.floorNumber = String(prevFloorNumber);
         }
 
         // Advance world-space wet puddle micro-ripple timer (active on 3F & 7F)
@@ -1392,8 +1914,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           }
         }
 
-        // Live active colliders (opened doors & active hiding wardrobe removed cleanly)
-        const liveColliders = buildActiveFloorColliders(activeFloor, openDoorSet, activeHideId);
+        // Live active colliders (opened doors & active hiding wardrobe removed cleanly).
+        // Cached across frames — rebuilding the ~60-collider list every tick was a steady CPU cost.
+        const liveColliders = getLiveColliders(activeFloor, openDoorSet, activeHideId);
 
         // Handle entering / exiting a slatted hiding wardrobe
         if (activeHideId !== lastHidingWardrobeId) {
@@ -1711,28 +2234,58 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           ((triggerId === 'opera_whisper_flicker' || triggerId === 'door_404_hands') && triggerStrobe > 0.35
             ? 0.36
             : 1) * ghostFlashFlicker;
-        const warmIntensityScale = flashKin.warmupFactor * flashOutput.intensityMultiplier * flashFlicker;
+
+        // Smooth incandescent afterglow: the filament cools over ~360ms while retaining the beam
+        // shape it had at the moment of switching off. Previously this multiplied the live (already
+        // zeroed) battery output, so the light snapped to pure black on the first off-frame and the
+        // slow dark-adaptation lift read as a jarring "black flash then brighten back" artifact.
+        const flashTrans = computeFlashlightTransition({
+          effectiveOn: flashOutput.effectiveOn,
+          warmupFactor: flashKin.warmupFactor,
+          liveIntensityMultiplier: flashOutput.intensityMultiplier,
+          liveRangeMultiplier: flashOutput.rangeMultiplier,
+          liveWarmthShift: flashOutput.warmthShift,
+          lastLitIntensityMultiplier: lastLitIntensityMult,
+          lastLitRangeMultiplier: lastLitRangeMult,
+          lastLitWarmthShift: lastLitWarmthShift,
+          flickerScale: flashFlicker,
+        });
+        lastLitIntensityMult = flashTrans.nextLastLitIntensity;
+        lastLitRangeMult = flashTrans.nextLastLitRange;
+        lastLitWarmthShift = flashTrans.nextLastLitWarmth;
+
+        const warmIntensityScale = flashTrans.beamIntensityScale;
+        const beamRangeMultiplier = flashTrans.beamRangeScale;
+        const beamConeMultiplier = flashOutput.effectiveOn ? flashOutput.coneMultiplier : lastLitConeMult;
+        if (flashOutput.effectiveOn) lastLitConeMult = flashOutput.coneMultiplier;
 
         flashlight.intensity = warmIntensityScale > 0.002 ? 29.0 * warmIntensityScale : 0;
         flashlightSpill.intensity = warmIntensityScale > 0.002 ? 4.8 * warmIntensityScale : 0;
-        _flashColorScratch
-          .copy(_flashNormalColor)
-          .lerp(_flashDyingColor, Math.min(1, flashOutput.warmthShift + (1 - flashKin.warmupFactor) * 0.45));
+        _flashColorScratch.copy(_flashNormalColor).lerp(_flashDyingColor, flashTrans.warmthShift);
         flashlight.color.copy(_flashColorScratch);
         flashlightSpill.color.copy(_flashColorScratch);
         handheldFlashlight.updateState(warmIntensityScale, _flashColorScratch, isFlashOn, dt);
 
-        const activeRange = flashKin.warmupFactor > 0.01 ? 23.0 * flashOutput.rangeMultiplier : 0.1;
+        const activeRange = warmIntensityScale > 0.002 ? 23.0 * beamRangeMultiplier : 0.1;
         flashlight.distance = activeRange;
-        flashlightSpill.distance = flashKin.warmupFactor > 0.01 ? 13.5 * flashOutput.rangeMultiplier : 0.1;
-        const primaryAngle = 0.68 * (prefersReducedMotion ? 1 : flashOutput.coneMultiplier);
+        flashlightSpill.distance = warmIntensityScale > 0.002 ? 13.5 * beamRangeMultiplier : 0.1;
+        const primaryAngle = 0.68 * (prefersReducedMotion ? 1 : beamConeMultiplier);
         flashlight.angle = primaryAngle;
         flashlight.penumbra = 0.46 + (prefersReducedMotion ? 0 : flashOutput.flickerDip * 0.24);
 
-        const coneScaleXY = prefersReducedMotion ? 1 : 0.92 + flashOutput.coneMultiplier * 0.08;
+        // While the flashlight is fully off, skip re-rendering its 1024² shadow map every frame:
+        // the dark scene is only lit by ceiling lamps, which cast no shadows.
+        const wantsFlashShadow = !isSoftwareGl && flashlight.intensity > 0.002;
+        if (wantsFlashShadow !== flashShadowActive) {
+          flashShadowActive = wantsFlashShadow;
+          flashlight.castShadow = wantsFlashShadow;
+          flashlight.shadow.needsUpdate = true;
+        }
+
+        const coneScaleXY = prefersReducedMotion ? 1 : 0.92 + beamConeMultiplier * 0.08;
         volBeamMesh.position.copy(_lensWorldPos);
         volBeamMesh.lookAt(_flashTarget);
-        volBeamMesh.scale.set(coneScaleXY, coneScaleXY, flashOutput.rangeMultiplier);
+        volBeamMesh.scale.set(coneScaleXY, coneScaleXY, beamRangeMultiplier);
         volBeamMat.uniforms.uTime.value = elapsed;
         volBeamMat.uniforms.uColor.value.copy(_flashColorScratch);
         volBeamMat.uniforms.uCeilingY.value = activeFloor.openSky ? 99 : FLOOR_HEIGHT;
@@ -1746,7 +2299,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
 
         volCoreMesh.position.copy(_lensWorldPos);
         volCoreMesh.lookAt(_flashTarget);
-        volCoreMesh.scale.set(coneScaleXY, coneScaleXY, flashOutput.rangeMultiplier);
+        volCoreMesh.scale.set(coneScaleXY, coneScaleXY, beamRangeMultiplier);
         volCoreMat.uniforms.uTime.value = elapsed * 1.15;
         volCoreMat.uniforms.uColor.value.copy(_flashColorScratch);
         volCoreMat.uniforms.uCeilingY.value = activeFloor.openSky ? 99 : FLOOR_HEIGHT;
@@ -1756,7 +2309,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           14,
           dt
         );
-        volCoreMesh.visible = volCoreMat.uniforms.uOpacity.value > 0.003;
+        volCoreMesh.visible =
+          volCoreEnabled && volCoreMat.uniforms.uOpacity.value > 0.003;
 
         const dUniforms = dustCloud.material.uniforms;
         dUniforms.uTime.value = elapsed;
@@ -1782,7 +2336,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           cardiacOverloadRatio: overloadRatio,
         });
         if (bloomPass) {
-          bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, postParams.bloomStrength, 8, dt);
+          // bloomScale is the quality preset's share of full optical bloom strength
+          bloomPass.strength = THREE.MathUtils.damp(
+            bloomPass.strength,
+            postParams.bloomStrength * Math.max(0.0001, bloomScale),
+            8,
+            dt
+          );
           bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, postParams.bloomRadius, 8, dt);
           bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, postParams.bloomThreshold, 8, dt);
         }
@@ -2074,17 +2634,25 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           }
         }
 
-        // Dark-adaptation ambient lift when flashlight is off (e.g. hiding in wardrobe or conserving battery)
-        const wantsDarkAdapt = !isFlashOn || flashOutput.effectiveOn === false;
-        ambientAdaptSmooth = THREE.MathUtils.damp(ambientAdaptSmooth, wantsDarkAdapt ? 1 : 0, wantsDarkAdapt ? 1.6 : 9.0, dt);
+        // Dark-adaptation ambient lift while the flashlight is off.
+        // Driven by the same smooth incandescent fade as the beam (flashTrans.targetDarkAdapt),
+        // so ambient light rises in lockstep with the filament cooling instead of snapping the
+        // frame to black and then slowly brightening back — that mismatch was the "black flash" bug.
+        const wantsDarkAdapt = flashTrans.targetDarkAdapt;
+        ambientAdaptSmooth = THREE.MathUtils.damp(
+          ambientAdaptSmooth,
+          wantsDarkAdapt,
+          wantsDarkAdapt > ambientAdaptSmooth ? 6.5 : 9.0,
+          dt
+        );
         if (ambientAdaptSmooth > 0.001 && !isTabooRedHold && !isTabooAwaitStomp) {
           const adaptScale = ambientAdaptSmooth * themeLampScale;
           pooledLights.forEach((pl) => {
             pl.intensity += adaptScale * 2.2;
           });
-          hemiLight.intensity = 0.11 + adaptScale * 0.16;
+          hemiLight.intensity = hemiBaseIntensity + adaptScale * 0.16;
         } else {
-          hemiLight.intensity = isTabooRedHold ? 0.16 : 0.11;
+          hemiLight.intensity = isTabooRedHold ? 0.16 : hemiBaseIntensity;
         }
       }
 
@@ -2098,13 +2666,53 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         );
         renderer.setPixelRatio(nextDpr);
         composer?.setPixelRatio(nextDpr);
+        // Live-apply the remaining preset knobs so switching quality takes effect immediately
+        bloomScale = qualityPreset.bloomScale;
+        bloomResolutionDivisor = Math.max(2, qualityPreset.bloomResolutionDivisor);
+        volCoreEnabled = qualityPreset.dualVolumetricBeam;
+        applyDustDrawRatio(qualityPreset.dustDrawRatio);
+        floorWetnessUniforms.uWetnessQuality.value = qualityPreset.wetnessQuality;
+        if (!isSoftwareGl && flashlight.shadow.mapSize.x !== qualityPreset.shadowMapSize) {
+          flashlight.shadow.mapSize.set(qualityPreset.shadowMapSize, qualityPreset.shadowMapSize);
+          flashlight.shadow.map?.dispose();
+          flashlight.shadow.map = null;
+          flashlight.shadow.needsUpdate = true;
+          appliedShadowMapSize = qualityPreset.shadowMapSize;
+        }
+        const w = container?.clientWidth || window.innerWidth;
+        const h = Math.max(1, container?.clientHeight || window.innerHeight);
+        bloomPass?.setSize(
+          Math.max(1, Math.floor(w / bloomResolutionDivisor)),
+          Math.max(1, Math.floor(h / bloomResolutionDivisor))
+        );
         document.body.dataset.graphicsQuality = currentQuality;
       }
+      void appliedShadowMapSize;
 
-      if (composer && qualityPreset.enablePostProcessing) {
-        composer.render();
-      } else {
-        renderer.render(scene, camera);
+      // Apply the preset's bloom share to the live bloom pass (optical glow strength)
+      renderFrame();
+
+      // Real-time FPS / frame-time sampling for the optional HUD badge
+      if (propsRef.current.gameSettings.showFps) {
+        fpsAccumMs += rawDt * 1000;
+        fpsAccumFrames += 1;
+        const windowMs = now - fpsWindowStart;
+        if (windowMs >= 500 && fpsAccumFrames > 0) {
+          const fps = (fpsAccumFrames * 1000) / Math.max(1, fpsAccumMs);
+          propsRef.current.onFpsSample?.({
+            fps: Math.round(fps),
+            frameMs: Number((fpsAccumMs / fpsAccumFrames).toFixed(2)),
+          });
+          fpsAccumMs = 0;
+          fpsAccumFrames = 0;
+          fpsWindowStart = now;
+        }
+      }
+
+      if (propsRef.current.suspendLoop) {
+        // Opening cinematic is still covering the viewport: park the loop, keep the frame painted.
+        stopLoop();
+        return;
       }
 
       if (isSoftwareGl) {
@@ -2115,6 +2723,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     }
 
       cleanupStack.push(() => {
+        loopRunning = false;
+        wakeLoopRef.current = null;
         window.cancelAnimationFrame(frameId);
         window.clearTimeout(frameId);
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -2202,44 +2812,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       volCoreMesh.position.copy(_lensWorldPos);
       volCoreMesh.lookAt(_flashTarget);
 
-      // Force paleGhost (MeshPhysicalMaterial clearcoat hair/eyes + custom onBeforeCompile shroud/hair shaders),
-      // arc sparks, volumetric beams, and dust into the view frustum for full GPU program + shadow linking!
-      const prevDustVis = dustCloud.points.visible;
-      const firstMeterSpark = meterRigs[0]?.rig.sparkGroup ?? null;
-      paleGhost.group.visible = true;
-      paleGhost.group.position.set(camState.x + initFwdX * 2.8, 0, camState.z + initFwdZ * 2.8);
-      paleGhost.group.rotation.y = camState.yaw + Math.PI;
-      paleGhost.setOpacity(1.0);
-      paleGhost.animate(0.1, 0, 1, 0.4, 0.4, 0);
-      volBeamMesh.visible = true;
-      volCoreMesh.visible = true;
-      dustCloud.points.visible = true;
-      arcLight.position.set(camState.x + initFwdX * 2.0, 1.5, camState.z + initFwdZ * 2.0);
-      arcLight.intensity = 1.4;
-      if (firstMeterSpark) firstMeterSpark.visible = true;
-
-      renderer.compile(scene, camera);
-      if (composer) {
-        composer.render();
-      } else {
-        renderer.render(scene, camera);
-      }
-      const glCtx = renderer.getContext() as WebGL2RenderingContext;
-      glCtx.flush();
-
-      // Immediately restore dormant ghost & transient FX before painting the player's true first frame
-      const initGhostVisible = forceGhostOnStart && ghostState.mode !== 'hidden' && ghostState.opacity > 0.03;
-      paleGhost.group.visible = initGhostVisible;
-      if (initGhostVisible) {
-        paleGhost.group.position.set(ghostState.x, 0, ghostState.z);
-        paleGhost.group.rotation.y = ghostState.yaw;
-        paleGhost.setOpacity(ghostState.opacity);
-      } else {
-        paleGhost.setOpacity(0);
-      }
-      arcLight.intensity = 0;
-      if (firstMeterSpark) firstMeterSpark.visible = false;
-      dustCloud.points.visible = prevDustVis;
+      await precompileSceneShaders();
+      if (disposed) return;
+      markStage('precompile');
 
       document.body.dataset.shaderWarmed = '1';
       document.body.dataset.ghostPrewarmed = '1';
@@ -2249,19 +2824,35 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       await yieldPaint();
       if (disposed) return;
 
-      if (composer) {
-        composer.render();
-      } else {
-        renderer.render(scene, camera);
-      }
-      glCtx.flush();
+      renderFrame();
+      (renderer.getContext() as WebGL2RenderingContext).flush();
 
       lastNow = performance.now();
       document.body.dataset.sceneReady = '1';
       reportStage('ready');
       propsRef.current.onSceneReady?.();
 
-      tick();
+      // Begin the real render loop unless the caller asked us to stay dormant (e.g. the opening
+      // cinematic is still covering the screen). wakeLoop() resumes it instantly.
+      sceneBooted = true;
+      if (!propsRef.current.suspendLoop) {
+        startLoop();
+      } else {
+        // Cinematic still running. If it finishes before this line, the prop may already be false;
+        // the useEffect above handles that transition, so only park the loop when truly suspended.
+        stopLoop();
+      }
+      } catch (err) {
+        // Never leave the player stuck behind the warm-up curtain: surface the failure and
+        // drop straight into the scene with whatever was built successfully.
+        if (disposed) return;
+        console.error('[Corridor3DScene] 3D warm-up failed', err);
+        document.body.dataset.sceneWarmupError = String(err instanceof Error ? err.message : err);
+        document.body.dataset.sceneReady = '1';
+        reportStage('ready');
+        propsRef.current.onSceneReady?.();
+        recoverFromBootFailure?.();
+      }
     }
 
     void bootScene();
@@ -2312,4 +2903,4 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       data-testid="corridor-3d-canvas"
     />
   );
-};
+});

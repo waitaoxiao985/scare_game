@@ -10,6 +10,8 @@ export interface GameSettings {
   invertY: boolean;
   /** Master audio volume percentage (0..100) */
   masterVolume: number;
+  /** Optional real-time FPS & frame-time HUD badge */
+  showFps: boolean;
 }
 
 export interface GraphicsQualityPreset {
@@ -20,6 +22,16 @@ export interface GraphicsQualityPreset {
   maxPixelRatio: number;
   enablePostProcessing: boolean;
   bloomScale: number;
+  /** Resolution divisor for UnrealBloomPass offscreen buffer (higher = faster) */
+  bloomResolutionDivisor: number;
+  /** Flashlight SpotLight shadow map size in pixels */
+  shadowMapSize: number;
+  /** World-space wet floor shader complexity: 0 = fast 1-octave, 1 = balanced 2-octave, 2 = full 3-octave FBM */
+  wetnessQuality: 0 | 1 | 2;
+  /** Render both outer & inner volumetric flashlight cones (false = outer cone only) */
+  dualVolumetricBeam: boolean;
+  /** Fraction of airborne dust particles rendered [0..1] */
+  dustDrawRatio: number;
 }
 
 export interface DesktopGameBridge {
@@ -41,11 +53,12 @@ declare global {
 export const GAME_SETTINGS_STORAGE_KEY = 'xingfuli404_settings_v1';
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
-  graphicsQuality: 'high',
+  graphicsQuality: 'medium',
   fov: 68,
   mouseSensitivity: 1.0,
   invertY: false,
   masterVolume: 75,
+  showFps: false,
 };
 
 export const GRAPHICS_QUALITY_PRESETS: Record<GraphicsQuality, GraphicsQualityPreset> = {
@@ -53,28 +66,43 @@ export const GRAPHICS_QUALITY_PRESETS: Record<GraphicsQuality, GraphicsQualityPr
     id: 'low',
     label: '流畅（核显省电）',
     shortLabel: '流畅',
-    description: '1.0x 渲染分辨率 · 关闭高开销后期泛光，适合老旧笔记本',
+    description: '1.0x 渲染分辨率 · 512 阴影 · 关闭后期泛光与精简积水，适合核显与老旧笔记本',
     maxPixelRatio: 1.0,
     enablePostProcessing: false,
     bloomScale: 0,
+    bloomResolutionDivisor: 4,
+    shadowMapSize: 512,
+    wetnessQuality: 0,
+    dualVolumetricBeam: false,
+    dustDrawRatio: 0.5,
   },
   medium: {
     id: 'medium',
     label: '标准（均衡画质）',
     shortLabel: '标准',
-    description: '1.5x 渲染分辨率 · 完整胶片颗粒与暗角后期',
+    description: '最高 1.5x 分辨率 · 768 柔边阴影 · 均衡胶片后期与积水反光（推荐）',
     maxPixelRatio: 1.5,
     enablePostProcessing: true,
-    bloomScale: 0.72,
+    bloomScale: 0.68,
+    bloomResolutionDivisor: 3,
+    shadowMapSize: 768,
+    wetnessQuality: 1,
+    dualVolumetricBeam: true,
+    dustDrawRatio: 0.78,
   },
   high: {
     id: 'high',
     label: '极高（1999 影院）',
     shortLabel: '极高',
-    description: '最高 2.0x 视网膜分辨率 · 全效泛光、色散与积水反射',
-    maxPixelRatio: 2.0,
+    description: '最高 1.75x 视网膜分辨率 · 1024 阴影 · 全效泛光、色散与三层积水反射',
+    maxPixelRatio: 1.75,
     enablePostProcessing: true,
     bloomScale: 1.0,
+    bloomResolutionDivisor: 2,
+    shadowMapSize: 1024,
+    wetnessQuality: 2,
+    dualVolumetricBeam: true,
+    dustDrawRatio: 1.0,
   },
 };
 
@@ -106,6 +134,7 @@ export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefin
     masterVolume: Math.round(
       clampNumber(raw.masterVolume, 0, 100, DEFAULT_GAME_SETTINGS.masterVolume)
     ),
+    showFps: typeof raw.showFps === 'boolean' ? raw.showFps : DEFAULT_GAME_SETTINGS.showFps,
   };
 }
 

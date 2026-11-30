@@ -166,6 +166,8 @@ interface CorridorPreviewProps {
   settingsOpen?: boolean;
   gameSettings?: GameSettings;
   isDesktopExe?: boolean;
+  /** True while the 10.5s opening cinematic still covers the viewport (scene pre-warms silently) */
+  introCovering?: boolean;
   flashlightOn: boolean;
   stompTimestamp: number;
   audioOn: boolean;
@@ -196,6 +198,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   settingsOpen = false,
   gameSettings = DEFAULT_GAME_SETTINGS,
   isDesktopExe = false,
+  introCovering = false,
   flashlightOn,
   stompTimestamp,
   audioOn,
@@ -291,6 +294,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     clockString: string;
   } | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
+  const [fpsSample, setFpsSample] = useState<{ fps: number; frameMs: number } | null>(null);
   const [warmupProgress, setWarmupProgress] = useState<{ percent: number; label: string }>(() => ({
     percent: 6,
     label: SCENE_WARMUP_STAGES[0].label,
@@ -304,6 +308,12 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
 
   const handleSceneReady = useCallback(() => {
     setSceneReady(true);
+  }, []);
+
+  const handleFpsSample = useCallback((sample: { fps: number; frameMs: number }) => {
+    setFpsSample((prev) =>
+      prev && prev.fps === sample.fps && prev.frameMs === sample.frameMs ? prev : sample
+    );
   }, []);
 
   const floorScenario = useMemo(
@@ -405,8 +415,12 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     cameraPitchRef.current = payload.pitch;
     isStationaryRef.current = payload.isStationary;
     isSprintingRef.current = payload.isSprinting;
-    setIsSprinting(payload.isSprinting);
-    setSprintStamina(Math.round(payload.stamina));
+    // Throttled at the source (100ms) — but only re-render when the visible values actually change
+    setSprintStamina((prev) => {
+      const rounded = Math.round(payload.stamina);
+      return prev === rounded ? prev : rounded;
+    });
+    setIsSprinting((prev) => (prev === payload.isSprinting ? prev : payload.isSprinting));
   }, []);
 
   useEffect(() => {
@@ -499,7 +513,16 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     if (next.bpm > peakBpmRef.current) {
       peakBpmRef.current = next.bpm;
     }
-    setHeartbeatState(next);
+    // Avoid a full React re-render whenever the computed state is byte-identical
+    setHeartbeatState((prev) =>
+      prev.bpm === next.bpm &&
+      prev.tension === next.tension &&
+      prev.level === next.level &&
+      prev.volume === next.volume &&
+      prev.intervalMs === next.intervalMs
+        ? prev
+        : next
+    );
     setIsCalmingBreath(calmingNow);
     return next;
   }, []);
@@ -513,7 +536,9 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         ghostDistanceRef.current = payload.distance;
       }
       isStationaryRef.current = payload.isStationary;
-      setGhostGazeLevel(ghostGazeRef.current);
+      // Only lift gaze level into React state on a meaningful change (2-decimal quantization)
+      const quantizedGaze = Math.round(ghostGazeRef.current * 100) / 100;
+      setGhostGazeLevel((prev) => (prev === quantizedGaze ? prev : quantizedGaze));
 
       if (payload.justManifested) {
         encounterCountRef.current += 1;
@@ -1163,7 +1188,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
 
       const overloadStep = advanceCardiacOverload(cardiacOverloadSecRef.current, liveHb.bpm, dtSec);
       cardiacOverloadSecRef.current = overloadStep.overloadSec;
-      setCardiacOverloadSec(overloadStep.overloadSec);
+      setCardiacOverloadSec((prev) => (prev === overloadStep.overloadSec ? prev : overloadStep.overloadSec));
 
       if (overloadStep.isCardiacArrest) {
         gameOverFiredRef.current = true;
@@ -1219,7 +1244,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       const prevBat = batteryPercentRef.current;
       const nextBat = drainBattery(prevBat, flashlightOnRef.current, 1);
       batteryPercentRef.current = nextBat;
-      setBatteryPercent(nextBat);
+      setBatteryPercent((prev) => (prev === nextBat ? prev : nextBat));
 
       if (prevBat > 0 && nextBat === 0 && flashlightOnRef.current) {
         ambientAudio.playBatteryDepleted();
@@ -1245,7 +1270,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         1
       );
       darknessSecRef.current = nextDark;
-      setDarknessSec(nextDark);
+      setDarknessSec((prev) => (prev === nextDark ? prev : nextDark));
       // Track continuous lit time so a brief flashlight flicker cannot reset the
       // hallucination cadence back to its fast initial delay. Only after the
       // flashlight stays ON for lightRecoverySec do we reset the "already
@@ -1657,6 +1682,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       {/* Live Full-Viewport Multi-Room Modular 3D 1999 Residential Floor Scene */}
       <Corridor3DScene
         paused={isSceneFrozen}
+        suspendLoop={introCovering}
         floorNumber={floorNumber}
         flashlightOn={flashlightOn}
         openMeterIds={openMeterIds}
@@ -1694,6 +1720,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         onGhostTelemetry={handleGhostTelemetry}
         onLoadProgress={handleSceneLoadProgress}
         onSceneReady={handleSceneReady}
+        onFpsSample={handleFpsSample}
         gameSettings={gameSettings}
       />
 
@@ -2090,7 +2117,26 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
 
         {/* Top-Right Compact Utility Controls */}
         <div className="pointer-events-auto absolute right-5 top-5 flex items-center gap-2">
-          <button
+          {gameSettings.showFps && fpsSample && (
+            <div
+              data-testid="fps-hud-badge"
+              className="font-mono-meter flex items-center gap-2 border border-[#588060]/35 bg-[#050906]/78 px-2.5 py-1 text-[11px] tabular-nums tracking-[0.1em] text-[#b9c9b2]"
+              title="实时帧率与单帧耗时"
+            >
+              <span
+                className={
+                  fpsSample.fps >= 55
+                    ? 'font-semibold text-[#84c490]'
+                    : fpsSample.fps >= 40
+                      ? 'font-semibold text-[#e2b857]'
+                      : 'font-semibold text-[#ef5a4f]'
+                }
+              >
+                {fpsSample.fps} FPS
+              </span>
+              <span className="text-[#7f8f7a]">{fpsSample.frameMs.toFixed(1)}ms</span>
+            </div>
+          )}          <button
             type="button"
             tabIndex={-1}
             onClick={(e) => {

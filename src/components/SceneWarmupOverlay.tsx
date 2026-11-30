@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { GAME_META } from '../data/gameData';
 
 interface SceneWarmupOverlayProps {
@@ -20,19 +20,73 @@ export const SceneWarmupOverlay: React.FC<SceneWarmupOverlayProps> = ({
   label,
 }) => {
   const [rendered, setRendered] = useState(visible);
+  const targetPercentRef = useRef(Math.max(0, Math.min(100, percent)));
+  const displayPercentRef = useRef(Math.max(0, Math.min(100, percent)));
+  const lastTargetChangeRef = useRef(performance.now());
+  const [displayPercent, setDisplayPercent] = useState(() => Math.max(0, Math.min(100, Math.round(percent))));
+
+  const nextTarget = Math.max(0, Math.min(100, percent));
+  if (nextTarget !== targetPercentRef.current) {
+    targetPercentRef.current = nextTarget;
+    lastTargetChangeRef.current = performance.now();
+  }
 
   useEffect(() => {
     if (visible) {
       setRendered(true);
       return;
     }
-    const timer = window.setTimeout(() => setRendered(false), 320);
+    const timer = window.setTimeout(() => setRendered(false), 260);
     return () => window.clearTimeout(timer);
   }, [visible]);
 
+  // Smoothly interpolate visual progress toward the live reported warmup %.
+  // A slow "creep" floor guarantees the bar never appears frozen during long silent stretches
+  // (module parse, renderer/IBL creation, async shader compile) while staying near the truth.
+  useEffect(() => {
+    if (!rendered) return;
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(0.1, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const target = targetPercentRef.current;
+      let cur = displayPercentRef.current;
+
+      if (target < cur && target <= 12) {
+        // Fresh session reset
+        cur = target;
+      } else if (cur < target) {
+        const diff = target - cur;
+        const speed = target >= 99 ? Math.max(52, diff * 16) : Math.max(20, diff * 7.5);
+        cur = Math.min(target, cur + speed * dt);
+      }
+
+      // Creep floor: keep the phosphor bar visibly alive between real stage reports.
+      const silentMs = now - lastTargetChangeRef.current;
+      if (visible && cur < 95 && silentMs > 220) {
+        const creepCap = Math.min(95, target + 10);
+        cur = Math.min(creepCap, cur + 1.15 * dt);
+      }
+
+      displayPercentRef.current = cur;
+      const rounded = Math.max(0, Math.min(100, Math.round(cur)));
+      setDisplayPercent((prev) => (prev === rounded ? prev : rounded));
+
+      if (visible || cur < target) {
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [rendered, visible]);
+
   if (!rendered) return null;
 
-  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const clamped = Math.max(0, Math.min(100, displayPercent));
   const activeSegments = Math.round((clamped / 100) * TOTAL_SEGMENTS);
 
   return (

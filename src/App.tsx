@@ -128,7 +128,10 @@ export default function App() {
     document.body.dataset.state = phase;
   }, [phase]);
 
-  const beginDirectPatrol = useCallback(() => {
+  // `reuseWarmScene` is true when arriving from the opening cinematic: the 3D floor was already
+  // pre-warmed behind the intro, so remounting it (sessionKey bump) would throw that work away and
+  // re-introduce the load stall. Only an explicit restart rebuilds the scene from scratch.
+  const beginDirectPatrol = useCallback((reuseWarmScene = false) => {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -151,7 +154,9 @@ export default function App() {
     setSettingsOpen(false);
     setDesktopModalOpen(false);
     setFlashlightOn(true);
-    setSessionKey((k) => k + 1);
+    if (!reuseWarmScene) {
+      setSessionKey((k) => k + 1);
+    }
     setPhase('playing');
     document.body.dataset.state = 'playing';
     ambientAudio.unlock();
@@ -285,7 +290,11 @@ export default function App() {
       )}
 
       {/* 10.5s 4-Act Cinematic Story Opening Sequence */}
-      {phase === 'intro' && <OpeningIntroOverlay onComplete={beginDirectPatrol} />}
+      {phase === 'intro' && (
+        <OpeningIntroOverlay
+          onComplete={() => beginDirectPatrol(true)}
+        />
+      )}
 
       {/* Full-Viewport Live Pixel-Horror Key-Art Stage (Title Cover Phase) */}
       {phase === 'title' && (
@@ -525,10 +534,13 @@ export default function App() {
       )}
 
       {/* ================= PLAYING / PAUSED / GAMEOVER 1F 3D CORRIDOR ================= */}
-      {(phase === 'playing' || phase === 'paused' || phase === 'gameover') && (
+      {/* Mounted during 'intro' too: the 3D floor, PBR textures and shader programs pre-warm
+          silently behind the cinematic so entering the patrol is instant instead of a 68% stall. */}
+      {(phase === 'intro' || phase === 'playing' || phase === 'paused' || phase === 'gameover') && (
         <CorridorPreview
           key={sessionKey}
-          paused={phase === 'paused'}
+          paused={phase === 'intro' || phase === 'paused'}
+          introCovering={phase === 'intro'}
           gameOver={phase === 'gameover'}
           clipboardOpen={clipboardOpen}
           archiveOpen={archiveOpen}
@@ -555,7 +567,7 @@ export default function App() {
             setSettingsOpen(false);
             setPhase('gameover');
           }}
-          onRestartPatrol={beginDirectPatrol}
+          onRestartPatrol={() => beginDirectPatrol(false)}
           onReturnTitle={() => {
             setClipboardOpen(false);
             setArchiveOpen(false);

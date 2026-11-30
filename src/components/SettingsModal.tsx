@@ -184,6 +184,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span>88° 广角防晕</span>
               </div>
             </div>
+
+            {/* Optional Real-time FPS / Frame-Time HUD Monitor */}
+            <div className="flex items-center justify-between gap-4 pt-0.5">
+              <div>
+                <div className="text-sm font-medium text-[#ede6ce]">实时帧率监测 (FPS)</div>
+                <div className="text-xs text-[#8ea28a]">
+                  在巡楼画面右上角显示实时 FPS 与帧时，方便核验流畅度
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.showFps}
+                data-testid="toggle-fps-btn"
+                onClick={() => onChangeSettings((prev) => ({ ...prev, showFps: !prev.showFps }))}
+                className={`cursor-pointer whitespace-nowrap border px-3.5 py-1.5 text-xs font-medium tracking-[0.14em] transition-colors ${
+                  settings.showFps
+                    ? 'border-[#d94136] bg-[#5a1915]/85 text-[#fff4ea]'
+                    : 'border-[#588060]/40 bg-[#0e1912] text-[#a5b5a0] hover:border-[#e2b857]/60'
+                }`}
+              >
+                {settings.showFps ? '已开启' : '已关闭'}
+              </button>
+            </div>
           </section>
 
           {/* 2. Controls */}

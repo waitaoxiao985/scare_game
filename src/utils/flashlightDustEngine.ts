@@ -57,6 +57,74 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+export const FLASHLIGHT_COOLDOWN_SEC = 0.36;
+
+export interface FlashlightTransitionInput {
+  effectiveOn: boolean;
+  warmupFactor: number;
+  liveIntensityMultiplier: number;
+  liveRangeMultiplier: number;
+  liveWarmthShift: number;
+  lastLitIntensityMultiplier: number;
+  lastLitRangeMultiplier: number;
+  lastLitWarmthShift: number;
+  flickerScale: number;
+}
+
+export interface FlashlightTransitionOutput {
+  /** Smooth tungsten beam intensity scale [0..1] (never snaps to 0 on switch-off) */
+  beamIntensityScale: number;
+  /** Preserved beam range multiplier [0.35..1] during cool-down fade */
+  beamRangeScale: number;
+  /** Warm tungsten orange-shift [0..1] deepening organically as filament cools */
+  warmthShift: number;
+  /** Synchronized dark-adaptation target [0..1] coupled 1:1 with beam fade (eliminates black-flash rebound) */
+  targetDarkAdapt: number;
+  nextLastLitIntensity: number;
+  nextLastLitRange: number;
+  nextLastLitWarmth: number;
+}
+
+/**
+ * Pure deterministic flashlight switch-off/on luminance & dark-adaptation coupling.
+ * Preserves the pre-switch-off intensity & range multipliers while the filament cools down,
+ * and lifts dark-adaptation in lockstep with beam decay so turning the light off never drops
+ * to a sudden black frame before brightening back up.
+ */
+export function computeFlashlightTransition(
+  input: FlashlightTransitionInput
+): FlashlightTransitionOutput {
+  const warmup = clamp(input.warmupFactor, 0, 1);
+  const flicker = clamp(input.flickerScale, 0, 1.5);
+
+  const nextLastLitIntensity = input.effectiveOn
+    ? clamp(input.liveIntensityMultiplier, 0.05, 1)
+    : clamp(input.lastLitIntensityMultiplier, 0.05, 1);
+  const nextLastLitRange = input.effectiveOn
+    ? clamp(input.liveRangeMultiplier, 0.35, 1)
+    : clamp(input.lastLitRangeMultiplier, 0.35, 1);
+  const nextLastLitWarmth = input.effectiveOn
+    ? clamp(input.liveWarmthShift, 0, 1)
+    : clamp(input.lastLitWarmthShift, 0, 1);
+
+  // Smoothstepped incandescent curve: crisp initial response with gentle amber tail
+  const smoothWarmup = warmup * warmup * (3 - 2 * warmup);
+  const beamIntensityScale = clamp(smoothWarmup * nextLastLitIntensity * flicker, 0, 1.25);
+  const beamRangeScale = warmup > 0.002 ? nextLastLitRange : 0.35;
+  const warmthShift = clamp(nextLastLitWarmth + (1 - smoothWarmup) * 0.55, 0, 1);
+  const targetDarkAdapt = clamp(1 - smoothWarmup, 0, 1);
+
+  return {
+    beamIntensityScale,
+    beamRangeScale,
+    warmthShift,
+    targetDarkAdapt,
+    nextLastLitIntensity,
+    nextLastLitRange,
+    nextLastLitWarmth,
+  };
+}
+
 function shortestAngleDiff(current: number, target: number): number {
   let diff = (target - current) % (Math.PI * 2);
   if (diff > Math.PI) diff -= Math.PI * 2;
@@ -205,12 +273,12 @@ export function stepFlashlightKinematics(
     6.0
   );
 
-  // Tungsten filament warm-up (110ms rise) + human-eye persistence cool-down (~0.7s).
-  // The old 55ms cool-down made switching the light off snap to pure black instantly,
-  // which read as a half-second blackout bug. A slower fade keeps the corridor legible.
+  // Tungsten filament warm-up (110ms rise) + natural incandescent cool-down (360ms).
+  // Coupled with computeFlashlightTransition() so switching off fades smoothly instead of
+  // snapping to black on frame 0 and later rebounding via slow dark adaptation.
   const nextWarmup = input.effectiveOn
     ? Math.min(1, prev.warmupFactor + dt / 0.11)
-    : Math.max(0, prev.warmupFactor - dt / 0.7);
+    : Math.max(0, prev.warmupFactor - dt / FLASHLIGHT_COOLDOWN_SEC);
 
   // Subtle handheld figure-8 walking bob + slow idle breathing + nervous panic tremor
   const motionScale = input.reducedMotion ? 0.15 : 1.0;

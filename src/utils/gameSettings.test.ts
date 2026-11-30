@@ -19,10 +19,12 @@ test('sanitizeGameSettings clamps out-of-range numeric fields and recovers inval
   });
 
   assert.equal(cleaned.graphicsQuality, DEFAULT_GAME_SETTINGS.graphicsQuality);
+  assert.equal(DEFAULT_GAME_SETTINGS.graphicsQuality, 'medium');
   assert.equal(cleaned.fov, 88);
   assert.equal(cleaned.mouseSensitivity, 0.3);
   assert.equal(cleaned.invertY, true);
   assert.equal(cleaned.masterVolume, 100);
+  assert.equal(cleaned.showFps, false);
 
   const lowBounds = sanitizeGameSettings({
     graphicsQuality: 'low',
@@ -46,6 +48,10 @@ test('getGraphicsQualityPreset orders pixel ratio monotonically from low to high
   assert.equal(high.enablePostProcessing, true);
   assert.ok(low.maxPixelRatio < medium.maxPixelRatio);
   assert.ok(medium.maxPixelRatio < high.maxPixelRatio);
+  assert.ok(low.shadowMapSize < medium.shadowMapSize && medium.shadowMapSize < high.shadowMapSize);
+  assert.ok(low.wetnessQuality < medium.wetnessQuality && medium.wetnessQuality < high.wetnessQuality);
+  assert.ok(low.dustDrawRatio < medium.dustDrawRatio && medium.dustDrawRatio < high.dustDrawRatio);
+  assert.ok(low.bloomScale < medium.bloomScale && medium.bloomScale < high.bloomScale);
 });
 
 test('saveGameSettings and loadGameSettings round-trip cleanly with storage fallback', () => {
@@ -64,6 +70,7 @@ test('saveGameSettings and loadGameSettings round-trip cleanly with storage fall
       mouseSensitivity: 1.45,
       invertY: true,
       masterVolume: 62,
+      showFps: true,
     },
     mockStorage
   );
@@ -74,4 +81,5 @@ test('saveGameSettings and loadGameSettings round-trip cleanly with storage fall
   assert.equal(loaded.mouseSensitivity, 1.45);
   assert.equal(loaded.invertY, true);
   assert.equal(loaded.masterVolume, 62);
+  assert.equal(loaded.showFps, true);
 });

@@ -16,24 +16,38 @@ import {
   createFloorStencilTexture,
   type CorridorTextureSet,
 } from './corridorTextures';
+import { mergeStaticSubtreeMeshes } from './propBatchUtils';
+
+function markNoShadowCast(obj: THREE.Object3D): void {
+  obj.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.castShadow = false;
+      child.userData.noShadowCast = true;
+    }
+  });
+}
 
 /**
- * Helper that safely disposes all geometries and materials inside a procedural THREE.Group.
+ * Helper that safely disposes all unique geometries and materials inside a procedural THREE.Group.
  */
 export function disposeObjectTree(root: THREE.Object3D, extraTextures: THREE.Texture[] = []): void {
+  const geos = new Set<THREE.BufferGeometry>();
+  const mats = new Set<THREE.Material>();
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.geometry) {
-      mesh.geometry.dispose();
+      geos.add(mesh.geometry);
     }
     if (mesh.material) {
       if (Array.isArray(mesh.material)) {
-        mesh.material.forEach((m) => m.dispose());
+        mesh.material.forEach((m) => mats.add(m));
       } else {
-        mesh.material.dispose();
+        mats.add(mesh.material);
       }
     }
   });
+  geos.forEach((g) => g.dispose());
+  mats.forEach((m) => m.dispose());
   extraTextures.forEach((t) => t.dispose());
 }
 
@@ -79,6 +93,15 @@ export function createInteractiveDoorGroup(
     new THREE.MeshStandardMaterial({ color: 0x3f433d, roughness: 0.85, metalness: 0.2 })
   );
   threshold.position.set(0, 0.0175, 0);
+  markNoShadowCast(threshold);
+
+  leftJamb.castShadow = true;
+  rightJamb.castShadow = true;
+  topFrame.castShadow = true;
+  leftJamb.receiveShadow = true;
+  rightJamb.receiveShadow = true;
+  topFrame.receiveShadow = true;
+  threshold.receiveShadow = true;
 
   group.add(leftJamb, rightJamb, topFrame, threshold);
 
@@ -108,8 +131,12 @@ export function createInteractiveDoorGroup(
   });
   const upperPanel = new THREE.Mesh(new THREE.BoxGeometry(leafW - 0.22, 0.78, 0.082), trimMat);
   upperPanel.position.set(leafW / 2, 1.62, 0);
+  upperPanel.receiveShadow = true;
+  markNoShadowCast(upperPanel);
   const lowerPanel = new THREE.Mesh(new THREE.BoxGeometry(leafW - 0.22, 0.72, 0.082), trimMat);
   lowerPanel.position.set(leafW / 2, 0.64, 0);
+  lowerPanel.receiveShadow = true;
+  markNoShadowCast(lowerPanel);
   leafPivot.add(upperPanel, lowerPanel);
 
   if (spec.isIron) {
@@ -118,6 +145,7 @@ export function createInteractiveDoorGroup(
     for (let i = -2; i <= 2; i++) {
       const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.72, 6), barMat);
       bar.position.set(leafW / 2 + i * 0.13, 1.62, 0.048);
+      markNoShadowCast(bar);
       leafPivot.add(bar);
     }
   } else {
@@ -128,6 +156,7 @@ export function createInteractiveDoorGroup(
     );
     peephole.rotation.x = Math.PI / 2;
     peephole.position.set(leafW / 2, 1.56, 0);
+    markNoShadowCast(peephole);
     leafPivot.add(peephole);
   }
 
@@ -144,6 +173,9 @@ export function createInteractiveDoorGroup(
   knobFront.position.set(leafW - 0.17, 1.05, 0.068);
   const knobBack = knobFront.clone();
   knobBack.position.z = -0.068;
+  markNoShadowCast(handlePlate);
+  markNoShadowCast(knobFront);
+  markNoShadowCast(knobBack);
   leafPivot.add(handlePlate, knobFront, knobBack);
 
   // Iconic Room 404 faded red couplets & dark crimson handprint streak on corridor side
@@ -157,6 +189,8 @@ export function createInteractiveDoorGroup(
     leftC.position.set(-DOOR_WIDTH / 2 - 0.16, 1.46, 0.13);
     const rightC = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 1.28), coupletMat);
     rightC.position.set(DOOR_WIDTH / 2 + 0.16, 1.46, 0.13);
+    markNoShadowCast(leftC);
+    markNoShadowCast(rightC);
     group.add(leftC, rightC);
   }
 
@@ -179,8 +213,16 @@ export function createInteractiveDoorGroup(
     const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.009, 6, 12, Math.PI), chainMat);
     shackle.position.set(leafW - 0.06, 1.145, 0.078);
     padlockGroup.add(hasp, body, shackle);
+    markNoShadowCast(padlockGroup);
+    mergeStaticSubtreeMeshes(padlockGroup);
     leafPivot.add(padlockGroup);
   }
+
+  // Batch static frame & door leaf sub-parts into minimal draw calls
+  mergeStaticSubtreeMeshes(group, { skipObjects: new Set([leafPivot]) });
+  mergeStaticSubtreeMeshes(leafPivot, {
+    skipObjects: padlockGroup ? new Set([padlockGroup]) : undefined,
+  });
 
   return {
     spec,
@@ -241,14 +283,24 @@ export function createWardrobeGroup(
   // Back wall, Left side, Right side, Top cornice, Base plinth (open front + hollow interior)
   const backPanel = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.05), darkInsideMat);
   backPanel.position.set(0, h / 2, -d / 2 + 0.025);
+  backPanel.receiveShadow = true;
+  markNoShadowCast(backPanel);
   const leftSide = new THREE.Mesh(new THREE.BoxGeometry(0.055, h, d), woodMat);
   leftSide.position.set(-w / 2 + 0.0275, h / 2, 0);
+  leftSide.castShadow = true;
+  leftSide.receiveShadow = true;
   const rightSide = new THREE.Mesh(new THREE.BoxGeometry(0.055, h, d), woodMat);
   rightSide.position.set(w / 2 - 0.0275, h / 2, 0);
+  rightSide.castShadow = true;
+  rightSide.receiveShadow = true;
   const topCrown = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.08, d + 0.06), trimMat);
   topCrown.position.set(0, h + 0.02, 0.01);
+  topCrown.castShadow = true;
+  topCrown.receiveShadow = true;
   const basePlinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.1, d + 0.02), trimMat);
   basePlinth.position.set(0, 0.05, 0);
+  basePlinth.receiveShadow = true;
+  markNoShadowCast(basePlinth);
   group.add(backPanel, leftSide, rightSide, topCrown, basePlinth);
 
   // Two hinged front louvered doors
@@ -261,32 +313,46 @@ export function createWardrobeGroup(
 
     const stileOuter = new THREE.Mesh(new THREE.BoxGeometry(0.065, leafH, 0.035), woodMat);
     stileOuter.position.set(dir * 0.032, leafH / 2, 0);
+    stileOuter.castShadow = true;
+    stileOuter.receiveShadow = true;
     const stileInner = new THREE.Mesh(new THREE.BoxGeometry(0.065, leafH, 0.035), woodMat);
     stileInner.position.set(dir * (leafW - 0.032), leafH / 2, 0);
+    stileInner.castShadow = true;
+    stileInner.receiveShadow = true;
     const railTop = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.12, 0.035), woodMat);
     railTop.position.set(dir * (leafW / 2), leafH - 0.06, 0);
+    railTop.castShadow = true;
+    railTop.receiveShadow = true;
     const railBot = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.34, 0.035), woodMat);
     railBot.position.set(dir * (leafW / 2), 0.17, 0);
+    railBot.castShadow = true;
+    railBot.receiveShadow = true;
     pivot.add(stileOuter, stileInner, railTop, railBot);
 
-    // Horizontal wooden slats (louver gaps visible from inside & outside)
+    // Horizontal wooden slats (louver gaps visible from inside & outside — batched, skip shadow cast)
     for (let s = 0; s < 10; s++) {
       const slat = new THREE.Mesh(new THREE.BoxGeometry(leafW - 0.12, 0.075, 0.024), trimMat);
       slat.position.set(dir * (leafW / 2), 0.42 + s * 0.135, 0);
       slat.rotation.x = 0.24;
+      slat.receiveShadow = true;
+      markNoShadowCast(slat);
       pivot.add(slat);
     }
 
     const handle = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.14, 0.04), brassMat);
     handle.position.set(dir * (leafW - 0.055), 0.96, 0.028);
+    markNoShadowCast(handle);
     pivot.add(handle);
 
+    mergeStaticSubtreeMeshes(pivot);
     group.add(pivot);
     return pivot;
   };
 
   const leftLeaf = makeLeaf(true);
   const rightLeaf = makeLeaf(false);
+
+  mergeStaticSubtreeMeshes(group, { skipObjects: new Set([leftLeaf, rightLeaf]) });
 
   return {
     spec,
@@ -334,8 +400,10 @@ export function createCircuitBreakerGroup(spec: CompiledBreakerSpec): CircuitBre
   const pipeGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.9, 8);
   const topPipe = new THREE.Mesh(pipeGeo, rustMat);
   topPipe.position.set(-0.14, 0.78, -0.02);
+  markNoShadowCast(topPipe);
   const botPipe = new THREE.Mesh(pipeGeo, rustMat);
   botPipe.position.set(0.14, -0.78, -0.02);
+  markNoShadowCast(botPipe);
   group.add(topPipe, botPipe);
 
   // Yellow-black warning stripe plate
@@ -344,6 +412,7 @@ export function createCircuitBreakerGroup(spec: CompiledBreakerSpec): CircuitBre
     new THREE.MeshStandardMaterial({ color: 0xc99c2e, roughness: 0.65, metalness: 0.15 })
   );
   warnPlate.position.set(0, 0.25, 0.105);
+  markNoShadowCast(warnPlate);
   group.add(warnPlate);
 
   // Porcelain switch base & throwable knife-switch lever pivot
@@ -370,6 +439,8 @@ export function createCircuitBreakerGroup(spec: CompiledBreakerSpec): CircuitBre
   handle.rotation.z = Math.PI / 2;
   handle.position.set(0, 0.21, 0.07);
   leverPivot.add(armL, armR, handle);
+  markNoShadowCast(leverPivot);
+  mergeStaticSubtreeMeshes(leverPivot);
 
   // Pilot status bulb (crimson red when OFF, emerald green when ON)
   const statusLightMat = new THREE.MeshStandardMaterial({
@@ -381,7 +452,10 @@ export function createCircuitBreakerGroup(spec: CompiledBreakerSpec): CircuitBre
   });
   const pilotBulb = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), statusLightMat);
   pilotBulb.position.set(0.18, 0.25, 0.12);
+  markNoShadowCast(pilotBulb);
   group.add(pilotBulb);
+
+  mergeStaticSubtreeMeshes(group, { skipObjects: new Set([leverPivot, pilotBulb]) });
 
   return {
     spec,
@@ -411,6 +485,8 @@ export function createKeyPickupGroup(spec: CompiledKeySpec): KeyPickupRig {
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x523421, roughness: 0.84, metalness: 0.04 });
   const stoolTop = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.045, 0.38), woodMat);
   stoolTop.position.y = 0.56;
+  stoolTop.castShadow = true;
+  stoolTop.receiveShadow = true;
   group.add(stoolTop);
 
   const legGeo = new THREE.BoxGeometry(0.04, 0.56, 0.04);
@@ -422,6 +498,8 @@ export function createKeyPickupGroup(spec: CompiledKeySpec): KeyPickupRig {
   ].forEach(([lx, lz]) => {
     const leg = new THREE.Mesh(legGeo, woodMat);
     leg.position.set(lx, 0.28, lz);
+    leg.castShadow = true;
+    leg.receiveShadow = true;
     group.add(leg);
   });
 
@@ -453,6 +531,8 @@ export function createKeyPickupGroup(spec: CompiledKeySpec): KeyPickupRig {
   redTag.position.set(-0.145, 0.01, 0);
   redTag.rotation.z = 0.25;
   keyGroup.add(bow, shaft, tooth1, tooth2, redTag);
+  markNoShadowCast(keyGroup);
+  mergeStaticSubtreeMeshes(keyGroup);
 
   const glowRing = new THREE.Mesh(
     new THREE.RingGeometry(0.11, 0.16, 20),
@@ -465,7 +545,10 @@ export function createKeyPickupGroup(spec: CompiledKeySpec): KeyPickupRig {
   );
   glowRing.rotation.x = -Math.PI / 2;
   glowRing.position.y = 0.59;
+  markNoShadowCast(glowRing);
   group.add(glowRing);
+
+  mergeStaticSubtreeMeshes(group, { skipObjects: new Set([keyGroup, glowRing]) });
 
   return {
     spec,
@@ -636,6 +719,11 @@ export function createRoomFurnitureGroup(
     const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.28, 8), steelMat);
     lampStem.position.set(0.35, 0.91, -0.14);
     desk.add(top, pedL, pedR, thermos, ledger, lampShade, lampStem);
+    [top, pedL, pedR].forEach((m) => {
+      m.castShadow = true;
+      m.receiveShadow = true;
+    });
+    [thermos, ledger, lampShade, lampStem].forEach(markNoShadowCast);
     group.add(desk);
   } else if (room.archetype === 'living_room') {
     // 1999 21-inch CRT TV on wooden cabinet + low tea table
@@ -643,11 +731,15 @@ export function createRoomFurnitureGroup(
     tvGroup.position.set(anchor.x, 0, anchor.z);
     const stand = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.62, 0.48), woodDark);
     stand.position.y = 0.31;
+    stand.castShadow = true;
+    stand.receiveShadow = true;
     const crtBody = new THREE.Mesh(
       new THREE.BoxGeometry(0.58, 0.46, 0.42),
       new THREE.MeshStandardMaterial({ color: 0x262826, roughness: 0.58, metalness: 0.22 })
     );
     crtBody.position.set(0, 0.85, 0);
+    crtBody.castShadow = true;
+    crtBody.receiveShadow = true;
     const crtScreen = new THREE.Mesh(
       new THREE.PlaneGeometry(0.44, 0.34),
       new THREE.MeshStandardMaterial({
@@ -664,6 +756,7 @@ export function createRoomFurnitureGroup(
     const antR = antL.clone();
     antR.position.x = 0.08;
     antR.rotation.z = -0.42;
+    [crtScreen, antL, antR].forEach(markNoShadowCast);
     tvGroup.add(stand, crtBody, crtScreen, antL, antR);
     group.add(tvGroup);
   } else if (room.archetype === 'kitchen') {
@@ -675,6 +768,8 @@ export function createRoomFurnitureGroup(
       new THREE.MeshStandardMaterial({ map: textures.roomTileMap, roughness: 0.65 })
     );
     counter.position.y = 0.39;
+    counter.castShadow = true;
+    counter.receiveShadow = true;
     const wok = new THREE.Mesh(
       new THREE.SphereGeometry(0.22, 12, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
       new THREE.MeshStandardMaterial({ color: 0x191b1a, roughness: 0.48, metalness: 0.72, side: THREE.DoubleSide })
@@ -685,6 +780,7 @@ export function createRoomFurnitureGroup(
       porcelainMat
     );
     basin.position.set(0.26, 0.84, 0.02);
+    [wok, basin].forEach(markNoShadowCast);
     stove.add(counter, wok, basin);
     group.add(stove);
   } else if (room.archetype === 'bathroom') {
@@ -693,6 +789,8 @@ export function createRoomFurnitureGroup(
     bath.position.set(anchor.x, 0, anchor.z);
     const tub = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.58, 0.66), porcelainMat);
     tub.position.y = 0.29;
+    tub.castShadow = true;
+    tub.receiveShadow = true;
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(1.04, 0.52),
       new THREE.MeshStandardMaterial({ color: 0x182622, roughness: 0.12, metalness: 0.2 })
@@ -701,6 +799,7 @@ export function createRoomFurnitureGroup(
     water.position.y = 0.59;
     const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 2.2, 8), steelMat);
     pipe.position.set(-0.48, 1.1, -0.24);
+    [water, pipe].forEach(markNoShadowCast);
     bath.add(tub, water, pipe);
     group.add(bath);
   } else if (room.archetype === 'electrical' || room.archetype === 'rooftop_pump') {
@@ -709,18 +808,23 @@ export function createRoomFurnitureGroup(
     equip.position.set(anchor.x, 0, anchor.z);
     const cab = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.42, 0.58), steelMat);
     cab.position.y = 0.71;
+    cab.castShadow = true;
+    cab.receiveShadow = true;
     const coil = new THREE.Mesh(
       new THREE.CylinderGeometry(0.22, 0.22, 0.72, 12),
       new THREE.MeshStandardMaterial({ color: 0x204736, roughness: 0.52, metalness: 0.62 })
     );
     coil.rotation.z = Math.PI / 2;
     coil.position.set(0, 1.56, 0);
+    coil.castShadow = true;
+    coil.receiveShadow = true;
     const gauge = new THREE.Mesh(
       new THREE.CylinderGeometry(0.08, 0.08, 0.04, 12),
       new THREE.MeshStandardMaterial({ color: 0xe8e0c8, emissive: 0x262116, emissiveIntensity: 0.35 })
     );
     gauge.rotation.x = Math.PI / 2;
     gauge.position.set(0, 1.12, 0.3);
+    markNoShadowCast(gauge);
     equip.add(cab, coil, gauge);
     group.add(equip);
   } else if (room.archetype === 'mourning_hall') {
@@ -729,8 +833,12 @@ export function createRoomFurnitureGroup(
     altar.position.set(room.centerX, 0, room.centerZ);
     const table = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.86, 0.62), woodDark);
     table.position.y = 0.43;
+    table.castShadow = true;
+    table.receiveShadow = true;
     const drape = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.78, 0.65), clothMat);
     drape.position.y = 0.48;
+    drape.receiveShadow = true;
+    markNoShadowCast(drape);
     const tablet = new THREE.Mesh(
       new THREE.BoxGeometry(0.24, 0.42, 0.05),
       new THREE.MeshStandardMaterial({ color: 0x161412, roughness: 0.6 })
@@ -741,6 +849,7 @@ export function createRoomFurnitureGroup(
       new THREE.MeshStandardMaterial({ color: 0x8f7438, roughness: 0.45, metalness: 0.75 })
     );
     censer.position.set(0, 0.94, 0.12);
+    [tablet, censer].forEach(markNoShadowCast);
     const candleGeo = new THREE.CylinderGeometry(0.022, 0.024, 0.22, 8);
     const candleMat = new THREE.MeshStandardMaterial({ color: 0xeae5d5, roughness: 0.7 });
     const flameMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
@@ -749,6 +858,8 @@ export function createRoomFurnitureGroup(
       candle.position.set(cx, 0.98, 0.08);
       const flame = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.065, 6), flameMat);
       flame.position.set(cx, 1.12, 0.08);
+      markNoShadowCast(candle);
+      markNoShadowCast(flame);
       altar.add(candle, flame);
     });
     altar.add(table, drape, tablet, censer);
@@ -759,12 +870,20 @@ export function createRoomFurnitureGroup(
     bed.position.set(anchor.x, 0, anchor.z);
     const frame = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.36, 1.48), steelMat);
     frame.position.y = 0.24;
+    frame.castShadow = true;
+    frame.receiveShadow = true;
     const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.16, 1.42), clothMat);
     mattress.position.y = 0.48;
+    mattress.receiveShadow = true;
+    markNoShadowCast(mattress);
     const quilt = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.14, 0.62), redClothMat);
     quilt.position.set(0, 0.6, 0.32);
+    quilt.receiveShadow = true;
+    markNoShadowCast(quilt);
     const headboard = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.92, 0.06), steelMat);
     headboard.position.set(0, 0.46, -0.72);
+    headboard.castShadow = true;
+    headboard.receiveShadow = true;
     bed.add(frame, mattress, quilt, headboard);
     group.add(bed);
   } else if (room.archetype === 'room_404') {
@@ -774,6 +893,8 @@ export function createRoomFurnitureGroup(
     const charredMat = new THREE.MeshStandardMaterial({ color: 0x1e1815, roughness: 0.92 });
     const table = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.76, 0.66), charredMat);
     table.position.y = 0.38;
+    table.castShadow = true;
+    table.receiveShadow = true;
     // Vintage 1999 Opera Radio with glowing red tuning dial
     const radio = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.2), woodDark);
     radio.position.set(-0.22, 0.88, -0.06);
@@ -798,6 +919,7 @@ export function createRoomFurnitureGroup(
     const shoeR = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.065, 0.23), shoeMat);
     shoeR.position.set(0.02, 0.035, 0.68);
     shoeR.rotation.y = 0.14;
+    [radio, dial, redBoard, shoeL, shoeR].forEach(markNoShadowCast);
     shrine.add(table, radio, dial, redBoard, shoeL, shoeR);
     group.add(shrine);
   } else {
@@ -806,14 +928,22 @@ export function createRoomFurnitureGroup(
     stack.position.set(anchor2.x, 0, anchor2.z);
     const crate1 = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.54, 0.62), woodDark);
     crate1.position.set(0, 0.27, 0);
+    crate1.castShadow = true;
+    crate1.receiveShadow = true;
     const crate2 = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.44, 0.5), woodDark);
     crate2.position.set(0.06, 0.76, -0.04);
     crate2.rotation.y = 0.22;
+    crate2.castShadow = true;
+    crate2.receiveShadow = true;
     const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.64, 10), steelMat);
     drum.position.set(-0.56, 0.32, 0.14);
+    drum.castShadow = true;
+    drum.receiveShadow = true;
     stack.add(crate1, crate2, drum);
     group.add(stack);
   }
+
+  mergeStaticSubtreeMeshes(group);
 
   return {
     group,

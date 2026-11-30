@@ -7,15 +7,21 @@ export interface FloorWetnessUniforms {
   uDarkenStrength: { value: number };
   uRippleStrength: { value: number };
   uWetTime: { value: number };
+  /** 0 = fast 1-octave (low), 1 = balanced 2-octave (medium), 2 = full 3-octave FBM + ripples (high) */
+  uWetnessQuality: { value: number };
 }
 
-export function createFloorWetnessUniforms(profile: FloorWetnessProfile): FloorWetnessUniforms {
+export function createFloorWetnessUniforms(
+  profile: FloorWetnessProfile,
+  wetnessQuality: 0 | 1 | 2 = 1
+): FloorWetnessUniforms {
   return {
     uFloorWetness: { value: profile.wetness },
     uPuddleThreshold: { value: profile.puddleThreshold },
     uDarkenStrength: { value: profile.darkenStrength },
     uRippleStrength: { value: profile.rippleStrength },
     uWetTime: { value: 0 },
+    uWetnessQuality: { value: wetnessQuality },
   };
 }
 
@@ -53,6 +59,7 @@ export function applyWorldSpaceWetnessShader(
     shader.uniforms.uDarkenStrength = uniforms.uDarkenStrength;
     shader.uniforms.uRippleStrength = uniforms.uRippleStrength;
     shader.uniforms.uWetTime = uniforms.uWetTime;
+    shader.uniforms.uWetnessQuality = uniforms.uWetnessQuality;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -80,6 +87,7 @@ export function applyWorldSpaceWetnessShader(
         uniform float uDarkenStrength;
         uniform float uRippleStrength;
         uniform float uWetTime;
+        uniform float uWetnessQuality;
 
         float wetHash21(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
@@ -99,15 +107,19 @@ export function applyWorldSpaceWetnessShader(
         }
 
         float wetFbm(vec2 p) {
-          float v = 0.0;
-          float amp = 0.54;
           mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-          for (int i = 0; i < 3; i++) {
-            v += amp * wetValueNoise(p);
-            p = rot * p * 2.07 + vec2(13.7, 29.1);
-            amp *= 0.48;
+          float n0 = wetValueNoise(p);
+          if (uWetnessQuality < 0.5) {
+            return n0;
           }
-          return v;
+          p = rot * p * 2.07 + vec2(13.7, 29.1);
+          float n1 = wetValueNoise(p);
+          if (uWetnessQuality < 1.5) {
+            return n0 * 0.68 + n1 * 0.32;
+          }
+          p = rot * p * 2.07 + vec2(13.7, 29.1);
+          float n2 = wetValueNoise(p);
+          return n0 * 0.54 + n1 * 0.2592 + n2 * 0.1244;
         }`
       )
       .replace(
@@ -116,9 +128,12 @@ export function applyWorldSpaceWetnessShader(
         // Floor-elevation mask so shared parapet/concrete materials never form puddles on vertical faces
         float floorPlaneMask = smoothstep(0.16, 0.03, vWetWorldPos.y);
         vec2 wetCoord = vWetWorldPos.xz;
-        float macroField = wetFbm(wetCoord * 0.24 + vec2(3.1, -5.4));
-        float detailField = wetValueNoise(wetCoord * 1.15 - vec2(7.2, 2.8));
-        float combinedWet = macroField * 0.76 + detailField * 0.24;
+        float combinedWet = 0.0;
+        if (floorPlaneMask > 0.002) {
+          float macroField = wetFbm(wetCoord * 0.24 + vec2(3.1, -5.4));
+          float detailField = uWetnessQuality > 0.5 ? wetValueNoise(wetCoord * 1.15 - vec2(7.2, 2.8)) : macroField;
+          combinedWet = macroField * 0.76 + detailField * 0.24;
+        }
 
         // Broad subtle dampness halo + crisp organic standing puddle meniscus
         float dampHalo = smoothstep(uPuddleThreshold - 0.16, uPuddleThreshold + 0.02, combinedWet) * uFloorWetness * floorPlaneMask;
@@ -141,7 +156,7 @@ export function applyWorldSpaceWetnessShader(
         `#include <normal_fragment_maps>
         // Flatten terrazzo bump micro-grain inside standing water so specular highlights stay glassy
         vec3 flatWaterNormal = normalize(vNormal);
-        if (uRippleStrength > 0.01 && puddleCore > 0.05) {
+        if (uWetnessQuality > 0.5 && uRippleStrength > 0.01 && puddleCore > 0.05) {
           vec2 cellId = floor(wetCoord * 1.35);
           vec2 cellUv = fract(wetCoord * 1.35) - 0.5;
           float rnd = wetHash21(cellId);
