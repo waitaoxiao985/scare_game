@@ -77,8 +77,8 @@
 
 | 产物 | 说明 |
 | :--- | :--- |
-| `幸福里404-绿色免安装版-2.4.2.exe` | 单文件绿色版，双击即玩，无需安装 |
-| `幸福里404-安装程序-Setup-2.4.2.exe` | NSIS 安装包，可选择安装目录、创建桌面与开始菜单快捷方式 |
+| `Xingfuli404-Portable-2.4.2.exe` | 单文件绿色版，双击即玩，无需安装 |
+| `Xingfuli404-Setup-2.4.2.exe` | NSIS 安装包，可选择安装目录、创建桌面与开始菜单快捷方式 |
 
 **下载地址**：[GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
 
@@ -479,7 +479,7 @@ A：正常刷新不会丢，数据保存在浏览器 `localStorage`；清理站�
 A：移动、交互、手电与跺脚都可键盘完成；视角仍需鼠标或拖拽。
 
 **Q：Windows `.exe` 在哪里下载？**  
-A：打开最新 Release，下载 `幸福里404-绿色免安装版-x.x.x.exe`（双击即玩）或 `幸福里404-安装程序-Setup-x.x.x.exe`（带快捷方式）。Actions 构建页也能下载临时 Artifact。
+A：打开最新 Release，下载 `Xingfuli404-Portable-x.x.x.exe`（双击即玩）或 `Xingfuli404-Setup-x.x.x.exe`（带快捷方式）。Actions 构建页也能下载临时 Artifact。
 
 **Q：Windows 提示“已保护你的电脑”怎么办？**  
 A：当前 exe 未做代码签名，SmartScreen 会拦截未知发布者。点击「更多信息」→「仍要运行」即可；介意的话可自行从源码执行 `npm run dist:win` 打包。

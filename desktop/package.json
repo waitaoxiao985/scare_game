@@ -45,10 +45,10 @@
       ]
     },
     "portable": {
-      "artifactName": "幸福里404-绿色免安装版-${version}.exe"
+      "artifactName": "Xingfuli404-Portable-${version}.exe"
     },
     "nsis": {
-      "artifactName": "幸福里404-安装程序-Setup-${version}.exe",
+      "artifactName": "Xingfuli404-Setup-${version}.exe",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
