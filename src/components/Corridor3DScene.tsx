@@ -19,8 +19,20 @@ import { getStoryNoteForFloor, type ResidentDoorAnchor } from '../data/storyClue
 import { type ActiveTabooType, type TabooPhase } from '../utils/ruleEngine';
 import { createCorridorTextures } from '../scene/corridorTextures';
 import { createRainField, type RainFieldRig } from '../scene/floorDressing';
+import { createFloorEnvironmentRig, type FloorEnvironmentRig } from '../scene/folkloreEnvironmentRig';
 import { computeThemeFogScale, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
+import {
+  applyWorldSpaceWetnessShader,
+  createFloorWetnessUniforms,
+  syncFloorWetnessUniforms,
+} from '../scene/floorWetnessShader';
 import { createRooftopSky, type RooftopSkyRig } from '../scene/rooftopSky';
+import { buildBatchedFloorArchitecture, type BatchedFloorArchitecture } from '../scene/staticFloorBatcher';
+import {
+  getFloorWetnessProfile,
+  getSceneWarmupStage,
+  type SceneWarmupStageId,
+} from '../utils/sceneWarmupEngine';
 import {
   createCircuitBreakerGroup,
   createDiegeticSignGroup,
@@ -82,7 +94,6 @@ import {
   PLAYER_RADIUS,
   resolveCircleWallCollision,
   VOID_FOG_CONFIG,
-  WALL_THICKNESS,
   type MeterBoxSpec,
   type VoidFogConfig,
 } from '../utils/floorLayout';
@@ -168,6 +179,8 @@ interface Corridor3DSceneProps {
   onPlayerTelemetry?: (payload: PlayerTelemetryPayload) => void;
   onFootstep?: (variant: FootstepVariant) => void;
   onGhostTelemetry?: (payload: GhostTelemetryPayload) => void;
+  onLoadProgress?: (percent: number, label: string) => void;
+  onSceneReady?: () => void;
 }
 
 // Module-scope reusable scratch objects (zero GC in render loop)
@@ -206,29 +219,6 @@ function detectSoftwareWebGL(): boolean {
   } catch {
     return true;
   }
-}
-
-function scaleWallBoxUVs(geo: THREE.BoxGeometry, length: number, thickness: number): void {
-  const uv = geo.attributes.uv;
-  const repeatMain = Math.max(0.25, length / 2.2);
-  const repeatCap = Math.max(0.1, thickness / 2.2);
-  for (let i = 0; i < 8; i++) {
-    uv.setX(i, uv.getX(i) * repeatCap);
-  }
-  for (let i = 16; i < 24; i++) {
-    uv.setX(i, uv.getX(i) * repeatMain);
-  }
-  uv.needsUpdate = true;
-}
-
-function scaleFloorPlaneUVs(geo: THREE.PlaneGeometry, width: number, depth: number): void {
-  const uv = geo.attributes.uv;
-  const rx = Math.max(0.5, width / 1.45);
-  const ry = Math.max(0.5, depth / 1.45);
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, uv.getX(i) * rx, uv.getY(i) * ry);
-  }
-  uv.needsUpdate = true;
 }
 
 /**
@@ -284,6 +274,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   onPlayerTelemetry,
   onFootstep,
   onGhostTelemetry,
+  onLoadProgress,
+  onSceneReady,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -324,6 +316,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     onPlayerTelemetry,
     onFootstep,
     onGhostTelemetry,
+    onLoadProgress,
+    onSceneReady,
   });
 
   propsRef.current.paused = paused;
@@ -361,144 +355,207 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
   propsRef.current.onPlayerTelemetry = onPlayerTelemetry;
   propsRef.current.onFootstep = onFootstep;
   propsRef.current.onGhostTelemetry = onGhostTelemetry;
+  propsRef.current.onLoadProgress = onLoadProgress;
+  propsRef.current.onSceneReady = onSceneReady;
 
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = detectSoftwareWebGL();
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    let disposed = false;
+    const cleanupStack: (() => void)[] = [];
+    document.body.dataset.sceneReady = '0';
+    document.body.dataset.shaderWarmed = '0';
+    document.body.dataset.ghostPrewarmed = '0';
 
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
-        powerPreference: 'high-performance',
-        stencil: false,
+    const yieldPaint = () =>
+      new Promise<void>((resolve) => {
+        window.requestAnimationFrame(() => resolve());
       });
-    } catch {
-      setContextLost(true);
-      return;
-    }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1 : 2));
-    renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.88;
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    // three r187 removed PCFSoftShadowMap; PCFShadowMap is the soft-filtered default now.
-    renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.domElement.style.display = 'block';
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
-    renderer.domElement.style.touchAction = 'none';
-    renderer.domElement.style.cursor = 'grab';
-    container.appendChild(renderer.domElement);
-
-    const onContextLost = (e: Event) => {
-      e.preventDefault();
-      setContextLost(true);
+    const reportStage = (stageId: SceneWarmupStageId) => {
+      if (disposed) return;
+      const st = getSceneWarmupStage(stageId);
+      propsRef.current.onLoadProgress?.(st.percent, st.label);
     };
-    const onContextRestored = () => setContextLost(false);
-    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
-    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x010201);
-    scene.fog = new THREE.FogExp2(0x010201, propsRef.current.voidFogConfig.baseDensity);
+    async function bootScene() {
+      if (!container || disposed) return;
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.24;
-    pmrem.dispose();
+      // ================= STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT =================
+      reportStage('init_renderer');
+      await yieldPaint();
+      if (disposed) return;
 
-    const baseFov = 62;
-    const camera = new THREE.PerspectiveCamera(
-      baseFov,
-      (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight),
-      0.08,
-      72
-    );
+      const isSoftwareGl = detectSoftwareWebGL();
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
-    const textures = createCorridorTextures(maxAnisotropy);
+      let renderer: THREE.WebGLRenderer;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          antialias: !isSoftwareGl,
+          powerPreference: 'high-performance',
+          stencil: false,
+        });
+      } catch {
+        setContextLost(true);
+        propsRef.current.onSceneReady?.();
+        return;
+      }
 
-    // ================= SHARED FLOOR MATERIALS =================
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: textures.terrazzoMap,
-      bumpMap: textures.terrazzoBump,
-      bumpScale: 0.015,
-      roughnessMap: textures.terrazzoRoughnessMap,
-      roughness: 1.0,
-      metalness: 0.08,
-      envMapIntensity: 1.25,
-    });
-    const roomWoodMat = new THREE.MeshStandardMaterial({
-      color: 0xd4c8b8,
-      map: textures.roomWoodMap,
-      roughness: 0.82,
-      metalness: 0.04,
-    });
-    const roomTileMat = new THREE.MeshStandardMaterial({
-      color: 0xd0d8d2,
-      map: textures.roomTileMap,
-      roughness: 0.52,
-      metalness: 0.08,
-    });
-    const roomBurntMat = new THREE.MeshStandardMaterial({
-      color: 0xb0a29a,
-      map: textures.roomBurntMap,
-      roughness: 0.94,
-      metalness: 0.02,
-    });
-    const ceilMat = new THREE.MeshStandardMaterial({
-      color: 0x3b4039,
-      roughness: 0.94,
-      metalness: 0.04,
-    });
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: textures.wallMap,
-      bumpMap: textures.wallBump,
-      bumpScale: 0.02,
-      roughnessMap: textures.wallRoughnessMap,
-      roughness: 1.0,
-      metalness: 0.06,
-      envMapIntensity: 1.15,
-    });
-    const roomPlasterMat = new THREE.MeshStandardMaterial({
-      color: 0xdfd8c6,
-      map: textures.roomPlasterMap,
-      bumpMap: textures.wallBump,
-      bumpScale: 0.014,
-      roughness: 0.9,
-      metalness: 0.02,
-    });
-    const parapetMat = new THREE.MeshStandardMaterial({
-      color: 0x8a8f8a,
-      map: textures.concreteMap,
-      bumpMap: textures.concreteBump,
-      bumpScale: 0.02,
-      roughness: 0.94,
-      metalness: 0.04,
-    });
-    const beamMat = new THREE.MeshStandardMaterial({ color: 0x1d211b, roughness: 0.92 });
-    const sharedMats = new Set<THREE.Material>([
-      floorMat,
-      roomWoodMat,
-      roomTileMat,
-      roomBurntMat,
-      ceilMat,
-      wallMat,
-      roomPlasterMat,
-      parapetMat,
-      beamMat,
-    ]);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1 : 2));
+      renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 0.88;
+      renderer.shadowMap.enabled = !isSoftwareGl;
+      // three r187 removed PCFSoftShadowMap; PCFShadowMap is the soft-filtered default now.
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.domElement.style.display = 'block';
+      renderer.domElement.style.width = '100%';
+      renderer.domElement.style.height = '100%';
+      renderer.domElement.style.touchAction = 'none';
+      renderer.domElement.style.cursor = 'grab';
+      container.appendChild(renderer.domElement);
+
+      const onContextLost = (e: Event) => {
+        e.preventDefault();
+        setContextLost(true);
+      };
+      const onContextRestored = () => setContextLost(false);
+      renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
+      cleanupStack.push(() => {
+        renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+        renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+        renderer.dispose();
+        if (renderer.domElement.parentNode === container) {
+          container.removeChild(renderer.domElement);
+        }
+      });
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x010201);
+      scene.fog = new THREE.FogExp2(0x010201, propsRef.current.voidFogConfig.baseDensity);
+
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+      scene.environment = envTarget.texture;
+      scene.environmentIntensity = 0.24;
+      pmrem.dispose();
+      cleanupStack.push(() => envTarget.dispose());
+
+      const baseFov = 62;
+      const camera = new THREE.PerspectiveCamera(
+        baseFov,
+        (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight),
+        0.08,
+        72
+      );
+
+      // ================= STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD =================
+      reportStage('bake_textures');
+      await yieldPaint();
+      if (disposed) return;
+
+      const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+      const textures = createCorridorTextures(maxAnisotropy);
+      cleanupStack.push(() => textures.dispose());
+
+      // Pre-upload every procedural texture into VRAM upfront so runtime swaps & ghost spawns never hitch
+      for (const tex of textures.allTextures) {
+        renderer.initTexture(tex);
+      }
+
+      const floorWetnessUniforms = createFloorWetnessUniforms(
+        getFloorWetnessProfile(propsRef.current.floorNumber)
+      );
+
+      // ================= SHARED FLOOR MATERIALS =================
+      const floorMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: textures.terrazzoMap,
+        bumpMap: textures.terrazzoBump,
+        bumpScale: 0.015,
+        roughnessMap: textures.terrazzoRoughnessMap,
+        roughness: 1.0,
+        metalness: 0.08,
+        envMapIntensity: 1.35,
+      });
+      applyWorldSpaceWetnessShader(floorMat, floorWetnessUniforms, 'world_wetness_terrazzo_v1');
+
+      const roomWoodMat = new THREE.MeshStandardMaterial({
+        color: 0xd4c8b8,
+        map: textures.roomWoodMap,
+        roughness: 0.82,
+        metalness: 0.04,
+      });
+      const roomTileMat = new THREE.MeshStandardMaterial({
+        color: 0xd0d8d2,
+        map: textures.roomTileMap,
+        roughness: 0.52,
+        metalness: 0.08,
+      });
+      const roomBurntMat = new THREE.MeshStandardMaterial({
+        color: 0xb0a29a,
+        map: textures.roomBurntMap,
+        roughness: 0.94,
+        metalness: 0.02,
+      });
+      const ceilMat = new THREE.MeshStandardMaterial({
+        color: 0x3b4039,
+        roughness: 0.94,
+        metalness: 0.04,
+      });
+      const wallMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: textures.wallMap,
+        bumpMap: textures.wallBump,
+        bumpScale: 0.02,
+        roughnessMap: textures.wallRoughnessMap,
+        roughness: 1.0,
+        metalness: 0.06,
+        envMapIntensity: 1.15,
+      });
+      const roomPlasterMat = new THREE.MeshStandardMaterial({
+        color: 0xdfd8c6,
+        map: textures.roomPlasterMap,
+        bumpMap: textures.wallBump,
+        bumpScale: 0.014,
+        roughness: 0.9,
+        metalness: 0.02,
+      });
+      const parapetMat = new THREE.MeshStandardMaterial({
+        color: 0x8a8f8a,
+        map: textures.concreteMap,
+        bumpMap: textures.concreteBump,
+        bumpScale: 0.02,
+        roughness: 0.94,
+        metalness: 0.04,
+        envMapIntensity: 1.28,
+      });
+      applyWorldSpaceWetnessShader(parapetMat, floorWetnessUniforms, 'world_wetness_concrete_v1');
+      const beamMat = new THREE.MeshStandardMaterial({ color: 0x1d211b, roughness: 0.92 });
+      const sharedMats = new Set<THREE.Material>([
+        floorMat,
+        roomWoodMat,
+        roomTileMat,
+        roomBurntMat,
+        ceilMat,
+        wallMat,
+        roomPlasterMat,
+        parapetMat,
+        beamMat,
+      ]);
+      cleanupStack.push(() => sharedMats.forEach((m) => m.dispose()));
+
+      // ================= STAGE 3: FLOOR ARCHITECTURE, PROPS & LIGHTING RIG =================
+      reportStage('build_floor');
+      await yieldPaint();
+      if (disposed) return;
 
     const enablePropShadows = (root: THREE.Object3D) => {
       if (isSoftwareGl) return;
@@ -514,6 +571,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     // ================= DYNAMIC COMPILED FLOOR STATE =================
     let activeTheme: FloorTheme = getFloorTheme(propsRef.current.floorNumber);
     let activeFloor: CompiledFloorData = compileFloorLayout(propsRef.current.floorNumber);
+    let batchedArch: BatchedFloorArchitecture | null = null;
+    let envRig: FloorEnvironmentRig | null = null;
     let rooftopSky: RooftopSkyRig | null = null;
     let rainField: RainFieldRig | null = null;
     let rainIntensitySmooth = activeTheme.rainIntensity;
@@ -562,6 +621,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       batteryPickups = [];
       batteryHitboxes = [];
 
+      if (batchedArch) {
+        scene.remove(batchedArch.group);
+        batchedArch.dispose();
+        batchedArch = null;
+      }
+      if (envRig) {
+        scene.remove(envRig.group);
+        envRig.dispose();
+        envRig = null;
+      }
       if (rooftopSky) {
         scene.remove(rooftopSky.group);
         rooftopSky.dispose();
@@ -586,93 +655,30 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         scene.fog.color.setHex(theme.fogColor);
       }
 
-      // 1. Slabs (Floors + Ceilings + Corridor Beams)
-      for (const slab of floorData.slabs) {
-        const fGeo = new THREE.PlaneGeometry(slab.width, slab.depth);
-        scaleFloorPlaneUVs(fGeo, slab.width, slab.depth);
-        const slabMat =
-          slab.material === 'room_wood'
-            ? roomWoodMat
-            : slab.material === 'room_tile'
-              ? roomTileMat
-              : slab.material === 'room_burnt'
-                ? roomBurntMat
-                : slab.material === 'room_concrete' || slab.material === 'rooftop_deck'
-                  ? parapetMat
-                  : floorMat;
-        const floorMesh = new THREE.Mesh(fGeo, slabMat);
-        floorMesh.rotation.x = -Math.PI / 2;
-        floorMesh.position.set(slab.centerX, 0, slab.centerZ);
-        floorMesh.receiveShadow = true;
-        floorRootGroup.add(floorMesh);
+      // 1 & 2. Batched Static Architecture (Slabs, Ceilings, Beams, Walls, Lintels, Parapets & Copings)
+      batchedArch = buildBatchedFloorArchitecture(
+        floorData,
+        {
+          floorMat,
+          roomWoodMat,
+          roomTileMat,
+          roomBurntMat,
+          parapetMat,
+          ceilMat,
+          beamMat,
+          wallMat,
+          roomPlasterMat,
+        },
+        isSoftwareGl
+      );
+      scene.add(batchedArch.group);
+      document.body.dataset.staticBatchDraws = String(batchedArch.batchCount);
+      document.body.dataset.staticUnbatchedCount = String(batchedArch.unbatchedCount);
 
-        if (slab.hasCeiling) {
-          const cMesh = new THREE.Mesh(new THREE.PlaneGeometry(slab.width, slab.depth), ceilMat);
-          cMesh.rotation.x = Math.PI / 2;
-          cMesh.position.set(slab.centerX, FLOOR_HEIGHT, slab.centerZ);
-          floorRootGroup.add(cMesh);
-
-          // On openSky rooftop, enclosed pump/machine rooms also get an exterior roof cap
-          if (floorData.openSky && slab.isRoom) {
-            const roofCap = new THREE.Mesh(
-              new THREE.BoxGeometry(slab.width + 0.14, 0.14, slab.depth + 0.14),
-              parapetMat
-            );
-            roofCap.position.set(slab.centerX, FLOOR_HEIGHT + 0.07, slab.centerZ);
-            floorRootGroup.add(roofCap);
-          } else if (!slab.isRoom && (slab.col + slab.row) % 2 === 0) {
-            const beam = new THREE.Mesh(new THREE.BoxGeometry(slab.width, 0.18, 0.22), beamMat);
-            beam.position.set(slab.centerX, FLOOR_HEIGHT - 0.09, slab.centerZ);
-            floorRootGroup.add(beam);
-          }
-        }
-      }
-
-      // 2. Walls, Doorway Jambs, Lintels & Parapets
-      for (const seg of floorData.walls) {
-        const dx = seg.x2 - seg.x1;
-        const dz = seg.z2 - seg.z1;
-        const len = Math.hypot(dx, dz);
-        const thick = seg.thickness ?? WALL_THICKNESS;
-        const wGeo = new THREE.BoxGeometry(len + thick, seg.height, thick);
-        scaleWallBoxUVs(wGeo, len + thick, thick);
-        if (seg.isParapet || seg.isLintel) {
-          const uv = wGeo.attributes.uv;
-          const repX = Math.max(0.4, len / 2.4);
-          const repY = Math.max(0.25, seg.height / 1.8);
-          for (let i = 0; i < uv.count; i++) {
-            uv.setXY(i, uv.getX(i) * repX, uv.getY(i) * repY);
-          }
-          uv.needsUpdate = true;
-        }
-        const chosenWallMat =
-          seg.wallTheme === 'parapet' || seg.wallTheme === 'concrete'
-            ? parapetMat
-            : seg.wallTheme === 'burnt'
-              ? roomBurntMat
-              : seg.wallTheme === 'tile'
-                ? roomTileMat
-                : seg.wallTheme === 'plaster'
-                  ? roomPlasterMat
-                  : wallMat;
-
-        const wallMesh = new THREE.Mesh(wGeo, chosenWallMat);
-        wallMesh.position.set((seg.x1 + seg.x2) / 2, seg.yOffset + seg.height / 2, (seg.z1 + seg.z2) / 2);
-        wallMesh.rotation.y = -Math.atan2(dz, dx);
-        wallMesh.castShadow = !seg.isParapet && !isSoftwareGl;
-        wallMesh.receiveShadow = true;
-        floorRootGroup.add(wallMesh);
-
-        if (seg.isParapet) {
-          const coping = new THREE.Mesh(
-            new THREE.BoxGeometry(len + thick + 0.08, 0.07, thick + 0.08),
-            parapetMat
-          );
-          coping.position.set((seg.x1 + seg.x2) / 2, seg.height + 0.035, (seg.z1 + seg.z2) / 2);
-          coping.rotation.y = -Math.atan2(dz, dx);
-          floorRootGroup.add(coping);
-        }
-      }
+      // 2b. Restrained 1999 Environment Details (Pipes, Hanging Cables, Cobwebs) & Per-Floor Instanced Particles
+      envRig = createFloorEnvironmentRig(floorData, maxAnisotropy, isSoftwareGl);
+      scene.add(envRig.group);
+      document.body.dataset.envParticleCount = String(envRig.totalParticleCount);
 
       // 3. 3F Central Rainwell Courtyard Deep Shaft (dark wet abyss dropping below parapet)
       if (floorData.hasCourtyard && floorData.courtyardCells.length > 0) {
@@ -924,7 +930,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       composer.addPass(new OutputPass());
       filmPass = new ShaderPass(ANALOG_HORROR_FILM_SHADER);
       composer.addPass(filmPass);
-      renderer.compile(scene, camera);
     }
 
     // ================= CAMERA, MOVEMENT, COLLISION & GHOST STATE =================
@@ -1024,6 +1029,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     let sprintStamina = 100;
     let sprintExhausted = false;
     let wasPausedLastTick = false;
+    let lastProcessedStompTs = propsRef.current.stompTimestamp;
+    let stompImpulseCount = 0;
+    document.body.dataset.stompImpulseCount = '0';
 
     const raycastBatteryAt = (clientX: number, clientY: number): string | null => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -1255,7 +1263,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
     window.addEventListener('resize', onResize);
 
     // ================= RENDER LOOP =================
-    let disposed = false;
     let frameId = 0;
     let lastNow = performance.now();
     let elapsed = 0;
@@ -1336,6 +1343,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           activeTheme = getFloorTheme(currentFloor);
           activeFloor = compileFloorLayout(currentFloor);
           buildCompiledFloor(activeFloor, activeTheme);
+          syncFloorWetnessUniforms(floorWetnessUniforms, getFloorWetnessProfile(activeFloor.floorNumber));
           rainIntensitySmooth = activeTheme.rainIntensity;
           hemiLight.color.setHex(activeTheme.hemiColor);
           applyThemeLightColors(activeTheme);
@@ -1351,8 +1359,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           savedPreHidePos = null;
           lastHidingWardrobeId = null;
           ghostState = createInitialGhostState(7.0);
+          renderer.compile(scene, camera);
           document.body.dataset.floorNumber = String(activeFloor.floorNumber);
         }
+
+        // Advance world-space wet puddle micro-ripple timer (active on 3F & 7F)
+        floorWetnessUniforms.uWetTime.value = elapsed;
 
         // Update exit lightboxes when circuit breaker power state changes
         if (isPowerRestored !== lastPowerRestoredState) {
@@ -1415,6 +1427,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
         // 2. Movement (disabled while concealed inside wardrobe) + Sprint Stamina + Wall Sliding
         let isStationary = true;
         let isSprintingNow = false;
+        let playerVx = 0;
+        let playerVz = 0;
         if (hidingWardrobe) {
           camState.x = THREE.MathUtils.damp(camState.x, hidingWardrobe.insideX, 10, dt);
           camState.z = THREE.MathUtils.damp(camState.z, hidingWardrobe.insideZ, 10, dt);
@@ -1453,9 +1467,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
             camState.x = resolved.x;
             camState.z = resolved.z;
 
-            const movedDist = Math.hypot(camState.x - prevX, camState.z - prevZ);
+            const movedDx = camState.x - prevX;
+            const movedDz = camState.z - prevZ;
+            const movedDist = Math.hypot(movedDx, movedDz);
             if (movedDist > 0.0005) {
               isStationary = false;
+              playerVx = movedDx / Math.max(0.001, dt);
+              playerVz = movedDz / Math.max(0.001, dt);
               const deltaWalk = movedDist * 3.4;
               camState.walkPhase += deltaWalk;
               const cadence = advanceStepCadence(camState.stepPhase, deltaWalk);
@@ -1966,7 +1984,17 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           arcLight.intensity = 0;
         }
 
-        // 8. Dynamic 4-PointLight Lamp Pooling (assign 4 nearest ceiling lamps around player)
+        // 7b. Environment Dynamics: Stomp Shockwave + Hanging Cable/Lamp Pendulums + Per-Floor Instanced Particles
+        if (stompTs > lastProcessedStompTs) {
+          lastProcessedStompTs = stompTs;
+          stompImpulseCount += 1;
+          document.body.dataset.stompImpulseCount = String(stompImpulseCount);
+          envRig?.triggerStomp(camState.x, camState.z, 1.0);
+        }
+        envRig?.update(elapsed, dt, camState.x, camState.z, playerVx, playerVz, camState.yaw);
+        const lampBobOffsets = envRig?.syncLamps(lampRigs);
+
+        // 8. Dynamic 4-PointLight Lamp Pooling (assign 4 nearest ceiling lamps around player, with subtle pendulum sway offset)
         if (lampRigs.length > 0) {
           const sortedLamps = [...lampRigs].sort(
             (a, b) =>
@@ -1976,9 +2004,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
           );
           for (let i = 0; i < pooledLights.length; i++) {
             const targetLamp = sortedLamps[Math.min(i, sortedLamps.length - 1)];
-            pooledLights[i].position.x = THREE.MathUtils.damp(pooledLights[i].position.x, targetLamp.x, 5, dt);
+            const bob = lampBobOffsets?.get(targetLamp.id);
+            const targetX = targetLamp.x + (bob?.dx ?? 0);
+            const targetZ = targetLamp.z + (bob?.dz ?? 0);
+            pooledLights[i].position.x = THREE.MathUtils.damp(pooledLights[i].position.x, targetX, 8, dt);
             pooledLights[i].position.y = FLOOR_HEIGHT - 0.48;
-            pooledLights[i].position.z = THREE.MathUtils.damp(pooledLights[i].position.z, targetLamp.z, 5, dt);
+            pooledLights[i].position.z = THREE.MathUtils.damp(pooledLights[i].position.z, targetZ, 8, dt);
           }
         }
 
@@ -2052,29 +2083,160 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       }
     }
 
-    tick();
+      cleanupStack.push(() => {
+        window.cancelAnimationFrame(frameId);
+        window.clearTimeout(frameId);
+        renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+        renderer.domElement.removeEventListener('dblclick', onDoubleClick);
+        renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerCancel);
+        window.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('keyup', onKeyUp);
+        window.removeEventListener('blur', clearInputs);
+        document.removeEventListener('visibilitychange', clearInputs);
+        document.removeEventListener('pointerlockchange', onPointerLockChange);
+        window.removeEventListener('resize', onResize);
+        if (document.pointerLockElement === renderer.domElement) {
+          document.exitPointerLock?.();
+        }
+        disposeCurrentFloor();
+        disposeObjectTree(paleGhost.group);
+        disposeObjectTree(storyNoteRig.group);
+        disposeObjectTree(handheldFlashlight.group);
+        volBeamGeo.dispose();
+        volBeamMat.dispose();
+        volCoreGeo.dispose();
+        volCoreMat.dispose();
+        dustCloud.points.geometry.dispose();
+        dustCloud.material.dispose();
+        composer?.dispose();
+        bloomPass?.dispose();
+        filmPass?.dispose();
+      });
+
+      // ================= STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION =================
+      reportStage('precompile_shaders');
+      await yieldPaint();
+      if (disposed) return;
+
+      // Aim camera & lights down initial corridor sightline
+      const initCosP = Math.cos(camState.pitch);
+      const initSinP = Math.sin(camState.pitch);
+      const initFwdX = -Math.sin(camState.yaw) * initCosP;
+      const initFwdY = initSinP;
+      const initFwdZ = -Math.cos(camState.yaw) * initCosP;
+      camera.position.set(camState.x, 1.56, camState.z);
+      _targetLook.set(camState.x + initFwdX * 4, 1.56 + initFwdY * 4, camState.z + initFwdZ * 4);
+      camera.lookAt(_targetLook);
+      camera.updateMatrixWorld(true);
+
+      // Position pooled lights at the 4 closest ceiling lamps immediately so frame 1 is fully lit
+      if (lampRigs.length > 0) {
+        const sortedInitLamps = [...lampRigs].sort(
+          (a, b) =>
+            (a.x - camState.x) * (a.x - camState.x) +
+            (a.z - camState.z) * (a.z - camState.z) -
+            ((b.x - camState.x) * (b.x - camState.x) + (b.z - camState.z) * (b.z - camState.z))
+        );
+        const initBaseInt = 1.95 * themeLampScale * (activeFloor.breaker && propsRef.current.powerRestored ? 1.45 : 1.0);
+        for (let i = 0; i < pooledLights.length; i++) {
+          const targetLamp = sortedInitLamps[Math.min(i, sortedInitLamps.length - 1)];
+          pooledLights[i].position.set(targetLamp.x, FLOOR_HEIGHT - 0.48, targetLamp.z);
+          pooledLights[i].color.copy(i === 3 ? themeStairColor : themeLampBase);
+          pooledLights[i].intensity = initBaseInt;
+        }
+      }
+
+      // Position handheld flashlight & spotlight for warm-up + first frame
+      camera.matrixWorld.extractBasis(_camRight, _camUp, _camBack);
+      _camForward.copy(_camBack).negate();
+      handheldFlashlight.group.position
+        .copy(camera.position)
+        .addScaledVector(_camRight, 0.25)
+        .addScaledVector(_camUp, -0.22)
+        .addScaledVector(_camForward, 0.41);
+      _flashTarget.set(camState.x + initFwdX * 8, 1.56 + initFwdY * 8, camState.z + initFwdZ * 8);
+      handheldFlashlight.group.lookAt(_flashTarget);
+      handheldFlashlight.group.updateMatrixWorld(true);
+      handheldFlashlight.lensAnchor.getWorldPosition(_lensWorldPos);
+      _beamDirScratch.subVectors(_flashTarget, _lensWorldPos).normalize();
+      flashlight.position.copy(_lensWorldPos).addScaledVector(_beamDirScratch, -0.035);
+      flashlight.target.position.copy(_flashTarget);
+      flashlightSpill.position.copy(_lensWorldPos);
+      flashlightSpill.target.position.copy(_flashTarget);
+      volBeamMesh.position.copy(_lensWorldPos);
+      volBeamMesh.lookAt(_flashTarget);
+      volCoreMesh.position.copy(_lensWorldPos);
+      volCoreMesh.lookAt(_flashTarget);
+
+      // Force paleGhost (MeshPhysicalMaterial clearcoat hair/eyes + custom onBeforeCompile shroud/hair shaders),
+      // arc sparks, volumetric beams, and dust into the view frustum for full GPU program + shadow linking!
+      const prevDustVis = dustCloud.points.visible;
+      const firstMeterSpark = meterRigs[0]?.rig.sparkGroup ?? null;
+      paleGhost.group.visible = true;
+      paleGhost.group.position.set(camState.x + initFwdX * 2.8, 0, camState.z + initFwdZ * 2.8);
+      paleGhost.group.rotation.y = camState.yaw + Math.PI;
+      paleGhost.setOpacity(1.0);
+      paleGhost.animate(0.1, 0, 1, 0.4, 0.4, 0);
+      volBeamMesh.visible = true;
+      volCoreMesh.visible = true;
+      dustCloud.points.visible = true;
+      arcLight.position.set(camState.x + initFwdX * 2.0, 1.5, camState.z + initFwdZ * 2.0);
+      arcLight.intensity = 1.4;
+      if (firstMeterSpark) firstMeterSpark.visible = true;
+
+      renderer.compile(scene, camera);
+      if (composer) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+      const glCtx = renderer.getContext() as WebGL2RenderingContext;
+      glCtx.flush();
+
+      // Immediately restore dormant ghost & transient FX before painting the player's true first frame
+      const initGhostVisible = forceGhostOnStart && ghostState.mode !== 'hidden' && ghostState.opacity > 0.03;
+      paleGhost.group.visible = initGhostVisible;
+      if (initGhostVisible) {
+        paleGhost.group.position.set(ghostState.x, 0, ghostState.z);
+        paleGhost.group.rotation.y = ghostState.yaw;
+        paleGhost.setOpacity(ghostState.opacity);
+      } else {
+        paleGhost.setOpacity(0);
+      }
+      arcLight.intensity = 0;
+      if (firstMeterSpark) firstMeterSpark.visible = false;
+      dustCloud.points.visible = prevDustVis;
+
+      document.body.dataset.shaderWarmed = '1';
+      document.body.dataset.ghostPrewarmed = '1';
+
+      // ================= STAGE 5: PAINT REAL FIRST PLAYER FRAME & UNVEIL =================
+      reportStage('first_frame');
+      await yieldPaint();
+      if (disposed) return;
+
+      if (composer) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+      glCtx.flush();
+
+      lastNow = performance.now();
+      document.body.dataset.sceneReady = '1';
+      reportStage('ready');
+      propsRef.current.onSceneReady?.();
+
+      tick();
+    }
+
+    void bootScene();
 
     return () => {
       disposed = true;
-      window.cancelAnimationFrame(frameId);
-      window.clearTimeout(frameId);
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('dblclick', onDoubleClick);
-      renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerCancel);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', clearInputs);
-      document.removeEventListener('visibilitychange', clearInputs);
-      document.removeEventListener('pointerlockchange', onPointerLockChange);
-      window.removeEventListener('resize', onResize);
-      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
-      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
-      if (document.pointerLockElement === renderer.domElement) {
-        document.exitPointerLock?.();
-      }
       delete document.body.dataset.playerX;
       delete document.body.dataset.playerZ;
       delete document.body.dataset.playerYaw;
@@ -2086,26 +2248,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = ({
       delete document.body.dataset.dustCount;
       delete document.body.dataset.lookSpikesRejected;
       delete document.body.dataset.flashlightModel;
+      delete document.body.dataset.staticBatchDraws;
+      delete document.body.dataset.staticUnbatchedCount;
+      delete document.body.dataset.envParticleCount;
+      delete document.body.dataset.stompImpulseCount;
+      delete document.body.dataset.sceneReady;
+      delete document.body.dataset.shaderWarmed;
+      delete document.body.dataset.ghostPrewarmed;
 
-      disposeCurrentFloor();
-      disposeObjectTree(paleGhost.group);
-      disposeObjectTree(storyNoteRig.group);
-      disposeObjectTree(handheldFlashlight.group);
-      volBeamGeo.dispose();
-      volBeamMat.dispose();
-      volCoreGeo.dispose();
-      volCoreMat.dispose();
-      dustCloud.points.geometry.dispose();
-      dustCloud.material.dispose();
-      sharedMats.forEach((m) => m.dispose());
-      composer?.dispose();
-      bloomPass?.dispose();
-      filmPass?.dispose();
-      textures.dispose();
-      envTarget.dispose();
-      renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
+      for (let i = cleanupStack.length - 1; i >= 0; i--) {
+        cleanupStack[i]();
       }
     };
   }, []);

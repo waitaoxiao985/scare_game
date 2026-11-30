@@ -25,8 +25,10 @@ import {
 } from '../data/storyClues';
 import { FloorTransitionOverlay } from './FloorTransitionOverlay';
 import { MeterInspectModal } from './MeterInspectModal';
+import { SceneWarmupOverlay } from './SceneWarmupOverlay';
 import { StoryNoteModal } from './StoryNoteModal';
 import { FLOOR_THEMES, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
+import { SCENE_WARMUP_STAGES } from '../utils/sceneWarmupEngine';
 import {
   loadArchiveState,
   recordDeathInArchive,
@@ -275,6 +277,21 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     theme: FloorTheme;
     clockString: string;
   } | null>(null);
+  const [sceneReady, setSceneReady] = useState(false);
+  const [warmupProgress, setWarmupProgress] = useState<{ percent: number; label: string }>(() => ({
+    percent: 6,
+    label: SCENE_WARMUP_STAGES[0].label,
+  }));
+
+  const handleSceneLoadProgress = useCallback((percent: number, label: string) => {
+    setWarmupProgress((prev) =>
+      prev.percent === percent && prev.label === label ? prev : { percent, label }
+    );
+  }, []);
+
+  const handleSceneReady = useCallback(() => {
+    setSceneReady(true);
+  }, []);
 
   const floorScenario = useMemo(
     () => buildFloorScenario(floorNumber, 0, activeFloor.meters),
@@ -323,7 +340,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
 
   const isModalOverlayOpen =
     inspectingMeterId !== null || activeStoryNote !== null || floorTransition !== null;
-  const isSceneFrozen = paused || gameOver || runComplete || isModalOverlayOpen;
+  const isSceneFrozen = paused || !sceneReady || gameOver || runComplete || isModalOverlayOpen;
 
   // Release pointer lock whenever any modal opens so the player immediately regains cursor control.
   useEffect(() => {
@@ -1659,6 +1676,15 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         onPlayerTelemetry={handlePlayerTelemetry}
         onFootstep={handleFootstep}
         onGhostTelemetry={handleGhostTelemetry}
+        onLoadProgress={handleSceneLoadProgress}
+        onSceneReady={handleSceneReady}
+      />
+
+      {/* Real 3D WebGL Engine & Ghost Shader Pre-Warm Curtain (lifts only after live frame 1 is painted) */}
+      <SceneWarmupOverlay
+        visible={!sceneReady}
+        percent={warmupProgress.percent}
+        label={warmupProgress.label}
       />
 
       {/* Pure-CSS Slatted 1999 Wooden Wardrobe Peek Overlay (zero backdrop-filter over WebGL) */}

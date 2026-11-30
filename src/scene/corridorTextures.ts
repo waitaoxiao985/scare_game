@@ -29,6 +29,7 @@ export interface CorridorTextureSet {
   roomPlasterMap: THREE.CanvasTexture;
   roomBurntMap: THREE.CanvasTexture;
   unitPlaques: Record<ResidentUnitId, THREE.CanvasTexture>;
+  allTextures: readonly THREE.CanvasTexture[];
   dispose: () => void;
 }
 
@@ -123,31 +124,24 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
     tbCtx.fillRect(x, y, s, s);
   }
 
-  // Irregular damp seepage & wet puddle patches across terrazzo (roughness ~0.16..0.28)
-  for (let p = 0; p < 7; p++) {
-    const px = 28 + rand() * 200;
-    const py = 28 + rand() * 200;
-    const pr = 18 + rand() * 34;
-
-    // Slight darkening on albedo where water pooled
-    const albedoWet = tCtx.createRadialGradient(px, py, pr * 0.15, px, py, pr);
-    albedoWet.addColorStop(0, 'rgba(10, 14, 12, 0.34)');
-    albedoWet.addColorStop(0.65, 'rgba(12, 16, 14, 0.16)');
-    albedoWet.addColorStop(1, 'rgba(12, 16, 14, 0)');
-    tCtx.fillStyle = albedoWet;
+  // Subtle authentic aged 1999 terrazzo micro-wear & fine hairline scuffs (zero repeating water blobs;
+  // seamless non-repeating puddles & damp reflections are computed in world-space by floorWetnessShader)
+  for (let i = 0; i < 24; i++) {
+    const sx = rand() * 256;
+    const sy = rand() * 256;
+    const len = 10 + rand() * 28;
+    const ang = rand() * Math.PI * 2;
+    tCtx.strokeStyle = rand() > 0.5 ? 'rgba(20, 23, 19, 0.22)' : 'rgba(130, 128, 114, 0.14)';
+    tCtx.lineWidth = 0.8 + rand() * 0.9;
     tCtx.beginPath();
-    tCtx.ellipse(px, py, pr * 1.15, pr * 0.82, rand() * Math.PI, 0, Math.PI * 2);
-    tCtx.fill();
+    tCtx.moveTo(sx, sy);
+    tCtx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+    tCtx.stroke();
 
-    // Smooth mirror-like glossy puddle roughness patch (dark pixel = low roughness)
-    const roughWet = trCtx.createRadialGradient(px, py, pr * 0.12, px, py, pr);
-    roughWet.addColorStop(0, 'rgba(38, 38, 38, 0.96)');
-    roughWet.addColorStop(0.58, 'rgba(72, 72, 72, 0.82)');
-    roughWet.addColorStop(1, 'rgba(214, 214, 214, 0)');
-    trCtx.fillStyle = roughWet;
-    trCtx.beginPath();
-    trCtx.ellipse(px, py, pr * 1.15, pr * 0.82, rand() * Math.PI, 0, Math.PI * 2);
-    trCtx.fill();
+    // Subtle stone grain roughness variation (0.76..0.88 dry satin terrazzo)
+    const rShade = Math.floor(194 + rand() * 34);
+    trCtx.fillStyle = `rgba(${rShade},${rShade},${rShade},0.35)`;
+    trCtx.fillRect(sx, sy, 6 + rand() * 14, 6 + rand() * 14);
   }
 
   const terrazzoMap = new THREE.CanvasTexture(tCanvas);
@@ -890,6 +884,34 @@ export function createCorridorTextures(maxAnisotropy: number): CorridorTextureSe
     roomPlasterMap,
     roomBurntMap,
     unitPlaques,
+    allTextures: [
+      terrazzoMap,
+      terrazzoBump,
+      terrazzoRoughnessMap,
+      wallMap,
+      wallBump,
+      wallRoughnessMap,
+      hazardSignMap,
+      coupletMap,
+      doorPlaqueMap,
+      contactShadowMap,
+      bulletinBoardMap,
+      stairStencilMap,
+      abyssFadeMap,
+      batteryLabelMap,
+      ghostShroudMap,
+      ghostFaceMap,
+      flashlightCookieMap,
+      flashlightBarrelMap,
+      flashlightBarrelBump,
+      concreteMap,
+      concreteBump,
+      roomWoodMap,
+      roomTileMap,
+      roomPlasterMap,
+      roomBurntMap,
+      ...(Object.keys(unitPlaques) as ResidentUnitId[]).map((k) => unitPlaques[k]),
+    ],
     dispose: () => {
       terrazzoMap.dispose();
       terrazzoBump.dispose();
