@@ -49,8 +49,20 @@ import {
   drainBattery,
   estimateBatteryRemainingSec,
   isPlayerInDarkness,
+  type BatteryPickupSpec,
 } from '../utils/batteryEngine';
-import { compileFloorLayout } from '../utils/buildingLayouts';
+import {
+  BATTERY_REPLENISH_CONFIG,
+  pickReplenishSpot,
+  shouldReplenishBattery,
+} from '../utils/batteryRespawnEngine';
+import {
+  advanceTutorial,
+  getTutorialHint,
+  loadTutorialCompleted,
+  saveTutorialCompleted,
+} from '../utils/tutorialEngine';
+import { compileFloorLayout, type CompiledFloorData } from '../utils/buildingLayouts';
 import { PLAYER_SPAWN, VOID_FOG_CONFIG } from '../utils/floorLayout';
 import type { FootstepVariant } from '../utils/footstepEngine';
 import {
@@ -272,6 +284,16 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const [collectedPickupIds, setCollectedPickupIds] = useState<string[]>([]);
   const [nearbyPickupId, setNearbyPickupId] = useState<string | null>(null);
   const [hoveredPickupId, setHoveredPickupId] = useState<string | null>(null);
+  // Dynamically respawned emergency batteries (low-battery anti-softlock); merged over the static floor layout
+  const [respawnedPickups, setRespawnedPickups] = useState<BatteryPickupSpec[]>([]);
+  const [respawnedCollectedIds, setRespawnedCollectedIds] = useState<string[]>([]);
+  const batteryRespawnCooldownRef = useRef(0);
+  // First-patrol step-by-step tutorial ( veterans never see it again — persisted via localStorage)
+  const [tutorialStep, setTutorialStep] = useState<'move' | 'inspect' | 'ascend' | 'done'>(() =>
+    loadTutorialCompleted() ? 'done' : 'move'
+  );
+  // Stomp full-screen warm flash overlay intensity (0..1, decays in an effect)
+  const [stompFlash, setStompFlash] = useState(0);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [runComplete, setRunComplete] = useState(false);
   const [endingKind, setEndingKind] = useState<EndingKind>('normal');
@@ -360,6 +382,11 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const footstepCountRef = useRef(0);
   const locationLabelRef = useRef<string>(activeFloor.topologyTitle);
   const hidingWardrobeIdRef = useRef<string | null>(null);
+  // Live player world position (pushed via player telemetry at ~10Hz; feeds battery replenish)
+  const playerPosRef = useRef<{ x: number; z: number }>({
+    x: PLAYER_SPAWN.x,
+    z: PLAYER_SPAWN.z,
+  });
 
   const isModalOverlayOpen =
     inspectingMeterId !== null ||
@@ -415,6 +442,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     cameraPitchRef.current = payload.pitch;
     isStationaryRef.current = payload.isStationary;
     isSprintingRef.current = payload.isSprinting;
+    playerPosRef.current.x = payload.x;
+    playerPosRef.current.z = payload.z;
     // Throttled at the source (100ms) — but only re-render when the visible values actually change
     setSprintStamina((prev) => {
       const rounded = Math.round(payload.stamina);
@@ -426,6 +455,45 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   useEffect(() => {
     checkedMetersCountRef.current = checkedMeterIds.length;
   }, [checkedMeterIds.length]);
+
+  // ===== Tutorial progression: derive next step from live floor state =====
+  useEffect(() => {
+    setTutorialStep((prev) => {
+      if (prev === 'done') return prev;
+      const next = advanceTutorial({ step: prev }, {
+        floorNumber,
+        checkedMeters: checkedMeterIds.length,
+        totalMeters: activeFloor.meters.length,
+      });
+      if (next.step === 'done') {
+        saveTutorialCompleted();
+      }
+      return next.step;
+    });
+  }, [floorNumber, checkedMeterIds.length, activeFloor.meters.length]);
+
+  // ===== Stomp full-screen warm flash: bright snap then slow fade =====
+  useEffect(() => {
+    if (!stompTimestamp) return;
+    setStompFlash(1);
+    const raf = { id: 0 };
+    const startMs = performance.now();
+    const FLASH_TOTAL_MS = 1900;
+    const animate = (now: number) => {
+      const t = (now - startMs) / FLASH_TOTAL_MS;
+      if (t >= 1) {
+        setStompFlash(0);
+        return;
+      }
+      // Fast attack (~80ms) then exponential decay — reads as a light-surge "pop"
+      const attack = Math.min(1, (now - startMs) / 80);
+      const decay = Math.pow(1 - t, 2.2);
+      setStompFlash(Number((attack * decay).toFixed(3)));
+      raf.id = window.requestAnimationFrame(animate);
+    };
+    raf.id = window.requestAnimationFrame(animate);
+    return () => window.cancelAnimationFrame(raf.id);
+  }, [stompTimestamp]);
 
   const handleFootstep = useCallback((variant: FootstepVariant) => {
     footstepCountRef.current += 1;
@@ -451,9 +519,25 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     powerRestored
   );
 
+  // ===== Dynamic battery layer: static floor layout + low-battery emergency respawns =====
+  const allFloorBatteries = useMemo<BatteryPickupSpec[]>(
+    () => [...activeFloor.batteries, ...respawnedPickups],
+    [activeFloor.batteries, respawnedPickups]
+  );
+  const collectedBatteryIdSet = useMemo(
+    () => new Set<string>([...collectedPickupIds, ...respawnedCollectedIds]),
+    [collectedPickupIds, respawnedCollectedIds]
+  );
+
+  // ===== First-patrol tutorial hint =====
+  const tutorialHint = useMemo(
+    () => getTutorialHint({ step: tutorialStep }),
+    [tutorialStep]
+  );
+
   const activePickupId = hoveredPickupId ?? nearbyPickupId;
   const activePickup = activePickupId
-    ? activeFloor.batteries.find((p) => p.id === activePickupId) ?? null
+    ? allFloorBatteries.find((p) => p.id === activePickupId) ?? null
     : null;
   const nearbyMeter = nearbyMeterId
     ? activeFloor.meters.find((m) => m.id === nearbyMeterId) ?? null
@@ -489,7 +573,10 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const lowBatteryWarning = computeLowBatteryWarningState(batteryPercent, flashlightOn, 0);
   const lowBatteryWarningActive =
     !isSceneFrozen && !clipboardOpen && !archiveOpen && lowBatteryWarning.isWarningActive;
-  const remainingPickupsCount = Math.max(0, activeFloor.batteries.length - collectedPickupIds.length);
+  const remainingPickupsCount = Math.max(
+    0,
+    allFloorBatteries.length - collectedBatteryIdSet.size
+  );
   const remainingFlashlightSec = estimateBatteryRemainingSec(batteryPercent);
 
   useEffect(() => {
@@ -578,11 +665,16 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const collectBatteryById = useCallback(
     (pickupId: string) => {
       if (gameOverFiredRef.current) return false;
-      const spec = activeFloor.batteries.find((p) => p.id === pickupId);
-      if (!spec || collectedPickupIdsRef.current.has(spec.id)) return false;
+      const spec = allFloorBatteries.find((p) => p.id === pickupId);
+      if (!spec || collectedBatteryIdSet.has(spec.id)) return false;
 
-      collectedPickupIdsRef.current.add(spec.id);
-      setCollectedPickupIds((prev) => (prev.includes(spec.id) ? prev : [...prev, spec.id]));
+      if (respawnedPickups.some((p) => p.id === spec.id)) {
+        // Emergency respawned battery: track separately so it never persists across floors
+        setRespawnedCollectedIds((prev) => (prev.includes(spec.id) ? prev : [...prev, spec.id]));
+      } else {
+        collectedPickupIdsRef.current.add(spec.id);
+        setCollectedPickupIds((prev) => (prev.includes(spec.id) ? prev : [...prev, spec.id]));
+      }
 
       const restored = applyBatteryPickup(batteryPercentRef.current);
       batteryPercentRef.current = restored;
@@ -605,7 +697,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       recalcHeartbeat();
       return true;
     },
-    [activeFloor.batteries, recalcHeartbeat]
+    [allFloorBatteries, collectedBatteryIdSet, respawnedPickups, recalcHeartbeat]
   );
 
   const collectActiveBattery = useCallback(() => {
@@ -913,6 +1005,10 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       setCollectedPickupIds([]);
       setNearbyPickupId(null);
       setHoveredPickupId(null);
+      // Emergency respawned batteries never persist across floors; refresh their pool
+      setRespawnedPickups([]);
+      setRespawnedCollectedIds([]);
+      batteryRespawnCooldownRef.current = 0;
 
       // Update persistent max floor reached
       if (nextFloor > archiveStateRef.current.maxFloorReached) {
@@ -1285,6 +1381,25 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         hasHallucinatedInDarkRef.current = false;
       }
       recalcHeartbeat();
+
+      // ===== Low-battery emergency battery replenish (anti-softlock) =====
+      batteryRespawnCooldownRef.current = Math.max(0, batteryRespawnCooldownRef.current - 1);
+      const respawnCtx = {
+        batteryPercent: nextBat,
+        playerX: playerPosRef.current.x,
+        playerZ: playerPosRef.current.z,
+        pickups: allFloorBatteries,
+        collectedIds: collectedBatteryIdSet,
+      };
+      if (shouldReplenishBattery(respawnCtx, batteryRespawnCooldownRef.current)) {
+        const anchors = activeFloor.slabs.map((s) => ({ x: s.centerX, z: s.centerZ }));
+        const spawn = pickReplenishSpot(respawnCtx, { rng: Math.random, anchors });
+        if (spawn) {
+          batteryRespawnCooldownRef.current = BATTERY_REPLENISH_CONFIG.cooldownSec;
+          setRespawnedPickups((prev) => [...prev, spawn.pickup]);
+          setToast('拐角阴影里不知何时多了一节崭新的一号电池——循着微光去捡起来吧。');
+        }
+      }
     }, 1000);
 
     const scheduleBeat = (initialDelayMs?: number) => {
@@ -1314,7 +1429,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       window.clearInterval(dwellIntervalId);
       window.clearTimeout(beatTimerId);
     };
-  }, [paused, gameOver, runComplete, clipboardOpen, archiveOpen, recalcHeartbeat]);
+  }, [paused, gameOver, runComplete, clipboardOpen, archiveOpen, recalcHeartbeat, allFloorBatteries, collectedBatteryIdSet, activeFloor.slabs]);
 
   // Low-battery (<15%) synchronized audio warning + visual flicker pulse scheduler
   useEffect(() => {
@@ -1701,7 +1816,10 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         lastHeartbeatAt={lastHeartbeatAt}
         hallucinationCssFilter={!isSceneFrozen && activeHallucination ? activeHallucination.cssFilter : null}
         batteryPercent={batteryPercent}
+        batteryPickups={allFloorBatteries}
         collectedPickupIds={collectedPickupIds}
+        respawnedPickupIds={respawnedPickups.map((p) => p.id)}
+        respawnedCollectedIds={respawnedCollectedIds}
         voidFogConfig={VOID_FOG_CONFIG}
         forceGhostTick={forceGhostTick}
         onNearbyPickupChange={setNearbyPickupId}
@@ -1771,6 +1889,21 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {/* Stomp Light-Surge: full-screen warm flash that pops bright then decays slowly */}
+      {!isSceneFrozen && stompFlash > 0.004 && (
+        <div
+          className="pointer-events-none fixed inset-0 z-[13] transition-none"
+          data-testid="stomp-light-surge-overlay"
+          aria-hidden="true"
+          style={{
+            opacity: stompFlash,
+            background:
+              'radial-gradient(ellipse at center, rgba(255, 236, 178, 0.34) 0%, rgba(240, 196, 110, 0.22) 34%, rgba(120, 88, 36, 0.10) 68%, transparent 100%)',
+            mixBlendMode: 'screen',
+          }}
+        />
       )}
 
       {/* Temporary Visual Noise & Color Wash Overlay during Darkness Hallucinations */}
@@ -2045,8 +2178,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
                 {lowBatteryWarningActive
                   ? `电量告急 · 约 ${remainingFlashlightSec}s`
                   : flashlightOn && batteryPercent > 0
-                    ? `约 ${remainingFlashlightSec}s · 余 ${remainingPickupsCount}/${activeFloor.batteries.length}`
-                    : `已关灯 · 余 ${remainingPickupsCount}/${activeFloor.batteries.length}`}
+                    ? `约 ${remainingFlashlightSec}s · 余 ${remainingPickupsCount}/${allFloorBatteries.length}`
+                    : `已关灯 · 余 ${remainingPickupsCount}/${allFloorBatteries.length}`}
               </span>
             </div>
             <div className="mt-1 grid grid-cols-5 gap-1" aria-hidden="true">
@@ -2215,21 +2348,21 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
           <div
             role="alert"
             data-testid="cardiac-overload-alert"
-            className="fixed left-1/2 top-5 w-[min(440px,84vw)] -translate-x-1/2 border border-[#ff4236] bg-[#1c0404]/88 px-4 py-2.5 text-center shadow-[0_12px_32px_rgba(0,0,0,0.9)]"
+            className="danger-toast-pulse fixed left-1/2 top-5 w-[min(560px,88vw)] -translate-x-1/2 border-2 border-[#ff4236] bg-[#240505]/94 px-6 py-3.5 text-center shadow-[0_14px_44px_rgba(0,0,0,0.95)]"
           >
-            <div className="font-mono-meter flex items-center justify-center gap-2 text-xs font-semibold tracking-[0.14em] text-[#ffd4ce] tabular-nums">
-              <HeartPulse className="h-4 w-4 text-[#ff4b3e]" />
+            <div className="font-mono-meter flex items-center justify-center gap-2 text-sm font-bold tracking-[0.14em] text-[#ffd4ce] tabular-nums">
+              <HeartPulse className="h-5 w-5 text-[#ff4b3e]" />
               <span>
                 心率过载 {heartbeatState.bpm} BPM · 猝死倒计时 {overloadRemainingSec.toFixed(1)}s
               </span>
             </div>
-            <div className="mt-1.5 h-[5px] w-full overflow-hidden bg-[#3a0d0b]">
+            <div className="mt-2 h-[6px] w-full overflow-hidden bg-[#3a0d0b]">
               <div
                 className="h-full bg-[#ff3428] transition-[width] duration-150"
                 style={{ width: `${Math.round(overloadRatio * 100)}%` }}
               />
             </div>
-            <div className="mt-1 text-[11px] tracking-wider text-[#f3b5ac]">
+            <div className="mt-1.5 text-xs font-medium tracking-wider text-[#ffb3a8]">
               移开视线并停步缓气，或立即拾取电池平复心率！
             </div>
           </div>
@@ -2240,16 +2373,16 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
           <div
             role="alert"
             data-testid="active-rule-taboo-banner"
-            className={`fixed left-1/2 top-5 w-[min(480px,86vw)] -translate-x-1/2 border px-4 py-3 text-center shadow-[0_14px_36px_rgba(0,0,0,0.92)] ${
+            className={`danger-toast-pulse fixed left-1/2 top-5 w-[min(640px,90vw)] -translate-x-1/2 border-2 px-6 py-4 text-center shadow-[0_16px_48px_rgba(0,0,0,0.95)] ${
               activeTaboo.isViolating
-                ? 'border-[#ff3b30] bg-[#260606]/92 text-[#ffdad4]'
+                ? 'border-[#ff3b30] bg-[#2c0606]/95 text-[#ffdad4]'
                 : activeTaboo.phase === 'await_stomp'
-                  ? 'border-[#e2b857] bg-[#171206]/92 text-[#fcf0c5]'
-                  : 'border-[#c84136]/80 bg-[#140707]/88 text-[#f7ddd4]'
+                  ? 'border-[#e2b857] bg-[#1a1406]/95 text-[#fcf0c5]'
+                  : 'border-[#e04a3a] bg-[#180808]/93 text-[#f7ddd4]'
             }`}
           >
-            <div className="font-mono-meter flex items-center justify-center gap-2 text-xs font-semibold tracking-[0.16em]">
-              <ShieldAlert className="h-4 w-4 text-[#ff584d]" />
+            <div className="font-mono-meter flex items-center justify-center gap-2 text-sm font-bold tracking-[0.16em]">
+              <ShieldAlert className="h-5 w-5 text-[#ff584d]" />
               <span>
                 {activeTaboo.type === 'red_light_freeze'
                   ? activeTaboo.phase === 'await_stomp'
@@ -2298,14 +2431,41 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
           </div>
         )}
 
-        {/* Top-Center Event Toast (yields when cardiac overload or rule taboo alert is showing) */}
+        {/* ===== First-Patrol Step-by-Step Tutorial Guidance Card (top-center, below alerts) ===== */}
+        {!isSceneFrozen && tutorialHint && !showCriticalOverloadBar && !showRuleTabooBanner && (
+          <div
+            role="status"
+            data-testid="tutorial-guidance-card"
+            className="pointer-events-none fixed left-1/2 top-[76px] w-[min(560px,88vw)] -translate-x-1/2 border border-[#e2b857]/70 bg-[#12160c]/92 px-5 py-3 text-center shadow-[0_14px_40px_rgba(0,0,0,0.9),0_0_22px_rgba(226,184,87,0.22)]"
+          >
+            <div className="font-mono-meter flex items-center justify-center gap-2 text-[13px] font-semibold tracking-[0.18em] text-[#fce9b8]">
+              <FileText className="h-4 w-4 shrink-0 text-[#e2b857]" />
+              <span>{tutorialHint.title}</span>
+              <span className="font-mono-meter border border-[#e2b857]/50 px-1.5 py-0.5 text-[10px] tracking-[0.1em] text-[#d8c98f]">
+                {tutorialHint.stepIndex}/{tutorialHint.totalSteps}
+              </span>
+            </div>
+            <div className="mt-1.5 text-xs leading-relaxed tracking-wider text-[#f0e8cd]">
+              {tutorialHint.body}
+            </div>
+            <div className="mx-auto mt-2 h-[3px] w-3/5 overflow-hidden bg-[#242a18]">
+              <div
+                className="h-full bg-[#e2b857] transition-[width] duration-500"
+                style={{ width: `${Math.round((tutorialHint.stepIndex / tutorialHint.totalSteps) * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* ===== Top-Center Event Toast — tiered prominence: normal (amber) vs danger (crimson pulse) ===== */}
         {toast && !isSceneFrozen && !showCriticalOverloadBar && !showRuleTabooBanner && (
           <div
             role="status"
-            className={`fixed left-1/2 top-5 max-w-[min(560px,82vw)] -translate-x-1/2 border px-4 py-2 text-center text-xs tracking-wider shadow-[0_8px_24px_rgba(0,0,0,0.85)] ${
+            data-testid={activeTrigger ? 'event-toast-danger' : 'event-toast-normal'}
+            className={`fixed left-1/2 top-5 max-w-[min(640px,88vw)] -translate-x-1/2 border px-5 py-2.5 text-center tracking-wider shadow-[0_10px_30px_rgba(0,0,0,0.9)] [text-shadow:0_1px_4px_rgba(0,0,0,0.95)] ${
               activeTrigger
-                ? 'border-[#d94136] bg-[#210707]/88 text-[#ffd0c8]'
-                : 'border-[#e2b857]/45 bg-[#080d0a]/78 text-[#f3e8c6]'
+                ? 'danger-toast-pulse border-[#ff4a3c] border-2 bg-[#2a0806]/94 px-6 py-3 text-sm font-semibold text-[#ffddd5]'
+                : 'border-[#e2b857]/70 border bg-[#0c120b]/90 px-5 py-2.5 text-[13px] text-[#f8eecb]'
             }`}
           >
             {toast}

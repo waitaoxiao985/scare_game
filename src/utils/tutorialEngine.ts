@@ -1,0 +1,117 @@
+/**
+ * First-patrol step-by-step tutorial engine for《幸福里 404：夜间抄表守则》.
+ *
+ * A tiny pure state machine + localStorage persistence: first-time players get a
+ * prominent sequential objective card while patrolling 1F (inspect a meter → clear
+ * the whole floor → head upstairs); veteran players never see it again.
+ *
+ * The engine holds no React or DOM dependencies so it stays unit-testable.
+ */
+
+export const TUTORIAL_STORAGE_KEY = 'xingfuli404.tutorial.v1';
+
+/** Sequential guided steps; 'done' is the terminal state. */
+export type TutorialStepId = 'move' | 'inspect' | 'ascend' | 'done';
+
+export interface TutorialState {
+  step: TutorialStepId;
+}
+
+/** Everything the engine needs to know to advance one step. */
+export interface TutorialContext {
+  floorNumber: number;
+  checkedMeters: number;
+  totalMeters: number;
+}
+
+export interface TutorialHint {
+  step: Exclude<TutorialStepId, 'done'>;
+  /** 1-based ordinal shown in the card ("步骤 1/3") */
+  stepIndex: number;
+  totalSteps: number;
+  title: string;
+  body: string;
+}
+
+export const TUTORIAL_TOTAL_STEPS = 3;
+
+export function createInitialTutorialState(completedBefore: boolean): TutorialState {
+  return { step: completedBefore ? 'done' : 'move' };
+}
+
+export function isTutorialComplete(state: TutorialState): boolean {
+  return state.step === 'done';
+}
+
+/**
+ * Advances the tutorial one step given the live gameplay context.
+ * Each transition is one-way and idempotent — calling it every render is safe.
+ */
+export function advanceTutorial(state: TutorialState, ctx: TutorialContext): TutorialState {
+  if (state.step === 'done') return state;
+  if (state.step === 'move' && ctx.checkedMeters >= 1) {
+    return { step: 'inspect' };
+  }
+  if (
+    state.step === 'inspect' &&
+    ctx.totalMeters > 0 &&
+    ctx.checkedMeters >= ctx.totalMeters
+  ) {
+    return { step: 'ascend' };
+  }
+  if (state.step === 'ascend' && ctx.floorNumber > 1) {
+    return { step: 'done' };
+  }
+  return state;
+}
+
+/** Current prominent guidance card content, or null once the tutorial is done. */
+export function getTutorialHint(state: TutorialState): TutorialHint | null {
+  switch (state.step) {
+    case 'move':
+      return {
+        step: 'move',
+        stepIndex: 1,
+        totalSteps: TUTORIAL_TOTAL_STEPS,
+        title: '巡楼指引 · 移动与查表',
+        body: '用 [W A S D] 移动，按住鼠标拖动环顾四周。沿走廊找到墙上挂着的铁皮电表箱，走近后按 [E] 打开查验。',
+      };
+    case 'inspect':
+      return {
+        step: 'inspect',
+        stepIndex: 2,
+        totalSteps: TUTORIAL_TOTAL_STEPS,
+        title: '巡楼指引 · 判定与搜证',
+        body: '核对铝盘转速与读数：运转正常就「签字确认」，有异样务必「标记异常」（对异常电表签字会很危险）。搜遍房间查完本层全部电表——钥匙可能就藏在屋里。',
+      };
+    case 'ascend':
+      return {
+        step: 'ascend',
+        stepIndex: 3,
+        totalSteps: TUTORIAL_TOTAL_STEPS,
+        title: '巡楼指引 · 前往楼梯间',
+        body: '本层巡检完毕！循绿色「安全出口」灯箱走到楼梯间，靠近后按 [E] 登上 2F。',
+      };
+    default:
+      return null;
+  }
+}
+
+export function loadTutorialCompleted(storage?: Pick<Storage, 'getItem'>): boolean {
+  try {
+    const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+    if (!store) return false;
+    return store.getItem(TUTORIAL_STORAGE_KEY) === 'done';
+  } catch {
+    return false;
+  }
+}
+
+export function saveTutorialCompleted(storage?: Pick<Storage, 'setItem'>): void {
+  try {
+    const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+    store?.setItem(TUTORIAL_STORAGE_KEY, 'done');
+  } catch {
+    // Ignore private-mode storage quota failures
+  }
+}

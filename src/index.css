@@ -90,6 +90,31 @@
   animation: lampFlicker 7.5s infinite;
 }
 
+/* Danger-tier top toast pulse: attention-grabbing crimson glow + subtle shake.
+   Honors prefers-reduced-motion by easing back to a plain slow glow. */
+@keyframes dangerToastPulse {
+  0%, 100% {
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.92), 0 0 14px rgba(255, 64, 48, 0.32);
+    transform: translate(-50%, 0);
+  }
+  50% {
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.92), 0 0 30px rgba(255, 64, 48, 0.62);
+    transform: translate(-50%, -1px);
+  }
+}
+
+.danger-toast-pulse {
+  animation: dangerToastPulse 1.05s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .danger-toast-pulse {
+    animation: none;
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.92), 0 0 18px rgba(255, 64, 48, 0.4);
+    transform: translate(-50%, 0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-lamp-flicker {
     animation: none;

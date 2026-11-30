@@ -139,6 +139,9 @@ export interface PlayerTelemetryPayload {
   isStationary: boolean;
   isSprinting: boolean;
   stamina: number;
+  /** Live world position (for React-layer systems like battery replenish placement). */
+  x: number;
+  z: number;
 }
 
 export interface LocationTelemetryPayload {
@@ -170,7 +173,13 @@ interface Corridor3DSceneProps {
   lastHeartbeatAt: number;
   hallucinationCssFilter: string | null;
   batteryPercent: number;
+  /** Overrides the floor's static battery layout when provided (dynamic respawn support). */
+  batteryPickups?: readonly BatteryPickupSpec[];
   collectedPickupIds: readonly string[];
+  /** IDs of emergency-respawned batteries (dropped on floor swap, never in the static layout). */
+  respawnedPickupIds?: readonly string[];
+  /** Collected subset of the respawned batteries. */
+  respawnedCollectedIds?: readonly string[];
   voidFogConfig?: VoidFogConfig;
   forceGhostTick?: number;
   onNearbyPickupChange: (pickupId: string | null) => void;
@@ -268,7 +277,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   lastHeartbeatAt,
   hallucinationCssFilter,
   batteryPercent,
+  batteryPickups,
   collectedPickupIds,
+  respawnedPickupIds = [],
+  respawnedCollectedIds = [],
   voidFogConfig = VOID_FOG_CONFIG,
   forceGhostTick = 0,
   onNearbyPickupChange,
@@ -322,6 +334,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     lastHeartbeatAt,
     batteryPercent,
     collectedSet: new Set(collectedPickupIds),
+    batteryPickupsOverride: batteryPickups,
+    batteryPickupsOverrideRef: batteryPickups,
+    respawnedPickupIdsRef: respawnedPickupIds,
+    respawnedCollectedIdsRef: respawnedCollectedIds,
+    respawnedPickupIdSet: new Set(respawnedPickupIds),
+    respawnedCollectedSet: new Set(respawnedCollectedIds),
+    respawnedDirty: false,
     voidFogConfig,
     forceGhostTick,
     onNearbyPickupChange,
@@ -376,6 +395,19 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   if (propsRef.current.collectedPickupIdsRef !== collectedPickupIds) {
     propsRef.current.collectedPickupIdsRef = collectedPickupIds;
     propsRef.current.collectedSet = new Set(collectedPickupIds);
+  }
+  if (propsRef.current.batteryPickupsOverride !== batteryPickups) {
+    propsRef.current.batteryPickupsOverride = batteryPickups;
+  }
+  if (
+    propsRef.current.respawnedCollectedIdsRef !== respawnedCollectedIds ||
+    propsRef.current.respawnedPickupIdsRef !== respawnedPickupIds
+  ) {
+    propsRef.current.respawnedCollectedIdsRef = respawnedCollectedIds;
+    propsRef.current.respawnedPickupIdsRef = respawnedPickupIds;
+    propsRef.current.respawnedPickupIdSet = new Set(respawnedPickupIds);
+    propsRef.current.respawnedCollectedSet = new Set(respawnedCollectedIds);
+    propsRef.current.respawnedDirty = true;
   }
   propsRef.current.powerRestored = powerRestored;
   propsRef.current.hidingWardrobeId = hidingWardrobeId;
@@ -1011,8 +1043,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         lampRigs.push({ ...lSpec, rig });
       }
 
-      // 12. Per-Floor Battery Pickups
-      for (const bSpec of floorData.batteries) {
+      // 12. Per-Floor Battery Pickups (static layout + any already-respawned emergency spares)
+      const overrideBatteries = propsRef.current.batteryPickupsOverride;
+      const effectiveBatteries = overrideBatteries ?? floorData.batteries;
+      for (const bSpec of effectiveBatteries) {
         const rig = createBatteryPickupGroup(textures, bSpec.id);
         rig.group.position.set(bSpec.x, 0, bSpec.z);
         floorRootGroup.add(rig.group);
@@ -1527,15 +1561,19 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       _raycaster.far = BATTERY_CONFIG.raycastInteractDistance + 0.6;
       _raycaster.setFromCamera(_pointerNdc, camera);
       const hits = _raycaster.intersectObjects(batteryHitboxes, false);
+      const raycastList = propsRef.current.batteryPickupsOverride ?? activeFloor.batteries;
       for (let i = 0; i < hits.length; i++) {
         const hitId = String(hits[i].object.userData.batteryPickupId ?? '');
         if (!hitId) continue;
+        const isRespawned = propsRef.current.respawnedPickupIdSet.has(hitId);
         const valid = canCollectPickup(
           hitId,
           camState.x,
           camState.z,
-          activeFloor.batteries,
-          propsRef.current.collectedSet,
+          raycastList,
+          isRespawned
+            ? propsRef.current.respawnedCollectedSet
+            : propsRef.current.collectedSet,
           BATTERY_CONFIG.raycastInteractDistance
         );
         if (valid) return valid.id;
@@ -2033,6 +2071,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             isStationary,
             isSprinting: isSprintingNow && !isStationary,
             stamina: sprintStamina,
+            x: camState.x,
+            z: camState.z,
           });
         }
 
@@ -2417,9 +2457,42 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         }
 
         // Batteries visibility & proximity
+        // Collected set now spans static + respawned batteries.
+        // Sync pass: materialize/dispose rigs for dynamically respawned batteries.
+        if (propsRef.current.respawnedDirty) {
+          propsRef.current.respawnedDirty = false;
+          const liveIds = new Set(
+            (propsRef.current.batteryPickupsOverride ?? activeFloor.batteries).map((p) => p.id)
+          );
+          // Remove rigs whose spec no longer exists in the live list (floor swap leftovers)
+          for (let b = batteryPickups.length - 1; b >= 0; b--) {
+            if (!liveIds.has(batteryPickups[b].spec.id)) {
+              floorRootGroup.remove(batteryPickups[b].rig.group);
+              disposeObjectTree(batteryPickups[b].rig.group);
+              const hbIdx = batteryHitboxes.indexOf(batteryPickups[b].rig.hitboxMesh);
+              if (hbIdx >= 0) batteryHitboxes.splice(hbIdx, 1);
+              batteryPickups.splice(b, 1);
+            }
+          }
+          // Add rigs for newly respawned batteries that don't have one yet
+          const haveIds = new Set(batteryPickups.map((bp) => bp.spec.id));
+          const respawnedIds = propsRef.current.respawnedPickupIdSet;
+          for (const p of propsRef.current.batteryPickupsOverride ?? []) {
+            if (haveIds.has(p.id) || !respawnedIds.has(p.id)) continue;
+            const rig = createBatteryPickupGroup(textures, p.id);
+            rig.group.position.set(p.x, 0, p.z);
+            floorRootGroup.add(rig.group);
+            batteryPickups.push({ spec: p, rig, hoverScale: 1 });
+            batteryHitboxes.push(rig.hitboxMesh);
+          }
+        }
+        const respawnCollected = propsRef.current.respawnedCollectedSet;
         for (let b = 0; b < batteryPickups.length; b++) {
           const item = batteryPickups[b];
-          const isCollected = collectedSet.has(item.spec.id);
+          const isRespawned = propsRef.current.respawnedPickupIdSet.has(item.spec.id);
+          const isCollected = isRespawned
+            ? respawnCollected.has(item.spec.id)
+            : collectedSet.has(item.spec.id);
           item.rig.group.visible = !isCollected;
           item.rig.hitboxMesh.visible = !isCollected;
           if (!isCollected) {
@@ -2435,9 +2508,24 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         if (hoveredBatteryId && collectedSet.has(hoveredBatteryId)) setHoveredBattery(null);
 
         // Proximity detection for all interactive objects on this floor
-        const nearestBat = hidingWardrobe
-          ? null
-          : findNearestPickup(camState.x, camState.z, activeFloor.batteries, collectedSet, BATTERY_CONFIG.pickupRadius);
+        const liveBatteryList = propsRef.current.batteryPickupsOverride ?? activeFloor.batteries;
+        const liveCollectedForBatteries = (id: string): boolean =>
+          propsRef.current.respawnedPickupIdSet.has(id)
+            ? propsRef.current.respawnedCollectedSet.has(id)
+            : collectedSet.has(id);
+        let nearestBat: ReturnType<typeof findNearestPickup> = null;
+        if (!hidingWardrobe) {
+          // Manual nearest scan honoring the split collected sets (static vs respawned).
+          let bestDist: number = BATTERY_CONFIG.pickupRadius;
+          for (const p of liveBatteryList) {
+            if (liveCollectedForBatteries(p.id)) continue;
+            const dist = Math.hypot(p.x - camState.x, p.z - camState.z);
+            if (dist <= bestDist) {
+              bestDist = dist;
+              nearestBat = { pickup: p, distance: dist };
+            }
+          }
+        }
         const nearestBatId = nearestBat ? nearestBat.pickup.id : null;
         if (nearestBatId !== lastReportedPickupId) {
           lastReportedPickupId = nearestBatId;
@@ -2592,7 +2680,25 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         }
 
         const timeSinceStomp = (Date.now() - stompTs) / 1000;
-        const stompBoost = timeSinceStomp >= 0 && timeSinceStomp < 2.4 ? Math.max(0, 1 - timeSinceStomp / 2.4) : 0;
+        // Light-surge curve: hard bright pop for the first ~0.5s (sound-activated lamp filament
+        // snapping on), then a slow exponential cool-down back to the dim baseline over ~2.6s.
+        let stompBoost = 0;
+        if (timeSinceStomp >= 0 && timeSinceStomp < 2.6) {
+          const t = timeSinceStomp / 2.6;
+          stompBoost = t < 0.19 ? 1 : Math.pow(1 - (t - 0.19) / 0.81, 2.4);
+        }
+        // Tone-mapping exposure lift: the whole frame brightens with the lamp surge,
+        // then eases back down — "the picture gets brighter and then slowly dims".
+        const stompExposureLift = stompBoost * 0.28;
+        const targetExposure = activeTheme.exposure + stompExposureLift;
+        if (Math.abs(renderer.toneMappingExposure - targetExposure) > 0.002) {
+          renderer.toneMappingExposure = THREE.MathUtils.damp(
+            renderer.toneMappingExposure,
+            targetExposure,
+            9,
+            dt
+          );
+        }
         const subtleHumFlicker = 0.92 + Math.sin(elapsed * 19) * 0.04 + Math.sin(elapsed * 3.1) * 0.04;
         // Restoring the floor circuit breaker lifts dim blackout floors noticeably!
         const breakerLift = activeFloor.breaker && isPowerRestored ? 1.45 : 1.0;
@@ -2624,7 +2730,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           });
           for (const l of lampRigs) l.rig.bulbMat.emissive.copy(_lampColorScratch);
         } else {
-          const baseIntensity = (1.95 + stompBoost * 2.2) * subtleHumFlicker * themeLampScale * breakerLift;
+          const baseIntensity = (1.95 + stompBoost * 3.4) * subtleHumFlicker * themeLampScale * breakerLift;
           pooledLights.forEach((pl, idx) => {
             pl.color.copy(idx === 3 ? themeStairColor : themeLampBase);
             pl.intensity = baseIntensity;
@@ -2650,9 +2756,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           pooledLights.forEach((pl) => {
             pl.intensity += adaptScale * 2.2;
           });
-          hemiLight.intensity = hemiBaseIntensity + adaptScale * 0.16;
+          hemiLight.intensity = hemiBaseIntensity + adaptScale * 0.16 + stompBoost * 0.12;
         } else {
-          hemiLight.intensity = isTabooRedHold ? 0.16 : hemiBaseIntensity;
+          hemiLight.intensity =
+            (isTabooRedHold ? 0.16 : hemiBaseIntensity) +
+            (!isTabooRedHold && !isTabooAwaitStomp ? stompBoost * 0.12 : 0);
         }
       }
 
