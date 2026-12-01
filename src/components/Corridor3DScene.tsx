@@ -31,7 +31,11 @@ import { buildBatchedFloorArchitectureAsync, type BatchedFloorArchitecture } fro
 import {
   getFloorWetnessProfile,
   getSceneWarmupStage,
+  remapProgress,
+  SWAP_FLOOR_BUILD_REMAP,
+  SWAP_SHADER_REMAP,
   type SceneWarmupStageId,
+  type WarmupProgressBand,
 } from '../utils/sceneWarmupEngine';
 import {
   DEFAULT_GAME_SETTINGS,
@@ -208,6 +212,10 @@ interface Corridor3DSceneProps {
   onGhostTelemetry?: (payload: GhostTelemetryPayload) => void;
   onLoadProgress?: (percent: number, label: string) => void;
   onSceneReady?: () => void;
+  /** Reports per-stage progress while a stairwell floor swap constructs behind the curtain */
+  onFloorSwapProgress?: (percent: number, label: string) => void;
+  /** Fires once the swapped floor's geometry + shaders are built and the first frame is painted */
+  onFloorSwapComplete?: () => void;
   onFpsSample?: (sample: { fps: number; frameMs: number }) => void;
   gameSettings?: GameSettings;
 }
@@ -311,6 +319,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   onGhostTelemetry,
   onLoadProgress,
   onSceneReady,
+  onFloorSwapProgress,
+  onFloorSwapComplete,
   onFpsSample,
   gameSettings = DEFAULT_GAME_SETTINGS,
 }) => {
@@ -373,6 +383,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     onGhostTelemetry,
     onLoadProgress,
     onSceneReady,
+    onFloorSwapProgress,
+    onFloorSwapComplete,
     onFpsSample,
     gameSettings,
   });
@@ -452,6 +464,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.onGhostTelemetry = onGhostTelemetry;
   propsRef.current.onLoadProgress = onLoadProgress;
   propsRef.current.onSceneReady = onSceneReady;
+  propsRef.current.onFloorSwapProgress = onFloorSwapProgress;
+  propsRef.current.onFloorSwapComplete = onFloorSwapComplete;
   propsRef.current.onFpsSample = onFpsSample;
 
   useEffect(() => {
@@ -535,6 +549,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       if (disposed) return;
 
       const isSoftwareGl = detectSoftwareWebGL();
+      // Exposed so verification scripts can distinguish real main-thread stalls from the
+      // slow CPU rasterisation you get under SwiftShader/llvmpipe in headless Chrome.
+      document.body.dataset.rendererClass = isSoftwareGl ? 'software' : 'gpu';
       const prefersReducedMotion =
         typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -880,14 +897,30 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     // Chunked, frame-yielding floor construction so the warm-up progress bar (and the 10.5s
     // opening cinematic running above it) never freezes while a 35m floor is assembled.
     // Also reused for 1F→7F stairwell hot-swaps behind the floor-stamp curtain.
+    // Resolves `true` only when every stage finished; `false` means the build was superseded
+    // (a newer swap started) or the component unmounted, and the floor must be treated as
+    // incomplete — callers must not lift the curtain on a `false` result.
     let floorSwapToken = 0;
     const buildCompiledFloorAsync = async (
       floorData: CompiledFloorData,
       theme: FloorTheme,
-      onProgress?: (percent: number, label: string) => void
-    ) => {
+      onProgress?: (percent: number, label: string) => void,
+      /**
+       * Stairwell hot-swaps reuse the boot builder, but the boot percentages (69 %…78 %)
+       * describe a timeline that already spent 42 % on renderer/texture setup. Remapping
+       * them into the swap band keeps the curtain's phosphor bar honest instead of
+       * jumping straight to ~70 % when the player takes the stairs.
+       */
+      progressRemap?: { source: WarmupProgressBand; target: WarmupProgressBand }
+    ): Promise<boolean> => {
       const token = ++floorSwapToken;
       const stillValid = () => !disposed && token === floorSwapToken;
+      const emit = (percent: number, label: string) => {
+        onProgress?.(
+          progressRemap ? remapProgress(percent, progressRemap.source, progressRemap.target) : percent,
+          label
+        );
+      };
       disposeCurrentFloor();
 
       floorMat.color.setHex(theme.floorTint);
@@ -899,9 +932,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         scene.fog.color.setHex(theme.fogColor);
       }
 
-      onProgress?.(69, '合批构筑当前楼层墙体、楼板与天花板');
+      emit(69, '合批构筑当前楼层墙体、楼板与天花板');
       await yieldSlice();
-      if (!stillValid()) return;
+      if (!stillValid()) return false;
 
       // 1 & 2. Batched Static Architecture (Slabs, Ceilings, Beams, Walls, Lintels, Parapets & Copings)
       batchedArch = await buildBatchedFloorArchitectureAsync(
@@ -920,14 +953,14 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         isSoftwareGl,
         yieldSlice
       );
-      if (!stillValid()) return;
+      if (!stillValid()) return false;
       scene.add(batchedArch.group);
       document.body.dataset.staticBatchDraws = String(batchedArch.batchCount);
       document.body.dataset.staticUnbatchedCount = String(batchedArch.unbatchedCount);
 
-      onProgress?.(70, '铺设铸铁管道、悬垂电缆与梁角蛛网');
+      emit(70, '铺设铸铁管道、悬垂电缆与梁角蛛网');
       await yieldSlice();
-      if (!stillValid()) return;
+      if (!stillValid()) return false;
 
       // 2b. Restrained 1999 Environment Details (Pipes, Hanging Cables, Cobwebs) & Per-Floor Instanced Particles
       envRig = createFloorEnvironmentRig(floorData, maxAnisotropy, isSoftwareGl);
@@ -948,9 +981,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         floorRootGroup.add(shaft);
       }
 
-      onProgress?.(71, '安装合页木门、铁门与挂锁');
+      emit(71, '安装合页木门、铁门与挂锁');
       await yieldSlice();
-      if (!stillValid()) return;
+      if (!stillValid()) return false;
 
       // 4. Interactive Hinged Room / Iron / 404 Doors
       for (let i = 0; i < floorData.doors.length; i++) {
@@ -962,12 +995,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         floorDisposers.push(rig.dispose);
         if ((i + 1) % 3 === 0) {
           await yieldSlice();
-          if (!stillValid()) return;
+          if (!stillValid()) return false;
         }      }
 
-      onProgress?.(72, '安装百叶木柜、配电闸与钥匙');
+      emit(72, '安装百叶木柜、配电闸与钥匙');
       await yieldSlice();
-      if (!stillValid()) return;
+      if (!stillValid()) return false;
 
       // 5. Enterable Slatted Hiding Wardrobes
       for (let i = 0; i < floorData.wardrobes.length; i++) {
@@ -978,7 +1011,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         wardrobeRigs.push({ ...rig, openAmount: 0 });
         floorDisposers.push(rig.dispose);
         await yieldSlice();
-        if (!stillValid()) return;
+        if (!stillValid()) return false;
       }
 
       // 6. 3D Knife-Switch Circuit Breaker Box
@@ -999,9 +1032,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         floorDisposers.push(rig.dispose);
       }
 
-      onProgress?.(73, '喷涂门牌、导向牌与安全出口灯箱');
+      emit(73, '喷涂门牌、导向牌与安全出口灯箱');
       await yieldSlice();
-      if (!stillValid()) return;
+      if (!stillValid()) return false;
 
       // 8. Diegetic 3D Wall Signs (Enamel Plaques, Directional Boards, Floor Stencils, Exit Lightboxes)
       const initialExitLit = !floorData.breaker || propsRef.current.powerRestored;
@@ -1012,9 +1045,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         floorDisposers.push(rig.dispose);
       }
 
-      onProgress?.(74, '布置各户室内陈设与家具');
+      emit(74, '布置各户室内陈设与家具');
       await yieldSlice();
-      if (!stillValid()) return;
+      if (!stillValid()) return false;
 
       // 9. Curated 1999 Room Interior Furniture Ensembles
       for (let i = 0; i < floorData.rooms.length; i++) {
@@ -1024,12 +1057,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         floorRootGroup.add(furn.group);
         floorDisposers.push(furn.dispose);
         await yieldSlice();
-        if (!stillValid()) return;
+        if (!stillValid()) return false;
       }
 
-      onProgress?.(75, '安装集中电表箱与旋转铝盘');
+      emit(75, '安装集中电表箱与旋转铝盘');
       await yieldSlice();
-      if (!stillValid()) return;
+      if (!stillValid()) return false;
 
       // 10. Per-Floor Electric Meter Boxes
       for (let i = 0; i < floorData.meters.length; i++) {
@@ -1042,13 +1075,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         meterRigs.push({ spec: mSpec, rig, doorAngle: 0 });
         if ((i + 1) % 2 === 0) {
           await yieldSlice();
-          if (!stillValid()) return;
+          if (!stillValid()) return false;
         }
       }
 
-      onProgress?.(76, '吊装声控灯并投放备用电池');
+      emit(76, '吊装声控灯并投放备用电池');
       await yieldSlice();
-      if (!stillValid()) return;
+      if (!stillValid()) return false;
 
       // 11. Overhead Ceiling Lamps (Visual Bulbs — illuminated by 4-PointLight dynamic pool)
       for (const lSpec of floorData.lamps) {
@@ -1099,29 +1132,35 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         rainField = createRainField();
         scene.add(rainField.points);
       }
+
+      // 16. Pre-upload floor-bound CanvasTextures (plaques, signs, cobwebs, sky…) so the
+      // first glimpse of the new corridor never hitches on a synchronous GPU upload.
+      // The boot path used to do this separately; doing it here means stairwell
+      // hot-swaps get the same treatment before the curtain lifts.
+      emit(78, '上传门牌、导向牌与天空贴图至显存');
+      await uploadTexturesInObjectAsync(floorRootGroup);
+      if (!stillValid()) return false;
+      // These are assigned inside this async builder, so read them through a widened cast
+      // (TypeScript's flow analysis would otherwise narrow them to `null` at this point).
+      const builtEnvRig = envRig as FloorEnvironmentRig | null;
+      if (builtEnvRig) {
+        await uploadTexturesInObjectAsync(builtEnvRig.group);
+      }
+      if (!stillValid()) return false;
+      const builtRooftopSky = rooftopSky as RooftopSkyRig | null;
+      if (builtRooftopSky) {
+        await uploadTexturesInObjectAsync(builtRooftopSky.group);
+      }
+      if (!stillValid()) return false;
+      return true;
     };
 
       await buildCompiledFloorAsync(activeFloor, activeTheme, reportProgress);
       if (disposed) return;
       markStage('floorBuild');
 
-      // Pre-upload every floor-bound dynamic CanvasTexture (plaques, signs, cobwebs, joss paper…)
-      // so the first glimpse of a new corridor corner never hitches on a synchronous GPU upload
-      reportProgress(78, '上传门牌、导向牌与蛛网贴图至显存');
-      await uploadTexturesInObjectAsync(floorRootGroup);
-      if (disposed) return;
-      // These are assigned inside the async floor builder, so read them through a widened cast
-      // (TypeScript's flow analysis would otherwise narrow them to `null` at this point).
-      const builtEnvRig = envRig as FloorEnvironmentRig | null;
-      if (builtEnvRig) {
-        await uploadTexturesInObjectAsync(builtEnvRig.group);
-      }
-      if (disposed) return;
-      const builtRooftopSky = rooftopSky as RooftopSkyRig | null;
-      if (builtRooftopSky) {
-        await uploadTexturesInObjectAsync(builtRooftopSky.group);
-      }
-      if (disposed) return;
+      // (Floor-bound CanvasTextures are now pre-uploaded at the tail of buildCompiledFloorAsync,
+      // so stairwell hot-swaps and the boot path share one upload path.)
 
       reportProgress(80, '唤醒怨灵与漂浮尘埃粒子');
       await yieldSlice();
@@ -1292,11 +1331,20 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
      * post-processing pass material with `compileAsync` so the GPU compiles in parallel
      * (KHR_parallel_shader_compile) while the warm-up bar keeps animating.
      */
-    const precompileSceneShaders = async () => {
+    const precompileSceneShaders = async (
+      reportStage: (percent: number, label: string) => void = reportProgress,
+      progressRemap?: { source: WarmupProgressBand; target: WarmupProgressBand }
+    ) => {
       if (disposed) return;
       const gl = renderer.getContext() as WebGL2RenderingContext;
       const prevTarget = renderer.getRenderTarget();
       const prevAutoClear = renderer.autoClear;
+      const emitStage = (percent: number, label: string) => {
+        reportStage(
+          progressRemap ? remapProgress(percent, progressRemap.source, progressRemap.target) : percent,
+          label
+        );
+      };
 
       // Bind the exact render target the composer uses for the scene pass so the compiled
       // program variant matches what will actually be drawn at runtime.
@@ -1319,6 +1367,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       const prevBeamVis = volBeamMesh.visible;
       const prevCoreVis = volCoreMesh.visible;
       const prevDustVis = dustCloud.points.visible;
+      const prevNoteVis = storyNoteRig.group.visible;
       const prevSparkVis = meterRigs[0]?.rig.sparkGroup.visible ?? false;
       const prevArcIntensity = arcLight.intensity;
 
@@ -1331,6 +1380,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       volBeamMesh.visible = true;
       volCoreMesh.visible = true;
       dustCloud.points.visible = true;
+      storyNoteRig.group.visible = true;
       arcLight.position.set(camState.x, 1.5, camState.z - 1.5);
       arcLight.intensity = 1.2;
       if (meterRigs[0]) meterRigs[0].rig.sparkGroup.visible = true;
@@ -1345,6 +1395,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         propBatches.push(propChildren.slice(i, i + PROP_BATCH_SIZE));
       }
 
+      // Every floor-bound effect must be linked here, not on the first visible frame:
+      // the rain field (3F/7F), the rooftop sky dome (7F), the folklore props rig and the
+      // handheld flashlight are ALL separate scene children, so they never showed up in
+      // the prop batches above. Leaving them out meant the first frame after the curtain
+      // lifted still compiled their programs synchronously — the exact hitch the curtain
+      // is supposed to hide, and the reason upper floors felt heavier than 1F.
       const chunks: { label: string; percent: number; nodes: THREE.Object3D[] }[] = [
         {
           label: '预编译楼层架构与墙体着色器',
@@ -1352,21 +1408,33 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           nodes: batchedArch ? [batchedArch.group] : [],
         },
         {
-          label: '预编译怨灵寿衣、湿发与体积光着色器',
-          percent: 88,
-          nodes: [ghostProbe],
+          label: '预编译管道蛛网、民俗陈设与手电着色器',
+          percent: 85,
+          nodes: [
+            ...(envRig ? [envRig.group] : []),
+            handheldFlashlight.group,
+          ],
         },
         {
-          label: '预编译尘埃、雨幕与天空着色器',
-          percent: 90,
-          nodes: [dustCloud.points],
+          label: '预编译怨灵寿衣、体积光与拾取物着色器',
+          percent: 87,
+          nodes: [ghostProbe, volBeamMesh, volCoreMesh, storyNoteRig.group],
+        },
+        {
+          label: '预编译尘埃、雨幕与天台天空着色器',
+          percent: 89,
+          nodes: [
+            dustCloud.points,
+            ...(rainField ? [rainField.points] : []),
+            ...(rooftopSky ? [rooftopSky.group] : []),
+          ],
         },
       ];
 
       try {
         for (const chunk of chunks) {
           if (disposed) break;
-          reportProgress(chunk.percent, chunk.label);
+          emitStage(chunk.percent, chunk.label);
           await yieldSlice();
           if (disposed) break;
           for (const node of chunk.nodes) {
@@ -1379,7 +1447,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         for (let i = 0; i < propBatches.length; i++) {
           if (disposed) break;
           const pct = 91 + Math.round(((i + 1) / propBatches.length) * 3);
-          reportProgress(pct, `预编译楼道陈设与灯罩着色器 (${i + 1}/${propBatches.length})`);
+          emitStage(pct, `预编译楼道陈设与灯罩着色器 (${i + 1}/${propBatches.length})`);
           await yieldSlice();
           if (disposed) break;
           for (const node of propBatches[i]) {
@@ -1389,7 +1457,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         }
 
         // Post-processing materials: compiled one per frame so the main thread stays responsive
-        reportProgress(95, '预编译泛光、胶片颗粒与暗角色散后期管线');
+        emitStage(95, '预编译泛光、胶片颗粒与暗角色散后期管线');
         await yieldSlice();
         if (!disposed) {
           const postMaterials: THREE.Material[] = [];
@@ -1431,12 +1499,20 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         volBeamMesh.visible = prevBeamVis;
         volCoreMesh.visible = prevCoreVis;
         dustCloud.points.visible = prevDustVis;
+        storyNoteRig.group.visible = prevNoteVis;
         if (meterRigs[0]) meterRigs[0].rig.sparkGroup.visible = prevSparkVis;
         arcLight.intensity = prevArcIntensity;
         renderer.autoClear = prevAutoClear;
         renderer.setRenderTarget(prevTarget);
         void gl;
       }
+    };
+
+    // Streams stairwell floor-swap build progress to the transition curtain's phosphor bar.
+    // No-op when no curtain is listening (e.g. progress callbacks detached).
+    const reportSwapStage = (percent: number, label: string) => {
+      if (disposed) return;
+      propsRef.current.onFloorSwapProgress?.(percent, label);
     };
 
     // ================= CAMERA, MOVEMENT, COLLISION & GHOST STATE =================
@@ -1488,6 +1564,84 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       camState.pitch,
       propsRef.current.flashlightOn && propsRef.current.batteryPercent > 0
     );
+
+    /**
+     * Snaps the camera, the pooled ceiling lamps and the whole handheld-beam rig to the
+     * current `camState` / floor spawn and paints nothing.
+     *
+     * Used by BOTH the boot warm-up and every stairwell hot-swap. Without this the first
+     * frame of a freshly built floor is aimed and lit with the PREVIOUS floor's camera and
+     * lamp positions, then snaps on the next tick — a visible jolt right when the curtain
+     * lifts, on every single floor.
+     */
+    const aimCameraAndLightsAtSpawn = () => {
+      const cosPitch = Math.cos(camState.pitch);
+      const sinPitch = Math.sin(camState.pitch);
+      const fwdX = -Math.sin(camState.yaw) * cosPitch;
+      const fwdY = sinPitch;
+      const fwdZ = -Math.cos(camState.yaw) * cosPitch;
+
+      camera.position.set(camState.x, 1.56, camState.z);
+      _targetLook.set(camState.x + fwdX * 4, 1.56 + fwdY * 4, camState.z + fwdZ * 4);
+      camera.lookAt(_targetLook);
+      camera.updateMatrixWorld(true);
+
+      // Reset the beam kinematics so the lens starts aligned instead of lerping in from
+      // the previous floor's orientation. Read the battery from the live store: the
+      // `batteryPercent` prop is not wired through `CorridorPreview`, so at boot it is
+      // undefined and the very first painted frame used to be drawn with the beam off.
+      const liveBattery =
+        propsRef.current.gameStore?.getState().batteryPercent ??
+        propsRef.current.batteryPercent ??
+        0;
+      flashlightState = createInitialFlashlightState(
+        camState.yaw,
+        camState.pitch,
+        propsRef.current.flashlightOn && liveBattery > 0
+      );
+
+      // Position pooled lights at the 4 closest ceiling lamps immediately so frame 1 is lit.
+      if (lampRigs.length > 0) {
+        const sorted = [...lampRigs].sort(
+          (a, b) =>
+            (a.x - camState.x) * (a.x - camState.x) +
+            (a.z - camState.z) * (a.z - camState.z) -
+            ((b.x - camState.x) * (b.x - camState.x) + (b.z - camState.z) * (b.z - camState.z))
+        );
+        const baseIntensity =
+          1.95 * themeLampScale * (activeFloor.breaker && propsRef.current.powerRestored ? 1.45 : 1);
+        for (let i = 0; i < pooledLights.length; i++) {
+          const targetLamp = sorted[Math.min(i, sorted.length - 1)];
+          pooledLights[i].position.set(targetLamp.x, FLOOR_HEIGHT - 0.48, targetLamp.z);
+          pooledLights[i].color.copy(i === 3 ? themeStairColor : themeLampBase);
+          pooledLights[i].intensity = baseIntensity;
+        }
+      }
+
+      // Position handheld flashlight, spotlight, spill and volumetric cones for frame 1.
+      camera.matrixWorld.extractBasis(_camRight, _camUp, _camBack);
+      _camForward.copy(_camBack).negate();
+      handheldFlashlight.group.position
+        .copy(camera.position)
+        .addScaledVector(_camRight, 0.25)
+        .addScaledVector(_camUp, -0.22)
+        .addScaledVector(_camForward, 0.41);
+      _flashTarget.set(camState.x + fwdX * 8, 1.56 + fwdY * 8, camState.z + fwdZ * 8);
+      handheldFlashlight.group.lookAt(_flashTarget);
+      handheldFlashlight.group.updateMatrixWorld(true);
+      handheldFlashlight.lensAnchor.getWorldPosition(_lensWorldPos);
+      _beamDirScratch.subVectors(_flashTarget, _lensWorldPos).normalize();
+      flashlight.position.copy(_lensWorldPos).addScaledVector(_beamDirScratch, -0.035);
+      flashlight.target.position.copy(_flashTarget);
+      flashlight.target.updateMatrixWorld(true);
+      flashlightSpill.position.copy(_lensWorldPos);
+      flashlightSpill.target.position.copy(_flashTarget);
+      flashlightSpill.target.updateMatrixWorld(true);
+      volBeamMesh.position.copy(_lensWorldPos);
+      volBeamMesh.lookAt(_flashTarget);
+      volCoreMesh.position.copy(_lensWorldPos);
+      volCoreMesh.lookAt(_flashTarget);
+    };
 
     const initialAllColliders = buildActiveFloorColliders(
       activeFloor,
@@ -1928,24 +2082,35 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       }
       wasPausedLastTick = isPaused;
 
-      if (!isPaused && !floorSwapInFlight) {
-        elapsed += dt;
-
-        // 固定步长的游戏逻辑（压力 / 禁忌 / 过载 / 电量 / 暗处），取代旧的 setInterval
-        fixedStep.advance(dt, (stepDt) => propsRef.current.onFixedStep?.(stepDt));
-
-        // 0. Hot-swap entire floor architecture when ascending floors (1F..7F).
-        // Building happens across several frames behind the opaque stairwell curtain, then the
-        // new floor's shader programs are compiled asynchronously before the curtain lifts.
-        if (currentFloor !== activeFloor.floorNumber) {
-          const nextFloorData = compileFloorLayout(currentFloor);
-          const nextTheme = getFloorTheme(currentFloor);
-          const prevFloorNumber = activeFloor.floorNumber;
-          activeTheme = nextTheme;
-          activeFloor = nextFloorData;
-          floorSwapInFlight = true;
-          void buildCompiledFloorAsync(nextFloorData, nextTheme).then(async () => {
+      // 0. Hot-swap entire floor architecture when ascending floors (1F..7F).
+      // Runs even while the stairwell curtain holds gameplay paused: the new floor's
+      // geometry, props and shader programs must be fully built and the first frame
+      // painted BEFORE the curtain lifts, so the player never steps into a half-built
+      // corridor. Progress streams to the curtain bar via onFloorSwapProgress.
+      if (currentFloor !== activeFloor.floorNumber) {
+        const nextFloorData = compileFloorLayout(currentFloor);
+        const nextTheme = getFloorTheme(currentFloor);
+        const prevFloorNumber = activeFloor.floorNumber;
+        activeTheme = nextTheme;
+        activeFloor = nextFloorData;
+        floorSwapInFlight = true;
+        reportSwapStage(3, `告别 ${prevFloorNumber}F · 清理旧楼层结构`);
+        void (async () => {
+          let floorReady = false;
+          try {
+            const built = await buildCompiledFloorAsync(
+              nextFloorData,
+              nextTheme,
+              reportSwapStage,
+              SWAP_FLOOR_BUILD_REMAP
+            );
             if (disposed) return;
+            if (!built) {
+              // Superseded / aborted mid-build. `floorSwapInFlight` is released in
+              // `finally`; no completion signal is sent, so the curtain cannot lift over a
+              // half-built corridor (the shell's safety timer is the last resort).
+              return;
+            }
             syncFloorWetnessUniforms(
               floorWetnessUniforms,
               getFloorWetnessProfile(nextFloorData.floorNumber)
@@ -1965,15 +2130,53 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             savedPreHidePos = null;
             lastHidingWardrobeId = null;
             ghostState = createInitialGhostState(7.0);
-            camera.position.set(camState.x, 1.56, camState.z);
-            await precompileSceneShaders();
-            if (disposed) return;
-            document.body.dataset.floorNumber = String(nextFloorData.floorNumber);
-            floorSwapInFlight = false;
-          });
-          document.body.dataset.floorNumber = String(prevFloorNumber);
-        }
 
+            // Aim the camera, the pooled ceiling lamps and the whole beam rig at the new
+            // spawn BEFORE compiling/painting, so the unveiled frame is already the real one.
+            aimCameraAndLightsAtSpawn();
+            reportSwapStage(73, '楼层结构就绪 · 对齐相机与手电光束');
+
+            await precompileSceneShaders(reportSwapStage, SWAP_SHADER_REMAP);
+            if (disposed) return;
+            reportSwapStage(97, '光影着色器已预热 · 绘制首帧');
+
+            // Paint the real first frame on the new floor before the curtain may lift.
+            renderFrame();
+            await yieldSlice();
+            if (disposed) return;
+            // Second paint: the composer/shadow targets created during frame 1 are now
+            // settled, so what the player sees on lift is exactly what keeps rendering.
+            renderFrame();
+            (renderer.getContext() as WebGL2RenderingContext).flush();
+
+            document.body.dataset.floorNumber = String(nextFloorData.floorNumber);
+            document.body.dataset.floorSwapPainted = String(nextFloorData.floorNumber);
+            reportSwapStage(100, '首帧画面就绪 · 推开楼道门');
+            floorReady = true;
+          } catch (err) {
+            // Never trap the player behind the curtain on a build crash: log, mark the floor
+            // as swapped, and still hand the shell the completion signal so it lifts.
+            console.error('[Corridor3DScene] floor swap build failed', err);
+            document.body.dataset.floorNumber = String(nextFloorData.floorNumber);
+            document.body.dataset.floorSwapError = String(err instanceof Error ? err.message : err);
+            floorReady = true;
+          } finally {
+            // Always release the swap latch, even on a superseded build, or the tick loop
+            // would skip gameplay forever.
+            if (!disposed) {
+              floorSwapInFlight = false;
+              if (floorReady) propsRef.current.onFloorSwapComplete?.();
+            }
+          }
+        })();
+        document.body.dataset.floorNumber = String(prevFloorNumber);
+      }
+
+      if (!isPaused && !floorSwapInFlight) {
+        elapsed += dt;
+
+        // 固定步长的游戏逻辑（压力 / 禁忌 / 过载 / 电量 / 暗处），取代旧的 setInterval
+        fixedStep.advance(dt, (stepDt) => propsRef.current.onFixedStep?.(stepDt));
         // Advance world-space wet puddle micro-ripple timer (active on 3F & 7F)
         floorWetnessUniforms.uWetTime.value = elapsed;
 
@@ -2831,8 +3034,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       }
       void appliedShadowMapSize;
 
-      // Apply the preset's bloom share to the live bloom pass (optical glow strength)
-      renderFrame();
+      // While a stairwell swap is building, the curtain owns the screen: do NOT render.
+      // Rendering the half-built floor here would (a) upload textures and compile shaders
+      // outside the pre-compile gate, (b) reset the composer's render target while
+      // precompileSceneShaders still has it bound — which compiles the WRONG program variant
+      // and is exactly what made the first frame after the curtain freeze — and (c) waste
+      // the GPU on a frame nobody can see. The swap task paints the settled frame itself.
+      if (!floorSwapInFlight) {
+        renderFrame();
+      }
 
       // Real-time FPS / frame-time sampling for the optional HUD badge
       if (propsRef.current.gameSettings.showFps) {
@@ -2904,55 +3114,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       await yieldPaint();
       if (disposed) return;
 
-      // Aim camera & lights down initial corridor sightline
-      const initCosP = Math.cos(camState.pitch);
-      const initSinP = Math.sin(camState.pitch);
-      const initFwdX = -Math.sin(camState.yaw) * initCosP;
-      const initFwdY = initSinP;
-      const initFwdZ = -Math.cos(camState.yaw) * initCosP;
-      camera.position.set(camState.x, 1.56, camState.z);
-      _targetLook.set(camState.x + initFwdX * 4, 1.56 + initFwdY * 4, camState.z + initFwdZ * 4);
-      camera.lookAt(_targetLook);
+      // Aim camera, pooled lamps and the handheld beam rig down the initial corridor sightline
+      aimCameraAndLightsAtSpawn();
       camera.updateMatrixWorld(true);
-
-      // Position pooled lights at the 4 closest ceiling lamps immediately so frame 1 is fully lit
-      if (lampRigs.length > 0) {
-        const sortedInitLamps = [...lampRigs].sort(
-          (a, b) =>
-            (a.x - camState.x) * (a.x - camState.x) +
-            (a.z - camState.z) * (a.z - camState.z) -
-            ((b.x - camState.x) * (b.x - camState.x) + (b.z - camState.z) * (b.z - camState.z))
-        );
-        const initBaseInt = 1.95 * themeLampScale * (activeFloor.breaker && propsRef.current.powerRestored ? 1.45 : 1.0);
-        for (let i = 0; i < pooledLights.length; i++) {
-          const targetLamp = sortedInitLamps[Math.min(i, sortedInitLamps.length - 1)];
-          pooledLights[i].position.set(targetLamp.x, FLOOR_HEIGHT - 0.48, targetLamp.z);
-          pooledLights[i].color.copy(i === 3 ? themeStairColor : themeLampBase);
-          pooledLights[i].intensity = initBaseInt;
-        }
-      }
-
-      // Position handheld flashlight & spotlight for warm-up + first frame
-      camera.matrixWorld.extractBasis(_camRight, _camUp, _camBack);
-      _camForward.copy(_camBack).negate();
-      handheldFlashlight.group.position
-        .copy(camera.position)
-        .addScaledVector(_camRight, 0.25)
-        .addScaledVector(_camUp, -0.22)
-        .addScaledVector(_camForward, 0.41);
-      _flashTarget.set(camState.x + initFwdX * 8, 1.56 + initFwdY * 8, camState.z + initFwdZ * 8);
-      handheldFlashlight.group.lookAt(_flashTarget);
-      handheldFlashlight.group.updateMatrixWorld(true);
-      handheldFlashlight.lensAnchor.getWorldPosition(_lensWorldPos);
-      _beamDirScratch.subVectors(_flashTarget, _lensWorldPos).normalize();
-      flashlight.position.copy(_lensWorldPos).addScaledVector(_beamDirScratch, -0.035);
-      flashlight.target.position.copy(_flashTarget);
-      flashlightSpill.position.copy(_lensWorldPos);
-      flashlightSpill.target.position.copy(_flashTarget);
-      volBeamMesh.position.copy(_lensWorldPos);
-      volBeamMesh.lookAt(_flashTarget);
-      volCoreMesh.position.copy(_lensWorldPos);
-      volCoreMesh.lookAt(_flashTarget);
 
       await precompileSceneShaders();
       if (disposed) return;
@@ -2966,11 +3130,18 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       await yieldPaint();
       if (disposed) return;
 
+      // Two settled paints: the first creates the composer/shadow render targets, the second
+      // draws into the exact pipeline the play loop will keep using. This is what makes the
+      // hand-off from the curtain to gameplay a clean cut instead of a one-frame stall.
+      renderFrame();
+      await yieldPaint();
+      if (disposed) return;
       renderFrame();
       (renderer.getContext() as WebGL2RenderingContext).flush();
 
       lastNow = performance.now();
       document.body.dataset.sceneReady = '1';
+      document.body.dataset.sceneFirstFramePainted = '1';
       reportStage('ready');
       propsRef.current.onSceneReady?.();
 
@@ -3019,6 +3190,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       delete document.body.dataset.sceneReady;
       delete document.body.dataset.shaderWarmed;
       delete document.body.dataset.ghostPrewarmed;
+      delete document.body.dataset.rendererClass;
 
       for (let i = cleanupStack.length - 1; i >= 0; i--) {
         cleanupStack[i]();

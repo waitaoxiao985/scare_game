@@ -162,9 +162,58 @@ export interface IntroTimelineSnapshot {
   finished: boolean;
 }
 
+/** One reader-paced page of the opening story (the overlay no longer auto-plays). */
+export interface IntroStepSnapshot {
+  /** 0-based page index. */
+  index: number;
+  total: number;
+  act: IntroStoryAct;
+  isLast: boolean;
+  /** 0 on the first page → 1 on the last page (drives the footer hairline). */
+  progress: number;
+}
+
+/**
+ * Resolves the reader-paced page state for the opening story.
+ * Every page is one act; the sequence only advances when the player asks for it.
+ */
+export function createIntroStep(
+  index: number,
+  acts: readonly IntroStoryAct[] = INTRO_STORY_ACTS
+): IntroStepSnapshot {
+  const total = Math.max(1, acts.length);
+  const safeIndex = Math.max(
+    0,
+    Math.min(total - 1, Math.round(Number.isFinite(index) ? index : 0))
+  );
+  return {
+    index: safeIndex,
+    total,
+    act: acts[safeIndex] ?? acts[0],
+    isLast: safeIndex === total - 1,
+    progress: total <= 1 ? 1 : safeIndex / (total - 1),
+  };
+}
+
+/** Next page index, clamped to the final page (callers finish when `isLast`). */
+export function advanceIntroStep(
+  index: number,
+  acts: readonly IntroStoryAct[] = INTRO_STORY_ACTS
+): number {
+  const total = Math.max(1, acts.length);
+  // A missing / negative index means "no page is showing yet" — restart at the first page
+  // rather than skipping it.
+  if (!Number.isFinite(index) || index < 0) return 0;
+  return Math.min(total - 1, Math.round(index) + 1);
+}
+
 /**
  * Evaluates the current narrative act, cross-fade opacity, and overall progress [0..1]
- * for the 10.5-second opening story sequence.
+ * for the original 10.5-second timed cut of the opening story.
+ *
+ * The playable overlay is now reader-paced (see {@link createIntroStep}); this helper is
+ * kept because it documents the authored pacing and the act metadata (`startMs`/`endMs`)
+ * that the story bible is written against.
  */
 export function evaluateIntroTimeline(
   elapsedMs: number,

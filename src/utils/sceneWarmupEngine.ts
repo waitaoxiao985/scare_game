@@ -31,6 +31,49 @@ export function getSceneWarmupStage(id: SceneWarmupStageId): SceneWarmupStageSpe
   return found ?? SCENE_WARMUP_STAGES[0];
 }
 
+/** Inclusive percentage window on the loading bar. */
+export interface WarmupProgressBand {
+  min: number;
+  max: number;
+}
+
+/**
+ * The floor builder and the shader pre-compiler both report percentages from the
+ * *boot* timeline (42 % → 78 % while building, 83 % → 95 % while compiling), because
+ * that is how they were first written. A stairwell hot-swap starts at 0 % however,
+ * so those raw numbers make the curtain jump straight to 69 % and then sit still.
+ *
+ * These pairs describe how to squeeze the raw range into the band that is actually
+ * free during a swap, so the phosphor bar tracks real work on every floor.
+ */
+export const SWAP_FLOOR_BUILD_REMAP = {
+  source: { min: 69, max: 78 },
+  target: { min: 6, max: 72 },
+} as const satisfies { source: WarmupProgressBand; target: WarmupProgressBand };
+
+export const SWAP_SHADER_REMAP = {
+  source: { min: 83, max: 95 },
+  target: { min: 74, max: 96 },
+} as const satisfies { source: WarmupProgressBand; target: WarmupProgressBand };
+
+/**
+ * Linearly remaps `percent` from one percentage window into another.
+ * Values outside the source window are clamped; the result is rounded and clamped to 0..100.
+ */
+export function remapProgress(
+  percent: number,
+  source: WarmupProgressBand,
+  target: WarmupProgressBand
+): number {
+  const srcMin = Math.min(source.min, source.max);
+  const srcMax = Math.max(source.min, source.max);
+  const span = Math.max(0.0001, srcMax - srcMin);
+  const clamped = Math.max(srcMin, Math.min(srcMax, percent));
+  const t = (clamped - srcMin) / span;
+  const out = target.min + t * (target.max - target.min);
+  return Math.round(Math.max(0, Math.min(100, out)));
+}
+
 export interface FloorWetnessProfile {
   floorNumber: number;
   /** Overall wetness coverage intensity [0..1] */

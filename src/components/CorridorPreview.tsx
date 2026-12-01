@@ -143,6 +143,30 @@ const HALLUCINATION_NOISE_DATA_URI =
 /** Highest reachable floor; 7F is the rooftop finale floor (single source: floorTheme). */
 const MAX_FLOOR = FLOOR_THEMES.length;
 
+/**
+ * Stairwell curtain timing. The curtain is lifted by the 3D engine's onFloorSwapComplete
+ * (geometry + shaders + painted first frame), never by a fixed timer — but a fast machine
+ * still gets a minimum show so the floor stamp doesn't flash, and a safety timer guarantees
+ * the player is never trapped behind the curtain if the engine misbehaves.
+ */
+const CURTAIN_MIN_SHOW_MS = 1250;
+/**
+ * Hard ceiling on the stairwell curtain. The 3D engine builds floors in frame-sliced
+ * chunks and reports completion itself; this only exists so a WebGL context loss or a
+ * throttled background tab can never trap the player. 7F (rooftop sky + rain + the
+ * heaviest prop set) legitimately needs ~5s on a mid-range machine, so keep this generous.
+ */
+const CURTAIN_SAFETY_MS = 20000;
+
+/** Live stairwell curtain state; `progress` is streamed in by the 3D engine during the build. */
+interface FloorCurtainState {
+  targetFloor: number;
+  theme: FloorTheme;
+  clockString: string;
+  topologyTitle: string;
+  progress: { percent: number; label: string };
+}
+
 function parseInitialBatteryFromUrl(): number {
   if (typeof window === 'undefined') return BATTERY_CONFIG.maxPercent;
   const raw = new URLSearchParams(window.location.search).get('battery');
@@ -345,11 +369,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [activeTaboo, setActiveTaboo] = useState<ActiveRuleTaboo | null>(() => parseInitialTabooFromUrl());
   const [sprintStamina, setSprintStamina] = useState(100);
   const [isSprinting, setIsSprinting] = useState(false);
-  const [floorTransition, setFloorTransition] = useState<{
-    targetFloor: number;
-    theme: FloorTheme;
-    clockString: string;
-  } | null>(null);
+  const [floorTransition, setFloorTransition] = useState<FloorCurtainState | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
   const [fpsSample, setFpsSample] = useState<{ fps: number; frameMs: number } | null>(null);
   const [warmupProgress, setWarmupProgress] = useState<{ percent: number; label: string }>(() => ({
@@ -383,6 +403,64 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const hasTriggeredOnceRef = useRef(false);
   const clearTriggerTimerRef = useRef<number | null>(null);
   const floorTransitionTimersRef = useRef<number[]>([]);
+  // Stairwell curtain lifecycle. The 3D engine drives progress + completion (the curtain
+  // only lifts once the new floor's geometry, shaders and first frame are ready); the shell
+  // just enforces a minimum show time and a safety timeout so nobody is ever trapped.
+  // Mirrors `floorTransition` synchronously: the engine's completion callback can fire
+  // between React commits, so reading state from a ref avoids a one-frame stale read.
+  const floorTransitionRef = useRef<FloorCurtainState | null>(null);
+  /**
+   * Last curtain snapshot, kept after `floorTransition` clears so the overlay can fade
+   * out over the finished 3D frame instead of vanishing on a hard cut.
+   */
+  const lastCurtainSnapshotRef = useRef<FloorCurtainState | null>(null);
+  if (floorTransition) lastCurtainSnapshotRef.current = floorTransition;
+  const curtainSnapshot = floorTransition ?? lastCurtainSnapshotRef.current;
+  const curtainShownAtRef = useRef(0);
+  const curtainCompleteLatchRef = useRef(false);
+  const curtainSafetyTimerRef = useRef<number | null>(null);
+
+  const showFloorCurtain = useCallback((next: FloorCurtainState) => {
+    floorTransitionRef.current = next;
+    curtainShownAtRef.current = Date.now();
+    curtainCompleteLatchRef.current = false;
+    setFloorTransition(next);
+  }, []);
+
+  const hideFloorCurtain = useCallback(() => {
+    const ft = floorTransitionRef.current;
+    floorTransitionRef.current = null;
+    if (curtainSafetyTimerRef.current !== null) {
+      window.clearTimeout(curtainSafetyTimerRef.current);
+      curtainSafetyTimerRef.current = null;
+    }
+    if (!ft) return;
+    setFloorTransition(null);
+    setToast(
+      ft.targetFloor >= MAX_FLOOR
+        ? `已登上 ${ft.targetFloor}F 顶层天台「${ft.topologyTitle}」。进机房查表并拉闸，结束这一夜的巡楼。`
+        : `已登上 ${ft.targetFloor}F「${ft.topologyTitle}」。${ft.theme.tagline}`
+    );
+  }, []);
+
+  const handleFloorSwapProgress = useCallback((percent: number, label: string) => {
+    const ft = floorTransitionRef.current;
+    if (!ft) return;
+    // Monotonic only: a late stage report must never drag the bar backwards.
+    if (percent < ft.progress.percent) return;
+    if (ft.progress.percent === percent && ft.progress.label === label) return;
+    const next = { ...ft, progress: { percent, label } };
+    floorTransitionRef.current = next;
+    setFloorTransition(next);
+  }, []);
+
+  const handleFloorSwapComplete = useCallback(() => {
+    if (curtainCompleteLatchRef.current) return;
+    curtainCompleteLatchRef.current = true;
+    const elapsed = Date.now() - curtainShownAtRef.current;
+    const wait = Math.max(0, CURTAIN_MIN_SHOW_MS - elapsed);
+    floorTransitionTimersRef.current.push(window.setTimeout(hideFloorCurtain, wait));
+  }, [hideFloorCurtain]);
   const corridorDwellSecRef = useRef(initialStress > 0.8 ? 40 : 0);
   const darknessSecRef = useRef(0);
   // Tracks continuous lit time since the last dark period, so brief flashlight
@@ -1091,16 +1169,24 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
     const nextFloor = floorNumber + 1;
     const nextTheme = getFloorTheme(nextFloor);
+    const nextCompiled = compileFloorLayout(nextFloor);
     ambientAudio.playStairAscend();
     queueWalkie(`floor_${nextFloor}` as WalkieBeatId, 3.5);
-    setFloorTransition({
+    showFloorCurtain({
       targetFloor: nextFloor,
       theme: nextTheme,
       clockString: formatClockForFloor(nextFloor),
+      topologyTitle: nextCompiled.topologyTitle,
+      progress: { percent: 3, label: `离开 ${floorNumber}F · 走向折返楼梯间` },
     });
 
+    // Safety net: if the 3D engine never reports completion (context loss, build crash
+    // before the try/catch, tab throttled) the curtain still lifts instead of trapping the player.
+    const safety = window.setTimeout(hideFloorCurtain, CURTAIN_SAFETY_MS);
+    curtainSafetyTimerRef.current = safety;
+    floorTransitionTimersRef.current.push(safety);
+
     const tSwap = window.setTimeout(() => {
-      const nextCompiled = compileFloorLayout(nextFloor);
       setFloorNumber(nextFloor);
       setOpenMeterIds([]);
       setCheckedMeterIds([]);
@@ -1145,18 +1231,16 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       }
     }, 450);
 
-    const tHide = window.setTimeout(() => {
-      const nextCompiled = compileFloorLayout(nextFloor);
-      setFloorTransition(null);
-      setToast(
-        nextFloor >= MAX_FLOOR
-          ? `已登上 ${nextFloor}F 顶层天台「${nextCompiled.topologyTitle}」。进机房查表并拉闸，结束这一夜的巡楼。`
-          : `已登上 ${nextFloor}F「${nextCompiled.topologyTitle}」。${nextTheme.tagline}`
-      );
-    }, 1450);
-
-    floorTransitionTimersRef.current.push(tSwap, tHide);
-  }, [floorNumber, collectedNoteIds.length, flaggedAnomalyMeterIds, finishPatrol, queueWalkie]);
+    floorTransitionTimersRef.current.push(tSwap);
+  }, [
+    floorNumber,
+    collectedNoteIds.length,
+    flaggedAnomalyMeterIds,
+    finishPatrol,
+    queueWalkie,
+    showFloorCurtain,
+    hideFloorCurtain,
+  ]);
 
   const handlePrimaryInteract = useCallback(() => {
     if (hidingWardrobeId) {
@@ -1998,6 +2082,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         onGhostTelemetry={handleGhostTelemetry}
         onLoadProgress={handleSceneLoadProgress}
         onSceneReady={handleSceneReady}
+        onFloorSwapProgress={handleFloorSwapProgress}
+        onFloorSwapComplete={handleFloorSwapComplete}
         onFpsSample={handleFpsSample}
         gameSettings={gameSettings}
       />
@@ -2948,14 +3034,16 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           }}
         />
 
-        {/* Brief Stairwell Ascent Floor-Stamp Curtain */}
-        {floorTransition && (
+        {/* Stairwell Ascent Floor-Stamp Curtain — lifts only when the 3D engine finishes the new floor */}
+        {curtainSnapshot && (
           <FloorTransitionOverlay
-            visible={true}
-            targetFloor={floorTransition.targetFloor}
+            visible={floorTransition !== null}
+            targetFloor={curtainSnapshot.targetFloor}
             maxFloor={MAX_FLOOR}
-            clockString={floorTransition.clockString}
-            theme={floorTransition.theme}
+            clockString={curtainSnapshot.clockString}
+            theme={curtainSnapshot.theme}
+            progressPercent={curtainSnapshot.progress.percent}
+            progressLabel={curtainSnapshot.progress.label}
           />
         )}
       </div>

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  advanceIntroStep,
+  createIntroStep,
   CRT_BOOT_MIN_DURATION_MS,
   evaluateBootProgress,
   evaluateIntroTimeline,
@@ -48,4 +50,42 @@ test('evaluateIntroTimeline spans >5s (10.5s) across all 4 story acts cleanly', 
   const end = evaluateIntroTimeline(INTRO_TOTAL_DURATION_MS + 50);
   assert.equal(end.finished, true);
   assert.equal(end.totalProgress, 1);
+});
+
+test('createIntroStep exposes one reader-paced page per act and never auto-advances', () => {
+  const first = createIntroStep(0);
+  assert.equal(first.total, INTRO_STORY_ACTS.length);
+  assert.equal(first.index, 0);
+  assert.equal(first.isLast, false);
+  assert.equal(first.progress, 0);
+  assert.equal(first.act.id, INTRO_STORY_ACTS[0].id);
+
+  const middle = createIntroStep(2);
+  assert.equal(middle.index, 2);
+  assert.equal(middle.isLast, false);
+  assert.ok(middle.progress > 0 && middle.progress < 1);
+  assert.ok(middle.act.lines.join('').includes('销户单'));
+
+  const last = createIntroStep(INTRO_STORY_ACTS.length - 1);
+  assert.equal(last.isLast, true);
+  assert.equal(last.progress, 1);
+  assert.equal(last.act.id, INTRO_STORY_ACTS[INTRO_STORY_ACTS.length - 1].id);
+});
+
+test('advanceIntroStep walks forward one page at a time and clamps on the final page', () => {
+  let index = 0;
+  const visited = [index];
+  while (index < INTRO_STORY_ACTS.length - 1) {
+    const next = advanceIntroStep(index);
+    assert.equal(next, index + 1, 'must advance exactly one page');
+    index = next;
+    visited.push(index);
+  }
+  assert.equal(visited.length, INTRO_STORY_ACTS.length);
+  // Repeated presses on the last page stay there (the caller finishes instead).
+  assert.equal(advanceIntroStep(index), INTRO_STORY_ACTS.length - 1);
+  // Out-of-range / garbage input is clamped, never negative or past the end.
+  assert.equal(advanceIntroStep(-5), 0);
+  assert.equal(advanceIntroStep(Number.NaN), 0);
+  assert.equal(advanceIntroStep(999), INTRO_STORY_ACTS.length - 1);
 });

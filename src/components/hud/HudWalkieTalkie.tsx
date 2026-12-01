@@ -56,7 +56,7 @@ export const HudWalkieTalkie = React.memo(function HudWalkieTalkie({
 
   return (
     <div
-      className="pointer-events-auto fixed bottom-[116px] left-1/2 z-20 w-[min(640px,92vw)] -translate-x-1/2 lg:left-[calc(50%+140px)]"
+      className="pointer-events-auto fixed bottom-[116px] left-1/2 z-[21] w-[min(640px,92vw)] -translate-x-1/2"
       data-testid="walkie-talkie"
       role="status"
       aria-live="polite"

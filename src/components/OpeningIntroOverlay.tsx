@@ -1,35 +1,47 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { ambientAudio } from '../audio/ambientAudio';
 import {
-  evaluateIntroTimeline,
+  advanceIntroStep,
+  createIntroStep,
   INTRO_STORY_ACTS,
-  INTRO_TOTAL_DURATION_MS,
 } from '../utils/introSequenceEngine';
 
 interface OpeningIntroOverlayProps {
   onComplete: () => void;
 }
 
+/** Per-page gentle entrance (backdrop drift + text rise). Never auto-advances. */
+const STEP_ENTRY_ANIM_MS = 760;
+/** Ignores the Enter/Space that clicked 「开始巡楼」 so page 1 is not skipped instantly. */
+const INPUT_GUARD_MS = 320;
+
 /**
- * 10.5-second 4-act 1999 cinematic story opening sequence played when starting patrol.
- * Explains why Building 4 was sealed, what happened to Lao Zhou, and what is unfolding tonight,
- * complete with archival key-art parallax, CRT scanlines, procedural audio cues, and skip support.
+ * 1999 archival story opening, played when the player starts patrol.
+ *
+ * Reader-paced: each 幕 is one page and stays on screen until the player clicks 「下一步」
+ * (or presses Enter / Space / →). Nothing advances on a timer, so nobody is rushed past the
+ * story while the 3D floor pre-warms behind the overlay.
+ *
+ * Acts: 封楼（中元节的火与写歪的结论）→ 失联（老周进楼，夹板自己回来了）
+ * → 顶班（何所长递来一张已经填好你名字的销户单）→ 午夜巡楼（铁律）。
  */
 export const OpeningIntroOverlay: React.FC<OpeningIntroOverlayProps> = ({ onComplete }) => {
-  const [actIndex, setActIndex] = useState(0);
-  const [secondsLeft, setSecondsLeft] = useState(() => Math.ceil(INTRO_TOTAL_DURATION_MS / 1000));
+  const [stepIndex, setStepIndex] = useState(0);
   const [closing, setClosing] = useState(false);
 
   const finishedRef = useRef(false);
-  const startedAtRef = useRef<number>(0);
-  const lastCueActRef = useRef<number>(-1);
-  const lastStateActRef = useRef<number>(0);
-  const lastSecondsLeftRef = useRef<number>(Math.ceil(INTRO_TOTAL_DURATION_MS / 1000));
+  const mountedAtRef = useRef(0);
+  /** Debounces keydown + click double-firing on the same physical press. */
+  const lastAdvanceAtRef = useRef(0);
 
   const backdropImgRef = useRef<HTMLImageElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const bloomRef = useRef<HTMLDivElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
+
+  const step = createIntroStep(stepIndex);
+  const act = step.act;
 
   const finishIntro = useCallback(() => {
     if (finishedRef.current) return;
@@ -37,13 +49,30 @@ export const OpeningIntroOverlay: React.FC<OpeningIntroOverlayProps> = ({ onComp
     setClosing(true);
     window.setTimeout(() => {
       delete document.body.dataset.introAct;
+      delete document.body.dataset.introStep;
+      delete document.body.dataset.introTotalSteps;
       delete document.body.dataset.introProgress;
       onComplete();
     }, 260);
   }, [onComplete]);
 
+  /** Advances one page; the final page hands control to the 3D corridor. */
+  const goNext = useCallback(() => {
+    const now = performance.now();
+    if (finishedRef.current) return;
+    if (now - mountedAtRef.current < INPUT_GUARD_MS) return;
+    if (now - lastAdvanceAtRef.current < 180) return;
+    lastAdvanceAtRef.current = now;
+    if (step.isLast) {
+      finishIntro();
+      return;
+    }
+    setStepIndex((current) => advanceIntroStep(current));
+  }, [step.isLast, finishIntro]);
+
+  // Preload every archival backdrop so page turns are instant.
   useEffect(() => {
-    // Preload all archival backdrop images so act cuts are instant
+    mountedAtRef.current = performance.now();
     const seenUrls = new Set<string>();
     for (const storyAct of INTRO_STORY_ACTS) {
       if (!seenUrls.has(storyAct.imageUrl)) {
@@ -52,99 +81,109 @@ export const OpeningIntroOverlay: React.FC<OpeningIntroOverlayProps> = ({ onComp
         preload.src = storyAct.imageUrl;
       }
     }
+  }, []);
 
-    let rafId = 0;
-    const startMs = performance.now();
-    startedAtRef.current = startMs;
+  // Audio cue for the page that just appeared.
+  useEffect(() => {
+    const storyAct = INTRO_STORY_ACTS[stepIndex];
+    if (!storyAct) return;
+    if (storyAct.cue === 'paper_flip') {
+      ambientAudio.playPaperFlip();
+    } else if (storyAct.cue === 'gate_lock') {
+      ambientAudio.playStomp();
+    } else if (storyAct.cue === 'flashlight_click') {
+      ambientAudio.playFlashlightClick(true);
+    }
+  }, [stepIndex]);
+
+  // Gentle entrance for each page (fade + slow push-in). Stops after ~0.8s so it never
+  // competes with the 3D floor warm-up running behind the overlay.
+  useEffect(() => {
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const triggerActAudio = (idx: number) => {
-      if (lastCueActRef.current === idx) return;
-      lastCueActRef.current = idx;
-      const storyAct = INTRO_STORY_ACTS[idx];
-      if (!storyAct) return;
-      if (storyAct.cue === 'paper_flip') {
-        ambientAudio.playPaperFlip();
-      } else if (storyAct.cue === 'gate_lock') {
-        ambientAudio.playStomp();
-      } else if (storyAct.cue === 'flashlight_click') {
-        ambientAudio.playFlashlightClick(true);
-      }
-    };
-
-    triggerActAudio(0);
-
-    const tick = (now: number) => {
-      if (finishedRef.current) return;
-      const elapsed = now - startMs;
-      const next = evaluateIntroTimeline(elapsed);
-
-      // Update React state ONLY when discrete act or whole-second countdown changes
-      if (next.actIndex !== lastStateActRef.current) {
-        lastStateActRef.current = next.actIndex;
-        setActIndex(next.actIndex);
-      }
-      const nextSecondsLeft = Math.max(
-        0,
-        Math.ceil(((1 - next.totalProgress) * INTRO_TOTAL_DURATION_MS) / 1000)
-      );
-      if (nextSecondsLeft !== lastSecondsLeftRef.current) {
-        lastSecondsLeftRef.current = nextSecondsLeft;
-        setSecondsLeft(nextSecondsLeft);
-      }
-
-      // Apply continuous 60fps visual motion directly to DOM refs (zero React reconciliation)
-      const kenBurnsScale = prefersReducedMotion ? 1.03 : 1.02 + next.actProgress * 0.065;
+    if (prefersReducedMotion) {
       if (backdropImgRef.current) {
-        backdropImgRef.current.style.opacity = (0.36 * next.actOpacity).toFixed(3);
-        backdropImgRef.current.style.transform = `scale(${kenBurnsScale.toFixed(4)})`;
+        backdropImgRef.current.style.opacity = '0.36';
+        backdropImgRef.current.style.transform = 'scale(1.03)';
       }
       if (stageRef.current) {
-        stageRef.current.style.opacity = next.actOpacity.toFixed(3);
+        stageRef.current.style.opacity = '1';
+        stageRef.current.style.transform = 'none';
       }
       if (bloomRef.current) {
-        bloomRef.current.style.opacity =
-          next.actIndex === 3 ? (next.actProgress * 0.44).toFixed(3) : '0';
+        bloomRef.current.style.opacity = step.isLast ? '0.36' : '0';
       }
       if (progressBarRef.current) {
-        progressBarRef.current.style.transform = `scaleX(${next.totalProgress.toFixed(4)})`;
+        progressBarRef.current.style.transform = `scaleX(${step.progress.toFixed(4)})`;
       }
+      return;
+    }
 
-      document.body.dataset.introAct = String(next.actIndex + 1);
-      document.body.dataset.introProgress = next.totalProgress.toFixed(2);
-      triggerActAudio(next.actIndex);
+    let rafId = 0;
+    const startMs = performance.now();
+    const animate = (now: number) => {
+      const t = Math.min(1, (now - startMs) / STEP_ENTRY_ANIM_MS);
+      const eased = 1 - Math.pow(1 - t, 3);
+      if (backdropImgRef.current) {
+        backdropImgRef.current.style.opacity = (0.36 * eased).toFixed(3);
+        backdropImgRef.current.style.transform = `scale(${(1.015 + eased * 0.05).toFixed(4)})`;
+      }
+      if (stageRef.current) {
+        stageRef.current.style.opacity = eased.toFixed(3);
+        stageRef.current.style.transform = `translateY(${((1 - eased) * 12).toFixed(2)}px)`;
+      }
+      if (bloomRef.current) {
+        bloomRef.current.style.opacity = step.isLast ? (eased * 0.4).toFixed(3) : '0';
+      }
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${step.progress.toFixed(4)})`;
+      }
+      if (t < 1) rafId = window.requestAnimationFrame(animate);
+    };
+    rafId = window.requestAnimationFrame(animate);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [stepIndex, step.isLast, step.progress]);
 
-      if (next.finished) {
+  // Reader controls: Enter / Space / → turn the page, Esc skips the whole opening.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (performance.now() - mountedAtRef.current < INPUT_GUARD_MS) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
         finishIntro();
         return;
       }
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      // Short 280ms guard so the Enter/Space press that clicked "开始巡楼" never skips Act 1
-      if (performance.now() - startedAtRef.current < 280) return;
-      if (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape') {
+      if (
+        e.key === ' ' ||
+        e.key === 'Enter' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowDown'
+      ) {
         e.preventDefault();
-        ambientAudio.playFlashlightClick(true);
-        finishIntro();
+        goNext();
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [goNext, finishIntro]);
+
+  // Deterministic probes for the verification scripts.
+  useEffect(() => {
+    document.body.dataset.introAct = String(step.index + 1);
+    document.body.dataset.introStep = String(step.index + 1);
+    document.body.dataset.introTotalSteps = String(step.total);
+    document.body.dataset.introProgress = step.progress.toFixed(2);
     return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener('keydown', onKeyDown);
       delete document.body.dataset.introAct;
+      delete document.body.dataset.introStep;
+      delete document.body.dataset.introTotalSteps;
       delete document.body.dataset.introProgress;
     };
-  }, [finishIntro]);
+  }, [step.index, step.total, step.progress]);
 
-  const act = INTRO_STORY_ACTS[actIndex] ?? INTRO_STORY_ACTS[0];
   const accentColor =
     act.accentTone === 'crimson'
       ? '#e85b50'
@@ -162,7 +201,7 @@ export const OpeningIntroOverlay: React.FC<OpeningIntroOverlayProps> = ({ onComp
         closing ? 'opacity-0' : 'opacity-100'
       }`}
     >
-      {/* Full-bleed Archival Key-Art Backdrop with Slow Ken Burns Drift */}
+      {/* Full-bleed Archival Key-Art Backdrop with Slow Push-In */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         <img
           ref={backdropImgRef}
@@ -171,8 +210,8 @@ export const OpeningIntroOverlay: React.FC<OpeningIntroOverlayProps> = ({ onComp
           referrerPolicy="no-referrer"
           className="h-full w-full object-cover will-change-transform"
           style={{
-            opacity: 0.36,
-            transform: 'scale(1.02)',
+            opacity: 0,
+            transform: 'scale(1.015)',
             filter:
               act.accentTone === 'crimson'
                 ? 'contrast(1.18) saturate(0.75) sepia(0.18)'
@@ -187,7 +226,7 @@ export const OpeningIntroOverlay: React.FC<OpeningIntroOverlayProps> = ({ onComp
               'radial-gradient(ellipse at 50% 48%, rgba(4, 7, 5, 0.42) 0%, rgba(3, 5, 4, 0.84) 64%, rgba(2, 3, 2, 0.98) 100%)',
           }}
         />
-        {/* Act 4 tungsten flashlight iris bloom right before stepping into 1F */}
+        {/* Final-page tungsten flashlight iris bloom as the player steps into 1F */}
         <div
           ref={bloomRef}
           className="absolute inset-0"
@@ -212,14 +251,24 @@ export const OpeningIntroOverlay: React.FC<OpeningIntroOverlayProps> = ({ onComp
         <div className="font-mono-meter text-xs tracking-[0.22em] text-[#b9c7b2]">
           档案回放 · {act.dateCode}
         </div>
-        <div className="font-mono-meter text-xs tabular-nums tracking-[0.2em] text-[#899a84]">
-          第 {actIndex + 1} / {INTRO_STORY_ACTS.length} 幕 · {secondsLeft}s
+        <div className="flex items-center gap-4">
+          <span className="font-mono-meter hidden text-[11px] tracking-[0.18em] text-[#6f8172] sm:inline">
+            阅读模式 · 手动翻页
+          </span>
+          <div className="font-mono-meter text-xs tabular-nums tracking-[0.2em] text-[#899a84]">
+            第 {step.index + 1} / {step.total} 幕
+          </div>
         </div>
       </div>
 
       {/* Center Narrative Story Stage */}
       <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center sm:px-14">
-        <div ref={stageRef} className="max-w-2xl" style={{ opacity: 1 }}>
+        <div
+          key={step.index}
+          ref={stageRef}
+          className="max-w-2xl will-change-transform"
+          style={{ opacity: 0 }}
+        >
           <div
             className="font-mono-meter text-xs font-medium tracking-[0.34em]"
             style={{ color: accentColor }}
@@ -248,38 +297,74 @@ export const OpeningIntroOverlay: React.FC<OpeningIntroOverlayProps> = ({ onComp
             ))}
           </div>
         </div>
+
+        {/* Page dots — shows how much story is left without a countdown */}
+        <div className="mt-8 flex items-center gap-2" aria-hidden="true">
+          {Array.from({ length: step.total }).map((_, idx) => (
+            <span
+              key={idx}
+              className="h-1.5 w-1.5 transition-colors duration-300"
+              style={{
+                backgroundColor: idx === step.index ? accentColor : 'rgba(122, 148, 126, 0.32)',
+                boxShadow: idx === step.index ? `0 0 8px ${accentColor}66` : 'none',
+              }}
+            />
+          ))}
+        </div>
       </div>
 
-      {/* Bottom Cinematic Letterbox Footer + Progress Hairline + Skip Control */}
+      {/* Bottom Cinematic Letterbox Footer + Page Hairline + Reader Controls */}
       <div className="relative z-10 border-t border-[#588060]/20 bg-[#020403]/82 px-6 py-4 sm:px-12">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="font-mono-meter text-[11px] tracking-[0.16em] text-[#7f917a]">
             幸福里四号楼 · 夜间抄表前情提要
           </div>
 
-          <button
-            type="button"
-            data-testid="skip-intro-button"
-            onClick={() => {
-              ambientAudio.playFlashlightClick(true);
-              finishIntro();
-            }}
-            className="cursor-pointer whitespace-nowrap shrink-0 border border-[#588060]/50 bg-[#0c1610]/85 px-4 py-2 font-mono-meter text-xs tracking-[0.18em] text-[#e5e2cc] transition-colors hover:border-[#e2b857] hover:bg-[#16271d] hover:text-[#fff6dc] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2b857]"
-          >
-            跳过开场 (Space)
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              data-testid="skip-intro-button"
+              onClick={() => {
+                ambientAudio.playFlashlightClick(true);
+                finishIntro();
+              }}
+              className="cursor-pointer whitespace-nowrap border border-[#588060]/40 bg-transparent px-3.5 py-2 font-mono-meter text-[11px] tracking-[0.16em] text-[#8fa08a] transition-colors hover:border-[#588060]/70 hover:text-[#cbd4c0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2b857]"
+            >
+              跳过开场 (Esc)
+            </button>
+
+            <button
+              type="button"
+              data-testid="intro-next-button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                if (step.isLast) ambientAudio.playFlashlightClick(true);
+                goNext();
+              }}
+              className="flex cursor-pointer items-center gap-2 whitespace-nowrap border border-[#e2b857]/70 bg-[#16261c]/90 px-5 py-2 font-mono-meter text-xs tracking-[0.18em] text-[#f4ecd2] transition-colors hover:border-[#e2b857] hover:bg-[#20382a] hover:text-[#fff7df] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2b857]"
+            >
+              <span>{step.isLast ? '推门进入 1F' : '下一步'}</span>
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
-        {/* Continuous 2px bottom timeline hairline */}
+        {/* Page progress hairline (0% on page 1 → 100% on the last page) */}
         <div className="mt-3 h-[2px] w-full overflow-hidden bg-[#17231b]" aria-hidden="true">
           <div
             ref={progressBarRef}
             className="h-full w-full origin-left will-change-transform"
             style={{
-              transform: 'scaleX(0)',
+              transform: `scaleX(${step.progress.toFixed(4)})`,
               backgroundColor: accentColor,
+              transition: 'transform 420ms cubic-bezier(0.4, 0, 0.2, 1)',
             }}
           />
+        </div>
+
+        <div className="mt-2 flex items-center justify-between font-mono-meter text-[10px] tracking-[0.16em] text-[#5f7566]">
+          <span>Enter / 空格 / → 翻页 · 不会自动播放</span>
+          <span>读完后按「下一步」继续</span>
         </div>
       </div>
     </div>
