@@ -367,6 +367,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const archiveStateRef = useRef<PersistentArchiveState>(archiveState);
   const flashlightOnRef = useRef(flashlightOn);
   const heartbeatStateRef = useRef<HeartbeatState>(gameStore.getState().heartbeat);
+  /** 上一次写入 store 的心率快照，用于字段级去重（固定步长 20Hz 调用） */
+  const heartbeatSnapshotRef = useRef<HeartbeatState | null>(null);
+  const calmingRef = useRef(false);
   const acuteStressRef = useRef<number>(initialStress);
   const ghostGazeRef = useRef<number>(initialStress > 0.8 ? 0.95 : 0);
   const ghostDistanceRef = useRef<number>(initialStress > 0.8 ? 3.5 : Infinity);
@@ -602,8 +605,25 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       peakBpmRef.current = next.bpm;
     }
     // 直接写 store：HUD 各自订阅量化切片，本组件不因此重渲染。
-    // setState 内部会跳过「全等」的写入，因此空闲时不会产生任何通知。
-    gameStore.setState({ heartbeat: next, isCalmingBreath: calmingNow });
+    // 固定步长现在每秒调用 20 次，这里先做字段级去重，
+    // 避免「新对象但数值全等」导致 20 次/秒的无意义通知与 dataset 写入。
+    const prev = heartbeatSnapshotRef.current;
+    const identical =
+      prev !== null &&
+      prev.bpm === next.bpm &&
+      prev.tension === next.tension &&
+      prev.level === next.level &&
+      prev.volume === next.volume &&
+      prev.intervalMs === next.intervalMs &&
+      prev.isCriticalOverload === next.isCriticalOverload;
+    if (!identical) {
+      heartbeatSnapshotRef.current = next;
+      gameStore.setState({ heartbeat: next });
+    }
+    if (calmingRef.current !== calmingNow) {
+      calmingRef.current = calmingNow;
+      gameStore.setState({ isCalmingBreath: calmingNow });
+    }
     return next;
   }, [gameStore]);
 
@@ -1225,16 +1245,22 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     hoveredPickupId,
   ]);
 
-  // 200ms Acute Ghost-Gaze Stress + Active Rule 3/4 Taboo + >=180 BPM Cardiac Arrest Countdown Loop
-  useEffect(() => {
-    const phase = gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing';
-    if (!canPlayHeartbeat(phase, clipboardOpen, archiveOpen) || isModalOverlayOpen) {
-      return;
-    }
+  // ===== 固定步长游戏逻辑（1/20s，由 <Corridor3DScene> 的帧循环驱动）=====
+  // 取代旧的 window.setInterval(…, 200)：
+  //  - 逻辑速度与帧率解耦（60/30fps/软渲染一致）
+  //  - 掉帧时最多追赶 5 步，多余时间丢弃
+  //  - 处理器每次渲染重建到 ref，闭包始终读到最新的存档 / 楼层等低频状态
+  const gameplayStepHandlerRef = useRef<(dtSec: number) => void>(() => {});
+  const perSecondAccumRef = useRef(0);
 
-    const stressIntervalId = window.setInterval(() => {
+  useEffect(() => {
+    gameplayStepHandlerRef.current = (dtSec: number) => {
+      const phase = gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing';
+      if (!canPlayHeartbeat(phase, clipboardOpen, archiveOpen) || isModalOverlayOpen) {
+        return;
+      }
       if (gameOverFiredRef.current) return;
-      const dtSec = 0.2;
+
       let nextStress = advanceAcuteStress(acuteStressRef.current, {
         ghostGazeIntensity: ghostGazeRef.current,
         ghostDistance: ghostDistanceRef.current,
@@ -1303,38 +1329,14 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           zoneName: locationLabelRef.current,
         });
         onCardiacArrest();
+        return;
       }
-    }, 200);
 
-    return () => {
-      window.clearInterval(stressIntervalId);
-    };
-  }, [
-    paused,
-    gameOver,
-    runComplete,
-    clipboardOpen,
-    archiveOpen,
-    isModalOverlayOpen,
-    floorNumber,
-    totalMetersOnFloor,
-    recalcHeartbeat,
-    onCardiacArrest,
-    unlockAnomaly,
-  ]);
+      // ===== 每秒一次：走廊滞留 / 电量消耗 / 暗处累积 / 应急电池补给 =====
+      perSecondAccumRef.current += dtSec;
+      if (perSecondAccumRef.current < 1) return;
+      perSecondAccumRef.current -= 1;
 
-  // Corridor dwell timer + battery drainage + darkness exposure + dynamic heartbeat audio loop
-  useEffect(() => {
-    const phase = gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing';
-    if (!canPlayHeartbeat(phase, clipboardOpen, archiveOpen)) {
-      return;
-    }
-
-    let cancelled = false;
-    let beatTimerId = 0;
-
-    const dwellIntervalId = window.setInterval(() => {
-      if (cancelled || gameOverFiredRef.current) return;
       corridorDwellSecRef.current += 1;
 
       const prevBat = batteryPercentRef.current;
@@ -1368,9 +1370,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       darknessSecRef.current = nextDark;
       setDarknessSec((prev) => (prev === nextDark ? prev : nextDark));
       // Track continuous lit time so a brief flashlight flicker cannot reset the
-      // hallucination cadence back to its fast initial delay. Only after the
-      // flashlight stays ON for lightRecoverySec do we reset the "already
-      // hallucinated" sentinel (which restores the calibrated long initial delay).
+      // hallucination cadence back to its fast initial delay.
       litRecoverySecRef.current = isPlayerInDarkness(flashlightOnRef.current, nextBat)
         ? 0
         : litRecoverySecRef.current + 1;
@@ -1400,7 +1400,26 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           setToast('拐角阴影里不知何时多了一节崭新的一号电池——循着微光去捡起来吧。');
         }
       }
-    }, 1000);
+    };
+  });
+
+  // 稳定引用：3D 场景不会因为 processor 重建而重挂载
+  const handleFixedStep = useCallback(
+    (dtSec: number) => gameplayStepHandlerRef.current(dtSec),
+    []
+  );
+
+
+  // Corridor dwell timer + battery drainage + darkness exposure + dynamic heartbeat audio loop
+  // （每秒逻辑已并入上面的固定步长处理器，这里只保留心跳音频调度）
+  useEffect(() => {
+    const phase = gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing';
+    if (!canPlayHeartbeat(phase, clipboardOpen, archiveOpen)) {
+      return;
+    }
+
+    let cancelled = false;
+    let beatTimerId = 0;
 
     const scheduleBeat = (initialDelayMs?: number) => {
       if (cancelled || gameOverFiredRef.current) return;
@@ -1426,10 +1445,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
     return () => {
       cancelled = true;
-      window.clearInterval(dwellIntervalId);
       window.clearTimeout(beatTimerId);
     };
-  }, [paused, gameOver, runComplete, clipboardOpen, archiveOpen, recalcHeartbeat, allFloorBatteries, collectedBatteryIdSet, activeFloor.slabs]);
+  }, [paused, gameOver, runComplete, clipboardOpen, archiveOpen, recalcHeartbeat]);
 
   // Low-battery (<15%) synchronized audio warning + visual flicker pulse scheduler
   useEffect(() => {
@@ -1813,6 +1831,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         stompTimestamp={stompTimestamp}
         activeTrigger={activeTrigger}
         gameStore={gameStore}
+        onFixedStep={handleFixedStep}
         cardiacOverloadRatio={overloadRatio}
         hallucinationCssFilter={!isSceneFrozen && activeHallucination ? activeHallucination.cssFilter : null}
         batteryPercent={batteryPercent}

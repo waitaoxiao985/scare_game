@@ -117,6 +117,7 @@ import {
 } from '../utils/ghostEngine';
 import { evaluateHorrorEnvelope, type HorrorTriggerEvent } from '../utils/horrorTriggers';
 import type { GameStore } from '../utils/gameStore';
+import { createFixedStepAccumulator } from '../utils/fixedStep';
 
 export interface ActiveHorrorTriggerState {
   event: HorrorTriggerEvent;
@@ -171,6 +172,11 @@ interface Corridor3DSceneProps {
   activeTrigger: ActiveHorrorTriggerState | null;
   /** 游戏状态中心：tick 内直接读心率/电量等高频值，避免经 React props 往返 */
   gameStore?: GameStore;
+  /**
+   * 固定步长游戏逻辑回调（1/20s）。由本组件的帧循环驱动，
+   * 因此不再需要 setInterval(200)。暂停 / 过场时自动停步。
+   */
+  onFixedStep?: (dtSec: number) => void;
   heartbeatTension?: number;
   cardiacOverloadRatio?: number;
   lastHeartbeatAt?: number;
@@ -276,6 +282,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   stompTimestamp,
   activeTrigger,
   gameStore,
+  onFixedStep,
   heartbeatTension = 0,
   cardiacOverloadRatio = 0,
   lastHeartbeatAt = 0,
@@ -334,6 +341,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     stompTimestamp,
     activeTrigger,
     gameStore,
+    onFixedStep,
     heartbeatTension,
     cardiacOverloadRatio,
     lastHeartbeatAt,
@@ -420,6 +428,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.stompTimestamp = stompTimestamp;
   propsRef.current.activeTrigger = activeTrigger;
   propsRef.current.gameStore = gameStore;
+  propsRef.current.onFixedStep = onFixedStep;
   propsRef.current.heartbeatTension = heartbeatTension;
   propsRef.current.cardiacOverloadRatio = cardiacOverloadRatio;
   propsRef.current.lastHeartbeatAt = lastHeartbeatAt;
@@ -1802,6 +1811,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let frameId = 0;
     let lastNow = performance.now();
     let elapsed = 0;
+    /**
+     * 游戏逻辑固定步长累加器（1/20s）。
+     * 逻辑速度与帧率解耦：60fps / 30fps / 软渲染下走一样多的逻辑步；
+     * 掉帧时最多追赶 5 步，多余时间丢弃，避免死亡螺旋。
+     */
+    const fixedStep = createFixedStepAccumulator();
     let loopRunning = false;
     let sceneBooted = false;
     let fpsAccumMs = 0;
@@ -1906,11 +1921,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       if (isPaused && !wasPausedLastTick) {
         keys.clear();
         cancelActiveDrag();
+        // 暂停期间不累积欠账，恢复后从干净状态开始
+        fixedStep.reset();
       }
       wasPausedLastTick = isPaused;
 
       if (!isPaused && !floorSwapInFlight) {
         elapsed += dt;
+
+        // 固定步长的游戏逻辑（压力 / 禁忌 / 过载 / 电量 / 暗处），取代旧的 setInterval
+        fixedStep.advance(dt, (stepDt) => propsRef.current.onFixedStep?.(stepDt));
 
         // 0. Hot-swap entire floor architecture when ascending floors (1F..7F).
         // Building happens across several frames behind the opaque stairwell curtain, then the
