@@ -1394,7 +1394,7 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
         row: 1,
         wall: 'N',
         roomKey: 'E',
-        readingText: '0404.0 kWh · 倒转渗灰，红字签满老周',
+        readingText: '0404.0 kWh · 倒转渗灰，箱门内侧写满"老周"',
       },
     ],
     wardrobes: [
@@ -1544,12 +1544,12 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
       },
       {
         id: 'meter-7f-master',
-        label: '7F 天台 404 终极总表',
+        label: '四〇四 · 全楼总表',
         col: 4,
         row: 1,
         wall: 'E',
         roomKey: 'C',
-        readingText: '0404.0 kWh · 终极倒转纸灰总表',
+        readingText: '0404.0 kWh · 倒转，三个月没停过',
       },
       {
         id: 'meter-7f-east',
@@ -1573,7 +1573,7 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     storyNoteCell: null,
     residentDoors: [{ unitSuffix: '404', col: 7, row: 1 }],
     signs: [
-      { id: 'sign-7f-entry', kind: 'floor_stencil', text: '7F 顶层露天屋面', subtext: '水箱房寻钥匙 · 进总配电室结案', col: 5, row: 9, wall: 'S' },
+      { id: 'sign-7f-entry', kind: 'floor_stencil', text: '7F 顶层露天屋面', subtext: '水箱房寻钥匙 · 全楼总闸在总配电室', col: 5, row: 9, wall: 'S' },
       { id: 'sign-7f-exit', kind: 'exit_lightbox', text: '天台总表核结出口', subtext: 'FINISH PATROL', col: 7, row: 1, wall: 'N' },
     ],
     corridorNames: (c, r) => {

@@ -54,7 +54,7 @@ export const FLOOR_THEMES: readonly FloorTheme[] = [
   {
     floor: 1,
     name: '常规层',
-    tagline: '昏黄声控灯与墨绿墙裙，一切如常——越如常越要开箱核对。',
+    tagline: '一切如常。可这栋楼封了三个月，电表一直在走。',
     dressing: 'daily',
     wallTint: 0xd8dcd2,
     floorTint: 0xd0d4cc,
@@ -72,7 +72,7 @@ export const FLOOR_THEMES: readonly FloorTheme[] = [
   {
     floor: 2,
     name: '潮湿抄表层',
-    tagline: '墙皮开始返潮，地砖接缝渗出细细的水线。',
+    tagline: '墙皮返潮。二〇三灶台边那根绕过电表的铜线，还在墙上。',
     dressing: 'daily',
     wallTint: 0xcdd6ce,
     floorTint: 0xc3cbc4,
@@ -90,7 +90,7 @@ export const FLOOR_THEMES: readonly FloorTheme[] = [
   {
     floor: 3,
     name: '断电层',
-    tagline: '整层拉闸。声控灯只剩灯丝的余温，手电是唯一的光。',
+    tagline: '整层拉闸。只有三〇三那点红灯亮着——和那晚一样。',
     dressing: 'damp',
     wallTint: 0xa7b2a8,
     floorTint: 0x9aa39c,
@@ -108,7 +108,7 @@ export const FLOOR_THEMES: readonly FloorTheme[] = [
   {
     floor: 4,
     name: '中元折返层',
-    tagline: '楼道里飘着烧纸的灰，台阶上有一串没走完的湿脚印。',
+    tagline: '四〇四的门在走廊尽头。门是好的，锁是好的，人没出来。',
     dressing: 'damp',
     wallTint: 0xb6b9a4,
     floorTint: 0xa9ab9a,
@@ -126,7 +126,7 @@ export const FLOOR_THEMES: readonly FloorTheme[] = [
   {
     floor: 5,
     name: '白事层',
-    tagline: '门楣上挂满白布，纸钱一路铺到楼梯口。别去数有多少张。',
+    tagline: '灵堂是活人布置的，香灰却是新的。别去数纸钱。',
     dressing: 'mourning',
     wallTint: 0xc6c8bc,
     floorTint: 0xb9bcb2,
@@ -144,7 +144,7 @@ export const FLOOR_THEMES: readonly FloorTheme[] = [
   {
     floor: 6,
     name: '404 回廊',
-    tagline: '灯管开始泛红。走廊尽头那扇门，门牌一直是四〇四。',
+    tagline: '她跑到了这一层。再往上是天台，天台的门锁着。',
     dressing: 'mourning',
     wallTint: 0xc9b9ac,
     floorTint: 0xb3a89c,
@@ -162,7 +162,7 @@ export const FLOOR_THEMES: readonly FloorTheme[] = [
   {
     floor: 7,
     name: '顶层天台',
-    tagline: '头顶没有天花板了。水箱、天线、晾衣绳，和一场下了整夜的冷雨。',
+    tagline: '没有天花板了。总配电室里有一把闸，三个月没人拉。',
     dressing: 'rooftop',
     wallTint: 0xa9b6bd,
     floorTint: 0x8f9aa2,

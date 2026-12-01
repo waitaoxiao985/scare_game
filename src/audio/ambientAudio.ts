@@ -1088,6 +1088,27 @@ class CorridorAmbientAudio {
     wood.stop(now + 0.26);
   }
 
+  /** 对讲机静噪：开台是一声短促的电流「嗒」，收台更轻。 */
+  public playWalkieSquelch(open: boolean): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    // 窄带白噪：一小段电流声
+    this.spawnNoiseBurst(ctx, now, open ? 0.22 : 0.12, 2600, open ? 0.11 : 0.06);
+    // 继电器的「嗒」
+    const click = ctx.createOscillator();
+    const g = ctx.createGain();
+    click.type = 'square';
+    click.frequency.setValueAtTime(open ? 1800 : 1400, now);
+    g.gain.setValueAtTime(0.045, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+    click.connect(g);
+    g.connect(this.sfxGain);
+    click.start(now);
+    click.stop(now + 0.035);
+  }
+
   private spawnNoiseBurst(
     ctx: AudioContext,
     startTime: number,

@@ -38,6 +38,13 @@ import { HudDarknessStatus } from './hud/HudDarknessStatus';
 import { HudBatteryGauge } from './hud/HudBatteryGauge';
 import { HudLowBatteryOverlay } from './hud/HudLowBatteryOverlay';
 import { HudHeartbeatVignette } from './hud/HudHeartbeatVignette';
+import { HudWalkieTalkie } from './hud/HudWalkieTalkie';
+import {
+  ENDING_COPY,
+  ENDING_TONE_CLASS,
+  NORMAL_ENDING_HINT,
+  getEndingToast,
+} from '../data/endings';
 import { DEFAULT_GAME_SETTINGS, type GameSettings } from '../utils/gameSettings';
 import {
   loadArchiveState,
@@ -105,11 +112,23 @@ import {
   evaluateDoorKnock,
   evaluateEnding,
   evaluateMeterJudgment,
+  isHiddenEndingSign,
+  MASTER_METER_ID,
   OPERA_LOOK_DOWN_PITCH_RAD,
   stepRuleTaboo,
   type ActiveRuleTaboo,
   type MeterDecision,
 } from '../utils/ruleEngine';
+import {
+  chooseWalkieReply,
+  createInitialWalkieState,
+  queueWalkieBeat,
+  stepWalkie,
+  WALKIE_SCRIPT,
+  type WalkieBeatId,
+  type WalkieState,
+  type WalkieStepResult,
+} from '../utils/walkieTalkieEngine';
 import {
   Corridor3DScene,
   type ActiveHorrorTriggerState,
@@ -310,6 +329,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [runComplete, setRunComplete] = useState(false);
   const [endingKind, setEndingKind] = useState<EndingKind>('normal');
+  const [finalNoteCount, setFinalNoteCount] = useState(0);
+  // 所长对讲机：引擎状态放在 ref，由 20Hz 固定步长推进；HUD 只订阅 store 里的离散视图
+  const walkieRef = useRef<WalkieState>(createInitialWalkieState());
 
   // Interactive Rule-Horror Gameplay State (Meter Inspection, Story Notes, Door Knocking, Rule 3/4 Taboos, Sprint, Archive)
   const [archiveState, setArchiveState] = useState<PersistentArchiveState>(() => loadArchiveState());
@@ -455,6 +477,73 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       setArchiveState(next);
     }
   }, []);
+
+  // ===== 所长对讲机 =====
+  /** 把引擎一步的结果写回 ref；有离散事件时才更新 HUD 视图并配音效 */
+  const applyWalkieResult = useCallback(
+    (res: WalkieStepResult) => {
+      walkieRef.current = res.state;
+      if (res.events.length === 0) return;
+      gameStore.setState({ walkieView: res.view });
+      for (const evt of res.events) {
+        if (evt.type === 'line_start' && evt.lineIndex === 0) {
+          if (WALKIE_SCRIPT[evt.beatId].coughBefore) ambientAudio.playCoughBehindDoor();
+          ambientAudio.playWalkieSquelch(true);
+        } else if (evt.type === 'response_start') {
+          ambientAudio.playWalkieSquelch(true);
+        } else if (evt.type === 'beat_end') {
+          ambientAudio.playWalkieSquelch(false);
+        }
+      }
+    },
+    [gameStore]
+  );
+
+  const queueWalkie = useCallback((beatId: WalkieBeatId, delaySec = 0) => {
+    walkieRef.current = queueWalkieBeat(walkieRef.current, beatId, delaySec);
+  }, []);
+
+  /** 玩家按 1/2/3 回应；选项没弹出或按键不匹配时返回 false */
+  const replyWalkie = useCallback(
+    (key: string): boolean => {
+      const res = chooseWalkieReply(walkieRef.current, key);
+      if (res.events.length === 0) return false;
+      applyWalkieResult(res);
+      return true;
+    },
+    [applyWalkieResult]
+  );
+
+  // 开场白：进楼约 5 秒后，所长的第一通呼叫
+  useEffect(() => {
+    queueWalkie('start', 5);
+  }, [queueWalkie]);
+
+  /**
+   * 结束这一夜并结算结局：7F 楼梯间交单，或在全楼总表上签字。
+   * 图鉴（异常 / 笔记 / 结局）照常跨周目累计，结局本身只看本周目。
+   */
+  const finishPatrol = useCallback(
+    (kind: EndingKind) => {
+      const finalNotes = collectedNoteIds.length;
+      const updatedArchive = recordRunCompletionInArchive(archiveStateRef.current, kind, MAX_FLOOR);
+      archiveStateRef.current = updatedArchive;
+      saveArchiveState(updatedArchive);
+      setArchiveState(updatedArchive);
+      setFinalNoteCount(finalNotes);
+      setEndingKind(kind);
+      setRunComplete(true);
+      gameStore.setState({ walkieView: null });
+      walkieRef.current = { ...walkieRef.current, phase: 'idle', beat: null, lines: [], queue: [] };
+      if (kind === 'hidden') {
+        ambientAudio.playHorrorTrigger('meter_arc_jolt');
+      } else {
+        ambientAudio.playSignCheck();
+      }
+      setToast(getEndingToast(kind));
+    },
+    [gameStore, collectedNoteIds.length]
+  );
 
   const handlePlayerTelemetry = useCallback((payload: PlayerTelemetryPayload) => {
     cameraPitchRef.current = payload.pitch;
@@ -857,6 +946,13 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       const manifest = floorScenario.meters[inspectingMeterId];
       if (!manifest) return;
 
+      // 在全楼总表上签字 = 隐藏结局「顶替」（电表弹窗里已做过二次确认）
+      if (isHiddenEndingSign(manifest, decision)) {
+        setInspectingMeterId(null);
+        finishPatrol('hidden');
+        return;
+      }
+
       const result = evaluateMeterJudgment(manifest, decision);
       acuteStressRef.current = Math.max(0, Math.min(1, acuteStressRef.current + result.stressDelta));
       recalcHeartbeat();
@@ -880,6 +976,15 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       }
 
       if (result.completed) {
+        // 所长对讲机：头一回签字、头一回标记异常、标记全楼总表，他都有话说
+        queueWalkie(
+          decision === 'flag'
+            ? manifest.isMasterMeter
+              ? 'master_flag'
+              : 'first_flag'
+            : 'first_meter',
+          manifest.isMasterMeter ? 0.6 : 0.9
+        );
         const nextChecked = checkedMeterIds.includes(manifest.meterId)
           ? checkedMeterIds
           : [...checkedMeterIds, manifest.meterId];
@@ -918,6 +1023,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       floorNumber,
       recalcHeartbeat,
       unlockAnomaly,
+      finishPatrol,
+      queueWalkie,
     ]
   );
 
@@ -936,6 +1043,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         ambientAudio.playCoughBehindDoor();
       }, 360);
       setBlackoutVerified(true);
+      queueWalkie('blackout_ok', 1.5);
     } else if (res.kind === 'slam_404') {
       ambientAudio.playHorrorTrigger('door_404_hands');
       encounterCountRef.current += 1;
@@ -961,9 +1069,10 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     blackoutVerified,
     unlockAnomaly,
     recalcHeartbeat,
+    queueWalkie,
   ]);
 
-  // Ascend to the next floor with brief stairwell transition curtain, or finish on 7F with Dual Ending.
+  // Ascend to the next floor with brief stairwell transition curtain, or finish on 7F with one of three endings.
   const ascendGuardRef = useRef(0);
   const ascendFloor = useCallback(() => {
     const now = Date.now();
@@ -971,34 +1080,19 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     ascendGuardRef.current = now;
 
     if (floorNumber >= MAX_FLOOR) {
-      const totalAnomalies = archiveStateRef.current.unlockedAnomalyIds.length;
-      const totalNotes = Math.max(
-        collectedNoteIds.length,
-        archiveStateRef.current.collectedNoteIds.length
-      );
-      const computedEnding = evaluateEnding(totalAnomalies, totalNotes);
-      const updatedArchive = recordRunCompletionInArchive(
-        archiveStateRef.current,
-        computedEnding,
-        MAX_FLOOR
-      );
-      archiveStateRef.current = updatedArchive;
-      saveArchiveState(updatedArchive);
-      setArchiveState(updatedArchive);
-      setEndingKind(computedEnding);
-      setRunComplete(true);
-      ambientAudio.playSignCheck();
-      setToast(
-        computedEnding === 'true'
-          ? '顶层总表核对完毕。你带着老周的台账与异常证据走出了四号楼——404 终于结案。'
-          : '顶层总表核对完毕。天快亮了——你活着走出了幸福里 4 号楼。'
-      );
+      // 只算本周目：标记了全楼总表，且六页纸都带出来了，才是真结局
+      const computedEnding = evaluateEnding({
+        masterMeterFlagged: flaggedAnomalyMeterIds.includes(MASTER_METER_ID),
+        thisRunNoteCount: collectedNoteIds.length,
+      });
+      finishPatrol(computedEnding);
       return;
     }
 
     const nextFloor = floorNumber + 1;
     const nextTheme = getFloorTheme(nextFloor);
     ambientAudio.playStairAscend();
+    queueWalkie(`floor_${nextFloor}` as WalkieBeatId, 3.5);
     setFloorTransition({
       targetFloor: nextFloor,
       theme: nextTheme,
@@ -1062,7 +1156,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     }, 1450);
 
     floorTransitionTimersRef.current.push(tSwap, tHide);
-  }, [floorNumber, collectedNoteIds.length]);
+  }, [floorNumber, collectedNoteIds.length, flaggedAnomalyMeterIds, finishPatrol, queueWalkie]);
 
   const handlePrimaryInteract = useCallback(() => {
     if (hidingWardrobeId) {
@@ -1277,6 +1371,17 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         return;
       }
       if (gameOverFiredRef.current) return;
+
+      // 所长对讲机：躲柜 / 犯禁忌 / 惊吓演出 / 心率过载期间整段通话原地冻结
+      const walkieRes = stepWalkie(walkieRef.current, dtSec, {
+        canAir:
+          hidingWardrobeIdRef.current === null &&
+          activeTabooRef.current === null &&
+          activeTriggerRef.current === null &&
+          cardiacOverloadSecRef.current <= 0.05,
+      });
+      if (walkieRes.events.length > 0) applyWalkieResult(walkieRes);
+      else walkieRef.current = walkieRes.state;
 
       let nextStress = advanceAcuteStress(acuteStressRef.current, {
         ghostGazeIntensity: ghostGazeRef.current,
@@ -1726,6 +1831,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       } else if (lower === 'e') {
         e.preventDefault();
         handlePrimaryInteract();
+      } else if (lower === '1' || lower === '2' || lower === '3') {
+        // 所长对讲机的回应选项（没弹出选项时这两个数字键什么都不做）
+        if (replyWalkie(lower)) e.preventDefault();
       } else if (lower === 'h') {
         // Player-facing HUD toggle (also exposed as an on-screen button).
         e.preventDefault();
@@ -1759,6 +1867,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     handleKnockDoor,
     recalcHeartbeat,
     unlockAnomaly,
+    replyWalkie,
     setDockCollapsed,
   ]);
 
@@ -2363,6 +2472,12 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           </div>
         )}
 
+        {/* 所长对讲机字幕频道（订阅 store.walkieView，非阻塞，支持 1/2/3 回应） */}
+        <HudWalkieTalkie
+          hidden={isSceneFrozen || gameOver || runComplete}
+          onChoose={replyWalkie}
+        />
+
         {/* Bottom-Left: Hardcore Zero-Minimap Floor Objectives Strip */}
         {!isSceneFrozen && !hidingWardrobe && (
           <div
@@ -2685,117 +2800,121 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           </div>
         )}
 
-        {/* Rooftop Completion — Dual Endings: Normal («侥幸下班») vs True («404 结案») */}
-        {runComplete && (
-          <div
-            className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#05080a]/94 p-6"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="complete-heading"
-            data-testid="run-complete-modal"
-          >
+        {/* Rooftop Completion — Three Endings: Normal («侥幸下班») / True («404 结案») / Hidden («顶替») */}
+        {runComplete && (() => {
+          const copy = ENDING_COPY[endingKind];
+          const tone = ENDING_TONE_CLASS[copy.tone];
+          const paragraphs = copy.paragraphs(finalNoteCount);
+          const hasColonLead = paragraphs.some((p) => p.endsWith('：'));
+
+          return (
             <div
-              className={`w-full max-w-[490px] border p-8 text-center shadow-[0_28px_80px_rgba(0,0,0,0.96)] ${
-                endingKind === 'true'
-                  ? 'border-[#e2b857]/80 bg-[#100d07]'
-                  : 'border-[#8fb4d2]/70 bg-[#080d12]'
-              }`}
+              className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#05080a]/94 p-4 sm:p-6"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="complete-heading"
+              data-testid="run-complete-modal"
             >
               <div
-                className={`font-mono-meter flex items-center justify-center gap-2 text-[11px] tracking-[0.28em] ${
-                  endingKind === 'true' ? 'text-[#e2b857]' : 'text-[#8fb4d2]'
-                }`}
+                className={`horror-scroll max-h-[90vh] w-full max-w-[540px] overflow-y-auto border p-7 text-center shadow-[0_28px_80px_rgba(0,0,0,0.96)] sm:p-8 ${tone.shell}`}
               >
-                {endingKind === 'true' ? (
-                  <>
+                <div
+                  className={`font-mono-meter flex items-center justify-center gap-2 text-[11px] tracking-[0.28em] ${tone.badge}`}
+                >
+                  {endingKind === 'true' ? (
                     <Sparkles className="h-3.5 w-3.5" />
-                    <span>TRUE ENDING · CASE 404 CLOSED</span>
-                  </>
-                ) : (
-                  <>
+                  ) : endingKind === 'hidden' ? (
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                  ) : (
                     <FileText className="h-3.5 w-3.5" />
-                    <span>NORMAL ENDING · 06:00</span>
-                  </>
+                  )}
+                  <span>{copy.badge}</span>
+                </div>
+                <h2
+                  id="complete-heading"
+                  className={`font-display-horror mt-2 text-3xl tracking-[0.3em] ${tone.title}`}
+                >
+                  {copy.title}
+                </h2>
+                <div
+                  className={`mt-4 space-y-2.5 text-left text-[13px] leading-relaxed tracking-wider ${tone.body}`}
+                >
+                  {paragraphs.map((para, idx) => (
+                    <React.Fragment key={idx}>
+                      <p>{para}</p>
+                      {copy.emphasis && para.endsWith('：') && (
+                        <p
+                          className="font-serif-cn my-2 border border-[#5c4e32]/50 bg-[#dfd3ae] px-3 py-1.5 text-center text-[13px] font-semibold italic tracking-[0.16em] text-[#a8271f]"
+                          data-testid="ending-emphasis"
+                        >
+                          {copy.emphasis}
+                        </p>
+                      )}
+                    </React.Fragment>
+                  ))}
+                  {copy.emphasis && !hasColonLead && (
+                    <p
+                      className="font-serif-cn my-2 border border-[#5c4e32]/50 bg-[#dfd3ae] px-3 py-1.5 text-center text-[13px] font-semibold italic tracking-[0.16em] text-[#a8271f]"
+                      data-testid="ending-emphasis"
+                    >
+                      {copy.emphasis}
+                    </p>
+                  )}
+                </div>
+
+                {endingKind === 'normal' && finalNoteCount < STORY_NOTES.length && (
+                  <p className="mt-3.5 border border-[#3d5566]/45 bg-[#0c161f] px-3 py-2 text-left text-[11px] leading-relaxed tracking-wider text-[#9dc0d8]">
+                    {NORMAL_ENDING_HINT}
+                  </p>
                 )}
-              </div>
-              <h2
-                id="complete-heading"
-                className={`font-display-horror mt-2 text-3xl tracking-[0.3em] ${
-                  endingKind === 'true' ? 'text-[#fbf1d4]' : 'text-[#eaf2f8]'
-                }`}
-              >
-                {endingKind === 'true' ? '404 结案' : '侥幸下班'}
-              </h2>
-              <p
-                className={`mt-3 text-xs leading-relaxed tracking-wider ${
-                  endingKind === 'true' ? 'text-[#d9cbb0]' : 'text-[#a9bcc9]'
-                }`}
-              >
-                {endingKind === 'true'
-                  ? '破晓微光照亮天台积水。你把老周留下的调查台账与今晚的异常电表记录一并交到城南供电所与派出所——中元节私拉偷电起火与见死不救的旧案终被重启，四〇四门口那双红绣花鞋再也没有出现过。'
-                  : '七层楼的电表全部核对完毕。天台的风裹着冷雨，你在天亮前走下了那栋楼——身后的楼道重新沉进黑暗，但那场中元节火灾的真相仍压在四〇四铁门背后。'}
-              </p>
 
-              {endingKind === 'normal' && (
-                <p className="mt-2.5 border border-[#3d5566]/45 bg-[#0c161f] px-3 py-1.5 text-[11px] tracking-wider text-[#9dc0d8]">
-                  线索提示：收集 ≥3 份老周笔记或记录 ≥4 项民俗异常，即可解锁真结局《404 结案》。
-                </p>
-              )}
-
-              <div
-                className={`font-mono-meter mt-5 grid grid-cols-2 gap-2 border-y py-4 text-left text-xs tabular-nums ${
-                  endingKind === 'true'
-                    ? 'border-[#6e5a31]/50 text-[#b8a784]'
-                    : 'border-[#3d5566]/50 text-[#8fa3b0]'
-                }`}
-              >
-                <div>
-                  巡楼时长：
-                  <span className="text-[#f4f0e4]">{corridorDwellSecRef.current}s</span>
-                </div>
-                <div>
-                  峰值心率：
-                  <span className="font-semibold text-[#ff8a7d]">{peakBpmRef.current} BPM</span>
-                </div>
-                <div>
-                  老周笔记：
-                  <span className="text-[#e2b857]">
-                    {archiveState.collectedNoteIds.length}/{STORY_NOTES.length} 份
-                  </span>
-                </div>
-                <div>
-                  异常档案：
-                  <span className="text-[#84c490]">
-                    {archiveState.unlockedAnomalyIds.length}/12 项
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-6 flex flex-col gap-2.5">
-                <button
-                  type="button"
-                  data-testid="complete-restart-btn"
-                  onClick={onRestartPatrol}
-                  className={`flex w-full cursor-pointer items-center justify-center gap-2 border py-3 text-sm font-semibold tracking-[0.28em] transition-colors ${
-                    endingKind === 'true'
-                      ? 'border-[#e2b857] bg-[#4a3714] text-[#fff6dc] hover:bg-[#664c1c]'
-                      : 'border-[#8fb4d2] bg-[#1d3345] text-[#eaf4fb] hover:bg-[#28475e]'
-                  }`}
+                <div
+                  className={`font-mono-meter mt-5 grid grid-cols-2 gap-2 border-y py-4 text-left text-xs tabular-nums ${tone.stats}`}
                 >
-                  <RotateCcw className="h-4 w-4" />
-                  <span>再巡一夜</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onReturnTitle}
-                  className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#588060]/45 bg-[#0b1210] py-3 text-sm tracking-[0.25em] text-[#c7d3be] transition-colors hover:border-[#e2b857] hover:text-[#f8e7c2]"
-                >
-                  <span>返回封面</span>
-                </button>
+                  <div>
+                    巡楼时长：
+                    <span className="text-[#f4f0e4]">{corridorDwellSecRef.current}s</span>
+                  </div>
+                  <div>
+                    峰值心率：
+                    <span className="font-semibold text-[#ff8a7d]">{peakBpmRef.current} BPM</span>
+                  </div>
+                  <div>
+                    老周笔记：
+                    <span className="text-[#e2b857]">
+                      {finalNoteCount}/{STORY_NOTES.length}
+                    </span>
+                  </div>
+                  <div>
+                    异常档案：
+                    <span className="text-[#84c490]">
+                      {archiveState.unlockedAnomalyIds.length}/12 项
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-6 flex flex-col gap-2.5">
+                  <button
+                    type="button"
+                    data-testid="complete-restart-btn"
+                    onClick={onRestartPatrol}
+                    className={`flex w-full cursor-pointer items-center justify-center gap-2 border py-3 text-sm font-semibold tracking-[0.28em] transition-colors ${tone.primary}`}
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    <span>再巡一夜</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onReturnTitle}
+                    className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#588060]/45 bg-[#0b1210] py-3 text-sm tracking-[0.25em] text-[#c7d3be] transition-colors hover:border-[#e2b857] hover:text-[#f8e7c2]"
+                  >
+                    <span>返回封面</span>
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Interactive 1999 Iron Meter Box Close-Up Modal */}
         <MeterInspectModal
@@ -2806,6 +2925,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           resolvedAsAnomaly={Boolean(
             inspectingManifest && flaggedAnomalyMeterIds.includes(inspectingManifest.meterId)
           )}
+          confirmSignLabel={
+            inspectingManifest?.isMasterMeter
+              ? '这是四〇四的销户签字。落笔就收不回了。'
+              : null
+          }
           onDecision={handleMeterDecision}
           onClose={() => setInspectingMeterId(null)}
         />

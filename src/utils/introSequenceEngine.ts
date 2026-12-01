@@ -20,7 +20,7 @@ export interface BootMilestone {
 export const CRT_BOOT_MILESTONES: readonly BootMilestone[] = [
   { threshold: 0, label: '城南供电所夜间终端启动中' },
   { threshold: 26, label: '正在校准幸福里四号楼影像底片' },
-  { threshold: 58, label: '正在校验一九九九年十一月抄表台账' },
+  { threshold: 58, label: '正在校验一九九九年十一月销户台账' },
   { threshold: 84, label: '铁壳手电与楼道声控照明自检通过' },
   { threshold: 100, label: '终端就绪 · 准许进入主界面' },
 ];
@@ -85,8 +85,10 @@ export interface IntroStoryAct {
 export const INTRO_TOTAL_DURATION_MS = 10500;
 
 /**
- * 10.5-second 4-act 1999 narrative opening sequence explaining why Building 4 was sealed,
- * what happened to the missing senior meter reader Lao Zhou, and what is happening tonight.
+ * 10.5-second 4-act 1999 narrative opening sequence.
+ * 封楼（中元节的火与写歪的结论）→ 失联（老周进楼，夹板自己回来了）
+ * → 顶班（何所长递来一张已经填好你名字的销户单）→ 午夜巡楼（铁律）。
+ * 第二幕必须提到「老周」（单测断言），四幕总长不可变。
  */
 export const INTRO_STORY_ACTS: readonly IntroStoryAct[] = [
   {
@@ -94,11 +96,11 @@ export const INTRO_STORY_ACTS: readonly IntroStoryAct[] = [
     index: 0,
     startMs: 0,
     endMs: 2650,
-    dateCode: '1999年8月 · 中元节后',
-    chapterTitle: '封楼旧案',
+    dateCode: '一九九九年 · 中元节后',
+    chapterTitle: '封楼',
     lines: [
-      '城南幸福里四号楼突遭查封待拆，全楼住户连夜迁空。',
-      '可每到午夜零点，无人居住的四〇四室门前，电表铝盘仍在独自走字。',
+      '中元节夜里，城南幸福里四号楼起了火。四〇四独居的林老太，没能出来。',
+      '火调说是线路老化。楼封了。可每到午夜，四〇四门前的电表还在走字。',
     ],
     accentTone: 'amber',
     imageUrl: introCorridorCover,
@@ -109,11 +111,11 @@ export const INTRO_STORY_ACTS: readonly IntroStoryAct[] = [
     index: 1,
     startMs: 2650,
     endMs: 5500,
-    dateCode: '三日前 · 00:05',
-    chapterTitle: '前辈失联',
+    dateCode: '三日前 · 11 月 24 日 00:05',
+    chapterTitle: '失联',
     lines: [
-      '城南供电所老周提着铁壳手电独自进楼核表，此后便再也没有走出来。',
-      '单元门厅的水磨石地上，只剩一块沾满灰尘的木夹板，与他临走前仓促涂改的红笔守则。',
+      '带你入行的老周独自进楼核表，再没出来。第三天清晨，他的夹板出现在供电所台阶上。',
+      '夹板回来了。他撕下来的那几页，一页都没回来。',
     ],
     accentTone: 'crimson',
     imageUrl: introMeterBoxCover,
@@ -125,10 +127,10 @@ export const INTRO_STORY_ACTS: readonly IntroStoryAct[] = [
     startMs: 5500,
     endMs: 8300,
     dateCode: '1999-11-27 · 00:05',
-    chapterTitle: '今夜顶班',
+    chapterTitle: '顶班',
     lines: [
-      '今夜轮到你替班核查一楼四处集中电表箱。身后的单元铁栅门悄然反锁。',
-      '墨绿墙裙深处传来若有似无的戏曲沙沙声——整栋空楼里，有什么东西正贴着拐角等你。',
+      '何所长塞给你夹板和一张销户单——抄表员一栏，已经用钢笔填好了你的名字。',
+      '身后的单元铁栅门，咔哒一声反锁了。',
     ],
     accentTone: 'crimson',
     imageUrl: introStairwellCover,
@@ -140,10 +142,10 @@ export const INTRO_STORY_ACTS: readonly IntroStoryAct[] = [
     startMs: 8300,
     endMs: INTRO_TOTAL_DURATION_MS,
     dateCode: '供南字第 044 号 · 铁律',
-    chapterTitle: '午夜巡楼开始',
+    chapterTitle: '午夜巡楼',
     lines: [
       '「照着木夹板上写的做，别自己拿主意。」',
-      '点亮铁壳手电，查清一楼四处电表——记住，切勿直视拐角里的白影。',
+      '点亮铁壳手电。天亮之前，只签正常的表，只认看见的账。',
     ],
     accentTone: 'phosphor',
     imageUrl: introCorridorCover,

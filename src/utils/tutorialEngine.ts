@@ -90,7 +90,7 @@ export function getTutorialHint(state: TutorialState): TutorialHint | null {
         stepIndex: 3,
         totalSteps: TUTORIAL_TOTAL_STEPS,
         title: '巡楼指引 · 前往楼梯间',
-        body: '本层巡检完毕！循绿色「安全出口」灯箱走到楼梯间，靠近后按 [E] 登上 2F。',
+        body: '本层巡检完毕！楼梯间铁门若断电闭锁，先找到本层配电闸拉合通电；再循绿色「安全出口」灯箱走到楼梯间，靠近后按 [E] 登上 2F。',
       };
     default:
       return null;

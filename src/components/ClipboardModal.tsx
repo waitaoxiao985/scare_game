@@ -1,6 +1,7 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { GAME_META, RULES } from '../data/gameData';
+import { loadArchiveState } from '../utils/archiveStore';
 
 interface ClipboardModalProps {
   open: boolean;
@@ -12,8 +13,11 @@ interface ClipboardModalProps {
  * from waitaoxiao985/scare_game.
  */
 export const ClipboardModal: React.FC<ClipboardModalProps> = ({ open, onClose }) => {
+  const [hasHiddenEnding, setHasHiddenEnding] = useState(false);
+
   useEffect(() => {
     if (!open) return;
+    setHasHiddenEnding(loadArchiveState().endingsUnlocked.includes('hidden'));
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || e.key === 'Tab') {
         e.preventDefault();
@@ -86,13 +90,21 @@ export const ClipboardModal: React.FC<ClipboardModalProps> = ({ open, onClose })
                     {rule.handwrittenNote.text}
                   </p>
                 )}
+                {rule.id === 6 && hasHiddenEnding && (
+                  <p
+                    className="mt-2 pl-2 text-[13px] font-semibold italic text-[#a8271f]"
+                    data-testid="clipboard-hidden-note"
+                  >
+                    （你的笔迹）别签。不管是谁让你签。
+                  </p>
+                )}
               </section>
             ))}
           </div>
 
           <div className="mt-6 flex flex-col items-center gap-3 border-t border-[#3c321e]/25 pt-5 text-center">
             <p className="text-xs text-[#5d5136]">
-              老周三天前失联。所长说：照着夹板上写的做，别自己拿主意。
+              夹板是昨天清晨在供电所台阶上捡到的，上面多了老周的红字。何所长说：照着上面写的做，别自己拿主意。
             </p>
             <button
               type="button"

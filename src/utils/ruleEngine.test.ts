@@ -7,17 +7,24 @@ import {
   evaluateEnding,
   evaluateMeterJudgment,
   findNearestResidentDoor,
+  isHiddenEndingSign,
+  MASTER_METER_ID,
   OPERA_LOOK_DOWN_PITCH_RAD,
   stepRuleTaboo,
+  TRUE_ENDING_REQUIRED_NOTES,
 } from './ruleEngine';
 import {
   EMPTY_ARCHIVE_STATE,
+  ENDING_KINDS,
+  loadArchiveState,
   recordRunCompletionInArchive,
+  saveArchiveState,
   unlockAnomalyInArchive,
   unlockNoteInArchive,
 } from './archiveStore';
 import { STORY_NOTES } from '../data/storyClues';
 import { ALL_COLLIDERS, FLOOR_SLABS, PLAYER_RADIUS } from './floorLayout';
+import { compileFloorLayout } from './buildingLayouts';
 
 test('buildFloorScenario keeps 1F clean and injects authentic anomalies on 2F..7F', () => {
   const f1 = buildFloorScenario(1);
@@ -155,10 +162,14 @@ test('stepRuleTaboo enforces Rule 4 opera look-down pitch threshold', () => {
   assert.equal(last.anomalyIdToUnlock, 11);
 });
 
-test('evaluateEnding and archiveStore unlock true ending when enough clues or anomalies are gathered', () => {
-  assert.equal(evaluateEnding(1, 1), 'normal');
-  assert.equal(evaluateEnding(2, 3), 'true');
-  assert.equal(evaluateEnding(4, 0), 'true');
+test('evaluateEnding only counts this run: flagged master meter + all 6 pages → true, else normal', () => {
+  assert.equal(TRUE_ENDING_REQUIRED_NOTES, 6);
+  // 没标记总表（理论上到不了楼梯间）
+  assert.equal(evaluateEnding({ masterMeterFlagged: false, thisRunNoteCount: 6 }), 'normal');
+  // 标记了总表但没带齐六页
+  assert.equal(evaluateEnding({ masterMeterFlagged: true, thisRunNoteCount: 5 }), 'normal');
+  assert.equal(evaluateEnding({ masterMeterFlagged: true, thisRunNoteCount: 0 }), 'normal');
+  assert.equal(evaluateEnding({ masterMeterFlagged: true, thisRunNoteCount: 6 }), 'true');
 
   let archive = EMPTY_ARCHIVE_STATE;
   const u1 = unlockAnomalyInArchive(archive, 7);
@@ -172,6 +183,44 @@ test('evaluateEnding and archiveStore unlock true ending when enough clues or an
   assert.equal(archive.runs, 1);
   assert.equal(archive.maxFloorReached, 7);
   assert.deepEqual(archive.endingsUnlocked, ['true']);
+});
+
+test('hidden ending: signing the 7F master meter, and the archive keeps it across reloads', () => {
+  // 真实 7F 楼层里只有这一块总表带 isMasterMeter，且它一定是倒转渗灰
+  const floor7 = compileFloorLayout(7);
+  const scenario = buildFloorScenario(7, 0, floor7.meters);
+  const master = scenario.meters[MASTER_METER_ID];
+  assert.ok(master, '7F 必须有全楼总表');
+  assert.equal(master.isMasterMeter, true);
+  assert.equal(master.mode, 'reverse_ash');
+  assert.equal(master.isAnomalous, true);
+  assert.ok(master.doorNote?.includes('陈默'), '总表箱门内侧写着玩家的名字');
+  for (const [id, m] of Object.entries(scenario.meters)) {
+    assert.equal(m.isMasterMeter, id === MASTER_METER_ID);
+  }
+
+  assert.equal(isHiddenEndingSign(master, 'sign'), true);
+  assert.equal(isHiddenEndingSign(master, 'flag'), false);
+  const plain = scenario.meters['meter-7f-tank'];
+  assert.equal(isHiddenEndingSign(plain, 'sign'), false);
+
+  // 存档：hidden 合法，且落盘后能读回；未知值被丢弃
+  assert.deepEqual([...ENDING_KINDS], ['normal', 'true', 'hidden']);
+  let archive = recordRunCompletionInArchive(EMPTY_ARCHIVE_STATE, 'hidden', 7);
+  archive = recordRunCompletionInArchive(archive, 'true', 7);
+  assert.deepEqual(archive.endingsUnlocked, ['hidden', 'true']);
+
+  const store = new Map<string, string>();
+  saveArchiveState(archive, {
+    setItem: (k, v) => void store.set(k, v),
+  });
+  const reloaded = loadArchiveState({ getItem: (k) => store.get(k) ?? null });
+  assert.deepEqual(reloaded.endingsUnlocked, ['hidden', 'true']);
+  saveArchiveState({ ...archive, endingsUnlocked: ['hidden', 'bogus'] as never }, {
+    setItem: (k, v) => void store.set(k, v),
+  });
+  const cleaned = loadArchiveState({ getItem: (k) => store.get(k) ?? null });
+  assert.deepEqual(cleaned.endingsUnlocked, ['hidden']);
 });
 
 test('all 6 Lao Zhou story notes sit cleanly on walkable slabs outside wall/obstacle colliders', () => {

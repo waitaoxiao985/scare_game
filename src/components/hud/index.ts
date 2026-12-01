@@ -23,3 +23,4 @@ export {
   HudAtmosphereOverlays,
   type HudAtmosphereOverlaysProps,
 } from './HudAtmosphereOverlays';
+export { HudWalkieTalkie, type HudWalkieTalkieProps } from './HudWalkieTalkie';

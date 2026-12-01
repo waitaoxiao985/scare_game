@@ -89,7 +89,7 @@ export const ArchiveModal: React.FC<ArchiveModalProps> = ({ open, onClose }) => 
             <p className="font-mono-meter mt-1 text-xs tabular-nums text-[#8d9d88]">
               已收录异常 {archive.unlockedAnomalyIds.length}/12 · 老周笔记{' '}
               {archive.collectedNoteIds.length}/{STORY_NOTES.length} · 最高抵达{' '}
-              {archive.maxFloorReached}F · 结局 {archive.endingsUnlocked.length}/2
+              {archive.maxFloorReached}F · 结局 {archive.endingsUnlocked.length}/3
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -256,7 +256,7 @@ export const ArchiveModal: React.FC<ArchiveModalProps> = ({ open, onClose }) => 
                         <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
                           线索位置提示：位于 {note.floor}F「{note.shortLabel}」，走近按 [E] 拾取。
-                          集齐至少 3 份老周笔记或 4 项异常记录登上 7F 可解锁真结局《404 结案》。
+                          本周目收齐六页老周笔记，并在天台把「四〇四 · 全楼总表」标记为异常（切勿签字），即可揭开真结局《404 结案》。
                         </span>
                       </div>
                     )}

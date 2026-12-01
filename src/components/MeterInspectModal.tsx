@@ -6,6 +6,8 @@ interface MeterInspectModalProps {
   manifest: MeterInspectionManifest | null;
   alreadyResolved: boolean;
   resolvedAsAnomaly: boolean;
+  /** 若非空，点/按 [E] 签字时先进入二次确认，防止误触终局签字 */
+  confirmSignLabel?: string | null;
   onDecision: (decision: MeterDecision) => void;
   onClose: () => void;
 }
@@ -160,10 +162,16 @@ export const MeterInspectModal: React.FC<MeterInspectModalProps> = ({
   manifest,
   alreadyResolved,
   resolvedAsAnomaly,
+  confirmSignLabel = null,
   onDecision,
   onClose,
 }) => {
   const [tick, setTick] = useState(0);
+  const [confirmingSign, setConfirmingSign] = useState(false);
+
+  useEffect(() => {
+    setConfirmingSign(false);
+  }, [manifest]);
 
   useEffect(() => {
     if (!manifest) return;
@@ -187,16 +195,24 @@ export const MeterInspectModal: React.FC<MeterInspectModalProps> = ({
       if (lower === 'e') {
         e.preventDefault();
         e.stopPropagation();
-        onDecision('sign');
+        if (confirmSignLabel && !confirmingSign) {
+          setConfirmingSign(true);
+        } else {
+          onDecision('sign');
+        }
       } else if (lower === 'q') {
         e.preventDefault();
         e.stopPropagation();
-        onDecision('flag');
+        if (confirmingSign) {
+          setConfirmingSign(false);
+        } else {
+          onDecision('flag');
+        }
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [manifest, alreadyResolved, onDecision, onClose]);
+  }, [manifest, alreadyResolved, confirmSignLabel, confirmingSign, onDecision, onClose]);
 
   if (!manifest) return null;
 
@@ -259,7 +275,7 @@ export const MeterInspectModal: React.FC<MeterInspectModalProps> = ({
           </p>
 
           {/* Actions */}
-          <div className="mt-5 flex flex-col gap-2.5 border-t border-[#4d6153]/35 pt-4 sm:flex-row">
+          <div className="mt-5 border-t border-[#4d6153]/35 pt-4">
             {alreadyResolved ? (
               <div className="flex flex-1 items-center justify-between border border-[#588060]/45 bg-[#101c15] px-4 py-2.5 text-xs text-[#9ed4a6]">
                 <span>
@@ -275,12 +291,45 @@ export const MeterInspectModal: React.FC<MeterInspectModalProps> = ({
                   合上箱门 (Esc)
                 </button>
               </div>
+            ) : confirmingSign && confirmSignLabel ? (
+              <div className="space-y-3" data-testid="meter-confirm-sign-panel">
+                <div className="flex items-start gap-2 border border-[#d94136]/80 bg-[#240908] px-3.5 py-2.5 text-xs leading-relaxed tracking-wider text-[#ffdad4]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#ff5c50]" />
+                  <span>{confirmSignLabel}</span>
+                </div>
+                <div className="flex flex-col gap-2.5 sm:flex-row">
+                  <button
+                    type="button"
+                    data-testid="meter-confirm-sign-btn"
+                    onClick={() => onDecision('sign')}
+                    className="flex flex-1 cursor-pointer items-center justify-center gap-2 border border-[#ef4a3f] bg-[#8f1812] px-4 py-3 text-xs font-semibold tracking-[0.18em] text-[#fff4f0] transition-colors hover:bg-[#b52019]"
+                  >
+                    <AlertTriangle className="h-4 w-4" />
+                    <span>[E] 落笔签字（无法收回）</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="meter-cancel-sign-btn"
+                    onClick={() => setConfirmingSign(false)}
+                    className="flex flex-1 cursor-pointer items-center justify-center gap-2 border border-[#6ca879]/70 bg-[#132419] px-4 py-3 text-xs font-semibold tracking-[0.2em] text-[#e6f2e4] transition-colors hover:bg-[#1e3827]"
+                  >
+                    <X className="h-4 w-4" />
+                    <span>[Q] 放下笔</span>
+                  </button>
+                </div>
+              </div>
             ) : (
-              <>
+              <div className="flex flex-col gap-2.5 sm:flex-row">
                 <button
                   type="button"
                   data-testid="meter-sign-btn"
-                  onClick={() => onDecision('sign')}
+                  onClick={() => {
+                    if (confirmSignLabel) {
+                      setConfirmingSign(true);
+                    } else {
+                      onDecision('sign');
+                    }
+                  }}
                   className="flex flex-1 cursor-pointer items-center justify-center gap-2 border border-[#6ca879] bg-[#1a3322] px-4 py-3 text-xs font-semibold tracking-[0.2em] text-[#eef7eb] transition-colors hover:bg-[#244930]"
                 >
                   <Check className="h-4 w-4" />
@@ -295,7 +344,7 @@ export const MeterInspectModal: React.FC<MeterInspectModalProps> = ({
                   <ShieldAlert className="h-4 w-4" />
                   <span>[Q] 发现异常 · 拒绝签字</span>
                 </button>
-              </>
+              </div>
             )}
           </div>
         </div>

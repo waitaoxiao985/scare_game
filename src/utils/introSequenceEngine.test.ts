@@ -39,7 +39,7 @@ test('evaluateIntroTimeline spans >5s (10.5s) across all 4 story acts cleanly', 
 
   const act3 = evaluateIntroTimeline(6800);
   assert.equal(act3.actIndex, 2);
-  assert.ok(act3.act.lines.join('').includes('四处'));
+  assert.ok(act3.act.lines.join('').includes('销户单'), '第三幕交代何所长递来的销户单');
 
   const act4 = evaluateIntroTimeline(9300);
   assert.equal(act4.actIndex, 3);

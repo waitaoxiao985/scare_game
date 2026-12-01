@@ -1,12 +1,26 @@
 /**
  * Persistent localStorage archive store for 《幸福里 404：夜间抄表守则》.
  * Tracks discovered folklore anomalies (IDs 2..13), collected Lao Zhou story notes,
- * patrol run statistics, and unlocked endings ('normal' | 'true').
+ * patrol run statistics, and unlocked endings ('normal' | 'true' | 'hidden').
+ *
+ * 图鉴（异常 / 笔记 / 结局）跨周目累计；但结局怎么判定只看**本周目**拿到的线索，
+ * 见 ruleEngine.evaluateEnding。
  */
 
 export const ARCHIVE_STORAGE_KEY = 'xingfuli404.archive.v2';
 
-export type EndingKind = 'normal' | 'true';
+/**
+ * - normal：侥幸下班（没带齐六页就下了楼）
+ * - true：404 结案（标记全楼总表，并把老周六页纸带出楼）
+ * - hidden：顶替（在全楼总表上签了字）
+ */
+export type EndingKind = 'normal' | 'true' | 'hidden';
+
+export const ENDING_KINDS: readonly EndingKind[] = ['normal', 'true', 'hidden'];
+
+function isEndingKind(value: unknown): value is EndingKind {
+  return value === 'normal' || value === 'true' || value === 'hidden';
+}
 
 export interface PersistentArchiveState {
   unlockedAnomalyIds: number[];
@@ -43,9 +57,7 @@ function sanitizeArchive(raw: unknown): PersistentArchiveState {
     : [];
   const endings = Array.isArray(obj.endingsUnlocked)
     ? Array.from(
-        new Set(
-          obj.endingsUnlocked.filter((e): e is EndingKind => e === 'normal' || e === 'true')
-        )
+        new Set(obj.endingsUnlocked.filter((e): e is EndingKind => isEndingKind(e)))
       )
     : [];
 

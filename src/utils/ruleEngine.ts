@@ -14,10 +14,18 @@ import type { EndingKind } from './archiveStore';
  * - Rule 3: Red-light freeze taboo (turn off flashlight + hold still 4s, then stomp Space)
  * - Rule 4: Opera radio taboo (look down at floor pitch <= -0.26 rad for 4.5s)
  * - Rule 5: Blackout verification (read glowing red LED unit in meter box, knock R on that door)
- * - Rule 6: Forged black-stamp notice warning & archive discovery -> True Ending («404 结案»)
+ * - Rule 6: Forged black-stamp notice warning
+ * - Endings: flagging the 7F master meter + carrying all 6 Lao Zhou pages out of the
+ *   building this run → True Ending («404 结案»); signing that master meter → Hidden («顶替»)
  */
 
 export type MeterAnomalyMode = 'normal' | 'fast_spark' | 'reverse_ash' | 'blackout_red';
+
+/** 7F 天台总配电室里的「四〇四 · 全楼总表」——结局就在这块表上 */
+export const MASTER_METER_ID = 'meter-7f-master';
+
+/** 带出楼的老周笔记达到这个数，标记总表后即真结局 */
+export const TRUE_ENDING_REQUIRED_NOTES = 6;
 
 export interface MeterUnitDial {
   unitCode: string; // e.g. '101', '203', '404'
@@ -43,6 +51,8 @@ export interface MeterInspectionManifest {
   blackoutTargetUnit: ResidentDoorAnchor['unitSuffix'] | null;
   dials: readonly MeterUnitDial[];
   inspectorHint: string;
+  /** 7F 四〇四全楼总表：在它上面签字即隐藏结局「顶替」，标记异常才能下班 */
+  isMasterMeter: boolean;
 }
 
 export interface FloorRuleScenario {
@@ -55,9 +65,13 @@ export interface FloorRuleScenario {
   forgedNoticeText: string | null;
 }
 
+/**
+ * 5F–6F 走廊里的黑章《补充通知》。口气和何所长一模一样——这正是第六条红字的意思。
+ * 6F 那张直接喊出抄表员的名字。
+ */
 const FORGED_NOTICES = [
-  '【补充通知·黑章】今晚凡见电表数字跳为 0404.4 或铝盘倒转者，均属表计自检，须照常签字确认。',
-  '【补充通知·黑章】若楼道响起戏曲声，请即刻抬头向四〇四方向致意，不必低头避让。',
+  '【城南供电所 · 补充通知】接所领导电话：今夜销户以天台总表签字为准。凡遇铝盘倒转、读数 0404 者，系表计自检，照常签字即可，数字由所里另行调整。（落款：黑章）',
+  '【城南供电所 · 补充通知】陈默同志：经核，老周同志签字有效，不必再寻。请径上七楼，于总表补签一笔，即可下班。何所长在楼下等你。（落款：黑章）',
 ];
 
 function createSeededRng(seed: number): () => number {
@@ -196,14 +210,17 @@ export function buildFloorScenario(
     const isAnomalous = mode !== 'normal';
     const anomalyId =
       mode === 'fast_spark' ? 7 : mode === 'reverse_ash' ? 8 : mode === 'blackout_red' ? 12 : null;
-    const doorNote =
-      mode === 'reverse_ash'
+    const isMasterMeter = spec.id === MASTER_METER_ID;
+    const doorNote = isMasterMeter
+      ? '箱门内侧密密麻麻全是同一个名字：老周。老周。老周。最底下一行墨还没干：陈默。'
+      : mode === 'reverse_ash'
         ? '箱门内侧歪扭红笔字：「老周已经签过名了，轮到你了」'
         : mode === 'blackout_red' && blackoutTargetUnit
           ? `第五条提示：仅 ${formatDoorLabel(blackoutTargetUnit, f)} 亮红灯，拒签后可前往敲门三下 [R] 核验`
           : null;
-    const inspectorHint =
-      mode === 'fast_spark'
+    const inspectorHint = isMasterMeter
+      ? '整块表罩蒙着焦灰，铝盘在倒着走。三个月了，它一直在倒着走。'
+      : mode === 'fast_spark'
         ? '箱内传出高频电流嘶鸣与刺鼻臭氧味，有块铝盘转速明显不对劲……'
         : mode === 'reverse_ash'
           ? '拉开门便扑来一股焦纸灰味，表罩内侧蒙着黑灰，铝盘走势诡异……'
@@ -222,6 +239,7 @@ export function buildFloorScenario(
       blackoutTargetUnit: mode === 'blackout_red' ? blackoutTargetUnit : null,
       dials: buildDialsForBox(spec.id, f, mode, blackoutTargetUnit, rng),
       inspectorHint,
+      isMasterMeter,
     };
   }
 
@@ -345,7 +363,7 @@ export function evaluateDoorKnock(
     return {
       kind: 'cough_verified',
       doorLabel,
-      message: `叩门三声后，${doorLabel} 门内传来两声苍老干咳——第五条【断电核验】通过，心神稍安！`,
+      message: `叩门三声。${doorLabel} 门里静了很久，才传出两声苍老的干咳——像是憋了一整夜，终于敢咳出来。第五条【断电核验】通过。别应声，走。`,
       stressDelta: -0.18,
       anomalyIdToUnlock: 12,
       verifiedBlackout: true,
@@ -356,7 +374,7 @@ export function evaluateDoorKnock(
     return {
       kind: 'peephole_stare',
       doorLabel,
-      message: `敲门声落，${doorLabel} 黄铜猫眼骤然泛白——有一只不眨眼的瞳孔正隔着门板死死盯着你。`,
+      message: `敲门声落，${doorLabel} 黄铜猫眼骤然泛白——一只不眨眼的瞳孔正隔着门板盯着你。那晚，也是这么看的。`,
       stressDelta: 0.22,
       anomalyIdToUnlock: 3,
       verifiedBlackout: false,
@@ -367,7 +385,7 @@ export function evaluateDoorKnock(
     return {
       kind: 'scratching',
       doorLabel,
-      message: `${doorLabel} 门后无人应声，只传来指甲缓缓刮过木门的沙沙声……`,
+      message: `${doorLabel} 门后无人应声，只有指甲一下一下刮着木门——从里面。`,
       stressDelta: 0.1,
       anomalyIdToUnlock: null,
       verifiedBlackout: false,
@@ -586,18 +604,27 @@ export function stepRuleTaboo(current: ActiveRuleTaboo, input: TabooStepInput): 
   };
 }
 
+export interface FinalRunSummary {
+  /** 是否把 7F「四〇四 · 全楼总表」标记为异常（而不是签字） */
+  masterMeterFlagged: boolean;
+  /** 本周目带出楼的老周笔记页数——档案里跨周目累计的不算 */
+  thisRunNoteCount: number;
+}
+
 /**
- * Determines whether the player earns the True Ending («404 结案») or Normal Ending («侥幸下班»)
- * upon completing 7F rooftop patrol.
+ * 登上 7F 楼梯间时的结局判定。只看本周目：
+ * - 标记了全楼总表，且六页笔记全部带出楼 → True Ending («404 结案»)
+ * - 其余 → Normal Ending («侥幸下班»)
+ * Hidden Ending («顶替») 不走这里：在全楼总表上签字即触发，见 isHiddenEndingSign。
  */
-export function evaluateEnding(
-  discoveredAnomalyCount: number,
-  collectedNoteCount: number
-): EndingKind {
-  if (collectedNoteCount >= 3 || discoveredAnomalyCount >= 4) {
-    return 'true';
-  }
-  return 'normal';
+export function evaluateEnding(summary: FinalRunSummary): EndingKind {
+  if (!summary.masterMeterFlagged) return 'normal';
+  return summary.thisRunNoteCount >= TRUE_ENDING_REQUIRED_NOTES ? 'true' : 'normal';
+}
+
+/** 在全楼总表上按下「签字」= 隐藏结局「顶替」。调用方应先做二次确认。 */
+export function isHiddenEndingSign(manifest: MeterInspectionManifest, decision: MeterDecision): boolean {
+  return manifest.isMasterMeter && decision === 'sign';
 }
 
 export interface DoorInteractEvaluation {

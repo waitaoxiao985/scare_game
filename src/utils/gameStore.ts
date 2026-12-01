@@ -17,6 +17,7 @@
 import type { HeartbeatState } from './heartbeatEngine';
 import type { HallucinationEffect } from './hallucinationEngine';
 import type { ActiveRuleTaboo } from './ruleEngine';
+import type { WalkieView } from './walkieTalkieEngine';
 import type { ActiveHorrorTriggerState } from '../components/Corridor3DScene';
 
 export interface GameStoreState {
@@ -77,6 +78,10 @@ export interface GameStoreState {
   locationLabel: string;
   locationRoomKey: string | null;
   isAtStairwell: boolean;
+
+  // ===== 所长对讲机 =====
+  /** 只在离散事件（开始一句 / 弹出选项 / 收线）时替换；null = 没在通话 */
+  walkieView: WalkieView | null;
 }
 
 export const INITIAL_HEARTBEAT_FALLBACK: HeartbeatState = {
@@ -155,6 +160,8 @@ export function createInitialGameState(init: GameStoreInitialState = {}): GameSt
     locationLabel: init.locationLabel ?? '',
     locationRoomKey: null,
     isAtStairwell: init.isAtStairwell ?? false,
+
+    walkieView: null,
   };
 }
 
@@ -280,6 +287,8 @@ export const selectTensionPercent = (s: GameStoreState): number =>
 export const selectSprintStamina = (s: GameStoreState): number => s.sprintStamina;
 export const selectIsSprinting = (s: GameStoreState): boolean => s.isSprinting;
 export const selectEncounterCount = (s: GameStoreState): number => s.encounterCount;
+/** 对讲机字幕视图：对象只在离散事件时更换，HudWalkieTalkie 按引用比较即可 */
+export const selectWalkieView = (s: GameStoreState): WalkieView | null => s.walkieView;
 
 export function shallowEqual<T extends Record<string, unknown>>(a: T, b: T): boolean {
   if (Object.is(a, b)) return true;
