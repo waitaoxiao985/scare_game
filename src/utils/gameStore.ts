@@ -39,6 +39,10 @@ export interface GameStoreState {
   batteryPercent: number;
   lowBatFlickerPulse: boolean;
 
+  // ===== 全屏频闪（rAF 驱动，不进 React state）=====
+  /** 跺脚光晕 0..1，按 0.01 量化 */
+  stompFlash: number;
+
   // ===== 玩家位姿 / 体力（3D 场景 10Hz telemetry）=====
   playerPitch: number;
   playerX: number;
@@ -119,6 +123,7 @@ export function createInitialGameState(init: GameStoreInitialState = {}): GameSt
 
     batteryPercent: init.batteryPercent ?? 100,
     lowBatFlickerPulse: false,
+    stompFlash: 0,
 
     playerPitch: 0,
     playerX: 0,
@@ -261,6 +266,16 @@ export const selectCardiacOverloadTenths = (s: GameStoreState): number =>
 
 /** 对视提示：只有跨过 0.24 阈值才切换显示。 */
 export const selectGazeWarning = (s: GameStoreState): boolean => s.ghostGazeLevel > 0.24;
+
+/** 停步缓气提示。 */
+export const selectIsCalmingBreath = (s: GameStoreState): boolean => s.isCalmingBreath;
+
+/**
+ * 心跳张力条宽度（百分比整数）。
+ * 与原来的 Math.round(tension * 100) 完全等价，因此不会产生视觉差异。
+ */
+export const selectTensionPercent = (s: GameStoreState): number =>
+  Math.round(s.heartbeat.tension * 100);
 
 export const selectSprintStamina = (s: GameStoreState): number => s.sprintStamina;
 export const selectIsSprinting = (s: GameStoreState): boolean => s.isSprinting;
