@@ -51,6 +51,8 @@ export interface AcuteStressStepInput {
   inDarkness: boolean;
   /** Frame or tick delta in seconds */
   dtSec: number;
+  /** True when player is concealed inside a wardrobe (exempts darkness penalty, 1.35x calm recovery) */
+  isHiding?: boolean;
 }
 
 export interface CardiacOverloadStepResult {
@@ -73,6 +75,8 @@ export const HEARTBEAT_CONFIG = {
   standstillCalmRatePerSec: 0.26,
   /** Natural mild decay while moving away and not looking at the ghost */
   movingCalmRatePerSec: 0.055,
+  /** Recovery rate multiplier while concealed inside a wardrobe */
+  hidingCalmMultiplier: 1.35,
   /** Instant acute-stress reduction granted upon picking up a corridor battery */
   batteryCalmDrop: 0.28,
   minVolume: 0.14,
@@ -120,13 +124,16 @@ export function advanceAcuteStress(
   } else if (input.activeTrigger) {
     stress += 0.1 * dt;
   } else if (input.isStationary) {
-    // Standing still & avoiding eye contact lets player catch breath and calm down cleanly
-    const darkPenalty = input.inDarkness ? 0.72 : 1.0;
-    stress -= HEARTBEAT_CONFIG.standstillCalmRatePerSec * darkPenalty * dt;
+    // Standing still & avoiding eye contact lets player catch breath and calm down cleanly;
+    // hiding in a wardrobe exempts darkness discount and boosts recovery by 1.35x.
+    const darkPenalty = input.isHiding ? 1.0 : input.inDarkness ? 0.72 : 1.0;
+    const hideBoost = input.isHiding ? HEARTBEAT_CONFIG.hidingCalmMultiplier : 1.0;
+    stress -= HEARTBEAT_CONFIG.standstillCalmRatePerSec * darkPenalty * hideBoost * dt;
   } else {
     // Moving away without staring slowly relieves panic
-    const darkPenalty = input.inDarkness ? 0.55 : 1.0;
-    stress -= HEARTBEAT_CONFIG.movingCalmRatePerSec * darkPenalty * dt;
+    const darkPenalty = input.isHiding ? 1.0 : input.inDarkness ? 0.55 : 1.0;
+    const hideBoost = input.isHiding ? HEARTBEAT_CONFIG.hidingCalmMultiplier : 1.0;
+    stress -= HEARTBEAT_CONFIG.movingCalmRatePerSec * darkPenalty * hideBoost * dt;
   }
 
   return Number(clamp(stress, 0, 1).toFixed(4));

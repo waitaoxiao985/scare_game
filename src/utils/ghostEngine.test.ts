@@ -5,12 +5,16 @@ import {
   computeGhostGazeIntensity,
   createForcedAheadGhostState,
   createInitialGhostState,
+  findGhostGridPath,
+  GHOST_CONFIG,
   GHOST_CORNER_ANCHORS,
   hasLineOfSight2D,
   pickCornerPeekAnchor,
   stepGhostBehavior,
+  type GhostRuntimeState,
 } from './ghostEngine';
 import { ALL_COLLIDERS, resolveCircleWallCollision } from './floorLayout';
+import { buildActiveFloorColliders, compileFloorLayout } from './buildingLayouts';
 
 test('hasLineOfSight2D detects unobstructed corridor sightlines and blocks gaze through walls', () => {
   // Straight north down the elongated main corridor: unobstructed
@@ -169,5 +173,238 @@ test('stepGhostBehavior forces active ghost to retreat and suppresses gaze when 
   assert.equal(hiddenStep.gazeIntensity, 0);
   assert.equal(hiddenStep.beamHitIntensity, 0);
   assert.equal(hiddenStep.justLitSnap, false);
+});
+
+test('ghost escalates into pursuing on flashlight snap, sustained stare, close sprint, and 4F+ hunt', () => {
+  // 1. Flashlight snap escalation
+  const forced = createForcedAheadGhostState(0, 1.0, 0);
+  const snapRes = stepGhostBehavior(
+    { ...forced, wasLitByBeam: false, beamSnapCooldownSec: 0 },
+    {
+      playerX: 0,
+      playerZ: 1.0,
+      playerYaw: 0,
+      playerPitch: 0,
+      flashlightOn: true,
+      batteryPercent: 80,
+      corridorElapsedSec: 12,
+      dt: 0.1,
+    }
+  );
+  assert.equal(snapRes.justLitSnap, true);
+  assert.equal(snapRes.state.mode, 'pursuing');
+
+  // 2. Sustained stare escalation
+  const staredRes = stepGhostBehavior(
+    { ...forced, staredAtSec: GHOST_CONFIG.starePursuitThresholdSec, wasLitByBeam: true },
+    {
+      playerX: 0,
+      playerZ: 1.0,
+      playerYaw: 0,
+      playerPitch: 0,
+      flashlightOn: false,
+      batteryPercent: 80,
+      corridorElapsedSec: 15,
+      dt: 0.1,
+    }
+  );
+  assert.equal(staredRes.state.mode, 'pursuing');
+
+  // 3. Close-range sprint provocation
+  const sprintRes = stepGhostBehavior(
+    { ...forced, wasLitByBeam: true },
+    {
+      playerX: 0,
+      playerZ: 1.0,
+      playerYaw: Math.PI,
+      playerPitch: 0,
+      flashlightOn: false,
+      batteryPercent: 80,
+      corridorElapsedSec: 15,
+      dt: 0.1,
+      isPlayerSprinting: true,
+    }
+  );
+  assert.equal(sprintRes.state.mode, 'pursuing');
+
+  // 4. 4F+ roaming hunt spawns directly into pursuing
+  const huntRes = stepGhostBehavior(createInitialGhostState(0.05), {
+    playerX: 0,
+    playerZ: 2.0,
+    playerYaw: 0,
+    playerPitch: 0,
+    flashlightOn: true,
+    batteryPercent: 80,
+    corridorElapsedSec: 30,
+    dt: 0.1,
+    floorNumber: 4,
+    rng: () => 0.1,
+  });
+  assert.equal(huntRes.justManifested, true);
+  assert.equal(huntRes.state.mode, 'pursuing');
+});
+
+test('pursuing ghost pathfinds via floor grid through opened doors and catches player within 1.15m', () => {
+  const f1 = compileFloorLayout(1);
+  const dutyDoor = f1.doors.find((d) => d.id === 'door-1f-duty')!;
+  const dutyWardrobe = f1.wardrobes.find((w) => w.id === 'wardrobe-1f-duty')!;
+  const startX = dutyDoor.x + 2.6;
+  const startZ = dutyDoor.z;
+
+  // Closed door blocks BFS path into duty room
+  const closedPath = findGhostGridPath(
+    startX,
+    startZ,
+    dutyWardrobe.interactX,
+    dutyWardrobe.interactZ,
+    f1,
+    new Set()
+  );
+  assert.equal(closedPath.reachedTarget, false);
+
+  // Opening dutyDoor allows BFS path straight into duty room
+  const openDoors = new Set([dutyDoor.id]);
+  const openPath = findGhostGridPath(
+    startX,
+    startZ,
+    dutyWardrobe.interactX,
+    dutyWardrobe.interactZ,
+    f1,
+    openDoors
+  );
+  assert.equal(openPath.reachedTarget, true);
+  assert.ok(openPath.waypoints.length >= 2);
+
+  // Simulate active pursuit through the opened doorway until catch (< 1.15m)
+  const liveColliders = buildActiveFloorColliders(f1, openDoors, null);
+  let state: GhostRuntimeState = {
+    ...createInitialGhostState(0),
+    mode: 'pursuing',
+    x: startX,
+    z: startZ,
+    opacity: 0.98,
+    peekAmount: 1,
+    timerSec: 12,
+  };
+
+  let caught = false;
+  for (let i = 0; i < 60; i++) {
+    const out = stepGhostBehavior(state, {
+      playerX: dutyWardrobe.interactX,
+      playerZ: dutyWardrobe.interactZ,
+      playerYaw: 0,
+      playerPitch: 0,
+      flashlightOn: false,
+      batteryPercent: 80,
+      corridorElapsedSec: 20 + i * 0.1,
+      dt: 0.1,
+      wallColliders: f1.staticWallColliders,
+      allColliders: liveColliders,
+      cornerAnchors: f1.ghostAnchors,
+      navFloor: f1,
+      openDoorIds: openDoors,
+    });
+    state = out.state;
+    if (out.justCaughtPlayer) {
+      caught = true;
+      assert.equal(state.mode, 'retreating');
+      break;
+    }
+  }
+  assert.equal(caught, true, 'Pursuing ghost should pathfind through opened door and catch player');
+});
+
+test('pursuing ghost switches to wardrobe_stalk when player hides; holding breath survives 2.5s while failing > 0.45s breaches wardrobe', () => {
+  const f1 = compileFloorLayout(1);
+  const wardrobe = f1.wardrobes.find((w) => w.id === 'wardrobe-1f-corridor')!;
+  const openDoors = new Set<string>();
+  const colliders = buildActiveFloorColliders(f1, openDoors, wardrobe.id);
+
+  const pursuingStart: GhostRuntimeState = {
+    ...createInitialGhostState(0),
+    mode: 'pursuing',
+    x: wardrobe.interactX + 2.2,
+    z: wardrobe.interactZ,
+    opacity: 0.98,
+    peekAmount: 1,
+    timerSec: 10,
+  };
+
+  // Scenario A: Hold breath through full 2.5s sniff -> safely retreats
+  let safeState: GhostRuntimeState = pursuingStart;
+  let enteredStalk = false;
+  let breached = false;
+  let retreatedSafely = false;
+  for (let i = 0; i < 60; i++) {
+    const out = stepGhostBehavior(safeState, {
+      playerX: wardrobe.insideX,
+      playerZ: wardrobe.insideZ,
+      playerYaw: wardrobe.peekYaw,
+      playerPitch: 0,
+      flashlightOn: false,
+      batteryPercent: 80,
+      corridorElapsedSec: 30 + i * 0.1,
+      dt: 0.1,
+      wallColliders: f1.staticWallColliders,
+      allColliders: colliders,
+      navFloor: f1,
+      openDoorIds: openDoors,
+      isPlayerHidden: true,
+      isHoldingBreath: true,
+      targetWardrobe: wardrobe,
+    });
+    safeState = out.state;
+    if (safeState.mode === 'wardrobe_stalk') enteredStalk = true;
+    if (out.justBreachedWardrobe) breached = true;
+    if (enteredStalk && safeState.mode === 'retreating') {
+      retreatedSafely = true;
+      break;
+    }
+  }
+  assert.equal(enteredStalk, true);
+  assert.equal(breached, false);
+  assert.equal(retreatedSafely, true);
+
+  // Scenario B: Do not hold breath (> 0.45s) during sniff -> justBreachedWardrobe: true & retreats
+  let failState: GhostRuntimeState = {
+    ...createInitialGhostState(0),
+    mode: 'wardrobe_stalk',
+    x: wardrobe.interactX,
+    z: wardrobe.interactZ,
+    opacity: 0.98,
+    peekAmount: 1,
+    timerSec: 12,
+    stalkWardrobe: wardrobe,
+  };
+  let didBreach = false;
+  for (let i = 0; i < 10; i++) {
+    const out = stepGhostBehavior(failState, {
+      playerX: wardrobe.insideX,
+      playerZ: wardrobe.insideZ,
+      playerYaw: wardrobe.peekYaw,
+      playerPitch: 0,
+      flashlightOn: false,
+      batteryPercent: 80,
+      corridorElapsedSec: 40 + i * 0.1,
+      dt: 0.1,
+      wallColliders: f1.staticWallColliders,
+      allColliders: colliders,
+      navFloor: f1,
+      openDoorIds: openDoors,
+      isPlayerHidden: true,
+      isHoldingBreath: false,
+      targetWardrobe: wardrobe,
+    });
+    failState = out.state;
+    if (i < 4) {
+      assert.equal(out.justBreachedWardrobe, false, 'Should tolerate up to 0.45s without breath');
+    }
+    if (out.justBreachedWardrobe) {
+      didBreach = true;
+      assert.equal(failState.mode, 'retreating');
+      break;
+    }
+  }
+  assert.equal(didBreach, true, 'Exceeding 0.45s without holding breath must breach wardrobe');
 });
 

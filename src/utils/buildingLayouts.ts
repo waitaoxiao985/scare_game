@@ -500,6 +500,7 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
       { id: 'wardrobe-1f-duty', label: '值班室旧木衣柜', col: 1, row: 7, backWall: 'S', roomKey: 'A' },
       { id: 'wardrobe-1f-102', label: '102 客厅双门大衣柜', col: 1, row: 1, backWall: 'N', roomKey: 'C' },
       { id: 'wardrobe-1f-101', label: '101 铁皮工具柜', col: 9, row: 6, backWall: 'N', roomKey: 'B' },
+      { id: 'wardrobe-1f-corridor', label: '1F 北廊储物铁柜', col: 6, row: 3, backWall: 'N', roomKey: '' },
     ],
     batteries: [
       { id: 'bat-1f-1', label: '门厅墙角电池', col: 4, row: 8 },
@@ -676,6 +677,7 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
       { id: 'wardrobe-2f-201', label: '201 老式大衣柜', col: 3, row: 7, backWall: 'N', roomKey: 'A' },
       { id: 'wardrobe-2f-205', label: '205 浴室更衣铁柜', col: 7, row: 7, backWall: 'N', roomKey: 'C' },
       { id: 'wardrobe-2f-203', label: '203 厨房高立橱柜', col: 3, row: 2, backWall: 'N', roomKey: 'B' },
+      { id: 'wardrobe-2f-corridor', label: '2F 内廊储物铁柜', col: 6, row: 6, backWall: 'N', roomKey: '' },
     ],
     batteries: [
       { id: 'bat-2f-1', label: '西南环廊拐角电池', col: 1, row: 9 },
@@ -852,6 +854,7 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
       { id: 'wardrobe-3f-301', label: '301 卧室老衣柜', col: 1, row: 8, backWall: 'N', roomKey: 'A' },
       { id: 'wardrobe-3f-303', label: '303 客厅立柜', col: 2, row: 1, backWall: 'N', roomKey: 'B' },
       { id: 'wardrobe-3f-coal', label: '储煤间铁皮柜', col: 9, row: 8, backWall: 'N', roomKey: 'D' },
+      { id: 'wardrobe-3f-corridor', label: '3F 西廊储物铁柜', col: 2, row: 6, backWall: 'W', roomKey: '' },
     ],
     batteries: [
       { id: 'bat-3f-1', label: '天井南回廊电池', col: 4, row: 8 },
@@ -1026,6 +1029,7 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
       { id: 'wardrobe-4f-401', label: '401 客厅立式衣柜', col: 3, row: 9, backWall: 'S', roomKey: 'A' },
       { id: 'wardrobe-4f-402', label: '402 储物间大柜', col: 1, row: 7, backWall: 'N', roomKey: 'B' },
       { id: 'wardrobe-4f-obs', label: '观察室档案铁柜', col: 9, row: 2, backWall: 'E', roomKey: 'C' },
+      { id: 'wardrobe-4f-corridor', label: '4F 中廊储物铁柜', col: 2, row: 5, backWall: 'N', roomKey: '' },
     ],
     batteries: [
       { id: 'bat-4f-1', label: '南折廊墙脚电池', col: 6, row: 8 },
@@ -1208,6 +1212,7 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
       { id: 'wardrobe-5f-502', label: '502 偏房老木衣柜', col: 3, row: 2, backWall: 'N', roomKey: 'B' },
       { id: 'wardrobe-5f-hall', label: '灵堂角落供品大柜', col: 4, row: 4, backWall: 'N', roomKey: 'A' },
       { id: 'wardrobe-5f-505', label: '505 戏班大衣箱柜', col: 7, row: 7, backWall: 'S', roomKey: 'C' },
+      { id: 'wardrobe-5f-corridor', label: '5F 东廊储物铁柜', col: 9, row: 4, backWall: 'E', roomKey: '' },
     ],
     batteries: [
       { id: 'bat-5f-1', label: '南门厅白灯下电池', col: 3, row: 9 },
@@ -1401,6 +1406,7 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
       { id: 'wardrobe-6f-zhou', label: '留宿间老木衣柜', col: 2, row: 6, backWall: 'W', roomKey: 'A' },
       { id: 'wardrobe-6f-601', label: '601 暗间高衣柜', col: 8, row: 6, backWall: 'N', roomKey: 'B' },
       { id: 'wardrobe-6f-404', label: '404 室焦黑大衣柜', col: 4, row: 1, backWall: 'W', roomKey: 'E' },
+      { id: 'wardrobe-6f-corridor', label: '6F 404 廊储物铁柜', col: 6, row: 3, backWall: 'N', roomKey: '' },
     ],
     batteries: [
       { id: 'bat-6f-1', label: '南环廊转角电池', col: 1, row: 9 },
@@ -1563,6 +1569,7 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     wardrobes: [
       { id: 'wardrobe-7f-tank', label: '水箱房检修铁柜', col: 3, row: 4, backWall: 'N', roomKey: 'A' },
       { id: 'wardrobe-7f-shed', label: '晾晒棚旧木柜', col: 8, row: 5, backWall: 'S', roomKey: 'B' },
+      { id: 'wardrobe-7f-corridor', label: '7F 屋面防雨储物铁柜', col: 5, row: 2, backWall: 'W', roomKey: '' },
     ],
     batteries: [
       { id: 'bat-7f-1', label: '天台入口雨地电池', col: 5, row: 8 },

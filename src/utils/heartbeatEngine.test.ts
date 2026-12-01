@@ -133,3 +133,45 @@ test('canPlayHeartbeat permits playback only during unobstructed playing phase',
   assert.equal(canPlayHeartbeat('playing', true, false), false);
   assert.equal(canPlayHeartbeat('playing', false, true), false);
 });
+
+test('advanceAcuteStress exempts darkness penalty and boosts calm recovery by 1.35x when isHiding is true', () => {
+  const startStress = 0.8;
+  const dtSec = 1.0;
+
+  const normalLight = advanceAcuteStress(startStress, {
+    ghostGazeIntensity: 0,
+    ghostDistance: Infinity,
+    activeTrigger: false,
+    isStationary: true,
+    inDarkness: false,
+    dtSec,
+  });
+  const normalDark = advanceAcuteStress(startStress, {
+    ghostGazeIntensity: 0,
+    ghostDistance: Infinity,
+    activeTrigger: false,
+    isStationary: true,
+    inDarkness: true,
+    dtSec,
+  });
+  const hidingDark = advanceAcuteStress(startStress, {
+    ghostGazeIntensity: 0,
+    ghostDistance: Infinity,
+    activeTrigger: false,
+    isStationary: true,
+    inDarkness: true,
+    dtSec,
+    isHiding: true,
+  });
+
+  const lightDrop = Number((startStress - normalLight).toFixed(4));
+  const darkDrop = Number((startStress - normalDark).toFixed(4));
+  const hidingDrop = Number((startStress - hidingDark).toFixed(4));
+
+  assert.ok(darkDrop < lightDrop, 'Outside darkness should penalize calm recovery');
+  assert.equal(
+    hidingDrop,
+    Number((HEARTBEAT_CONFIG.standstillCalmRatePerSec * 1.35 * dtSec).toFixed(4)),
+    'Wardrobe hiding should exempt darkness penalty and recover at 1.35x rate'
+  );
+});

@@ -82,7 +82,7 @@ export function getTutorialHint(state: TutorialState): TutorialHint | null {
         stepIndex: 2,
         totalSteps: TUTORIAL_TOTAL_STEPS,
         title: '巡楼指引 · 判定与搜证',
-        body: '核对铝盘转速与读数：运转正常就「签字确认」，有异样务必「标记异常」（对异常电表签字会很危险）。搜遍房间查完本层全部电表——钥匙可能就藏在屋里。',
+        body: '核对铝盘转速与读数：运转正常就「签字确认」，有异样务必「标记异常」（对异常电表签字会很危险）。搜遍房间查完本层全部电表——钥匙可能藏在屋里，木衣柜也可按 [E] 避险。',
       };
     case 'ascend':
       return {
@@ -90,7 +90,7 @@ export function getTutorialHint(state: TutorialState): TutorialHint | null {
         stepIndex: 3,
         totalSteps: TUTORIAL_TOTAL_STEPS,
         title: '巡楼指引 · 前往楼梯间',
-        body: '本层巡检完毕！楼梯间铁门若断电闭锁，先找到本层配电闸拉合通电；再循绿色「安全出口」灯箱走到楼梯间，靠近后按 [E] 登上 2F。',
+        body: '本层巡检完毕！楼梯间铁门若断电闭锁，先拉合本层配电闸通电，再循绿色「安全出口」灯箱按 [E] 登上 2F。戏腔响起时低头或就近入柜均可避险；进衣柜自动熄灭手电，若怨灵追至柜门外窥探，须按住 [Space] 屏息直至其离开。',
       };
     default:
       return null;

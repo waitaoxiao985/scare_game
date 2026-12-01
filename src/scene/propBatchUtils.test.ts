@@ -62,17 +62,25 @@ test('batched wardrobes, doors, meter boxes, keys, breakers, and furniture drast
   const tex = createMockTextureSet();
   const floor1 = compileFloorLayout(1);
 
-  // Wardrobe: previously 35 meshes (35 shadow casters) -> <= 10 meshes, <= 4 shadow casters
-  const wardrobe = createWardrobeGroup(floor1.wardrobes[0], tex);
-  const wCounts = countSubtreeMeshes(wardrobe.group);
-  assert.ok(wCounts.totalMeshes <= 10, `wardrobe expected <= 10 meshes, got ${wCounts.totalMeshes}`);
-  assert.ok(
-    wCounts.shadowCastingMeshes <= 4,
-    `wardrobe expected <= 4 shadow casters, got ${wCounts.shadowCastingMeshes}`
-  );
-  assert.ok(wardrobe.leftLeaf.parent === wardrobe.group);
-  assert.ok(wardrobe.rightLeaf.parent === wardrobe.group);
-  wardrobe.dispose();
+  // Wardrobe (all rooms & corridor lockers across 1F–7F): previously 35 meshes -> <= 10 meshes, <= 4 shadow casters
+  for (let floorNum = 1; floorNum <= 7; floorNum++) {
+    const fl = compileFloorLayout(floorNum);
+    for (const wSpec of fl.wardrobes) {
+      const wardrobe = createWardrobeGroup(wSpec, tex);
+      const wCounts = countSubtreeMeshes(wardrobe.group);
+      assert.ok(
+        wCounts.totalMeshes <= 10,
+        `wardrobe ${wSpec.id} expected <= 10 meshes, got ${wCounts.totalMeshes}`
+      );
+      assert.ok(
+        wCounts.shadowCastingMeshes <= 4,
+        `wardrobe ${wSpec.id} expected <= 4 shadow casters, got ${wCounts.shadowCastingMeshes}`
+      );
+      assert.ok(wardrobe.leftLeaf.parent === wardrobe.group);
+      assert.ok(wardrobe.rightLeaf.parent === wardrobe.group);
+      wardrobe.dispose();
+    }
+  }
 
   // Interactive Door: previously up to 16 meshes -> <= 9 meshes, <= 2 shadow casters
   for (const doorSpec of floor1.doors) {
@@ -134,9 +142,13 @@ test('batched pale ghost, lamps, batteries, and handheld flashlight stay lean wh
     gCounts.shadowCastingMeshes <= 7,
     `ghost expected <= 7 shadow casters, got ${gCounts.shadowCastingMeshes}`
   );
-  // Ensure animation & opacity APIs still execute cleanly
+  // Ensure animation & opacity APIs still execute cleanly across legacy & pursuit/wardrobe_stalk modes
   ghost.setOpacity(0.85);
   ghost.animate(1.2, 0.5, 1, 0.6, 0.8, 0.4);
+  ghost.animate(1.5, 1.0, 1, 0.5, 0.2, 0.1, 'pursuing');
+  assert.ok(ghost.bodyPivot.rotation.x > 0.2, 'pursuing mode should lean torso forward');
+  ghost.animate(2.0, 1.0, -1, 0.0, 0.0, 0.0, 'wardrobe_stalk');
+  assert.ok(ghost.bodyPivot.rotation.x > 0.1, 'wardrobe_stalk mode should stoop toward louvers');
 
   // Corridor lamp: 3 meshes, 0 shadow casters
   const lamp = createCorridorLampGroup();

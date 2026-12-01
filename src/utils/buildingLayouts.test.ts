@@ -359,3 +359,55 @@ test('all wall-mounted meters, breakers, wardrobes, and signs sit flush against 
   }
 });
 
+test('1F–7F each include a corridor iron storage wardrobe (roomKey === "") with full-height backing wall and ample corridor clearance', () => {
+  for (let f = 1; f <= 7; f++) {
+    const floor = compileFloorLayout(f);
+    const corridorWardrobes = floor.wardrobes.filter((w) => w.roomKey === '');
+    assert.ok(
+      corridorWardrobes.length >= 1,
+      `Floor ${f} must have at least 1 corridor wardrobe with roomKey === ""`
+    );
+
+    const allOpen = new Set(floor.doors.map((d) => d.id));
+    const openColliders = buildActiveFloorColliders(floor, allOpen, null);
+
+    for (const w of corridorWardrobes) {
+      const cell = worldToCell(w.x, w.z);
+      const ch = floor.grid[cell.row]?.[cell.col];
+      assert.equal(
+        ch,
+        '.',
+        `Floor ${f} corridor wardrobe ${w.id} should sit on a corridor cell ".", got "${ch}"`
+      );
+
+      // Backing wall must be a full-height wall (never a low parapet on 7F)
+      const backX = w.x - Math.sin(w.rotY) * 0.45;
+      const backZ = w.z - Math.cos(w.rotY) * 0.45;
+      const hasFullWall = floor.walls.some((wall) => {
+        if (wall.isParapet || wall.isLintel) return false;
+        const minX = Math.min(wall.x1, wall.x2) - 0.3;
+        const maxX = Math.max(wall.x1, wall.x2) + 0.3;
+        const minZ = Math.min(wall.z1, wall.z2) - 0.3;
+        const maxZ = Math.max(wall.z1, wall.z2) + 0.3;
+        return backX >= minX && backX <= maxX && backZ >= minZ && backZ <= maxZ;
+      });
+      assert.equal(hasFullWall, true, `Floor ${f} corridor wardrobe ${w.id} lacks full-height backing wall`);
+
+      // Player standing directly in front of wardrobe must have ample net clearance (radius 0.42m > PLAYER_RADIUS)
+      const clearRes = resolveCircleWallCollision(
+        w.interactX,
+        w.interactZ,
+        0,
+        0,
+        0.42,
+        openColliders
+      );
+      assert.equal(
+        clearRes.collided,
+        false,
+        `Floor ${f} corridor wardrobe ${w.id} interact corridor clearance is too tight`
+      );
+    }
+  }
+});
+

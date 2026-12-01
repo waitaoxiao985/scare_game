@@ -6,7 +6,33 @@ import {
   type FloorZoneId,
 } from './floorLayout';
 
-export type GhostBehaviorMode = 'hidden' | 'corner_peek' | 'flicker_approach' | 'retreating';
+export type GhostBehaviorMode =
+  | 'hidden'
+  | 'corner_peek'
+  | 'flicker_approach'
+  | 'pursuing'
+  | 'wardrobe_stalk'
+  | 'retreating';
+
+export interface GhostWardrobeTarget {
+  id?: string;
+  interactX: number;
+  interactZ: number;
+  insideX: number;
+  insideZ: number;
+}
+
+export interface GhostNavDoor {
+  id: string;
+  x: number;
+  z: number;
+  orientation: 'horizontal' | 'vertical';
+}
+
+export interface GhostNavFloor {
+  grid: readonly string[];
+  doors: readonly GhostNavDoor[];
+}
 
 export interface GhostCornerAnchor {
   id: string;
@@ -52,6 +78,14 @@ export interface GhostRuntimeState {
   beamSnapCooldownSec: number;
   /** 0..1 decaying surge pulse driving violent snapped-neck lock-on & shroud shiver */
   beamSnapPulse: number;
+  /** Seconds spent sniffing directly outside the player's hiding wardrobe */
+  wardrobeSniffSec: number;
+  /** Accumulated seconds with !isHoldingBreath during wardrobe sniffing */
+  unheldBreathSec: number;
+  /** Cached wardrobe coordinates locked when entering wardrobe_stalk */
+  stalkWardrobe: GhostWardrobeTarget | null;
+  /** Optional wardrobe id locked when entering wardrobe_stalk */
+  stalkWardrobeId?: string | null;
 }
 
 export interface GhostStepInput {
@@ -69,6 +103,20 @@ export interface GhostStepInput {
   cornerAnchors?: readonly GhostCornerAnchor[];
   /** True when player is concealed inside a slatted wardrobe with flashlight off */
   isPlayerHidden?: boolean;
+  /** Floor number (1..7); 4F+ enables escalated hunting manifestations */
+  floorNumber?: number;
+  /** True when player is sprinting (close-range sprinting provokes pursuit) */
+  isPlayerSprinting?: boolean;
+  /** True when player is actively holding breath inside a wardrobe */
+  isHoldingBreath?: boolean;
+  /** Active wardrobe target coordinates when player hides inside a wardrobe */
+  targetWardrobe?: GhostWardrobeTarget | null;
+  /** Optional active hiding wardrobe id (synced into stalkWardrobeId) */
+  hidingWardrobeId?: string | null;
+  /** Floor grid + doors for BFS pathfinding across corridors and opened doors */
+  navFloor?: GhostNavFloor;
+  /** Opened door IDs allowing the ghost to pathfind into rooms */
+  openDoorIds?: ReadonlySet<string>;
   /** Optional deterministic RNG for testing */
   rng?: () => number;
 }
@@ -87,6 +135,10 @@ export interface GhostStepOutput {
   justFlickerStepped: boolean;
   /** True on the exact tick the flashlight beam first sweeps across the ghost -> head-snap reaction */
   justLitSnap: boolean;
+  /** True on the exact tick a pursuing ghost catches the player outside a wardrobe (< 1.15m) */
+  justCaughtPlayer?: boolean;
+  /** True on the exact tick a stalking ghost breaches the wardrobe due to unheld breath (> 0.45s) */
+  justBreachedWardrobe?: boolean;
 }
 
 /**
@@ -197,6 +249,28 @@ export const GHOST_CONFIG = {
   maxGazeDist: 12.5,
   /** Seconds of continuous direct staring before the ghost recoils behind cover */
   maxStareSec: 3.2,
+  /** Seconds of continuous direct staring that escalates the ghost into active pursuit */
+  starePursuitThresholdSec: 2.1,
+  /** Close-range sprint distance (m) that provokes pursuit */
+  sprintProvokeDist: 5.2,
+  /** Pursuit phase max duration before giving up if player evades */
+  pursuitDurationSec: 12.0,
+  /** Pursuit movement speed (m/s) on 1F–3F */
+  pursuitSpeedMps: 3.15,
+  /** Pursuit movement speed (m/s) on 4F–7F */
+  pursuitHighFloorSpeedMps: 3.55,
+  /** Catch distance (m) outside wardrobe that triggers justCaughtPlayer */
+  catchDist: 1.15,
+  /** Speed (m/s) while stalking toward a hiding wardrobe */
+  wardrobeStalkApproachSpeedMps: 3.35,
+  /** Arrival tolerance (m) at wardrobe front interact point to begin sniffing */
+  wardrobeStalkArriveDist: 0.45,
+  /** Required seconds to survive outside-wardrobe sniffing before ghost retreats */
+  wardrobeSniffDurationSec: 2.5,
+  /** Maximum unheld-breath seconds tolerated during wardrobe sniffing before breach */
+  wardrobeBreathFailSec: 0.45,
+  /** Overall timeout for approaching an unreachable wardrobe before retreating */
+  wardrobeStalkTimeoutSec: 14.0,
 } as const;
 
 export function createInitialGhostState(initialDelaySec?: number): GhostRuntimeState {
@@ -217,6 +291,10 @@ export function createInitialGhostState(initialDelaySec?: number): GhostRuntimeS
     wasLitByBeam: false,
     beamSnapCooldownSec: 0,
     beamSnapPulse: 0,
+    wardrobeSniffSec: 0,
+    unheldBreathSec: 0,
+    stalkWardrobe: null,
+    stalkWardrobeId: null,
   };
 }
 
@@ -503,11 +581,291 @@ export function createForcedAheadGhostState(
     wasLitByBeam: false,
     beamSnapCooldownSec: 0,
     beamSnapPulse: 0.92,
+    wardrobeSniffSec: 0,
+    unheldBreathSec: 0,
+    stalkWardrobe: null,
+    stalkWardrobeId: null,
+  };
+}
+
+// ================= GRID BFS PATHFINDING (PURSUING & WARDROBE STALK) =================
+
+const NAV_CELL_SIZE = 3.2;
+
+function isNavWalkable(ch: string | undefined): boolean {
+  return Boolean(ch && ch !== '#' && ch !== ' ' && ch !== 'V');
+}
+
+function isNavRoom(ch: string | undefined): boolean {
+  return Boolean(ch && ch >= 'A' && ch <= 'E');
+}
+
+function navEdgeKey(c1: number, r1: number, c2: number, r2: number): string {
+  return c1 < c2 || (c1 === c2 && r1 < r2)
+    ? `${c1},${r1}|${c2},${r2}`
+    : `${c2},${r2}|${c1},${r1}`;
+}
+
+function navCellToWorld(col: number, row: number, cols: number, rows: number): { x: number; z: number } {
+  return {
+    x: Number(((col - (cols - 1) / 2) * NAV_CELL_SIZE).toFixed(3)),
+    z: Number(((row - (rows - 1) / 2) * NAV_CELL_SIZE).toFixed(3)),
+  };
+}
+
+function navWorldToCell(x: number, z: number, cols: number, rows: number): { col: number; row: number } {
+  const col = Math.round(x / NAV_CELL_SIZE + (cols - 1) / 2);
+  const row = Math.round(z / NAV_CELL_SIZE + (rows - 1) / 2);
+  return {
+    col: Math.max(0, Math.min(cols - 1, col)),
+    row: Math.max(0, Math.min(rows - 1, row)),
   };
 }
 
 /**
- * Advances the 3D female ghost state machine (hidden -> corner_peek / flicker_approach -> retreating)
+ * Pure 2D grid BFS pathfinder across corridors and opened room doors.
+ * Returns world waypoints leading from (startX, startZ) toward (targetX, targetZ).
+ * If the target cell lies behind a closed door, paths to the closest reachable cell instead.
+ */
+export function findGhostGridPath(
+  startX: number,
+  startZ: number,
+  targetX: number,
+  targetZ: number,
+  navFloor: GhostNavFloor,
+  openDoorIds?: ReadonlySet<string>
+): { waypoints: { x: number; z: number }[]; reachedTarget: boolean } {
+  const rows = navFloor.grid.length;
+  const cols = rows > 0 ? navFloor.grid[0].length : 0;
+  if (rows === 0 || cols === 0) {
+    return { waypoints: [{ x: targetX, z: targetZ }], reachedTarget: true };
+  }
+
+  const start = navWorldToCell(startX, startZ, cols, rows);
+  const goal = navWorldToCell(targetX, targetZ, cols, rows);
+
+  if (start.col === goal.col && start.row === goal.row) {
+    return { waypoints: [{ x: targetX, z: targetZ }], reachedTarget: true };
+  }
+
+  const doorByEdge = new Map<string, GhostNavDoor>();
+  for (let i = 0; i < navFloor.doors.length; i++) {
+    const d = navFloor.doors[i];
+    if (d.orientation === 'horizontal') {
+      const a = navWorldToCell(d.x, d.z - NAV_CELL_SIZE * 0.5, cols, rows);
+      const b = navWorldToCell(d.x, d.z + NAV_CELL_SIZE * 0.5, cols, rows);
+      doorByEdge.set(navEdgeKey(a.col, a.row, b.col, b.row), d);
+    } else {
+      const a = navWorldToCell(d.x - NAV_CELL_SIZE * 0.5, d.z, cols, rows);
+      const b = navWorldToCell(d.x + NAV_CELL_SIZE * 0.5, d.z, cols, rows);
+      doorByEdge.set(navEdgeKey(a.col, a.row, b.col, b.row), d);
+    }
+  }
+
+  const startKey = `${start.col},${start.row}`;
+  const goalKey = `${goal.col},${goal.row}`;
+  const parent = new Map<string, string | null>([[startKey, null]]);
+  const queue: [number, number][] = [[start.col, start.row]];
+  const dirs: readonly [number, number][] = [
+    [0, -1],
+    [0, 1],
+    [-1, 0],
+    [1, 0],
+  ];
+
+  let found = false;
+  let closestKey = startKey;
+  let closestDistSq = (start.col - goal.col) ** 2 + (start.row - goal.row) ** 2;
+
+  for (let head = 0; head < queue.length; head++) {
+    const [c, r] = queue[head];
+    const currKey = `${c},${r}`;
+    if (currKey === goalKey) {
+      found = true;
+      closestKey = goalKey;
+      break;
+    }
+
+    const ch1 = navFloor.grid[r]?.[c];
+    const room1 = isNavRoom(ch1) ? ch1 : null;
+
+    for (let dIdx = 0; dIdx < dirs.length; dIdx++) {
+      const nc = c + dirs[dIdx][0];
+      const nr = r + dirs[dIdx][1];
+      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+      const nextKey = `${nc},${nr}`;
+      if (parent.has(nextKey)) continue;
+
+      const ch2 = navFloor.grid[nr]?.[nc];
+      if (!isNavWalkable(ch2)) continue;
+
+      const room2 = isNavRoom(ch2) ? ch2 : null;
+      if (room1 !== room2) {
+        const door = doorByEdge.get(navEdgeKey(c, r, nc, nr));
+        if (!door || !openDoorIds?.has(door.id)) continue;
+      }
+
+      parent.set(nextKey, currKey);
+      const dSq = (nc - goal.col) ** 2 + (nr - goal.row) ** 2;
+      if (dSq < closestDistSq) {
+        closestDistSq = dSq;
+        closestKey = nextKey;
+      }
+      queue.push([nc, nr]);
+    }
+  }
+
+  const cellChain: { col: number; row: number }[] = [];
+  let cursor: string | null | undefined = found ? goalKey : closestKey;
+  while (cursor) {
+    const [cs, rs] = cursor.split(',');
+    cellChain.push({ col: Number(cs), row: Number(rs) });
+    cursor = parent.get(cursor);
+  }
+  cellChain.reverse();
+
+  const waypoints: { x: number; z: number }[] = [];
+  for (let i = 1; i < cellChain.length; i++) {
+    const prevCell = cellChain[i - 1];
+    const nextCell = cellChain[i];
+    const door = doorByEdge.get(navEdgeKey(prevCell.col, prevCell.row, nextCell.col, nextCell.row));
+    if (door) {
+      // Pass cleanly through the doorway center so jamb colliders never snag movement
+      waypoints.push({ x: door.x, z: door.z });
+    }
+    if (i < cellChain.length - 1 || !found) {
+      waypoints.push(navCellToWorld(nextCell.col, nextCell.row, cols, rows));
+    }
+  }
+  if (found) {
+    waypoints.push({ x: targetX, z: targetZ });
+  }
+  if (waypoints.length === 0) {
+    const fallback = navCellToWorld(start.col, start.row, cols, rows);
+    waypoints.push(found ? { x: targetX, z: targetZ } : fallback);
+  }
+
+  return { waypoints, reachedTarget: found };
+}
+
+function moveGhostTowardTarget(
+  x: number,
+  z: number,
+  targetX: number,
+  targetZ: number,
+  speedMps: number,
+  dt: number,
+  allColliders: readonly Aabb2D[],
+  navFloor?: GhostNavFloor,
+  openDoorIds?: ReadonlySet<string>
+): { x: number; z: number; yaw: number; moved: boolean } {
+  const maxStep = speedMps * dt;
+  const directDx = targetX - x;
+  const directDz = targetZ - z;
+  const directDist = Math.hypot(directDx, directDz);
+  if (directDist < 1e-4) {
+    return { x, z, yaw: 0, moved: false };
+  }
+
+  let steerX = targetX;
+  let steerZ = targetZ;
+
+  const hasDirectClear = hasLineOfSight2D(x, z, targetX, targetZ, allColliders);
+  if (!hasDirectClear && navFloor) {
+    const { waypoints } = findGhostGridPath(x, z, targetX, targetZ, navFloor, openDoorIds);
+    for (let i = 0; i < waypoints.length; i++) {
+      const wp = waypoints[i];
+      if (Math.hypot(wp.x - x, wp.z - z) > 0.16) {
+        steerX = wp.x;
+        steerZ = wp.z;
+        break;
+      }
+    }
+  }
+
+  const dx = steerX - x;
+  const dz = steerZ - z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1e-4) {
+    return { x, z, yaw: Math.atan2(directDx, directDz), moved: false };
+  }
+
+  const step = Math.min(maxStep, dist);
+  const moveX = (dx / dist) * step;
+  const moveZ = (dz / dist) * step;
+  const resolved = resolveCircleWallCollision(x, z, moveX, moveZ, 0.26, allColliders);
+  const actualDist = Math.hypot(resolved.x - x, resolved.z - z);
+
+  // If direct movement snagged on a corner while navFloor is available, retry along grid path
+  if (hasDirectClear && navFloor && actualDist < step * 0.25 && directDist > 0.5) {
+    const { waypoints } = findGhostGridPath(x, z, targetX, targetZ, navFloor, openDoorIds);
+    const wp = waypoints.find((p) => Math.hypot(p.x - x, p.z - z) > 0.16);
+    if (wp) {
+      const wdx = wp.x - x;
+      const wdz = wp.z - z;
+      const wdist = Math.hypot(wdx, wdz);
+      const wstep = Math.min(maxStep, wdist);
+      const retry = resolveCircleWallCollision(
+        x,
+        z,
+        (wdx / wdist) * wstep,
+        (wdz / wdist) * wstep,
+        0.26,
+        allColliders
+      );
+      return {
+        x: Number(retry.x.toFixed(3)),
+        z: Number(retry.z.toFixed(3)),
+        yaw: Math.atan2(wdx, wdz),
+        moved: Math.hypot(retry.x - x, retry.z - z) > 1e-4,
+      };
+    }
+  }
+
+  return {
+    x: Number(resolved.x.toFixed(3)),
+    z: Number(resolved.z.toFixed(3)),
+    yaw: Math.atan2(dx, dz),
+    moved: actualDist > 1e-4,
+  };
+}
+
+function enterPursuingState(
+  next: GhostRuntimeState,
+  targetX: number,
+  targetZ: number,
+  floorNumber: number
+): void {
+  next.mode = 'pursuing';
+  next.anchorId = null;
+  next.peekAmount = 1;
+  next.opacity = 0.98;
+  next.timerSec =
+    floorNumber >= 4
+      ? GHOST_CONFIG.pursuitDurationSec + 2.5
+      : GHOST_CONFIG.pursuitDurationSec;
+  next.elapsedInModeSec = 0;
+  next.wardrobeSniffSec = 0;
+  next.unheldBreathSec = 0;
+  next.stalkWardrobe = null;
+  next.stalkWardrobeId = null;
+  next.yaw = Math.atan2(targetX - next.x, targetZ - next.z);
+}
+
+function enterRetreatingState(next: GhostRuntimeState, keepAnchor = false): void {
+  next.mode = 'retreating';
+  if (!keepAnchor) next.anchorId = null;
+  next.timerSec = GHOST_CONFIG.retreatDurationSec;
+  next.elapsedInModeSec = 0;
+  next.wardrobeSniffSec = 0;
+  next.unheldBreathSec = 0;
+  next.stalkWardrobe = null;
+  next.stalkWardrobeId = null;
+}
+
+/**
+ * Advances the 3D female ghost state machine
+ * (hidden -> corner_peek / flicker_approach / pursuing -> wardrobe_stalk -> retreating)
  * and computes live direct-gaze terror intensity.
  */
 export function stepGhostBehavior(
@@ -520,22 +878,39 @@ export function stepGhostBehavior(
   const allColliders = input.allColliders ?? ALL_COLLIDERS;
   const cornerAnchors = input.cornerAnchors ?? GHOST_CORNER_ANCHORS;
   const isPlayerHidden = Boolean(input.isPlayerHidden);
+  const floorNumber = input.floorNumber ?? 1;
+  const isPlayerSprinting = Boolean(input.isPlayerSprinting);
+  const isHoldingBreath = Boolean(input.isHoldingBreath);
   const flashEffectiveOn = input.flashlightOn && input.batteryPercent > 0;
   let justManifested = false;
   let justFlickerStepped = false;
+  let justCaughtPlayer = false;
+  let justBreachedWardrobe = false;
 
-  const next: GhostRuntimeState = { ...prev };
+  const next: GhostRuntimeState = {
+    ...prev,
+    wardrobeSniffSec: prev.wardrobeSniffSec ?? 0,
+    unheldBreathSec: prev.unheldBreathSec ?? 0,
+    stalkWardrobe: prev.stalkWardrobe ?? null,
+  };
   next.elapsedInModeSec += dt;
 
   if (next.mode === 'hidden') {
     next.peekAmount = 0;
     next.opacity = 0;
     next.staredAtSec = 0;
+    next.wardrobeSniffSec = 0;
+    next.unheldBreathSec = 0;
+    next.stalkWardrobe = null;
     // Darkness or longer patrol slightly accelerates next ghost manifestation; hiding in wardrobe pauses spawns
     const paceBoost = isPlayerHidden ? 0.15 : flashEffectiveOn ? 1.0 : 1.32;
     next.timerSec -= dt * paceBoost;
 
     if (next.timerSec <= 0 && !isPlayerHidden) {
+      // 4F+ roaming hunt chance: manifests directly into active pursuit from corridor sightline or corner
+      const highFloorHuntChance = floorNumber >= 6 ? 0.55 : floorNumber >= 4 ? 0.35 : 0;
+      const shouldDirectHunt = highFloorHuntChance > 0 && rng() < highFloorHuntChance;
+
       const preferFlicker = !flashEffectiveOn ? rng() < 0.55 : rng() < 0.36;
       const cornerAnchor = pickCornerPeekAnchor(
         input.playerX,
@@ -547,7 +922,29 @@ export function stepGhostBehavior(
         wallColliders
       );
 
-      if (!preferFlicker && cornerAnchor) {
+      if (shouldDirectHunt) {
+        const huntSpot =
+          findFlickerCorridorSpawn(
+            input.playerX,
+            input.playerZ,
+            input.playerYaw,
+            wallColliders,
+            allColliders
+          ) ??
+          (cornerAnchor ? { x: cornerAnchor.peekX, z: cornerAnchor.peekZ } : null);
+
+        if (huntSpot) {
+          next.x = huntSpot.x;
+          next.z = huntSpot.z;
+          next.leanSign = rng() < 0.5 ? 1 : -1;
+          next.approachStep = 0;
+          next.encounterCount += 1;
+          enterPursuingState(next, input.playerX, input.playerZ, floorNumber);
+          justManifested = true;
+        } else {
+          next.timerSec = 1.8;
+        }
+      } else if (!preferFlicker && cornerAnchor) {
         next.mode = 'corner_peek';
         next.anchorId = cornerAnchor.id;
         next.x = cornerAnchor.hideX;
@@ -606,9 +1003,7 @@ export function stepGhostBehavior(
   } else if (next.mode === 'corner_peek') {
     const anchor = cornerAnchors.find((a) => a.id === next.anchorId);
     if (!anchor || isPlayerHidden) {
-      next.mode = 'retreating';
-      next.timerSec = GHOST_CONFIG.retreatDurationSec;
-      next.elapsedInModeSec = 0;
+      enterRetreatingState(next, Boolean(anchor));
     } else {
       // Smoothly lean pale head & wet hair out around the blind corner
       next.peekAmount = Math.min(1, next.peekAmount + dt * 1.45);
@@ -620,19 +1015,24 @@ export function stepGhostBehavior(
       next.timerSec -= dt;
 
       const dist = Math.hypot(next.x - input.playerX, next.z - input.playerZ);
-      // If player walks right up to the corner or stares too long, she recoils behind the wall
-      if (dist < GHOST_CONFIG.closeSpookDist || next.timerSec <= 0 || next.staredAtSec > GHOST_CONFIG.maxStareSec) {
-        next.mode = 'retreating';
-        next.timerSec = GHOST_CONFIG.retreatDurationSec;
-        next.elapsedInModeSec = 0;
+      // Escalate into pursuit on sustained stare or close-range sprinting
+      if (
+        next.staredAtSec >= GHOST_CONFIG.starePursuitThresholdSec ||
+        (isPlayerSprinting && dist < GHOST_CONFIG.sprintProvokeDist)
+      ) {
+        enterPursuingState(next, input.playerX, input.playerZ, floorNumber);
+      } else if (
+        dist < GHOST_CONFIG.closeSpookDist ||
+        next.timerSec <= 0 ||
+        next.staredAtSec > GHOST_CONFIG.maxStareSec
+      ) {
+        enterRetreatingState(next, true);
       }
     }
   } else if (next.mode === 'flicker_approach') {
     if (isPlayerHidden) {
-      // Player slipped into a dark wardrobe -> ghost loses sight and retreats past the slats!
-      next.mode = 'retreating';
-      next.timerSec = GHOST_CONFIG.retreatDurationSec;
-      next.elapsedInModeSec = 0;
+      // Player slipped into a dark wardrobe before pursuit started -> ghost loses sight and retreats
+      enterRetreatingState(next);
     } else {
       next.yaw = Math.atan2(input.playerX - next.x, input.playerZ - next.z);
       next.timerSec -= dt;
@@ -661,10 +1061,118 @@ export function stepGhostBehavior(
       next.opacity = stepWindow < 0.14 && next.approachStep > 0 ? 0.25 : 0.96;
 
       const dist = Math.hypot(next.x - input.playerX, next.z - input.playerZ);
-      if (dist < GHOST_CONFIG.closeSpookDist || next.timerSec <= 0) {
-        next.mode = 'retreating';
-        next.timerSec = GHOST_CONFIG.retreatDurationSec;
+      if (
+        next.staredAtSec >= GHOST_CONFIG.starePursuitThresholdSec ||
+        (isPlayerSprinting && dist < GHOST_CONFIG.sprintProvokeDist) ||
+        (floorNumber >= 4 && next.approachStep >= 2 && next.elapsedInModeSec >= 4.4)
+      ) {
+        enterPursuingState(next, input.playerX, input.playerZ, floorNumber);
+      } else if (dist < GHOST_CONFIG.closeSpookDist || next.timerSec <= 0) {
+        enterRetreatingState(next);
+      }
+    }
+  } else if (next.mode === 'pursuing') {
+    if (isPlayerHidden) {
+      if (input.targetWardrobe) {
+        // Player dove into a wardrobe mid-pursuit -> ghost stalks directly to the wardrobe door!
+        next.mode = 'wardrobe_stalk';
+        next.anchorId = null;
+        next.peekAmount = 1;
+        next.opacity = 0.98;
+        next.timerSec = GHOST_CONFIG.wardrobeStalkTimeoutSec;
         next.elapsedInModeSec = 0;
+        next.wardrobeSniffSec = 0;
+        next.unheldBreathSec = 0;
+        next.stalkWardrobe = { ...input.targetWardrobe };
+        next.stalkWardrobeId = input.targetWardrobe.id ?? input.hidingWardrobeId ?? null;
+      } else {
+        enterRetreatingState(next);
+      }
+    } else {
+      next.peekAmount = 1;
+      next.opacity = 0.98;
+      next.timerSec -= dt;
+
+      const pursuitSpeed =
+        floorNumber >= 4 ? GHOST_CONFIG.pursuitHighFloorSpeedMps : GHOST_CONFIG.pursuitSpeedMps;
+      const step = moveGhostTowardTarget(
+        next.x,
+        next.z,
+        input.playerX,
+        input.playerZ,
+        pursuitSpeed,
+        dt,
+        allColliders,
+        input.navFloor,
+        input.openDoorIds
+      );
+      next.x = step.x;
+      next.z = step.z;
+      next.yaw = step.moved ? step.yaw : Math.atan2(input.playerX - next.x, input.playerZ - next.z);
+
+      const dist = Math.hypot(next.x - input.playerX, next.z - input.playerZ);
+      if (dist < GHOST_CONFIG.catchDist) {
+        justCaughtPlayer = true;
+        enterRetreatingState(next);
+      } else if (next.timerSec <= 0) {
+        enterRetreatingState(next);
+      }
+    }
+  } else if (next.mode === 'wardrobe_stalk') {
+    const targetW = input.targetWardrobe ?? next.stalkWardrobe;
+    if (!targetW) {
+      enterRetreatingState(next);
+    } else if (!isPlayerHidden) {
+      // Player stepped out of the wardrobe while ghost was stalking it -> resume immediate pursuit!
+      enterPursuingState(next, input.playerX, input.playerZ, floorNumber);
+      next.timerSec = Math.max(6.0, next.timerSec);
+    } else {
+      next.stalkWardrobe = { ...targetW };
+      next.peekAmount = 1;
+      next.opacity = 0.98;
+      next.timerSec -= dt;
+
+      const distToFront = Math.hypot(targetW.interactX - next.x, targetW.interactZ - next.z);
+      if (next.wardrobeSniffSec === 0 && distToFront > GHOST_CONFIG.wardrobeStalkArriveDist) {
+        const step = moveGhostTowardTarget(
+          next.x,
+          next.z,
+          targetW.interactX,
+          targetW.interactZ,
+          GHOST_CONFIG.wardrobeStalkApproachSpeedMps,
+          dt,
+          allColliders,
+          input.navFloor,
+          input.openDoorIds
+        );
+        next.x = step.x;
+        next.z = step.z;
+        const postDist = Math.hypot(targetW.interactX - next.x, targetW.interactZ - next.z);
+        if (postDist <= GHOST_CONFIG.wardrobeStalkArriveDist) {
+          next.yaw = Math.atan2(targetW.insideX - next.x, targetW.insideZ - next.z);
+        } else {
+          next.yaw = step.moved
+            ? step.yaw
+            : Math.atan2(targetW.interactX - next.x, targetW.interactZ - next.z);
+        }
+
+        if (next.timerSec <= 0) {
+          enterRetreatingState(next);
+        }
+      } else {
+        // Arrived in front of slatted wardrobe doors -> sniff for 2.5s; fail if !isHoldingBreath > 0.45s
+        next.yaw = Math.atan2(targetW.insideX - next.x, targetW.insideZ - next.z);
+        next.wardrobeSniffSec = Number((next.wardrobeSniffSec + dt).toFixed(4));
+        if (!isHoldingBreath) {
+          next.unheldBreathSec = Number((next.unheldBreathSec + dt).toFixed(4));
+        }
+
+        if (next.unheldBreathSec > GHOST_CONFIG.wardrobeBreathFailSec) {
+          justBreachedWardrobe = true;
+          enterRetreatingState(next);
+        } else if (next.wardrobeSniffSec >= GHOST_CONFIG.wardrobeSniffDurationSec) {
+          enterRetreatingState(next);
+        }
       }
     }
   } else if (next.mode === 'retreating') {
@@ -686,6 +1194,9 @@ export function stepGhostBehavior(
       next.staredAtSec = 0;
       next.wasLitByBeam = false;
       next.beamSnapPulse = 0;
+      next.wardrobeSniffSec = 0;
+      next.unheldBreathSec = 0;
+      next.stalkWardrobe = null;
       const span = GHOST_CONFIG.cooldownMaxSec - GHOST_CONFIG.cooldownMinSec;
       next.timerSec = GHOST_CONFIG.cooldownMinSec + rng() * span;
       next.elapsedInModeSec = 0;
@@ -728,6 +1239,10 @@ export function stepGhostBehavior(
     next.beamSnapCooldownSec = 3.2;
     // Immediately snap ghost body yaw straight toward the player's light source
     next.yaw = Math.atan2(input.playerX - next.x, input.playerZ - next.z);
+    // Flashlight beam snap escalates active stalking modes into full pursuit
+    if (!justManifested && (next.mode === 'corner_peek' || next.mode === 'flicker_approach')) {
+      enterPursuingState(next, input.playerX, input.playerZ, floorNumber);
+    }
   }
   next.wasLitByBeam = !isPlayerHidden && next.mode !== 'hidden' && beam.inBeam;
 
@@ -743,5 +1258,7 @@ export function stepGhostBehavior(
     justManifested,
     justFlickerStepped,
     justLitSnap,
+    justCaughtPlayer,
+    justBreachedWardrobe,
   };
 }

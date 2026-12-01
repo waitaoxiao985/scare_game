@@ -116,9 +116,23 @@ import {
   createForcedAheadGhostState,
   createInitialGhostState,
   stepGhostBehavior,
-  type GhostBehaviorMode,
   type GhostRuntimeState,
 } from '../utils/ghostEngine';
+import {
+  computePursuitRedPulse,
+  computeWardrobeStalkAnchor,
+  computeWardrobeStalkArrivalBlend,
+  computeWardrobeStalkCameraRig,
+  createHitShakeState,
+  findStalkTargetWardrobe,
+  normalizeGhostStepSignals,
+  stepHitShake,
+  triggerHitShake,
+  type ExtendedGhostBehaviorMode,
+  type ExtendedGhostStepInput,
+  type HitShakeRuntimeState,
+  type WardrobeStalkAnchorPose,
+} from '../scene/ghostPresentation';
 import { evaluateHorrorEnvelope, type HorrorTriggerEvent } from '../utils/horrorTriggers';
 import type { GameStore } from '../utils/gameStore';
 import { createFixedStepAccumulator } from '../utils/fixedStep';
@@ -129,7 +143,7 @@ export interface ActiveHorrorTriggerState {
 }
 
 export interface GhostTelemetryPayload {
-  mode: GhostBehaviorMode;
+  mode: ExtendedGhostBehaviorMode;
   gazeIntensity: number;
   beamHitIntensity: number;
   distance: number;
@@ -138,6 +152,8 @@ export interface GhostTelemetryPayload {
   justManifested: boolean;
   justFlickerStepped: boolean;
   justLitSnap: boolean;
+  justCaughtPlayer: boolean;
+  justBreachedWardrobe: boolean;
 }
 
 export interface PlayerTelemetryPayload {
@@ -170,6 +186,8 @@ interface Corridor3DSceneProps {
   collectedKeyIds: readonly string[];
   powerRestored: boolean;
   hidingWardrobeId: string | null;
+  /** Optional explicit breath-hold state inside a wardrobe (falls back to gameStore.isHoldingBreath) */
+  isHoldingBreath?: boolean;
   collectedNoteIds?: readonly string[];
   activeTaboo?: { type: ActiveTabooType; phase: TabooPhase } | null;
   stompTimestamp: number;
@@ -210,6 +228,10 @@ interface Corridor3DSceneProps {
   onPlayerTelemetry?: (payload: PlayerTelemetryPayload) => void;
   onFootstep?: (variant: FootstepVariant) => void;
   onGhostTelemetry?: (payload: GhostTelemetryPayload) => void;
+  /** Fires immediately when the pursuing ghost catches the player in the open */
+  onGhostCaughtPlayer?: () => void;
+  /** Fires immediately when the ghost breaches the player's hiding wardrobe */
+  onGhostBreachedWardrobe?: (wardrobeId: string | null) => void;
   onLoadProgress?: (percent: number, label: string) => void;
   onSceneReady?: () => void;
   /** Reports per-stage progress while a stairwell floor swap constructs behind the curtain */
@@ -235,6 +257,8 @@ const _pointerNdc = new THREE.Vector2();
 const _amberColor = new THREE.Color(0xdc9a42);
 const _moonlightColor = new THREE.Color(0x5d93a8);
 const _crimsonColor = new THREE.Color(0xd92018);
+const _pursuitDarkCrimson = new THREE.Color(0x961412);
+const _ghostArcColorScratch = new THREE.Color();
 const _arcColor = new THREE.Color(0x9ce2ff);
 const _checkedLedColor = new THREE.Color(0x4fd47a);
 const _uncheckedLedColor = new THREE.Color(0xd9241b);
@@ -286,6 +310,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   collectedKeyIds,
   powerRestored,
   hidingWardrobeId,
+  isHoldingBreath,
   collectedNoteIds = [],
   activeTaboo = null,
   stompTimestamp,
@@ -317,6 +342,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   onPlayerTelemetry,
   onFootstep,
   onGhostTelemetry,
+  onGhostCaughtPlayer,
+  onGhostBreachedWardrobe,
   onLoadProgress,
   onSceneReady,
   onFloorSwapProgress,
@@ -347,6 +374,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     collectedKeySet: new Set(collectedKeyIds),
     powerRestored,
     hidingWardrobeId,
+    isHoldingBreath,
     collectedNoteSet: new Set(collectedNoteIds),
     activeTaboo,
     stompTimestamp,
@@ -381,6 +409,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     onPlayerTelemetry,
     onFootstep,
     onGhostTelemetry,
+    onGhostCaughtPlayer,
+    onGhostBreachedWardrobe,
     onLoadProgress,
     onSceneReady,
     onFloorSwapProgress,
@@ -437,6 +467,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   }
   propsRef.current.powerRestored = powerRestored;
   propsRef.current.hidingWardrobeId = hidingWardrobeId;
+  propsRef.current.isHoldingBreath = isHoldingBreath;
   propsRef.current.activeTaboo = activeTaboo;
   propsRef.current.stompTimestamp = stompTimestamp;
   propsRef.current.activeTrigger = activeTrigger;
@@ -462,6 +493,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.onPlayerTelemetry = onPlayerTelemetry;
   propsRef.current.onFootstep = onFootstep;
   propsRef.current.onGhostTelemetry = onGhostTelemetry;
+  propsRef.current.onGhostCaughtPlayer = onGhostCaughtPlayer;
+  propsRef.current.onGhostBreachedWardrobe = onGhostBreachedWardrobe;
   propsRef.current.onLoadProgress = onLoadProgress;
   propsRef.current.onSceneReady = onSceneReady;
   propsRef.current.onFloorSwapProgress = onFloorSwapProgress;
@@ -1664,6 +1697,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let lastHidingWardrobeId: string | null = propsRef.current.hidingWardrobeId;
     let savedPreHidePos: { x: number; z: number } | null = null;
     let lastPowerRestoredState = propsRef.current.powerRestored;
+    let wardrobeStalkWeight = 0;
+    let hitShakeState: HitShakeRuntimeState = createHitShakeState();
+    let breachedWardrobeId: string | null = null;
+    let lastFlashOnInWardrobe = propsRef.current.flashlightOn;
 
     let isDragging = false;
     let activePointerId: number | null = null;
@@ -2129,6 +2166,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             camState.stepPhase = FOOTSTEP_CADENCE_RAD * 0.65;
             savedPreHidePos = null;
             lastHidingWardrobeId = null;
+            wardrobeStalkWeight = 0;
+            hitShakeState = createHitShakeState();
+            breachedWardrobeId = null;
+            lastFlashOnInWardrobe = propsRef.current.flashlightOn;
             ghostState = createInitialGhostState(7.0);
 
             // Aim the camera, the pooled ceiling lamps and the whole beam rig at the new
@@ -2193,7 +2234,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         // Cached across frames — rebuilding the ~60-collider list every tick was a steady CPU cost.
         const liveColliders = getLiveColliders(activeFloor, openDoorSet, activeHideId);
 
-        // Handle entering / exiting a slatted hiding wardrobe
+        // Handle entering / exiting a slatted hiding wardrobe (and honor external auto-light-off)
         if (activeHideId !== lastHidingWardrobeId) {
           if (activeHideId) {
             const targetW = activeFloor.wardrobes.find((w) => w.id === activeHideId);
@@ -2201,6 +2242,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
               savedPreHidePos = { x: targetW.interactX, z: targetW.interactZ };
               camState.targetYaw = targetW.peekYaw;
               camState.targetPitch = -0.02;
+              if (!isFlashOn) {
+                // External auto-extinguish on wardrobe entry: drop residual filament afterglow immediately
+                flashlightState = createInitialFlashlightState(camState.yaw, camState.pitch, false);
+              }
+              lastFlashOnInWardrobe = isFlashOn;
             }
           } else if (savedPreHidePos) {
             const safeOut = resolveCircleWallCollision(
@@ -2222,17 +2268,39 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           ? activeFloor.wardrobes.find((w) => w.id === activeHideId) ?? null
           : null;
 
-        // 1. Free-look keyboard turning & wardrobe peek yaw clamp
+        if (hidingWardrobe) {
+          if (lastFlashOnInWardrobe && !isFlashOn) {
+            // External auto-extinguish received while already inside wardrobe: quench glow quickly
+            flashlightState = {
+              ...flashlightState,
+              warmupFactor: Math.min(flashlightState.warmupFactor, 0.12),
+            };
+          }
+          lastFlashOnInWardrobe = isFlashOn;
+        }
+
+        // 1. Free-look keyboard turning & wardrobe peek yaw clamp (tightens when ghost stalks louvers)
         const turnInput =
           (keys.has('arrowleft') || keys.has('q') ? 1 : 0) - (keys.has('arrowright') ? 1 : 0);
         if (turnInput !== 0) {
           camState.targetYaw += turnInput * 2.05 * dt;
         }
         if (hidingWardrobe) {
+          const clampRig = computeWardrobeStalkCameraRig(
+            elapsed,
+            wardrobeStalkWeight,
+            prefersReducedMotion
+          );
           const deltaFromPeek = wrapAngleDelta(camState.targetYaw - hidingWardrobe.peekYaw);
-          const clampedDelta = Math.max(-0.42, Math.min(0.42, deltaFromPeek));
+          const clampedDelta = Math.max(
+            -clampRig.maxYawDelta,
+            Math.min(clampRig.maxYawDelta, deltaFromPeek)
+          );
           camState.targetYaw = hidingWardrobe.peekYaw + clampedDelta;
-          camState.targetPitch = Math.max(-0.28, Math.min(0.22, camState.targetPitch));
+          camState.targetPitch = Math.max(
+            clampRig.minPitch,
+            Math.min(clampRig.maxPitch, camState.targetPitch)
+          );
         }
 
         const lookAlpha = 1 - Math.exp(-14 * dt);
@@ -2336,6 +2404,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
         // 4. Advance 3D Pale-Shroud Ghost AI using this floor's live walls, doors & anchors
         const isEffectivelyHidden = Boolean(hidingWardrobe) && !(isFlashOn && chargePercent > 0);
+        const liveHoldingBreath =
+          propsRef.current.isHoldingBreath ?? liveGame?.isHoldingBreath ?? false;
         if (currForceGhostTick !== lastForceGhostTick) {
           lastForceGhostTick = currForceGhostTick;
           ghostState = createForcedAheadGhostState(
@@ -2346,27 +2416,125 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             liveColliders
           );
         }
-        const ghostStep = stepGhostBehavior(ghostState, {
+        const ghostStepInput: ExtendedGhostStepInput = {
           playerX: camState.x,
           playerZ: camState.z,
           playerYaw: camState.yaw,
           playerPitch: camState.pitch,
           flashlightOn: isFlashOn,
-          batteryPercent: chargePercentProp,
+          batteryPercent: chargePercent,
           corridorElapsedSec: elapsed,
           dt,
           wallColliders: activeFloor.staticWallColliders,
           allColliders: liveColliders,
           cornerAnchors: activeFloor.ghostAnchors,
           isPlayerHidden: isEffectivelyHidden,
-        });
+          floorNumber: activeFloor.floorNumber,
+          isPlayerSprinting: isSprintingNow && !isStationary,
+          isHoldingBreath: liveHoldingBreath,
+          hidingWardrobeId: activeHideId,
+          targetWardrobe: hidingWardrobe
+            ? {
+                id: hidingWardrobe.id,
+                interactX: hidingWardrobe.interactX,
+                interactZ: hidingWardrobe.interactZ,
+                insideX: hidingWardrobe.insideX,
+                insideZ: hidingWardrobe.insideZ,
+              }
+            : null,
+          navFloor: activeFloor,
+          openDoorIds: openDoorSet,
+        };
+        const ghostStep = stepGhostBehavior(ghostState, ghostStepInput);
         ghostState = ghostStep.state;
+        const ghostSignals = normalizeGhostStepSignals(ghostStep);
+        const ghostMode = ghostSignals.mode;
 
-        const ghostVisible = ghostState.mode !== 'hidden' && ghostState.opacity > 0.03;
+        const ghostVisible = ghostMode !== 'hidden' && ghostState.opacity > 0.03;
+        const isWardrobeStalking =
+          Boolean(hidingWardrobe) && ghostMode === 'wardrobe_stalk' && ghostVisible;
+        wardrobeStalkWeight = THREE.MathUtils.damp(
+          wardrobeStalkWeight,
+          isWardrobeStalking ? 1 : 0,
+          4.5,
+          dt
+        );
+
+        // Short camera impact jolt & immediate upward callback on grab / wardrobe breach
+        if (ghostSignals.justBreachedWardrobe) {
+          hitShakeState = triggerHitShake(hitShakeState, 'wardrobe_breach');
+          breachedWardrobeId =
+            activeHideId ??
+            ghostSignals.stalkWardrobeId ??
+            findStalkTargetWardrobe(
+              activeFloor.wardrobes,
+              hidingWardrobe,
+              ghostState.stalkWardrobe,
+              ghostSignals.stalkWardrobeId
+            )?.id ??
+            null;
+          propsRef.current.onGhostBreachedWardrobe?.(breachedWardrobeId);
+        } else if (ghostSignals.justCaughtPlayer) {
+          hitShakeState = triggerHitShake(hitShakeState, 'caught');
+          propsRef.current.onGhostCaughtPlayer?.();
+        }
+        const hitShakeStep = stepHitShake(hitShakeState, dt, elapsed, prefersReducedMotion);
+        hitShakeState = hitShakeStep.state;
+        const hitShake = hitShakeStep.sample;
+        if (!hitShake.active) {
+          breachedWardrobeId = null;
+        }
+
+        // Smoothly anchor ghost cleanly outside the hiding wardrobe louvers during wardrobe_stalk
+        let ghostRenderX = ghostState.x;
+        let ghostRenderZ = ghostState.z;
+        let ghostRenderYaw = ghostState.yaw;
+        let ghostAnimMode: ExtendedGhostBehaviorMode = ghostMode;
+        let stalkAnchor: WardrobeStalkAnchorPose | null = null;
+        if (ghostVisible && ghostMode === 'wardrobe_stalk') {
+          const targetWardrobe = findStalkTargetWardrobe(
+            activeFloor.wardrobes,
+            hidingWardrobe,
+            ghostState.stalkWardrobe,
+            ghostSignals.stalkWardrobeId
+          );
+          if (targetWardrobe) {
+            const arriveBlend = computeWardrobeStalkArrivalBlend(
+              ghostState.x,
+              ghostState.z,
+              targetWardrobe,
+              ghostState.wardrobeSniffSec
+            );
+            const anchorPose = computeWardrobeStalkAnchor(
+              targetWardrobe,
+              elapsed,
+              prefersReducedMotion
+            );
+            if (arriveBlend > 0) {
+              ghostRenderX = THREE.MathUtils.lerp(ghostState.x, anchorPose.x, arriveBlend);
+              ghostRenderZ = THREE.MathUtils.lerp(ghostState.z, anchorPose.z, arriveBlend);
+              ghostRenderYaw =
+                ghostState.yaw + wrapAngleDelta(anchorPose.yaw - ghostState.yaw) * arriveBlend;
+            }
+            if (arriveBlend >= 0.5) {
+              stalkAnchor = anchorPose;
+              ghostAnimMode = 'wardrobe_stalk';
+            } else {
+              // Still closing in from the corridor toward the hiding wardrobe -> urgent glide
+              ghostAnimMode = 'pursuing';
+            }
+          }
+        }
+
+        const pursuitRed =
+          ghostVisible && ghostMode === 'pursuing'
+            ? computePursuitRedPulse(elapsed, ghostStep.distanceToPlayer, prefersReducedMotion)
+            : null;
+
         paleGhost.group.visible = ghostVisible;
         if (ghostVisible) {
-          paleGhost.group.position.set(ghostState.x, 0, ghostState.z);
-          paleGhost.group.rotation.y = ghostState.yaw;
+          paleGhost.group.position.set(ghostRenderX, 0, ghostRenderZ);
+          paleGhost.group.rotation.y = ghostRenderYaw;
           paleGhost.setOpacity(ghostState.opacity);
           paleGhost.animate(
             elapsed,
@@ -2374,7 +2542,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             ghostState.leanSign,
             ghostStep.gazeIntensity,
             ghostStep.beamHitIntensity,
-            ghostState.beamSnapPulse
+            ghostState.beamSnapPulse,
+            ghostAnimMode
           );
         }
 
@@ -2384,14 +2553,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           ghostStep.justManifested ||
           ghostStep.justFlickerStepped ||
           ghostStep.justLitSnap ||
+          ghostSignals.justCaughtPlayer ||
+          ghostSignals.justBreachedWardrobe ||
           now - lastGhostTelemetryPush >= 120
         ) {
           lastGhostTelemetryPush = now;
-          document.body.dataset.ghostMode = ghostState.mode;
+          document.body.dataset.ghostMode = ghostMode;
           document.body.dataset.ghostGaze = ghostStep.gazeIntensity.toFixed(2);
           document.body.dataset.ghostSnapCount = String(ghostSnapCount);
           reportGhostTelemetry?.({
-            mode: ghostState.mode,
+            mode: ghostMode,
             gazeIntensity: ghostStep.gazeIntensity,
             beamHitIntensity: ghostStep.beamHitIntensity,
             distance: ghostStep.distanceToPlayer,
@@ -2400,6 +2571,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             justManifested: ghostStep.justManifested,
             justFlickerStepped: ghostStep.justFlickerStepped,
             justLitSnap: ghostStep.justLitSnap,
+            justCaughtPlayer: ghostSignals.justCaughtPlayer,
+            justBreachedWardrobe: ghostSignals.justBreachedWardrobe,
           });
         }
 
@@ -2410,14 +2583,27 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           document.body.dataset.playerYaw = camState.yaw.toFixed(2);
         }
 
-        // 5. Camera Pose + Walk Bob + Tremor + Rooftop Sky / Rain
+        // 5. Camera Pose + Walk Bob + Wardrobe Stalk Breath Restraint + Impact Shake
+        const stalkCam = computeWardrobeStalkCameraRig(
+          elapsed,
+          hidingWardrobe ? wardrobeStalkWeight : 0,
+          prefersReducedMotion
+        );
         const gazeShake = prefersReducedMotion ? 0 : ghostStep.gazeIntensity * 0.012;
         const shakeAmp = prefersReducedMotion ? 0 : triggerTrauma * triggerTrauma;
-        const shakeYaw = shakeAmp * Math.sin(elapsed * 54) * 0.065 + Math.sin(elapsed * 47) * gazeShake;
-        const shakePitch = shakeAmp * Math.cos(elapsed * 61) * 0.048 + Math.cos(elapsed * 53) * gazeShake;
-        const shakeRoll = shakeAmp * Math.sin(elapsed * 43) * 0.055;
+        const shakeYaw =
+          shakeAmp * Math.sin(elapsed * 54) * 0.065 +
+          Math.sin(elapsed * 47) * gazeShake +
+          hitShake.yaw;
+        const shakePitch =
+          shakeAmp * Math.cos(elapsed * 61) * 0.048 +
+          Math.cos(elapsed * 53) * gazeShake +
+          stalkCam.pitchOffset +
+          hitShake.pitch;
+        const shakeRoll =
+          shakeAmp * Math.sin(elapsed * 43) * 0.055 + stalkCam.rollOffset + hitShake.roll;
         const bobY = prefersReducedMotion || hidingWardrobe ? 0 : Math.sin(camState.walkPhase) * 0.024;
-        const eyeY = hidingWardrobe ? 1.44 : 1.56 + bobY;
+        const eyeY = hidingWardrobe ? 1.44 + stalkCam.eyeYOffset : 1.56 + bobY;
 
         const effYaw = camState.yaw + shakeYaw;
         const effPitch = camState.pitch + shakePitch;
@@ -2449,6 +2635,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const targetFov =
           (hidingWardrobe ? Math.min(54, desiredFov) : desiredFov) +
           dreadFovNarrow +
+          stalkCam.fovOffset +
+          hitShake.fovKick +
           (triggerState && !prefersReducedMotion ? triggerIntensity * triggerState.event.fovKick : 0);
         if (Math.abs(camera.fov - targetFov) > 0.05) {
           camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-14 * dt));
@@ -2602,13 +2790,17 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         dUniforms.uSweepVelocity.value = prefersReducedMotion ? 0 : flashKin.sweepIntensity;
         if (scene.fog instanceof THREE.FogExp2) dUniforms.uFogDensity.value = scene.fog.density;
 
-        // Post-process params
+        // Post-process params (reuses existing ANALOG_HORROR_FILM_SHADER uniforms — zero new variants)
         const lowBatWarn = computeLowBatteryWarningState(chargePercent, isFlashOn, elapsed);
         const postParams = computeHorrorPostParams({
           heartbeatTension: hbTension,
-          ghostGazeIntensity: ghostStep.gazeIntensity,
+          ghostGazeIntensity: Math.max(
+            ghostStep.gazeIntensity,
+            stalkCam.postTensionLift,
+            pursuitRed ? pursuitRed.postDreadBoost : 0
+          ),
           beamHitIntensity: ghostStep.beamHitIntensity,
-          triggerIntensity,
+          triggerIntensity: Math.max(triggerIntensity, hitShake.postSurge),
           lowBatterySeverity: lowBatWarn.severity,
           cardiacOverloadRatio: overloadRatio,
         });
@@ -2666,9 +2858,21 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         for (let i = 0; i < wardrobeRigs.length; i++) {
           const wr = wardrobeRigs[i];
           const isInside = activeHideId === wr.spec.id;
-          // Slightly crack the slats when entering/peeking, otherwise shut flush
-          const targetOpen = isInside ? 0.08 : 0;
-          wr.openAmount = THREE.MathUtils.damp(wr.openAmount, targetOpen, 8, dt);
+          const isBreachedHere = breachedWardrobeId === wr.spec.id && hitShake.doorBurstOpen > 0.01;
+          // Slightly crack the slats when entering/peeking, tremble subtly during wardrobe_stalk,
+          // or rip open abruptly when the ghost breaches the wardrobe.
+          let targetOpen = isInside ? 0.08 : 0;
+          let dampSpeed = 8;
+          if (isBreachedHere) {
+            targetOpen = 0.08 + hitShake.doorBurstOpen * 1.05;
+            dampSpeed = 20;
+          } else if (isInside && wardrobeStalkWeight > 0.05) {
+            const rattle = prefersReducedMotion
+              ? 0
+              : Math.sin(elapsed * 18) * 0.0035 * wardrobeStalkWeight;
+            targetOpen = 0.068 + rattle;
+          }
+          wr.openAmount = THREE.MathUtils.damp(wr.openAmount, targetOpen, dampSpeed, dt);
           wr.leftLeaf.rotation.y = -wr.openAmount;
           wr.rightLeaf.rotation.y = wr.openAmount;
         }
@@ -2876,13 +3080,40 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           arcLight.distance = 6.2;
           arcLight.color.copy(_arcColor);
         } else if (ghostVisible && ghostState.opacity > 0.15) {
-          const toPX = camState.x - ghostState.x;
-          const toPZ = camState.z - ghostState.z;
-          const len = Math.hypot(toPX, toPZ) || 1;
-          arcLight.position.set(ghostState.x + (toPX / len) * 0.72, 1.48, ghostState.z + (toPZ / len) * 0.72);
-          arcLight.intensity = 2.15 * ghostState.opacity;
-          arcLight.distance = 3.8;
-          arcLight.color.setHex(0x9ac6b8);
+          if (pursuitRed) {
+            const toPX = camState.x - ghostRenderX;
+            const toPZ = camState.z - ghostRenderZ;
+            const len = Math.hypot(toPX, toPZ) || 1;
+            arcLight.position.set(
+              ghostRenderX + (toPX / len) * 0.72,
+              1.52,
+              ghostRenderZ + (toPZ / len) * 0.72
+            );
+            arcLight.intensity = pursuitRed.ghostLightIntensity * ghostState.opacity;
+            arcLight.distance = 5.2;
+            _ghostArcColorScratch
+              .copy(_pursuitDarkCrimson)
+              .lerp(_crimsonColor, pursuitRed.ghostLightRedMix);
+            arcLight.color.copy(_ghostArcColorScratch);
+          } else if (stalkAnchor) {
+            // Keep key light strictly outside the slatted doors so the interior stays pitch dark
+            arcLight.position.set(stalkAnchor.lightX, 1.56, stalkAnchor.lightZ);
+            arcLight.intensity = 1.55 * ghostState.opacity;
+            arcLight.distance = 2.8;
+            arcLight.color.setHex(0x8ab5a8);
+          } else {
+            const toPX = camState.x - ghostRenderX;
+            const toPZ = camState.z - ghostRenderZ;
+            const len = Math.hypot(toPX, toPZ) || 1;
+            arcLight.position.set(
+              ghostRenderX + (toPX / len) * 0.72,
+              1.48,
+              ghostRenderZ + (toPZ / len) * 0.72
+            );
+            arcLight.intensity = 2.15 * ghostState.opacity;
+            arcLight.distance = 3.8;
+            arcLight.color.setHex(0x9ac6b8);
+          }
         } else {
           arcLight.intensity = 0;
         }
@@ -2966,6 +3197,26 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             pl.intensity = 4.5 * surge;
           });
           for (const l of lampRigs) l.rig.bulbMat.emissive.copy(_lampColorScratch);
+        } else if (pursuitRed) {
+          const baseIntensity =
+            (1.95 + stompBoost * 3.4) *
+            subtleHumFlicker *
+            themeLampScale *
+            breakerLift *
+            pursuitRed.lampIntensityMult;
+          pooledLights.forEach((pl, idx) => {
+            _lampColorScratch
+              .copy(idx === 3 ? themeStairColor : themeLampBase)
+              .lerp(_crimsonColor, pursuitRed.lampRedMix);
+            pl.color.copy(_lampColorScratch);
+            pl.intensity = baseIntensity;
+          });
+          for (const l of lampRigs) {
+            _lampColorScratch
+              .copy(l.isStairwell ? themeStairColor : themeLampBase)
+              .lerp(_crimsonColor, pursuitRed.lampRedMix);
+            l.rig.bulbMat.emissive.copy(_lampColorScratch);
+          }
         } else {
           const baseIntensity = (1.95 + stompBoost * 3.4) * subtleHumFlicker * themeLampScale * breakerLift;
           pooledLights.forEach((pl, idx) => {

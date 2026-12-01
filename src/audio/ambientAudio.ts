@@ -1088,6 +1088,329 @@ class CorridorAmbientAudio {
     wood.stop(now + 0.26);
   }
 
+  /**
+   * 女鬼进入实质追捕时的急促戏腔滑音与碎步声（严格受主音量与静音约束）。
+   */
+  public playGhostPursuitStinger(): void {
+    if (this.muted || this.masterVolume <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+
+    // 1. 瞬发低频惊悸重音
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(118, now);
+    sub.frequency.exponentialRampToValueAtTime(30, now + 0.44);
+    subGain.gain.setValueAtTime(0.56, now);
+    subGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.5);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(now);
+    sub.stop(now + 0.52);
+
+    // 2. 急促戏腔滑音（鼻腔共振窄带滤波 + 高频颤音 LFO + 磁带底噪）
+    this.spawnNoiseBurst(ctx, now, 0.28, 2450, 0.14);
+
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.setValueAtTime(1460, now + 0.02);
+    formant.frequency.exponentialRampToValueAtTime(1960, now + 0.26);
+    formant.frequency.exponentialRampToValueAtTime(1320, now + 0.9);
+    formant.Q.value = 5.2;
+    formant.connect(this.sfxGain);
+
+    const vibLfo = ctx.createOscillator();
+    const vibGain = ctx.createGain();
+    vibLfo.type = 'sine';
+    vibLfo.frequency.value = 11.5;
+    vibGain.gain.value = 34;
+    vibLfo.connect(vibGain);
+
+    [
+      { type: 'sawtooth' as OscillatorType, ratio: 1, peak: 0.21 },
+      { type: 'triangle' as OscillatorType, ratio: 1.5, peak: 0.09 },
+    ].forEach(({ type, ratio, peak }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(610 * ratio, now + 0.02);
+      osc.frequency.exponentialRampToValueAtTime(950 * ratio, now + 0.23);
+      osc.frequency.linearRampToValueAtTime(705 * ratio, now + 0.56);
+      osc.frequency.exponentialRampToValueAtTime(865 * ratio, now + 0.86);
+      vibGain.connect(osc.frequency);
+
+      gain.gain.setValueAtTime(0.0001, now + 0.02);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.08);
+      gain.gain.setValueAtTime(peak * 0.85, now + 0.42);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.94);
+
+      osc.connect(gain);
+      gain.connect(formant);
+      osc.start(now + 0.02);
+      osc.stop(now + 0.98);
+    });
+    vibLfo.start(now + 0.02);
+    vibLfo.stop(now + 0.98);
+
+    // 3. 急促逼近碎步声（6 步加速渐强）
+    const stepOffsets = [0.15, 0.28, 0.4, 0.51, 0.61, 0.7];
+    stepOffsets.forEach((offset, idx) => {
+      const t = now + offset;
+      const intensity = 0.55 + idx * 0.09;
+      const tap = ctx.createOscillator();
+      const tapGain = ctx.createGain();
+      tap.type = 'triangle';
+      tap.frequency.setValueAtTime(220 + (idx % 2) * 38, t);
+      tap.frequency.exponentialRampToValueAtTime(68, t + 0.045);
+      tapGain.gain.setValueAtTime(0.22 * intensity, t);
+      tapGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.055);
+      tap.connect(tapGain);
+      tapGain.connect(this.sfxGain!);
+      tap.start(t);
+      tap.stop(t + 0.06);
+
+      this.spawnNoiseBurst(ctx, t, 0.042, 1850 + idx * 95, 0.14 * intensity);
+    });
+  }
+
+  /**
+   * 女鬼驻足柜门外时的指甲刮擦百叶木条与贴缝阴冷呼吸声（严格受主音量与静音约束）。
+   */
+  public playWardrobeSniff(): void {
+    if (this.muted || this.masterVolume <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+
+    // 1. 指甲逐片刮擦百叶木条（5 道木条干涩刮击 + 持续细刮擦底噪）
+    const slatOffsets = [0.04, 0.17, 0.31, 0.47, 0.65];
+    slatOffsets.forEach((offset, idx) => {
+      const t = now + offset;
+      // 指甲划过木纹的高频干擦
+      this.spawnNoiseBurst(ctx, t, 0.08, 2700 + idx * 240, 0.16);
+      // 百叶木片受刮回弹的空心木响
+      const slatOsc = ctx.createOscillator();
+      const slatFilter = ctx.createBiquadFilter();
+      const slatGain = ctx.createGain();
+      slatOsc.type = 'triangle';
+      slatOsc.frequency.setValueAtTime(360 + (idx % 2) * 55, t);
+      slatOsc.frequency.exponentialRampToValueAtTime(165, t + 0.048);
+      slatFilter.type = 'bandpass';
+      slatFilter.frequency.value = 760;
+      slatFilter.Q.value = 3.6;
+      slatGain.gain.setValueAtTime(0.0001, t);
+      slatGain.gain.linearRampToValueAtTime(0.15, t + 0.008);
+      slatGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.055);
+      slatOsc.connect(slatFilter);
+      slatFilter.connect(slatGain);
+      slatGain.connect(this.sfxGain!);
+      slatOsc.start(t);
+      slatOsc.stop(t + 0.062);
+    });
+
+    // 连续指甲拖曳划木纹声
+    const dragDur = 0.76;
+    const dragLen = Math.max(1, Math.floor(ctx.sampleRate * dragDur));
+    const dragBuf = ctx.createBuffer(1, dragLen, ctx.sampleRate);
+    const dragData = dragBuf.getChannelData(0);
+    for (let i = 0; i < dragLen; i++) {
+      const p = i / dragLen;
+      const chatter = 0.5 + 0.5 * Math.sin(p * Math.PI * 10);
+      dragData[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * p) * chatter;
+    }
+    const dragSrc = ctx.createBufferSource();
+    dragSrc.buffer = dragBuf;
+    const dragBp = ctx.createBiquadFilter();
+    dragBp.type = 'bandpass';
+    dragBp.frequency.setValueAtTime(3200, now + 0.02);
+    dragBp.frequency.exponentialRampToValueAtTime(2150, now + 0.02 + dragDur);
+    dragBp.Q.value = 6.2;
+    const dragGain = ctx.createGain();
+    dragGain.gain.setValueAtTime(0.0001, now + 0.02);
+    dragGain.gain.linearRampToValueAtTime(0.13, now + 0.14);
+    dragGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.02 + dragDur);
+    dragSrc.connect(dragBp);
+    dragBp.connect(dragGain);
+    dragGain.connect(this.sfxGain);
+    dragSrc.start(now + 0.02);
+
+    // 2. 贴近门缝的阴冷嗅探吸气 + 湿冷缓呼
+    const inhaleStart = now + 0.54;
+    const inhaleDur = 0.58;
+    const inLen = Math.max(1, Math.floor(ctx.sampleRate * inhaleDur));
+    const inBuf = ctx.createBuffer(1, inLen, ctx.sampleRate);
+    const inData = inBuf.getChannelData(0);
+    for (let i = 0; i < inLen; i++) {
+      const p = i / inLen;
+      const rattle = 0.62 + 0.38 * Math.sin(i * 0.015);
+      inData[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * p) * rattle;
+    }
+    const inSrc = ctx.createBufferSource();
+    inSrc.buffer = inBuf;
+    const inFormant = ctx.createBiquadFilter();
+    inFormant.type = 'bandpass';
+    inFormant.frequency.setValueAtTime(740, inhaleStart);
+    inFormant.frequency.exponentialRampToValueAtTime(1440, inhaleStart + inhaleDur);
+    inFormant.Q.value = 5.8;
+    const inGain = ctx.createGain();
+    inGain.gain.setValueAtTime(0.0001, inhaleStart);
+    inGain.gain.linearRampToValueAtTime(0.24, inhaleStart + 0.22);
+    inGain.gain.exponentialRampToValueAtTime(0.0008, inhaleStart + inhaleDur);
+    inSrc.connect(inFormant);
+    inFormant.connect(inGain);
+    inGain.connect(this.sfxGain);
+    inSrc.start(inhaleStart);
+
+    const exhaleStart = now + 1.16;
+    const exhaleDur = 0.82;
+    const exLen = Math.max(1, Math.floor(ctx.sampleRate * exhaleDur));
+    const exBuf = ctx.createBuffer(1, exLen, ctx.sampleRate);
+    const exData = exBuf.getChannelData(0);
+    for (let i = 0; i < exLen; i++) {
+      const p = i / exLen;
+      exData[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * p);
+    }
+    const exSrc = ctx.createBufferSource();
+    exSrc.buffer = exBuf;
+    const exFormant = ctx.createBiquadFilter();
+    exFormant.type = 'bandpass';
+    exFormant.frequency.setValueAtTime(1120, exhaleStart);
+    exFormant.frequency.exponentialRampToValueAtTime(510, exhaleStart + exhaleDur);
+    exFormant.Q.value = 4.6;
+    const exGain = ctx.createGain();
+    exGain.gain.setValueAtTime(0.0001, exhaleStart);
+    exGain.gain.linearRampToValueAtTime(0.21, exhaleStart + 0.16);
+    exGain.gain.exponentialRampToValueAtTime(0.0008, exhaleStart + exhaleDur);
+    exSrc.connect(exFormant);
+    exFormant.connect(exGain);
+    exGain.connect(this.sfxGain);
+    exSrc.start(exhaleStart);
+
+    // 极轻喉间阴冷嘶鸣底音
+    const throat = ctx.createOscillator();
+    const throatLfo = ctx.createOscillator();
+    const throatLfoGain = ctx.createGain();
+    const throatBp = ctx.createBiquadFilter();
+    const throatGain = ctx.createGain();
+    throat.type = 'sawtooth';
+    throat.frequency.setValueAtTime(124, exhaleStart);
+    throat.frequency.exponentialRampToValueAtTime(86, exhaleStart + 0.72);
+    throatLfo.frequency.value = 19;
+    throatLfoGain.gain.value = 22;
+    throatLfo.connect(throatLfoGain);
+    throatLfoGain.connect(throat.frequency);
+    throatBp.type = 'bandpass';
+    throatBp.frequency.value = 490;
+    throatBp.Q.value = 4.2;
+    throatGain.gain.setValueAtTime(0.0001, exhaleStart);
+    throatGain.gain.linearRampToValueAtTime(0.075, exhaleStart + 0.12);
+    throatGain.gain.exponentialRampToValueAtTime(0.0008, exhaleStart + 0.76);
+    throat.connect(throatBp);
+    throatBp.connect(throatGain);
+    throatGain.connect(this.sfxGain);
+    throat.start(exhaleStart);
+    throatLfo.start(exhaleStart);
+    throat.stop(exhaleStart + 0.8);
+    throatLfo.stop(exhaleStart + 0.8);
+  }
+
+  /**
+   * 破柜拽门猛击与高尖耳鸣重音（严格受主音量与静音约束）。
+   */
+  public playWardrobeBreach(): void {
+    if (this.muted || this.masterVolume <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+
+    // 1. 门闩崩裂与合页撕扯脆响
+    this.spawnNoiseBurst(ctx, now, 0.12, 1750, 0.54);
+    const ripOsc = ctx.createOscillator();
+    const ripGain = ctx.createGain();
+    ripOsc.type = 'square';
+    ripOsc.frequency.setValueAtTime(460, now);
+    ripOsc.frequency.exponentialRampToValueAtTime(92, now + 0.07);
+    ripGain.gain.setValueAtTime(0.32, now);
+    ripGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.085);
+    ripOsc.connect(ripGain);
+    ripGain.connect(this.sfxGain);
+    ripOsc.start(now);
+    ripOsc.stop(now + 0.09);
+
+    // 2. 破柜重击低频冲击波 + 木板猛撞爆裂
+    const slamAt = now + 0.05;
+    const impact = ctx.createOscillator();
+    const impactGain = ctx.createGain();
+    impact.type = 'sine';
+    impact.frequency.setValueAtTime(138, slamAt);
+    impact.frequency.exponentialRampToValueAtTime(24, slamAt + 0.62);
+    impactGain.gain.setValueAtTime(0.82, slamAt);
+    impactGain.gain.exponentialRampToValueAtTime(0.0008, slamAt + 0.72);
+    impact.connect(impactGain);
+    impactGain.connect(this.sfxGain);
+    impact.start(slamAt);
+    impact.stop(slamAt + 0.75);
+
+    this.spawnNoiseBurst(ctx, slamAt, 0.28, 360, 0.62);
+
+    // 二次门板反弹猛撞
+    const rebound = ctx.createOscillator();
+    const reboundGain = ctx.createGain();
+    rebound.type = 'triangle';
+    rebound.frequency.setValueAtTime(178, now + 0.16);
+    rebound.frequency.exponentialRampToValueAtTime(48, now + 0.32);
+    reboundGain.gain.setValueAtTime(0.38, now + 0.16);
+    reboundGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.35);
+    rebound.connect(reboundGain);
+    reboundGain.connect(this.sfxGain);
+    rebound.start(now + 0.16);
+    rebound.stop(now + 0.37);
+
+    // 3. 不协和尖刺惊恐重音（小二度畸变和弦）
+    [311.13, 329.63, 622.25].forEach((freq, idx) => {
+      const stab = ctx.createOscillator();
+      const stabBp = ctx.createBiquadFilter();
+      const stabGain = ctx.createGain();
+      stab.type = idx === 2 ? 'sawtooth' : 'triangle';
+      stab.frequency.setValueAtTime(freq, slamAt);
+      stab.frequency.exponentialRampToValueAtTime(freq * 0.89, slamAt + 0.85);
+      stabBp.type = 'bandpass';
+      stabBp.frequency.value = 1180;
+      stabBp.Q.value = 2.6;
+      stabGain.gain.setValueAtTime(0.0001, slamAt);
+      stabGain.gain.linearRampToValueAtTime(0.18, slamAt + 0.025);
+      stabGain.gain.exponentialRampToValueAtTime(0.0008, slamAt + 0.9);
+      stab.connect(stabBp);
+      stabBp.connect(stabGain);
+      stabGain.connect(this.sfxGain!);
+      stab.start(slamAt);
+      stab.stop(slamAt + 0.94);
+    });
+
+    // 4. 震荡高尖耳鸣持续音（双频微失谐产生刺耳拍频）
+    const ringStart = now + 0.08;
+    [2940, 2962].forEach((freq) => {
+      const ring = ctx.createOscillator();
+      const ringGain = ctx.createGain();
+      ring.type = 'sine';
+      ring.frequency.setValueAtTime(freq, ringStart);
+      ring.frequency.exponentialRampToValueAtTime(freq * 0.96, ringStart + 2.25);
+      ringGain.gain.setValueAtTime(0.0001, ringStart);
+      ringGain.gain.linearRampToValueAtTime(0.13, ringStart + 0.14);
+      ringGain.gain.setValueAtTime(0.11, ringStart + 0.85);
+      ringGain.gain.exponentialRampToValueAtTime(0.0005, ringStart + 2.3);
+      ring.connect(ringGain);
+      ringGain.connect(this.sfxGain!);
+      ring.start(ringStart);
+      ring.stop(ringStart + 2.35);
+    });
+  }
+
   /** 对讲机静噪：开台是一声短促的电流「嗒」，收台更轻。 */
   public playWalkieSquelch(open: boolean): void {
     if (this.muted) return;

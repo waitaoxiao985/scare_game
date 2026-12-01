@@ -267,3 +267,50 @@ test('evaluateDoorInteract, canAscendFloor, and buildFloorScenario work seamless
   assert.equal(canAscendFloor(4, 4, false, false).allowed, true);
 });
 
+test('stepRuleTaboo exempts red-light/opera violations while isHiding and resolves opera_look_down inside wardrobe', () => {
+  // Red-light freeze: hiding exempts flashlight/movement violation and advances cleanly to await_stomp
+  let redTaboo = createRuleTaboo('red_light_freeze');
+  for (let i = 0; i < 10 && redTaboo.phase !== 'await_stomp'; i++) {
+    const step = stepRuleTaboo(redTaboo, {
+      dtSec: 0.5,
+      flashlightOn: true,
+      isStationary: false,
+      cameraPitchRad: 0,
+      justStomped: false,
+      isHiding: true,
+    });
+    assert.equal(step.taboo.isViolating, false);
+    assert.equal(step.taboo.violationReason, null);
+    assert.ok(step.stressDelta <= 0);
+    redTaboo = step.taboo;
+  }
+  assert.equal(redTaboo.phase, 'await_stomp');
+
+  // Opera look-down: hiding resolves directly even with level cameraPitchRad = 0
+  let operaTaboo = createRuleTaboo('opera_look_down');
+  let lastRes = stepRuleTaboo(operaTaboo, {
+    dtSec: 0.5,
+    flashlightOn: false,
+    isStationary: true,
+    cameraPitchRad: 0,
+    justStomped: false,
+    isHiding: true,
+  });
+  operaTaboo = lastRes.taboo;
+  for (let i = 0; i < 10 && operaTaboo.phase !== 'resolved'; i++) {
+    lastRes = stepRuleTaboo(operaTaboo, {
+      dtSec: 0.5,
+      flashlightOn: false,
+      isStationary: true,
+      cameraPitchRad: 0,
+      justStomped: false,
+      isHiding: true,
+    });
+    assert.equal(lastRes.taboo.isViolating, false);
+    operaTaboo = lastRes.taboo;
+  }
+  assert.equal(lastRes.justResolved, true);
+  assert.equal(lastRes.taboo.phase, 'resolved');
+  assert.equal(lastRes.anomalyIdToUnlock, 11);
+});
+

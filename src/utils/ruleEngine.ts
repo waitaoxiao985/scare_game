@@ -468,6 +468,8 @@ export interface TabooStepInput {
   /** Camera pitch in radians (negative = looking down at floor) */
   cameraPitchRad: number;
   justStomped: boolean;
+  /** True when the player is concealed inside a wardrobe (exempts red-light/opera violations) */
+  isHiding?: boolean;
 }
 
 export interface TabooStepResult {
@@ -529,7 +531,11 @@ export function stepRuleTaboo(current: ActiveRuleTaboo, input: TabooStepInput): 
   let compliant = true;
   let violationReason: string | null = null;
 
-  if (current.type === 'red_light_freeze') {
+  if (input.isHiding) {
+    // Concealed inside a wardrobe: automatically compliant for both red-light and opera taboos
+    compliant = true;
+    violationReason = null;
+  } else if (current.type === 'red_light_freeze') {
     if (input.flashlightOn && !input.isStationary) {
       compliant = false;
       violationReason = '立刻按 [F] 关手电并停下脚步！';

@@ -5,10 +5,12 @@ import {
   createDatasetMirror,
   createGameStore,
   createInitialGameState,
+  quantizeBreathStamina,
   selectBatteryPercentRounded,
   selectBpm,
   selectDarknessSecFloored,
   selectGazeWarning,
+  selectWardrobeStealthView,
   shallowEqual,
   tupleEqual,
   type DatasetTarget,
@@ -213,4 +215,87 @@ test('shallowEqual / tupleEqual 语义正确', () => {
   assert.equal(shallowEqual({ a: 1 }, { a: 1, b: 2 }), false);
   assert.equal(tupleEqual([1, 2, 3], [1, 2, 3]), true);
   assert.equal(tupleEqual([1, 2], [1, 2, 3]), false);
+});
+
+test('selectWardrobeStealthView 与 breathStamina 按 0.05 量化防抖，且不改动 dataset 既有键名', () => {
+  const store = createGameStore();
+  assert.equal(store.getState().ghostMode, 'hidden');
+  assert.equal(store.getState().isHoldingBreath, false);
+  assert.equal(store.getState().breathStamina, 1);
+  assert.equal(quantizeBreathStamina(0.82), 0.8);
+  assert.equal(quantizeBreathStamina(0.83), 0.85);
+  assert.equal(quantizeBreathStamina(-0.4), 0);
+  assert.equal(quantizeBreathStamina(1.7), 1);
+
+  let stealthCalls = 0;
+  store.subscribeSelector(
+    selectWardrobeStealthView,
+    () => {
+      stealthCalls += 1;
+    },
+    shallowEqual
+  );
+
+  // 同一个 0.05 量化桶内的微抖（0.99 / 0.98 均量化为 1.0）不应触发通知
+  store.setState({ breathStamina: 0.99 });
+  store.setState({ breathStamina: 0.98 });
+  assert.equal(stealthCalls, 0);
+
+  // 跨过 0.05 桶触发一次
+  store.setState({ breathStamina: 0.94 });
+  assert.equal(store.getState().breathStamina, 0.95);
+  assert.equal(stealthCalls, 1);
+
+  // 进入柜内屏息 + 鬼影切换至 wardrobe_stalk
+  store.setState({
+    hidingWardrobeId: 'wardrobe-1f-corridor',
+    ghostMode: 'wardrobe_stalk',
+    isHoldingBreath: true,
+    breathStamina: 0.62,
+  });
+  assert.equal(stealthCalls, 2);
+  const view = selectWardrobeStealthView(store.getState());
+  assert.deepEqual(view, {
+    isHiding: true,
+    hidingWardrobeId: 'wardrobe-1f-corridor',
+    ghostMode: 'wardrobe_stalk',
+    isGhostPursuing: false,
+    isGhostStalkingWardrobe: true,
+    isHoldingBreath: true,
+    breathStamina: 0.6,
+  });
+
+  // 无关字段变动不触发 stealth selector
+  store.setState({ batteryPercent: 45, footstepCount: 12 });
+  assert.equal(stealthCalls, 2);
+
+  // collectGameplayDataset 既有键集合保持不变，且 ghostMode 同步输出新状态值
+  const ds = collectGameplayDataset(store.getState());
+  assert.equal(ds.ghostMode, 'wardrobe_stalk');
+  assert.equal(ds.hidingWardrobe, 'wardrobe-1f-corridor');
+  assert.deepEqual(Object.keys(ds).sort(), [
+    'battery',
+    'cardiacOverloadSec',
+    'darknessSec',
+    'floor',
+    'footstepCount',
+    'ghostGaze',
+    'ghostMode',
+    'hallucination',
+    'heartbeatBpm',
+    'heartbeatLevel',
+    'heartbeatVolume',
+    'hidingWardrobe',
+    'horrorTrigger',
+    'hoveredPickup',
+    'lastFootstep',
+    'location',
+    'lowBatteryWarning',
+    'nearbyBreaker',
+    'nearbyDoor',
+    'nearbyKey',
+    'nearbyMeter',
+    'nearbyPickup',
+    'nearbyWardrobe',
+  ]);
 });

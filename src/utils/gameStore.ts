@@ -18,6 +18,7 @@ import type { HeartbeatState } from './heartbeatEngine';
 import type { HallucinationEffect } from './hallucinationEngine';
 import type { ActiveRuleTaboo } from './ruleEngine';
 import type { WalkieView } from './walkieTalkieEngine';
+import type { GhostBehaviorMode } from './ghostEngine';
 import type { ActiveHorrorTriggerState } from '../components/Corridor3DScene';
 
 export interface GameStoreState {
@@ -59,7 +60,11 @@ export interface GameStoreState {
   encounterCount: number;
   footstepCount: number;
   lastFootstep: string | null;
-  ghostMode: string;
+  ghostMode: GhostBehaviorMode;
+  /** 柜内屏息状态 */
+  isHoldingBreath: boolean;
+  /** 柜内屏息余量 0..1（按 0.05 量化，避免微抖触发重渲染） */
+  breathStamina: number;
 
   // ===== 邻近交互目标 =====
   nearbyMeterId: string | null;
@@ -109,6 +114,15 @@ export interface GameStoreInitialState {
   isAtStairwell?: boolean;
   activeTaboo?: ActiveRuleTaboo | null;
   lastHeartbeatAt?: number;
+  ghostMode?: GhostBehaviorMode;
+  isHoldingBreath?: boolean;
+  breathStamina?: number;
+}
+
+/** 将屏息余量钳制至 0..1 并按 0.05 步长量化，消除微抖重渲染。 */
+export function quantizeBreathStamina(value: number): number {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 1));
+  return Number((Math.round(clamped * 20) / 20).toFixed(2));
 }
 
 /** 由 CorridorPreview 的 URL 参数 / 楼层编译结果构造初始状态。 */
@@ -143,7 +157,9 @@ export function createInitialGameState(init: GameStoreInitialState = {}): GameSt
     encounterCount: 0,
     footstepCount: 0,
     lastFootstep: null,
-    ghostMode: 'hidden',
+    ghostMode: init.ghostMode ?? 'hidden',
+    isHoldingBreath: init.isHoldingBreath ?? false,
+    breathStamina: quantizeBreathStamina(init.breathStamina ?? 1),
 
     nearbyMeterId: null,
     nearbyInteractiveDoorId: null,
@@ -221,8 +237,12 @@ export function createGameStore(initial: GameStoreInitialState = {}): GameStore 
     getState: () => state,
 
     setState(patch) {
-      const resolved = typeof patch === 'function' ? patch(state) : patch;
-      if (isEmptyPatch(resolved)) return;
+      const raw = typeof patch === 'function' ? patch(state) : patch;
+      if (isEmptyPatch(raw)) return;
+      const resolved =
+        raw.breathStamina !== undefined
+          ? { ...raw, breathStamina: quantizeBreathStamina(raw.breathStamina) }
+          : raw;
       if (!patchChangesState(state, resolved)) return;
       state = { ...state, ...resolved };
       notify();
@@ -289,6 +309,28 @@ export const selectIsSprinting = (s: GameStoreState): boolean => s.isSprinting;
 export const selectEncounterCount = (s: GameStoreState): number => s.encounterCount;
 /** 对讲机字幕视图：对象只在离散事件时更换，HudWalkieTalkie 按引用比较即可 */
 export const selectWalkieView = (s: GameStoreState): WalkieView | null => s.walkieView;
+
+export type WardrobeStealthView = {
+  isHiding: boolean;
+  hidingWardrobeId: string | null;
+  ghostMode: GhostBehaviorMode;
+  isGhostPursuing: boolean;
+  isGhostStalkingWardrobe: boolean;
+  isHoldingBreath: boolean;
+  /** 0..1 按 0.05 量化 */
+  breathStamina: number;
+};
+
+/** 柜内隐蔽与屏息切片（配合 shallowEqual 订阅，数值微抖不触发重渲染） */
+export const selectWardrobeStealthView = (s: GameStoreState): WardrobeStealthView => ({
+  isHiding: s.hidingWardrobeId !== null,
+  hidingWardrobeId: s.hidingWardrobeId,
+  ghostMode: s.ghostMode,
+  isGhostPursuing: s.ghostMode === 'pursuing',
+  isGhostStalkingWardrobe: s.ghostMode === 'wardrobe_stalk',
+  isHoldingBreath: s.isHoldingBreath,
+  breathStamina: quantizeBreathStamina(s.breathStamina),
+});
 
 export function shallowEqual<T extends Record<string, unknown>>(a: T, b: T): boolean {
   if (Object.is(a, b)) return true;

@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import type { CorridorTextureSet } from './corridorTextures';
+import {
+  computeGhostPoseAnimation,
+  type ExtendedGhostBehaviorMode,
+} from './ghostPresentation';
 import { mergeStaticSubtreeMeshes } from './propBatchUtils';
 
 function markNoShadowCast(obj: THREE.Object3D): void {
@@ -55,7 +59,8 @@ export interface PaleGhostRig {
     leanSign: 1 | -1,
     gazeIntensity: number,
     beamHitIntensity?: number,
-    beamSnapPulse?: number
+    beamSnapPulse?: number,
+    mode?: ExtendedGhostBehaviorMode
   ) => void;
 }
 
@@ -1056,48 +1061,40 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
     leanSign: 1 | -1,
     gazeIntensity: number,
     beamHitIntensity = 0,
-    beamSnapPulse = 0
+    beamSnapPulse = 0,
+    mode?: ExtendedGhostBehaviorMode
   ) => {
-    // Drive cloth & wet-hair vertex shaders (ambient damp sway + sharp shiver when illuminated by flashlight)
-    const shiver = Math.min(1.6, gazeIntensity * 0.65 + beamHitIntensity * 0.7 + beamSnapPulse * 1.15);
+    const pose = computeGhostPoseAnimation({
+      elapsed,
+      peekAmount,
+      leanSign,
+      gazeIntensity,
+      beamHitIntensity,
+      beamSnapPulse,
+      mode,
+    });
+
+    // Drive cloth & wet-hair vertex shaders (ambient damp sway + sharp shiver when illuminated or pursuing)
     clothUniforms.uClothTime.value = elapsed;
-    clothUniforms.uClothShiver.value = shiver;
+    clothUniforms.uClothShiver.value = pose.shiver;
     hairUniforms.uHairTime.value = elapsed;
-    hairUniforms.uHairShiver.value = shiver;
+    hairUniforms.uHairShiver.value = pose.shiver;
 
-    // Eerie almost-imperceptible floating heave + hunched lean around blind corners
-    bodyPivot.position.y = Math.sin(elapsed * 1.85) * 0.022;
-    const cornerLean = (1 - Math.abs(peekAmount - 0.85)) * 0.12 * leanSign;
-    bodyPivot.rotation.z = cornerLean + Math.sin(elapsed * 1.3) * 0.022;
-    bodyPivot.rotation.x = 0.06 + gazeIntensity * 0.04 + beamSnapPulse * 0.07;
+    bodyPivot.position.y = pose.bodyY;
+    bodyPivot.rotation.z = pose.bodyRotZ;
+    bodyPivot.rotation.x = pose.bodyRotX;
 
-    // Sudden flashlight-sweep head-snap reaction: damped violent cervical jerk locking dead onto player
-    const snapJerk = beamSnapPulse > 0.02 ? Math.sin(beamSnapPulse * Math.PI * 5.0) * beamSnapPulse * 0.28 : 0;
-    const twitchGate = Math.sin(elapsed * 5.7) * Math.sin(elapsed * 13.3);
-    const twitchBurst =
-      twitchGate > 0.74 ? Math.sin(elapsed * 58) * (0.12 + gazeIntensity * 0.18 + beamHitIntensity * 0.12) : 0;
-
-    // When unlit & lurking, head hangs slightly turned away; flashlight sweep snaps her face straight at camera!
-    const unlitTurnAway = (1 - Math.max(beamHitIntensity, gazeIntensity)) * leanSign * 0.42;
-    const baseTilt = leanSign * (0.68 + gazeIntensity * 0.14 + beamSnapPulse * 0.24);
-    headPivot.rotation.z = baseTilt + twitchBurst + snapJerk;
-    headPivot.rotation.x = 0.14 + Math.sin(elapsed * 2.4) * 0.03 - beamSnapPulse * 0.12;
-    headPivot.rotation.y =
-      unlitTurnAway * (1 - beamSnapPulse) + Math.sin(elapsed * 1.7) * 0.04 + twitchBurst * 0.4;
+    headPivot.rotation.z = pose.headRotZ;
+    headPivot.rotation.x = pose.headRotX;
+    headPivot.rotation.y = pose.headRotY;
 
     // Counter-rotate long wet hair so gravity pulls all 14 strands straight downward with subtle shiver
-    gravityHairPivot.rotation.z =
-      -(headPivot.rotation.z + bodyPivot.rotation.z) * 0.96 +
-      Math.sin(elapsed * 1.9) * 0.025 +
-      snapJerk * 0.35;
-    gravityHairPivot.rotation.x = -(headPivot.rotation.x + bodyPivot.rotation.x) * 0.8;
+    gravityHairPivot.rotation.z = pose.hairRotZ;
+    gravityHairPivot.rotation.x = pose.hairRotX;
 
-    // Limp dangling arms sway asynchronously like dead weight, twitching upward slightly on beam-hit
-    leftArm.rotation.x = 0.14 + Math.sin(elapsed * 1.55) * 0.045 + gazeIntensity * 0.12 + beamSnapPulse * 0.16;
-    rightArm.rotation.x = 0.18 + Math.cos(elapsed * 1.4) * 0.045 + gazeIntensity * 0.16 + beamSnapPulse * 0.2;
-
-    // Subtle secondary veil rotation sway
-    tatteredVeil.rotation.y = Math.sin(elapsed * 1.4) * 0.04;
+    leftArm.rotation.x = pose.leftArmRotX;
+    rightArm.rotation.x = pose.rightArmRotX;
+    tatteredVeil.rotation.y = pose.veilRotY;
   };
 
   return {
