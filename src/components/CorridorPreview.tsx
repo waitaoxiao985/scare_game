@@ -31,6 +31,10 @@ import { SceneWarmupOverlay } from './SceneWarmupOverlay';
 import { StoryNoteModal } from './StoryNoteModal';
 import { FLOOR_THEMES, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
 import { SCENE_WARMUP_STAGES } from '../utils/sceneWarmupEngine';
+import { createInitialGameState, type GameStore } from '../utils/gameStore';
+import { GameStoreProvider, useCreateGameStore } from '../hooks/useGameStore';
+import { HudHeartbeatMeter } from './hud/HudHeartbeatMeter';
+import { HudHeartbeatVignette } from './hud/HudHeartbeatVignette';
 import { DEFAULT_GAME_SETTINGS, type GameSettings } from '../utils/gameSettings';
 import {
   loadArchiveState,
@@ -202,7 +206,8 @@ interface CorridorPreviewProps {
  * pale-shroud 3D female ghost encounters, transparent bottom hint bar, and >=180 BPM
  * 5-second sudden cardiac death (Game Over) with standstill & battery self-rescue.
  */
-export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
+const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStore }> = ({
+  gameStore,
   paused,
   gameOver,
   clipboardOpen,
@@ -226,6 +231,14 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   onRestartPatrol,
   onReturnTitle,
 }) => {
+  // 渲染探针：验收脚本（scripts/verify-no-rerender.mjs）读取它统计 10 秒内的重渲染次数。
+  // 站着不动时这个数字应该几乎不再增长。
+  const renderCountRef = useRef(0);
+  renderCountRef.current += 1;
+  if (typeof document !== 'undefined') {
+    document.body.dataset.corridorPreviewRenders = String(renderCountRef.current);
+  }
+
   const [initialStress] = useState<number>(() => parseInitialStressFromUrl());
   const [floorNumber, setFloorNumber] = useState<number>(() => parseInitialFloorFromUrl());
   const activeFloor = useMemo(() => compileFloorLayout(floorNumber), [floorNumber]);
@@ -260,23 +273,11 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   });
   const [activeTrigger, setActiveTrigger] = useState<ActiveHorrorTriggerState | null>(null);
   const [encounterCount, setEncounterCount] = useState(0);
-  const [heartbeatState, setHeartbeatState] = useState<HeartbeatState>(() =>
-    computeHeartbeatState({
-      corridorElapsedSec: initialStress > 0.8 ? 40 : 0,
-      triggerTimestampsMs: initialStress > 0.8 ? [Date.now() - 1000] : [],
-      nowMs: Date.now(),
-      flashlightOff: !flashlightOn,
-      acuteStress: initialStress,
-      ghostGazeIntensity: initialStress > 0.8 ? 0.95 : 0,
-    })
-  );
+  // 心率 / 心跳脉冲已迁入 gameStore：200ms 逻辑步与 2Hz 心跳调度只写 store，
+  // 由 <HudHeartbeatMeter> / <HudHeartbeatVignette> 各自订阅，不再重渲染本组件。
   const [cardiacOverloadSec, setCardiacOverloadSec] = useState(0);
-  const [isCalmingBreath, setIsCalmingBreath] = useState(false);
-  const [ghostGazeLevel, setGhostGazeLevel] = useState(0);
   const [forceGhostTick, setForceGhostTick] = useState(0);
   const [arrestSummary, setArrestSummary] = useState<CardiacArrestSummary | null>(null);
-  const [lastHeartbeatAt, setLastHeartbeatAt] = useState(0);
-  const [beatFlashActive, setBeatFlashActive] = useState(false);
   const [darknessSec, setDarknessSec] = useState(0);
   const [activeHallucination, setActiveHallucination] = useState<HallucinationEffect | null>(null);
   const [batteryPercent, setBatteryPercent] = useState<number>(() => parseInitialBatteryFromUrl());
@@ -365,7 +366,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const activeTabooRef = useRef<ActiveRuleTaboo | null>(activeTaboo);
   const archiveStateRef = useRef<PersistentArchiveState>(archiveState);
   const flashlightOnRef = useRef(flashlightOn);
-  const heartbeatStateRef = useRef<HeartbeatState>(heartbeatState);
+  const heartbeatStateRef = useRef<HeartbeatState>(gameStore.getState().heartbeat);
   const acuteStressRef = useRef<number>(initialStress);
   const ghostGazeRef = useRef<number>(initialStress > 0.8 ? 0.95 : 0);
   const ghostDistanceRef = useRef<number>(initialStress > 0.8 ? 3.5 : Infinity);
@@ -374,7 +375,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   const cameraPitchRef = useRef<number>(PLAYER_SPAWN.pitch);
   const justStompedRef = useRef<boolean>(false);
   const cardiacOverloadSecRef = useRef<number>(0);
-  const peakBpmRef = useRef<number>(heartbeatState.bpm);
+  const peakBpmRef = useRef<number>(gameStore.getState().heartbeat.bpm);
   const encounterCountRef = useRef<number>(0);
   const checkedMetersCountRef = useRef<number>(0);
   const gameOverFiredRef = useRef<boolean>(false);
@@ -600,19 +601,11 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     if (next.bpm > peakBpmRef.current) {
       peakBpmRef.current = next.bpm;
     }
-    // Avoid a full React re-render whenever the computed state is byte-identical
-    setHeartbeatState((prev) =>
-      prev.bpm === next.bpm &&
-      prev.tension === next.tension &&
-      prev.level === next.level &&
-      prev.volume === next.volume &&
-      prev.intervalMs === next.intervalMs
-        ? prev
-        : next
-    );
-    setIsCalmingBreath(calmingNow);
+    // 直接写 store：HUD 各自订阅量化切片，本组件不因此重渲染。
+    // setState 内部会跳过「全等」的写入，因此空闲时不会产生任何通知。
+    gameStore.setState({ heartbeat: next, isCalmingBreath: calmingNow });
     return next;
-  }, []);
+  }, [gameStore]);
 
   const handleGhostTelemetry = useCallback(
     (payload: GhostTelemetryPayload) => {
@@ -623,9 +616,9 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         ghostDistanceRef.current = payload.distance;
       }
       isStationaryRef.current = payload.isStationary;
-      // Only lift gaze level into React state on a meaningful change (2-decimal quantization)
+      // 只把 2 位小数量化后的对视强度写进 store（HUD 靠它跨阈值提示）
       const quantizedGaze = Math.round(ghostGazeRef.current * 100) / 100;
-      setGhostGazeLevel((prev) => (prev === quantizedGaze ? prev : quantizedGaze));
+      gameStore.setState({ ghostGazeLevel: quantizedGaze });
 
       if (payload.justManifested) {
         encounterCountRef.current += 1;
@@ -1147,18 +1140,25 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     };
   }, [activeTrigger]);
 
+  // 心率三键由 store 直接写 DOM：2Hz 的心跳不再经过 React 渲染。
+  // （键名与格式与旧实现完全一致，scripts/verify-fixes.mjs 依赖它们）
   useEffect(() => {
-    document.body.dataset.heartbeatBpm = String(heartbeatState.bpm);
-    document.body.dataset.heartbeatVolume = heartbeatState.volume.toFixed(2);
-    document.body.dataset.heartbeatLevel = heartbeatState.level;
+    const write = () => {
+      const hb = gameStore.getState().heartbeat;
+      document.body.dataset.heartbeatBpm = String(hb.bpm);
+      document.body.dataset.heartbeatVolume = hb.volume.toFixed(2);
+      document.body.dataset.heartbeatLevel = hb.level;
+    };
+    write();
+    return gameStore.subscribe(write);
+  }, [gameStore]);
+
+  useEffect(() => {
     document.body.dataset.cardiacOverloadSec = cardiacOverloadSec.toFixed(2);
     return () => {
-      delete document.body.dataset.heartbeatBpm;
-      delete document.body.dataset.heartbeatVolume;
-      delete document.body.dataset.heartbeatLevel;
       delete document.body.dataset.cardiacOverloadSec;
     };
-  }, [heartbeatState, cardiacOverloadSec]);
+  }, [cardiacOverloadSec]);
 
   useEffect(() => {
     document.body.dataset.floor = String(floorNumber);
@@ -1409,13 +1409,13 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         if (cancelled || gameOverFiredRef.current) return;
         const live = recalcHeartbeat();
         ambientAudio.playHeartbeatPulse(live.volume, live.tension, live.lubDubGapMs);
-        setLastHeartbeatAt(Date.now());
-        setBeatFlashActive(true);
+        // 心跳脉冲只写 store：暗角组件订阅 beatFlashActive，本组件不重渲染。
+        gameStore.setState({ lastHeartbeatAt: Date.now(), beatFlashActive: true });
         if (beatFlashTimerRef.current !== null) {
           window.clearTimeout(beatFlashTimerRef.current);
         }
         beatFlashTimerRef.current = window.setTimeout(() => {
-          setBeatFlashActive(false);
+          gameStore.setState({ beatFlashActive: false });
           beatFlashTimerRef.current = null;
         }, Math.min(260, live.lubDubGapMs + 85));
         scheduleBeat(live.intervalMs);
@@ -1717,7 +1717,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
   );
   const overloadRatio = Math.min(1, cardiacOverloadSec / HEARTBEAT_CONFIG.lethalHoldSeconds);
   const showCriticalOverloadBar =
-    !isSceneFrozen && (cardiacOverloadSec > 0.05 || heartbeatState.isCriticalOverload);
+    !isSceneFrozen &&
+    (cardiacOverloadSec > 0.05 || gameStore.getState().heartbeat.isCriticalOverload);
   const showRuleTabooBanner =
     !isSceneFrozen && !showCriticalOverloadBar && activeTaboo !== null;
   const isLookingDownNow = cameraPitchRef.current <= OPERA_LOOK_DOWN_PITCH_RAD;
@@ -1811,9 +1812,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
         activeTaboo={activeTaboo ? { type: activeTaboo.type, phase: activeTaboo.phase } : null}
         stompTimestamp={stompTimestamp}
         activeTrigger={activeTrigger}
-        heartbeatTension={heartbeatState.tension}
+        gameStore={gameStore}
         cardiacOverloadRatio={overloadRatio}
-        lastHeartbeatAt={lastHeartbeatAt}
         hallucinationCssFilter={!isSceneFrozen && activeHallucination ? activeHallucination.cssFilter : null}
         batteryPercent={batteryPercent}
         batteryPickups={allFloorBatteries}
@@ -1936,24 +1936,11 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
       )}
 
       {/* Peripheral Heartbeat & >=180 BPM Cardiac Overload Crimson Vignette */}
-      {!isSceneFrozen && (heartbeatState.tension >= 0.25 || cardiacOverloadSec > 0) && (
-        <div
-          className="pointer-events-none fixed inset-0 z-[14] transition-opacity duration-150"
-          data-testid="heartbeat-vignette"
-          aria-hidden="true"
-          style={{
-            opacity: Math.min(
-              0.94,
-              (heartbeatState.tension - 0.2) * (beatFlashActive ? 0.95 : 0.45) +
-                overloadRatio * 0.48
-            ),
-            background:
-              heartbeatState.isCriticalOverload || cardiacOverloadSec > 0
-                ? 'radial-gradient(ellipse at center, transparent 48%, rgba(128, 8, 8, 0.52) 84%, rgba(20, 1, 1, 0.92) 100%)'
-                : 'radial-gradient(ellipse at center, transparent 50%, rgba(92, 10, 10, 0.48) 86%, rgba(18, 2, 2, 0.88) 100%)',
-          }}
-        />
-      )}
+      <HudHeartbeatVignette
+        frozen={isSceneFrozen}
+        overloadRatio={overloadRatio}
+        critical={gameStore.getState().heartbeat.isCriticalOverload}
+      />
 
       {/* Low-Battery (<15%) Dying-Filament Visual Flicker & Peripheral Blackout Dip */}
       {lowBatteryWarningActive && (
@@ -2076,78 +2063,9 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
             </div>
           )}
 
-          {/* Dynamic Heartbeat Readout (58..196 BPM with 180 BPM lethal threshold marker) */}
-          <div className="mt-2 border-t border-[#588060]/30 pt-1.5">
-            <div className="font-mono-meter flex items-center justify-between gap-3 text-[11px] tabular-nums">
-              <span className="text-[#9aa894]">
-                心率{' '}
-                <strong
-                  data-testid="hud-bpm-value"
-                  className={
-                    heartbeatState.level === 'critical'
-                      ? 'font-bold text-[#ff4d42]'
-                      : heartbeatState.level === 'panic'
-                        ? 'font-semibold text-[#ef5a4f]'
-                        : heartbeatState.level === 'tense'
-                          ? 'font-semibold text-[#e29b4b]'
-                          : heartbeatState.level === 'uneasy'
-                            ? 'font-semibold text-[#e2b857]'
-                            : 'font-semibold text-[#b9c9b2]'
-                  }
-                >
-                  {heartbeatState.bpm} BPM
-                </strong>
-              </span>
-              <span
-                className={
-                  heartbeatState.level === 'critical'
-                    ? 'font-semibold text-[#ff5a4f]'
-                    : heartbeatState.level === 'panic'
-                      ? 'text-[#ef5a4f]'
-                      : heartbeatState.level === 'tense'
-                        ? 'text-[#e29b4b]'
-                        : 'text-[#899a84]'
-                }
-              >
-                {heartbeatState.label}
-              </span>
-            </div>
-            <div className="relative mt-1 h-[4px] w-full overflow-hidden bg-[#162019]">
-              <div
-                className="h-full transition-[width,background-color] duration-150"
-                style={{
-                  width: `${Math.max(8, Math.round(heartbeatState.tension * 100))}%`,
-                  backgroundColor:
-                    heartbeatState.level === 'critical'
-                      ? '#ff2e22'
-                      : heartbeatState.level === 'panic'
-                        ? '#d9382e'
-                        : heartbeatState.level === 'tense'
-                          ? '#d98836'
-                          : heartbeatState.level === 'uneasy'
-                            ? '#c8a64b'
-                            : '#5c8a68',
-                }}
-              />
-              {/* 180 BPM lethal redline tick (~88.4% of 58..196 range) */}
-              <span
-                className="absolute top-0 bottom-0 w-[1.5px] bg-[#ff685c]/80"
-                style={{ left: '88.4%' }}
-                aria-hidden="true"
-              />
-            </div>
-
-            {ghostGazeLevel > 0.24 && (
-              <div className="font-mono-meter mt-1 text-[10px] tracking-wider text-[#ff7369]">
-                正与怨灵对视 · 移开视线降心率
-              </div>
-            )}
-            {isCalmingBreath && !showCriticalOverloadBar && (
-              <div className="font-mono-meter mt-1 text-[10px] tracking-wider text-[#84c490]">
-                停步缓气中 · 心率平复
-              </div>
-            )}
-          </div>
+          {/* Dynamic Heartbeat Readout (58..196 BPM, 180 BPM lethal marker)
+              订阅 store 的量化切片：BPM 整数不变则本组件不重渲染 */}
+          <HudHeartbeatMeter />
 
           {/* Vintage 5-Cell Flashlight Battery Gauge */}
           <div
@@ -2353,7 +2271,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
             <div className="font-mono-meter flex items-center justify-center gap-2 text-sm font-bold tracking-[0.14em] text-[#ffd4ce] tabular-nums">
               <HeartPulse className="h-5 w-5 text-[#ff4b3e]" />
               <span>
-                心率过载 {heartbeatState.bpm} BPM · 猝死倒计时 {overloadRemainingSec.toFixed(1)}s
+                心率过载 {gameStore.getState().heartbeat.bpm} BPM · 猝死倒计时 {overloadRemainingSec.toFixed(1)}s
               </span>
             </div>
             <div className="mt-2 h-[6px] w-full overflow-hidden bg-[#3a0d0b]">
@@ -2675,7 +2593,7 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
               </h2>
               <p className="font-mono-meter mt-2 text-xs text-[#8d9d88]">
                 当前位置：{locationInfo.label} · {floorNumber}F · 查表 {checkedMeterIds.length}/{totalMetersOnFloor} · 心率{' '}
-                {heartbeatState.bpm} BPM · 遭遇 {encounterCount} 次
+                {gameStore.getState().heartbeat.bpm} BPM · 遭遇 {encounterCount} 次
               </p>
               <div className="mt-6 flex flex-col gap-2.5">
                 <button
@@ -2947,3 +2865,50 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = ({
     </>
   );
 };
+
+/**
+ * 外层壳：为每个巡楼会话创建独立的 store，并用 Provider 下发。
+ * App.tsx 的 `key={sessionKey}` 会让「重新巡楼」得到全新状态，无需手动 reset。
+ */
+export const CorridorPreview: React.FC<CorridorPreviewProps> = (props) => {
+  // 惰性构造：compileFloorLayout 只跑一次，后续 props 变化不重建 store
+  const initialStateRef = useRef<ReturnType<typeof buildInitialGameState> | null>(null);
+  if (initialStateRef.current === null) {
+    initialStateRef.current = buildInitialGameState(props.flashlightOn);
+  }
+  const store = useCreateGameStore(initialStateRef.current);
+  return (
+    <GameStoreProvider store={store}>
+      <CorridorPreviewBody {...props} gameStore={store} />
+    </GameStoreProvider>
+  );
+};
+
+/**
+ * 与旧实现逐字对齐的初始状态：
+ * ?stress / ?battery / ?floor URL 覆盖，以及出生点的初始心率。
+ */
+function buildInitialGameState(flashlightOn: boolean) {
+  const initialStress = parseInitialStressFromUrl();
+  const floorNumber = parseInitialFloorFromUrl();
+  const compiled = compileFloorLayout(floorNumber);
+  return createInitialGameState({
+    batteryPercent: parseInitialBatteryFromUrl(),
+    acuteStress: initialStress,
+    ghostGazeIntensity: initialStress > 0.8 ? 0.95 : 0,
+    ghostDistance: initialStress > 0.8 ? 3.5 : Infinity,
+    cardiacOverloadSec: 0,
+    corridorDwellSec: initialStress > 0.8 ? 40 : 0,
+    floorNumber,
+    locationLabel: compiled.topologyTitle,
+    activeTaboo: parseInitialTabooFromUrl(),
+    heartbeat: computeHeartbeatState({
+      corridorElapsedSec: initialStress > 0.8 ? 40 : 0,
+      triggerTimestampsMs: initialStress > 0.8 ? [Date.now() - 1000] : [],
+      nowMs: Date.now(),
+      flashlightOff: !flashlightOn,
+      acuteStress: initialStress,
+      ghostGazeIntensity: initialStress > 0.8 ? 0.95 : 0,
+    }),
+  });
+}

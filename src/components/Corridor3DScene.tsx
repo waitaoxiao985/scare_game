@@ -116,6 +116,7 @@ import {
   type GhostRuntimeState,
 } from '../utils/ghostEngine';
 import { evaluateHorrorEnvelope, type HorrorTriggerEvent } from '../utils/horrorTriggers';
+import type { GameStore } from '../utils/gameStore';
 
 export interface ActiveHorrorTriggerState {
   event: HorrorTriggerEvent;
@@ -168,9 +169,11 @@ interface Corridor3DSceneProps {
   activeTaboo?: { type: ActiveTabooType; phase: TabooPhase } | null;
   stompTimestamp: number;
   activeTrigger: ActiveHorrorTriggerState | null;
-  heartbeatTension: number;
+  /** 游戏状态中心：tick 内直接读心率/电量等高频值，避免经 React props 往返 */
+  gameStore?: GameStore;
+  heartbeatTension?: number;
   cardiacOverloadRatio?: number;
-  lastHeartbeatAt: number;
+  lastHeartbeatAt?: number;
   hallucinationCssFilter: string | null;
   batteryPercent: number;
   /** Overrides the floor's static battery layout when provided (dynamic respawn support). */
@@ -272,9 +275,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   activeTaboo = null,
   stompTimestamp,
   activeTrigger,
-  heartbeatTension,
+  gameStore,
+  heartbeatTension = 0,
   cardiacOverloadRatio = 0,
-  lastHeartbeatAt,
+  lastHeartbeatAt = 0,
   hallucinationCssFilter,
   batteryPercent,
   batteryPickups,
@@ -329,6 +333,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     activeTaboo,
     stompTimestamp,
     activeTrigger,
+    gameStore,
     heartbeatTension,
     cardiacOverloadRatio,
     lastHeartbeatAt,
@@ -414,6 +419,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.activeTaboo = activeTaboo;
   propsRef.current.stompTimestamp = stompTimestamp;
   propsRef.current.activeTrigger = activeTrigger;
+  propsRef.current.gameStore = gameStore;
   propsRef.current.heartbeatTension = heartbeatTension;
   propsRef.current.cardiacOverloadRatio = cardiacOverloadRatio;
   propsRef.current.lastHeartbeatAt = lastHeartbeatAt;
@@ -1870,9 +1876,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         activeTaboo: currTaboo,
         stompTimestamp: stompTs,
         activeTrigger: triggerState,
-        heartbeatTension: hbTension,
+        heartbeatTension: hbTensionProp,
         cardiacOverloadRatio: overloadRatio,
-        lastHeartbeatAt: hbLastAt,
+        lastHeartbeatAt: hbLastAtProp,
         batteryPercent: chargePercent,
         collectedSet,
         voidFogConfig: fogConfig,
@@ -1890,6 +1896,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         onFootstep: reportFootstep,
         onGhostTelemetry: reportGhostTelemetry,
       } = propsRef.current;
+
+      // 心率张力与心跳时间戳改为直接从 gameStore 读取（每帧实时），
+      // 这样 CorridorPreview 无需为了 2Hz 心跳与 5Hz 张力而重渲染。
+      const liveGame = propsRef.current.gameStore?.getState();
+      const hbTension = liveGame ? liveGame.heartbeat.tension : hbTensionProp;
+      const hbLastAt = liveGame ? liveGame.lastHeartbeatAt : hbLastAtProp;
 
       if (isPaused && !wasPausedLastTick) {
         keys.clear();

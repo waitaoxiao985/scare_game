@@ -6,6 +6,10 @@
  */
 
 export { HudHeartbeatMeter } from './HudHeartbeatMeter';
+export {
+  HudHeartbeatVignette,
+  type HudHeartbeatVignetteProps,
+} from './HudHeartbeatVignette';
 export { HudBatteryGauge } from './HudBatteryGauge';
 export { HudFloorClock, type HudFloorClockProps } from './HudFloorClock';
 export { HudObjectivesStrip, type HudObjectivesStripProps } from './HudObjectivesStrip';
