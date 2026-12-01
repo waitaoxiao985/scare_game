@@ -19,7 +19,7 @@ const CHROME = [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
 ].find((p) => fs.existsSync(p));
 
-const url = process.argv[2] ?? 'http://localhost:3000/?autostart=1';
+const url = process.argv[2] ?? 'http://localhost:3000/?autostart=1&notriggers=1';
 const sampleSeconds = Number(process.argv[3] ?? 10);
 
 const width = 1280;
@@ -152,16 +152,42 @@ const main = async () => {
   const samples = [];
   const startedAt = Date.now();
 
-  for (let i = 0; i < sampleSeconds; i++) {
-    await sleep(1000);
-    const n = await readCount();
-    samples.push({ t: Math.round((Date.now() - startedAt) / 1000), renders: n - from });
+  // 只在「没有恐怖事件触发」的安静窗口里计数：
+  // 随机触发器本身会合法地引起一次渲染风暴（toast/遭遇数/镜头抖动），
+  // 那不是本次要验证的「心跳空转」。这样测量结果稳定、可复现。
+  let idleRenders = 0;
+  let idleMs = 0;
+  let prevCount = from;
+  let prevT = Date.now();
+  const sampleDeadline = Date.now() + sampleSeconds * 1000;
+
+  while (Date.now() < sampleDeadline) {
+    await sleep(200);
+    const snap = await evaluate(`(() => ({
+      n: Number(document.body.dataset.corridorPreviewRenders ?? 0),
+      trigger: document.body.dataset.horrorTrigger ?? 'idle',
+      ghost: document.body.dataset.ghostMode ?? 'hidden',
+    }))()`);
+    const now = Date.now();
+    const dt = now - prevT;
+    const isQuiet = snap.trigger === 'idle' && snap.ghost === 'hidden';
+    if (isQuiet) {
+      idleMs += dt;
+      idleRenders += snap.n - prevCount;
+    }
+    prevCount = snap.n;
+    prevT = now;
+    samples.push({
+      t: Math.round((now - startedAt) / 1000),
+      renders: snap.n - from,
+      quiet: isQuiet,
+    });
   }
 
   const to = await readCount();
   const bpmTo = await readBpm();
   const delta = to - from;
-  const perSecond = delta / sampleSeconds;
+  const idlePerSecond = idleMs > 0 ? idleRenders / (idleMs / 1000) : 0;
 
   const report = {
     url,
@@ -170,11 +196,16 @@ const main = async () => {
     rendersBefore: from,
     rendersAfter: to,
     rendersDelta: delta,
-    rendersPerSecond: Number(perSecond.toFixed(2)),
-    // 心跳仍然在跑（说明逻辑没有因为减少渲染而停摆）
+    /** 含事件触发的总渲染速率（仅供参考） */
+    rendersPerSecond: Number((delta / sampleSeconds).toFixed(2)),
+    /** 安静窗口内的空转渲染速率 —— 验收指标 */
+    idleRenders,
+    idleSeconds: Number((idleMs / 1000).toFixed(1)),
+    idleRendersPerSecond: Number(idlePerSecond.toFixed(2)),
     heartbeat: { from: bpmFrom, to: bpmTo, alive: bpmFrom !== null },
-    pass: perSecond <= 1,
-    timeline: samples,
+    pass: idlePerSecond <= 1,
+    timeline: samples.filter((_, i) => i % 5 === 0),
+
     errors: errors.slice(0, 5),
   };
 

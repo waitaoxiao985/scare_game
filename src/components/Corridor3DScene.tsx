@@ -181,7 +181,8 @@ interface Corridor3DSceneProps {
   cardiacOverloadRatio?: number;
   lastHeartbeatAt?: number;
   hallucinationCssFilter: string | null;
-  batteryPercent: number;
+  /** 未传时从 gameStore 读取（避免高频 props 往返） */
+  batteryPercent?: number;
   /** Overrides the floor's static battery layout when provided (dynamic respawn support). */
   batteryPickups?: readonly BatteryPickupSpec[];
   collectedPickupIds: readonly string[];
@@ -287,7 +288,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   cardiacOverloadRatio = 0,
   lastHeartbeatAt = 0,
   hallucinationCssFilter,
-  batteryPercent,
+  batteryPercent: batteryPercentProp = 0,
   batteryPickups,
   collectedPickupIds,
   respawnedPickupIds = [],
@@ -345,7 +346,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     heartbeatTension,
     cardiacOverloadRatio,
     lastHeartbeatAt,
-    batteryPercent,
+    batteryPercent: batteryPercentProp,
     collectedSet: new Set(collectedPickupIds),
     batteryPickupsOverride: batteryPickups,
     batteryPickupsOverrideRef: batteryPickups,
@@ -432,7 +433,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.heartbeatTension = heartbeatTension;
   propsRef.current.cardiacOverloadRatio = cardiacOverloadRatio;
   propsRef.current.lastHeartbeatAt = lastHeartbeatAt;
-  propsRef.current.batteryPercent = batteryPercent;
+  propsRef.current.batteryPercent = batteryPercentProp;
   propsRef.current.voidFogConfig = voidFogConfig;
   propsRef.current.forceGhostTick = forceGhostTick;
   propsRef.current.onNearbyPickupChange = onNearbyPickupChange;
@@ -1894,7 +1895,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         heartbeatTension: hbTensionProp,
         cardiacOverloadRatio: overloadRatio,
         lastHeartbeatAt: hbLastAtProp,
-        batteryPercent: chargePercent,
+        batteryPercent: chargePercentProp = 0,
         collectedSet,
         voidFogConfig: fogConfig,
         forceGhostTick: currForceGhostTick,
@@ -1917,6 +1918,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       const liveGame = propsRef.current.gameStore?.getState();
       const hbTension = liveGame ? liveGame.heartbeat.tension : hbTensionProp;
       const hbLastAt = liveGame ? liveGame.lastHeartbeatAt : hbLastAtProp;
+      const chargePercent = liveGame ? liveGame.batteryPercent : chargePercentProp;
 
       if (isPaused && !wasPausedLastTick) {
         keys.clear();
@@ -2147,7 +2149,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           playerYaw: camState.yaw,
           playerPitch: camState.pitch,
           flashlightOn: isFlashOn,
-          batteryPercent: chargePercent,
+          batteryPercent: chargePercentProp,
           corridorElapsedSec: elapsed,
           dt,
           wallColliders: activeFloor.staticWallColliders,

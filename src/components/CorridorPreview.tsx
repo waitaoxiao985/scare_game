@@ -32,8 +32,11 @@ import { StoryNoteModal } from './StoryNoteModal';
 import { FLOOR_THEMES, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
 import { SCENE_WARMUP_STAGES } from '../utils/sceneWarmupEngine';
 import { createInitialGameState, type GameStore } from '../utils/gameStore';
-import { GameStoreProvider, useCreateGameStore } from '../hooks/useGameStore';
+import { GameStoreProvider, useCreateGameStore, useGameSelector } from '../hooks/useGameStore';
 import { HudHeartbeatMeter } from './hud/HudHeartbeatMeter';
+import { HudDarknessStatus } from './hud/HudDarknessStatus';
+import { HudBatteryGauge } from './hud/HudBatteryGauge';
+import { HudLowBatteryOverlay } from './hud/HudLowBatteryOverlay';
 import { HudHeartbeatVignette } from './hud/HudHeartbeatVignette';
 import { DEFAULT_GAME_SETTINGS, type GameSettings } from '../utils/gameSettings';
 import {
@@ -158,6 +161,15 @@ function parseInitialTabooFromUrl(): ActiveRuleTaboo | null {
   return null;
 }
 
+/**
+ * ?notriggers=1 — 关闭随机恐怖事件调度（性能验收 / 截图用）。
+ * 只影响"随机触发"，不影响玩家主动交互，默认行为不变。
+ */
+function parseDisableRandomTriggersFromUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('notriggers') === '1';
+}
+
 function formatClockForFloor(floor: number): string {
   const totalMin = 5 + Math.round(((floor - 1) / (MAX_FLOOR - 1)) * 350);
   const hh = Math.floor(totalMin / 60) % 24;
@@ -240,6 +252,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   }
 
   const [initialStress] = useState<number>(() => parseInitialStressFromUrl());
+  /** ?notriggers=1：关闭随机恐怖事件（性能验收用） */
+  const disableRandomTriggers = useRef(parseDisableRandomTriggersFromUrl()).current;
   const [floorNumber, setFloorNumber] = useState<number>(() => parseInitialFloorFromUrl());
   const activeFloor = useMemo(() => compileFloorLayout(floorNumber), [floorNumber]);
   const [openMeterIds, setOpenMeterIds] = useState<string[]>([]);
@@ -278,9 +292,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [cardiacOverloadSec, setCardiacOverloadSec] = useState(0);
   const [forceGhostTick, setForceGhostTick] = useState(0);
   const [arrestSummary, setArrestSummary] = useState<CardiacArrestSummary | null>(null);
-  const [darknessSec, setDarknessSec] = useState(0);
   const [activeHallucination, setActiveHallucination] = useState<HallucinationEffect | null>(null);
-  const [batteryPercent, setBatteryPercent] = useState<number>(() => parseInitialBatteryFromUrl());
   const [lowBatFlickerPulse, setLowBatFlickerPulse] = useState(false);
   const [collectedPickupIds, setCollectedPickupIds] = useState<string[]>([]);
   const [nearbyPickupId, setNearbyPickupId] = useState<string | null>(null);
@@ -354,7 +366,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   // Tracks continuous lit time since the last dark period, so brief flashlight
   // flickers don't reset the hallucination cadence back to its fast initial delay.
   const litRecoverySecRef = useRef(0);
-  const batteryPercentRef = useRef<number>(batteryPercent);
+  const batteryPercentRef = useRef<number>(gameStore.getState().batteryPercent);
   const collectedPickupIdsRef = useRef<Set<string>>(new Set());
   const lowBatAudioCountRef = useRef(0);
   const lowBatFlickerTimerRef = useRef<number | null>(null);
@@ -370,6 +382,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   /** 上一次写入 store 的心率快照，用于字段级去重（固定步长 20Hz 调用） */
   const heartbeatSnapshotRef = useRef<HeartbeatState | null>(null);
   const calmingRef = useRef(false);
+  /** 禁忌横幅的显示签名，避免 20Hz step 每步都 setState */
+  const tabooSignatureRef = useRef('');
   const acuteStressRef = useRef<number>(initialStress);
   const ghostGazeRef = useRef<number>(initialStress > 0.8 ? 0.95 : 0);
   const ghostDistanceRef = useRef<number>(initialStress > 0.8 ? 3.5 : Infinity);
@@ -449,11 +463,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     playerPosRef.current.x = payload.x;
     playerPosRef.current.z = payload.z;
     // Throttled at the source (100ms) — but only re-render when the visible values actually change
-    setSprintStamina((prev) => {
+      setSprintStamina((prev) => {
       const rounded = Math.round(payload.stamina);
       return prev === rounded ? prev : rounded;
     });
-    setIsSprinting((prev) => (prev === payload.isSprinting ? prev : payload.isSprinting));
+      setIsSprinting((prev) => (prev === payload.isSprinting ? prev : payload.isSprinting));
   }, []);
 
   useEffect(() => {
@@ -511,7 +525,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
   const handleLocationChange = useCallback((loc: LocationTelemetryPayload) => {
     locationLabelRef.current = loc.label;
-    setLocationInfo(loc);
+      setLocationInfo(loc);
   }, []);
 
   const totalMetersOnFloor = activeFloor.meters.length;
@@ -573,15 +587,20 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     : null;
   const floorTheme = useMemo(() => getFloorTheme(floorNumber), [floorNumber]);
   const clockString = useMemo(() => formatClockForFloor(floorNumber), [floorNumber]);
-  const inDarkness = isPlayerInDarkness(flashlightOn, batteryPercent);
-  const lowBatteryWarning = computeLowBatteryWarningState(batteryPercent, flashlightOn, 0);
+  // 布尔切片：只有「电量归零 / 关灯」这一瞬间才重渲染，而不是每次电量下降
+  const inDarkness = useGameSelector((s) => isPlayerInDarkness(flashlightOn, s.batteryPercent));
+  /** 手电还有电（布尔切片：只在归零瞬间翻转） */
+  const batteryAlive = useGameSelector((s) => s.batteryPercent > 0);
+  // 同上：只有跨过 15% 临界点才翻转
+  const lowBatteryWarningRaw = useGameSelector((s) =>
+    computeLowBatteryWarningState(s.batteryPercent, flashlightOn, 0).isWarningActive
+  );
   const lowBatteryWarningActive =
-    !isSceneFrozen && !clipboardOpen && !archiveOpen && lowBatteryWarning.isWarningActive;
+    !isSceneFrozen && !clipboardOpen && !archiveOpen && lowBatteryWarningRaw;
   const remainingPickupsCount = Math.max(
     0,
     allFloorBatteries.length - collectedBatteryIdSet.size
   );
-  const remainingFlashlightSec = estimateBatteryRemainingSec(batteryPercent);
 
   useEffect(() => {
     activeTriggerRef.current = activeTrigger;
@@ -691,7 +710,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
       const restored = applyBatteryPickup(batteryPercentRef.current);
       batteryPercentRef.current = restored;
-      setBatteryPercent(restored);
+      gameStore.setState({ batteryPercent: restored });
 
       // Self-rescue bonus: picking up a spare battery calms panic & drops elevated BPM
       const prevStress = acuteStressRef.current;
@@ -1164,10 +1183,13 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   // （键名与格式与旧实现完全一致，scripts/verify-fixes.mjs 依赖它们）
   useEffect(() => {
     const write = () => {
-      const hb = gameStore.getState().heartbeat;
+      const st = gameStore.getState();
+      const hb = st.heartbeat;
       document.body.dataset.heartbeatBpm = String(hb.bpm);
       document.body.dataset.heartbeatVolume = hb.volume.toFixed(2);
       document.body.dataset.heartbeatLevel = hb.level;
+      // scripts/verify-*.mjs 读取：暗处滞留秒（取整）
+      document.body.dataset.darknessSec = String(Math.floor(st.darknessSec));
     };
     write();
     return gameStore.subscribe(write);
@@ -1193,9 +1215,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     document.body.dataset.openDoors = String(openDoorIds.length);
     document.body.dataset.keysCollected = String(collectedKeyIds.length);
     document.body.dataset.powerRestored = powerRestored ? 'yes' : 'no';
-    document.body.dataset.darknessSec = String(Math.floor(darknessSec));
     document.body.dataset.hallucination = activeHallucination ? activeHallucination.id : 'none';
-    document.body.dataset.battery = String(Math.round(batteryPercent));
     document.body.dataset.lowBatteryWarning = lowBatteryWarningActive ? 'active' : 'idle';
     document.body.dataset.lowBatteryAudioCount = String(lowBatAudioCountRef.current);
     document.body.dataset.batteriesCollected = String(collectedPickupIds.length);
@@ -1214,8 +1234,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       delete document.body.dataset.openDoors;
       delete document.body.dataset.keysCollected;
       delete document.body.dataset.powerRestored;
-      delete document.body.dataset.darknessSec;
-      delete document.body.dataset.hallucination;
+        delete document.body.dataset.hallucination;
       delete document.body.dataset.battery;
       delete document.body.dataset.lowBatteryWarning;
       delete document.body.dataset.lowBatteryAudioCount;
@@ -1236,9 +1255,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     openDoorIds.length,
     collectedKeyIds.length,
     powerRestored,
-    darknessSec,
     activeHallucination,
-    batteryPercent,
     lowBatteryWarningActive,
     collectedPickupIds.length,
     nearbyPickupId,
@@ -1295,11 +1312,23 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         }
         if (tabooRes.justResolved) {
           activeTabooRef.current = null;
+          tabooSignatureRef.current = '';
           setActiveTaboo(null);
           ambientAudio.playSignCheck();
         } else {
           activeTabooRef.current = tabooRes.taboo;
-          setActiveTaboo(tabooRes.taboo);
+          // 每 50ms 一步都会产出新对象；只按「类型|阶段|违规|进度%」变化才 setState，
+          // 否则玩家站定躲禁忌时整棵树会以 20Hz 重渲染。
+          const nextTaboo = tabooRes.taboo;
+          const progressPercent =
+            nextTaboo.requiredHoldSec > 0
+              ? Math.round((nextTaboo.holdProgressSec / nextTaboo.requiredHoldSec) * 20) * 5
+              : 0;
+          const signature = `${nextTaboo.type}|${nextTaboo.phase}|${nextTaboo.isViolating}|${progressPercent}`;
+          if (signature !== tabooSignatureRef.current) {
+            tabooSignatureRef.current = signature;
+            setActiveTaboo(nextTaboo);
+          }
         }
       } else {
         justStompedRef.current = false;
@@ -1342,7 +1371,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       const prevBat = batteryPercentRef.current;
       const nextBat = drainBattery(prevBat, flashlightOnRef.current, 1);
       batteryPercentRef.current = nextBat;
-      setBatteryPercent((prev) => (prev === nextBat ? prev : nextBat));
+      gameStore.setState({ batteryPercent: nextBat });
 
       if (prevBat > 0 && nextBat === 0 && flashlightOnRef.current) {
         ambientAudio.playBatteryDepleted();
@@ -1368,7 +1397,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         1
       );
       darknessSecRef.current = nextDark;
-      setDarknessSec((prev) => (prev === nextDark ? prev : nextDark));
+      gameStore.setState({ darknessSec: nextDark });
       // Track continuous lit time so a brief flashlight flicker cannot reset the
       // hallucination cadence back to its fast initial delay.
       litRecoverySecRef.current = isPlayerInDarkness(flashlightOnRef.current, nextBat)
@@ -1508,12 +1537,16 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   }, [lowBatteryWarningActive]);
 
   // Hallucination scheduler
-  const hallucinationEligible = canTriggerHallucination(
-    gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing',
-    clipboardOpen,
-    archiveOpen,
-    inDarkness,
-    darknessSec
+  // 暗处秒数来自 store；这里只取「是否满足触发条件」的布尔值，
+  // 因此每秒增长的 darknessSec 不会让本组件重渲染（只在跨过阈值时变一次）。
+  const hallucinationEligible = useGameSelector((s) =>
+    canTriggerHallucination(
+      gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing',
+      clipboardOpen,
+      archiveOpen,
+      inDarkness,
+      s.darknessSec
+    )
   );
 
   useEffect(() => {
@@ -1570,7 +1603,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   // Zone-aware random-interval horror trigger scheduler
   useEffect(() => {
     const phase = gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing';
-    if (!canScheduleHorrorTrigger(phase, clipboardOpen, archiveOpen)) {
+    if (disableRandomTriggers || !canScheduleHorrorTrigger(phase, clipboardOpen, archiveOpen)) {
       return;
     }
 
@@ -1834,7 +1867,6 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         onFixedStep={handleFixedStep}
         cardiacOverloadRatio={overloadRatio}
         hallucinationCssFilter={!isSceneFrozen && activeHallucination ? activeHallucination.cssFilter : null}
-        batteryPercent={batteryPercent}
         batteryPickups={allFloorBatteries}
         collectedPickupIds={collectedPickupIds}
         respawnedPickupIds={respawnedPickups.map((p) => p.id)}
@@ -1897,7 +1929,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
             <div className="font-mono-meter text-xs tracking-[0.22em] text-[#b4ccb0]">
               藏身于「{hidingWardrobe.label}」 · 移动鼠标从百叶缝隙窥视外头
             </div>
-            {flashlightOn && batteryPercent > 0 ? (
+            {flashlightOn && batteryAlive ? (
               <div className="font-mono-meter mt-1 text-[11px] tracking-wider text-[#ff7369]">
                 警告：手电筒仍亮着，请按 [F] 关灯以免光束透出柜缝！
               </div>
@@ -1961,23 +1993,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         critical={gameStore.getState().heartbeat.isCriticalOverload}
       />
 
-      {/* Low-Battery (<15%) Dying-Filament Visual Flicker & Peripheral Blackout Dip */}
-      {lowBatteryWarningActive && (
-        <div
-          className="pointer-events-none fixed inset-0 z-[14] transition-opacity duration-75"
-          data-testid="low-battery-flicker-overlay"
-          aria-hidden="true"
-          style={{
-            opacity: lowBatFlickerPulse
-              ? Math.min(0.92, 0.56 + lowBatteryWarning.severity * 0.36)
-              : 0.22 + lowBatteryWarning.severity * 0.18,
-            background: lowBatFlickerPulse
-              ? 'radial-gradient(ellipse at center, rgba(16, 8, 2, 0.28) 18%, rgba(68, 18, 6, 0.54) 72%, rgba(4, 2, 1, 0.94) 100%)'
-              : 'radial-gradient(ellipse at center, transparent 46%, rgba(74, 22, 8, 0.34) 84%, rgba(8, 3, 1, 0.78) 100%)',
-          }}
-        />
-      )}
-
+      {/* Low-Battery (<15%) Dying-Filament Visual Flicker（订阅整数电量 + 脉冲） */}
+      <HudLowBatteryOverlay flashlightOn={flashlightOn} />
       {/* Active Rule 3 (Red-Light Freeze) / Rule 4 (Opera Look-Down) Peripheral Atmosphere Wash */}
       {!isSceneFrozen && activeTaboo && activeTaboo.phase !== 'await_stomp' && (
         <div
@@ -2087,63 +2104,12 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           <HudHeartbeatMeter />
 
           {/* Vintage 5-Cell Flashlight Battery Gauge */}
-          <div
-            className={`mt-2 border-t pt-1.5 transition-colors duration-150 ${
-              lowBatteryWarningActive && lowBatFlickerPulse
-                ? 'border-[#ef5a4f]'
-                : lowBatteryWarningActive
-                  ? 'border-[#d94136]/65'
-                  : 'border-[#588060]/30'
-            }`}
-          >
-            <div className="font-mono-meter flex items-center justify-between gap-3 text-[11px] tabular-nums">
-              <span className="text-[#9aa894]">
-                手电电量{' '}
-                <strong
-                  className={
-                    batteryPercent < BATTERY_CONFIG.criticalThreshold
-                      ? 'font-semibold text-[#ef5a4f]'
-                      : batteryPercent <= BATTERY_CONFIG.lowThreshold
-                        ? 'font-semibold text-[#e29b4b]'
-                        : 'font-semibold text-[#d7e6c8]'
-                  }
-                >
-                  {Math.round(batteryPercent)}%
-                </strong>
-              </span>
-              <span className={lowBatteryWarningActive ? 'font-medium text-[#ef6b5c]' : 'text-[#899a84]'}>
-                {lowBatteryWarningActive
-                  ? `电量告急 · 约 ${remainingFlashlightSec}s`
-                  : flashlightOn && batteryPercent > 0
-                    ? `约 ${remainingFlashlightSec}s · 余 ${remainingPickupsCount}/${allFloorBatteries.length}`
-                    : `已关灯 · 余 ${remainingPickupsCount}/${allFloorBatteries.length}`}
-              </span>
-            </div>
-            <div className="mt-1 grid grid-cols-5 gap-1" aria-hidden="true">
-              {[0, 1, 2, 3, 4].map((cellIdx) => {
-                const cellFill = Math.max(0, Math.min(1, (batteryPercent - cellIdx * 20) / 20));
-                const barColor =
-                  batteryPercent < BATTERY_CONFIG.criticalThreshold
-                    ? lowBatFlickerPulse
-                      ? '#ff7a6b'
-                      : '#d9382e'
-                    : batteryPercent <= BATTERY_CONFIG.lowThreshold
-                      ? '#d98836'
-                      : '#7bb57e';
-                return (
-                  <div key={cellIdx} className="h-[4px] overflow-hidden bg-[#1a261e]">
-                    <div
-                      className="h-full transition-[width,background-color] duration-150"
-                      style={{
-                        width: `${Math.round(cellFill * 100)}%`,
-                        backgroundColor: barColor,
-                      }}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          {/* Vintage 5-Cell Flashlight Battery Gauge：只订阅整数电量 */}
+          <HudBatteryGauge
+            flashlightOn={flashlightOn}
+            totalBatteries={allFloorBatteries.length}
+            remainingPickups={remainingPickupsCount}
+          />
 
           {(isSprinting || sprintStamina < 98) && (
             <div className="mt-2 border-t border-[#588060]/30 pt-1.5">
@@ -2165,19 +2131,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
             </div>
           )}
 
-          {(inDarkness || activeHallucination) && (
-            <div
-              className={`font-mono-meter mt-1.5 text-[11px] tabular-nums ${
-                activeHallucination ? 'text-[#c98bf5]' : 'text-[#c9aa5c]'
-              }`}
-            >
-              {activeHallucination
-                ? `视幻扰动：${activeHallucination.label}`
-                : darknessSec >= HALLUCINATION_CONFIG.darknessThresholdSec
-                  ? `暗处滞留：${Math.floor(darknessSec)}s · 易发视幻`
-                  : `暗处滞留：${Math.floor(darknessSec)}s / ${HALLUCINATION_CONFIG.darknessThresholdSec}s`}
-            </div>
-          )}
+          <HudDarknessStatus inDarkness={inDarkness} hallucination={activeHallucination} />
           {encounterCount > 0 && (
             <div className="font-mono-meter mt-1.5 text-[11px] text-[#de6a60]">
               异象与女鬼遭遇：{encounterCount} 次
