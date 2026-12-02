@@ -90,3 +90,67 @@ test('buildBatchedFloorArchitectureAsync yields between chunks and produces iden
 
   mat.dispose();
 });
+
+test('buildBatchedFloorArchitecture replaces full-height walls with 3D InstancedMesh wall shells + low-poly shadow proxy across all 7 floors within <= 12 draw calls', async () => {
+  const mat = new THREE.MeshStandardMaterial();
+  const shellGeoA = new THREE.BoxGeometry(1, 1, 1);
+  const shellGeoB = new THREE.BoxGeometry(1, 1, 1);
+  const shellMatA = new THREE.MeshStandardMaterial();
+  const shellMatB = new THREE.MeshStandardMaterial();
+  const wallShell = {
+    panelA: { geometry: shellGeoA, material: shellMatA },
+    panelB: { geometry: shellGeoB, material: shellMatB },
+    textures: [],
+    dispose: () => {},
+  };
+  const mats = {
+    floorMat: mat,
+    roomWoodMat: mat,
+    roomTileMat: mat,
+    roomBurntMat: mat,
+    parapetMat: mat,
+    ceilMat: mat,
+    beamMat: mat,
+    wallMat: mat,
+    roomPlasterMat: mat,
+    wallShell,
+  };
+
+  for (let f = 1; f <= 7; f++) {
+    const floor = compileFloorLayout(f);
+    const sync = buildBatchedFloorArchitecture(floor, mats, false);
+    const asyncRes = await buildBatchedFloorArchitectureAsync(floor, mats, false, async () => {});
+
+    const instanced = sync.group.children.filter(
+      (c): c is THREE.InstancedMesh => c instanceof THREE.InstancedMesh
+    );
+    assert.ok(instanced.length >= 1 && instanced.length <= 2, `Floor ${f} expected 1..2 3D wall shell InstancedMeshes`);
+    const totalShellInstances = instanced.reduce((s, m) => s + m.count, 0);
+    const minExpected = f === 7 ? 20 : 25;
+    assert.ok(totalShellInstances >= minExpected, `Floor ${f} expected >= ${minExpected} 3D wall shell instances, got ${totalShellInstances}`);
+    for (const m of instanced) {
+      assert.equal(m.castShadow, false, `Floor ${f} high-poly 3D wall shell must NOT cast shadows directly`);
+      assert.equal(m.receiveShadow, true, `Floor ${f} 3D wall shell must receive shadows`);
+    }
+    const shadowProxy = sync.group.children.find(
+      (c): c is THREE.Mesh =>
+        c instanceof THREE.Mesh &&
+        !(c instanceof THREE.InstancedMesh) &&
+        c.castShadow &&
+        !c.receiveShadow &&
+        (c.material as THREE.Material).colorWrite === false
+    );
+    assert.ok(shadowProxy, `Floor ${f} expected merged low-poly shadow-only wall occluder proxy`);
+    assert.ok(sync.batchCount <= 12, `Floor ${f} with 3D wall shells + shadow proxy exceeded <= 12 draw calls: ${sync.batchCount}`);
+    assert.equal(asyncRes.batchCount, sync.batchCount, `Floor ${f} async/sync batchCount mismatch with 3D wall shells`);
+
+    sync.dispose();
+    asyncRes.dispose();
+  }
+
+  shellGeoA.dispose();
+  shellGeoB.dispose();
+  shellMatA.dispose();
+  shellMatB.dispose();
+  mat.dispose();
+});

@@ -40,6 +40,8 @@ import { HudLowBatteryOverlay } from './hud/HudLowBatteryOverlay';
 import { HudHeartbeatVignette } from './hud/HudHeartbeatVignette';
 import { HudWalkieTalkie } from './hud/HudWalkieTalkie';
 import { HudWardrobeStealth } from './hud/HudWardrobeStealth';
+import { HudWaypointBeacon } from './hud/HudWaypointBeacon';
+import { PrologueClimaxOverlay } from './PrologueClimaxOverlay';
 import {
   ENDING_COPY,
   ENDING_TONE_CLASS,
@@ -48,14 +50,18 @@ import {
 } from '../data/endings';
 import { DEFAULT_GAME_SETTINGS, type GameSettings } from '../utils/gameSettings';
 import {
+  clearRunCheckpoint,
   loadArchiveState,
+  loadRunCheckpoint,
   recordDeathInArchive,
   recordRunCompletionInArchive,
   saveArchiveState,
+  saveRunCheckpoint,
   unlockAnomalyInArchive,
   unlockNoteInArchive,
   type EndingKind,
   type PersistentArchiveState,
+  type RunCheckpoint,
 } from '../utils/archiveStore';
 import {
   applyBatteryPickup,
@@ -73,10 +79,22 @@ import {
 } from '../utils/batteryRespawnEngine';
 import {
   advanceTutorial,
+  getFirstFloorWaypoint,
   getTutorialHint,
   loadTutorialCompleted,
   saveTutorialCompleted,
 } from '../utils/tutorialEngine';
+import {
+  advancePrologueState,
+  createInitialPrologueState,
+  getPrologueGuidance,
+  PROLOGUE_GHOST_PURSUIT_SPAWN,
+  PROLOGUE_INITIAL_OPEN_DOORS,
+  PROLOGUE_LOCKED_DISTRACTION_DOORS,
+  PROLOGUE_SPAWN,
+  validatePrologueMeterDecision,
+  type PrologueState,
+} from '../utils/prologueEngine';
 import { compileFloorLayout, type CompiledFloorData } from '../utils/buildingLayouts';
 import { PLAYER_SPAWN, VOID_FOG_CONFIG } from '../utils/floorLayout';
 import type { FootstepVariant } from '../utils/footstepEngine';
@@ -235,6 +253,8 @@ export interface CardiacArrestSummary {
 }
 
 interface CorridorPreviewProps {
+  mode?: 'patrol' | 'prologue';
+  initialCheckpoint?: RunCheckpoint | null;
   paused: boolean;
   gameOver: boolean;
   clipboardOpen: boolean;
@@ -258,6 +278,10 @@ interface CorridorPreviewProps {
   onResume: () => void;
   onCardiacArrest: () => void;
   onRestartPatrol: () => void;
+  onRetryCheckpoint?: () => void;
+  onCheckpointChange?: (cp: RunCheckpoint | null) => void;
+  onCompletePrologue?: () => void;
+  onSkipPrologue?: () => void;
   onReturnTitle: () => void;
 }
 
@@ -269,6 +293,8 @@ interface CorridorPreviewProps {
  */
 const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStore }> = ({
   gameStore,
+  mode = 'patrol',
+  initialCheckpoint = null,
   paused,
   gameOver,
   clipboardOpen,
@@ -291,8 +317,16 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   onResume,
   onCardiacArrest,
   onRestartPatrol,
+  onRetryCheckpoint,
+  onCheckpointChange,
+  onCompletePrologue,
+  onSkipPrologue,
   onReturnTitle,
 }) => {
+  const isPrologue = mode === 'prologue';
+  const [activeCheckpoint, setActiveCheckpoint] = useState<RunCheckpoint | null>(() =>
+    isPrologue ? null : initialCheckpoint ?? loadRunCheckpoint()
+  );
   // 渲染探针：验收脚本（scripts/verify-no-rerender.mjs）读取它统计 10 秒内的重渲染次数。
   // 站着不动时这个数字应该几乎不再增长。
   const renderCountRef = useRef(0);
@@ -301,15 +335,19 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     document.body.dataset.corridorPreviewRenders = String(renderCountRef.current);
   }
 
-  const [initialStress] = useState<number>(() => parseInitialStressFromUrl());
+  const [initialStress] = useState<number>(() => (isPrologue ? 0 : parseInitialStressFromUrl()));
   /** ?notriggers=1：关闭随机恐怖事件（性能验收用） */
-  const disableRandomTriggers = useRef(parseDisableRandomTriggersFromUrl()).current;
-  const [floorNumber, setFloorNumber] = useState<number>(() => parseInitialFloorFromUrl());
+  const disableRandomTriggers = useRef(isPrologue || parseDisableRandomTriggersFromUrl()).current;
+  const [floorNumber, setFloorNumber] = useState<number>(() =>
+    isPrologue ? 6 : initialCheckpoint ? initialCheckpoint.floorNumber : parseInitialFloorFromUrl()
+  );
   const activeFloor = useMemo(() => compileFloorLayout(floorNumber), [floorNumber]);
   const [openMeterIds, setOpenMeterIds] = useState<string[]>([]);
   const [checkedMeterIds, setCheckedMeterIds] = useState<string[]>([]);
   const [nearbyMeterId, setNearbyMeterId] = useState<string | null>(null);
-  const [openDoorIds, setOpenDoorIds] = useState<string[]>([]);
+  const [openDoorIds, setOpenDoorIds] = useState<string[]>(() =>
+    isPrologue ? [...PROLOGUE_INITIAL_OPEN_DOORS] : []
+  );
   const [unlockedDoorIds, setUnlockedDoorIds] = useState<string[]>([]);
   const [collectedKeyIds, setCollectedKeyIds] = useState<string[]>([]);
   const [powerRestored, setPowerRestored] = useState<boolean>(false);
@@ -319,15 +357,27 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [nearbyBreaker, setNearbyBreaker] = useState<boolean>(false);
   const [nearbyWardrobeId, setNearbyWardrobeId] = useState<string | null>(null);
   const [locationInfo, setLocationInfo] = useState<LocationTelemetryPayload>(() => {
-    const initialFloor = compileFloorLayout(parseInitialFloorFromUrl());
+    const startF = isPrologue
+      ? 6
+      : initialCheckpoint
+        ? initialCheckpoint.floorNumber
+        : parseInitialFloorFromUrl();
+    const initialFloor = compileFloorLayout(startF);
     return {
-      label: initialFloor.topologyTitle,
-      roomKey: null,
+      label: isPrologue ? '老周留宿间' : initialFloor.topologyTitle,
+      roomKey: isPrologue ? 'A' : null,
       isAtStairwell: false,
     };
   });
   const [muted, setMuted] = useState(() => ambientAudio.isMuted());
   const [toast, setToast] = useState<string>(() => {
+    if (isPrologue) {
+      return '1999 年 11 月 24 日 00:05 · 六楼留宿间。今晚总觉得姓何的账不对劲，先试亮手电、翻看守则夹板再出门。';
+    }
+    if (initialCheckpoint) {
+      const compiled = compileFloorLayout(initialCheckpoint.floorNumber);
+      return `已从 ${initialCheckpoint.floorNumber}F「${compiled.topologyTitle}」自动存档点恢复巡楼（电量 ${initialCheckpoint.batteryPercent}%，已带老周笔记 ${initialCheckpoint.thisRunNoteIds.length}/6）。`;
+    }
     const f = parseInitialFloorFromUrl();
     const compiled = compileFloorLayout(f);
     const theme = getFloorTheme(f);
@@ -335,6 +385,19 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       ? `已进入幸福里 4 号楼 1F「${compiled.topologyTitle}」。无地图硬核巡楼——留意墙面门牌与导向牌，进屋查表、寻钥匙、必要时躲进木柜！`
       : `已进入 ${f}F「${compiled.topologyTitle}」。${theme.tagline}`;
   });
+  const [prologueState, setPrologueState] = useState<PrologueState>(() =>
+    createInitialPrologueState()
+  );
+  const [prologueMovedOrLit, setPrologueMovedOrLit] = useState(false);
+  const [prologueClipboardSeen, setPrologueClipboardSeen] = useState(false);
+  const [prologueGhostMode, setPrologueGhostMode] = useState<GhostBehaviorMode>('hidden');
+  const [prologueModalError, setPrologueModalError] = useState<string | null>(null);
+  const [prologueJumpScarePlaying, setPrologueJumpScarePlaying] = useState(false);
+  const [prologueShowAftermath, setPrologueShowAftermath] = useState(false);
+  const [scriptedPursuitTick, setScriptedPursuitTick] = useState(0);
+  const prologueClipboardOpenedOnceRef = useRef(false);
+  const prologueRetryTimerRef = useRef<number | null>(null);
+  const initialFlashlightRef = useRef(flashlightOn);
   const [activeTrigger, setActiveTrigger] = useState<ActiveHorrorTriggerState | null>(null);
   const [encounterCount, setEncounterCount] = useState(0);
   // 心率 / 心跳脉冲已迁入 gameStore：200ms 逻辑步与 2Hz 心跳调度只写 store，
@@ -362,7 +425,17 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [endingKind, setEndingKind] = useState<EndingKind>('normal');
   const [finalNoteCount, setFinalNoteCount] = useState(0);
   // 所长对讲机：引擎状态放在 ref，由 20Hz 固定步长推进；HUD 只订阅 store 里的离散视图
-  const walkieRef = useRef<WalkieState>(createInitialWalkieState());
+  const walkieRef = useRef<WalkieState>((() => {
+    const base = createInitialWalkieState();
+    if (!isPrologue && initialCheckpoint) {
+      return {
+        ...base,
+        playedBeatIds: initialCheckpoint.walkiePlayedBeatIds as WalkieBeatId[],
+        stanceCounts: { ...initialCheckpoint.walkieStanceCounts },
+      };
+    }
+    return base;
+  })());
 
   // Interactive Rule-Horror Gameplay State (Meter Inspection, Story Notes, Door Knocking, Rule 3/4 Taboos, Sprint, Archive)
   const [archiveState, setArchiveState] = useState<PersistentArchiveState>(() => loadArchiveState());
@@ -371,7 +444,13 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [blackoutVerified, setBlackoutVerified] = useState(false);
   const [nearbyNoteId, setNearbyNoteId] = useState<string | null>(null);
   const [activeStoryNote, setActiveStoryNote] = useState<StoryNoteSpec | null>(null);
-  const [collectedNoteIds, setCollectedNoteIds] = useState<string[]>([]);
+  const [collectedNoteIds, setCollectedNoteIds] = useState<string[]>(() =>
+    !isPrologue && initialCheckpoint ? [...initialCheckpoint.thisRunNoteIds] : []
+  );
+  const collectedNoteIdsRef = useRef<string[]>(collectedNoteIds);
+  useEffect(() => {
+    collectedNoteIdsRef.current = collectedNoteIds;
+  }, [collectedNoteIds]);
   const [nearbyDoorSuffix, setNearbyDoorSuffix] = useState<ResidentDoorAnchor['unitSuffix'] | null>(null);
   const [activeTaboo, setActiveTaboo] = useState<ActiveRuleTaboo | null>(() => parseInitialTabooFromUrl());
   const [sprintStamina, setSprintStamina] = useState(100);
@@ -516,12 +595,15 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     z: PLAYER_SPAWN.z,
   });
 
+  const isPrologueClimaxOpen = isPrologue && prologueState.step === 'climax';
   const isModalOverlayOpen =
     inspectingMeterId !== null ||
     activeStoryNote !== null ||
     floorTransition !== null ||
+    (isPrologueClimaxOpen && !prologueJumpScarePlaying) ||
     settingsOpen;
   const isSceneFrozen = paused || !sceneReady || gameOver || runComplete || isModalOverlayOpen;
+  const isWalkieSpeaking = useGameSelector((s) => s.walkieView !== null);
 
   // Release pointer lock whenever any modal opens so the player immediately regains cursor control.
   useEffect(() => {
@@ -529,6 +611,86 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       document.exitPointerLock?.();
     }
   }, [isSceneFrozen]);
+
+  useEffect(() => {
+    return () => {
+      if (prologueRetryTimerRef.current !== null) {
+        window.clearTimeout(prologueRetryTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isPrologue) return;
+    if (flashlightOn !== initialFlashlightRef.current && !prologueMovedOrLit) {
+      setPrologueMovedOrLit(true);
+    }
+  }, [isPrologue, flashlightOn, prologueMovedOrLit]);
+
+  useEffect(() => {
+    if (!isPrologue) return;
+    if (clipboardOpen) {
+      prologueClipboardOpenedOnceRef.current = true;
+    } else if (prologueClipboardOpenedOnceRef.current && !prologueClipboardSeen) {
+      setPrologueClipboardSeen(true);
+    }
+  }, [isPrologue, clipboardOpen, prologueClipboardSeen]);
+
+  useEffect(() => {
+    setPrologueModalError(null);
+  }, [inspectingMeterId]);
+
+  useEffect(() => {
+    if (!isPrologue) return;
+    setPrologueState((prev) => {
+      const next = advancePrologueState(prev, {
+        movedOrToggledFlashlight: prologueMovedOrLit,
+        clipboardSeen: prologueClipboardSeen,
+        openDoorIds,
+        checkedMeterIds,
+        powerRestored,
+        collectedKeyIds,
+        hidingWardrobeId: hidingWardrobeId ? 'wardrobe-6f-corridor' : null,
+        ghostMode: prologueGhostMode,
+        inspectingMeterId,
+      });
+      if (next.shouldSpawnPursuitGhost) {
+        setScriptedPursuitTick((t) => t + 1);
+        ambientAudio.playHorrorTrigger('opera_whisper_flicker');
+        setToast(
+          '警报：404 门轴一响，西廊深处飘来戏腔——快冲进右手边的「6F 404 廊储物铁柜」按 [E] 躲避！'
+        );
+      }
+      const unchanged =
+        next.step === prev.step &&
+        next.movedOrLit === prev.movedOrLit &&
+        next.clipboardSeen === prev.clipboardSeen &&
+        next.waterDoorOpened === prev.waterDoorOpened &&
+        next.waterMeterChecked === prev.waterMeterChecked &&
+        next.breakerPulled === prev.breakerPulled &&
+        next.fireDoorOpened === prev.fireDoorOpened &&
+        next.fireMeterChecked === prev.fireMeterChecked &&
+        next.key404Collected === prev.key404Collected &&
+        next.door404Opened === prev.door404Opened &&
+        next.pursuitGhostSpawned === prev.pursuitGhostSpawned &&
+        next.hidInCorridorWardrobe === prev.hidInCorridorWardrobe &&
+        next.hidingInCorridorWardrobe === prev.hidingInCorridorWardrobe &&
+        next.witnessedWardrobeStalk === prev.witnessedWardrobeStalk &&
+        next.survivedWardrobeStalk === prev.survivedWardrobeStalk;
+      return unchanged ? prev : next;
+    });
+  }, [
+    isPrologue,
+    prologueMovedOrLit,
+    prologueClipboardSeen,
+    openDoorIds,
+    checkedMeterIds,
+    powerRestored,
+    collectedKeyIds,
+    hidingWardrobeId,
+    prologueGhostMode,
+    inspectingMeterId,
+  ]);
 
   useEffect(() => {
     activeTabooRef.current = activeTaboo;
@@ -539,13 +701,13 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   }, [archiveState]);
 
   useEffect(() => {
-    if (floorNumber > archiveStateRef.current.maxFloorReached) {
+    if (!isPrologue && floorNumber > archiveStateRef.current.maxFloorReached) {
       const nextArch = { ...archiveStateRef.current, maxFloorReached: floorNumber };
       archiveStateRef.current = nextArch;
       saveArchiveState(nextArch);
       setArchiveState(nextArch);
     }
-  }, [floorNumber]);
+  }, [floorNumber, isPrologue]);
 
   const unlockAnomaly = useCallback((anomalyId: number | null) => {
     if (anomalyId === null) return;
@@ -602,10 +764,15 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     [applyWalkieResult]
   );
 
-  // 开场白：进楼约 5 秒后，所长的第一通呼叫
+  // 开场白：进楼约 5 秒后，所长的第一通呼叫（老周序章期间不播；从检查点恢复则播对应楼层呼叫）
   useEffect(() => {
+    if (isPrologue) return;
+    if (initialCheckpoint && initialCheckpoint.floorNumber >= 2) {
+      queueWalkie(`floor_${initialCheckpoint.floorNumber}` as WalkieBeatId, 3.5);
+      return;
+    }
     queueWalkie('start', 5);
-  }, [queueWalkie]);
+  }, [queueWalkie, isPrologue, initialCheckpoint]);
 
   /**
    * 结束这一夜并结算结局：7F 楼梯间交单，或在全楼总表上签字。
@@ -613,6 +780,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
    */
   const finishPatrol = useCallback(
     (kind: EndingKind) => {
+      clearRunCheckpoint();
+      setActiveCheckpoint(null);
+      onCheckpointChange?.(null);
       const finalNotes = collectedNoteIds.length;
       const updatedArchive = recordRunCompletionInArchive(archiveStateRef.current, kind, MAX_FLOOR);
       archiveStateRef.current = updatedArchive;
@@ -630,8 +800,18 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       }
       setToast(getEndingToast(kind));
     },
-    [gameStore, collectedNoteIds.length]
+    [gameStore, collectedNoteIds.length, onCheckpointChange]
   );
+
+  const handleTrigger3DJumpScare = useCallback(() => {
+    setPrologueJumpScarePlaying(true);
+    ambientAudio.playPrologue3DJumpScare();
+  }, []);
+
+  const handlePrologueJumpScareComplete = useCallback(() => {
+    setPrologueJumpScarePlaying(false);
+    setPrologueShowAftermath(true);
+  }, []);
 
   const handlePlayerTelemetry = useCallback((payload: PlayerTelemetryPayload) => {
     cameraPitchRef.current = payload.pitch;
@@ -690,11 +870,17 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     return () => window.cancelAnimationFrame(raf.id);
   }, [stompTimestamp]);
 
-  const handleFootstep = useCallback((variant: FootstepVariant) => {
-    footstepCountRef.current += 1;
-    document.body.dataset.lastFootstep = variant;
-    document.body.dataset.footstepCount = String(footstepCountRef.current);
-  }, []);
+  const handleFootstep = useCallback(
+    (variant: FootstepVariant) => {
+      footstepCountRef.current += 1;
+      document.body.dataset.lastFootstep = variant;
+      document.body.dataset.footstepCount = String(footstepCountRef.current);
+      if (isPrologue) {
+        setPrologueMovedOrLit((prev) => (prev ? prev : true));
+      }
+    },
+    [isPrologue]
+  );
 
   const setHoldingBreath = useCallback(
     (next: boolean) => {
@@ -743,10 +929,37 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     [collectedPickupIds, respawnedCollectedIds]
   );
 
-  // ===== First-patrol tutorial hint =====
+  // ===== First-patrol tutorial hint & 3D Waypoint Beacon =====
   const tutorialHint = useMemo(
-    () => getTutorialHint({ step: tutorialStep }),
-    [tutorialStep]
+    () => (isPrologue ? null : getTutorialHint({ step: tutorialStep })),
+    [isPrologue, tutorialStep]
+  );
+  const prologueGuidance = useMemo(
+    () => (isPrologue ? getPrologueGuidance(prologueState, activeFloor, openDoorIds) : null),
+    [isPrologue, prologueState, activeFloor, openDoorIds]
+  );
+  const firstFloorWaypoint = useMemo(
+    () =>
+      !isPrologue && floorNumber === 1
+        ? getFirstFloorWaypoint(tutorialStep, activeFloor, checkedMeterIds, powerRestored)
+        : null,
+    [isPrologue, floorNumber, tutorialStep, activeFloor, checkedMeterIds, powerRestored]
+  );
+  const activeWaypointTarget = isPrologue ? prologueGuidance?.waypoint ?? null : firstFloorWaypoint;
+  const prologueSpawnOverride = useMemo(
+    () => (isPrologue ? PROLOGUE_SPAWN : null),
+    [isPrologue]
+  );
+  const prologuePursuitSpawn = useMemo(
+    () =>
+      isPrologue && scriptedPursuitTick > 0
+        ? {
+            tick: scriptedPursuitTick,
+            x: PROLOGUE_GHOST_PURSUIT_SPAWN.x,
+            z: PROLOGUE_GHOST_PURSUIT_SPAWN.z,
+          }
+        : null,
+    [isPrologue, scriptedPursuitTick]
   );
 
   const activePickupId = hoveredPickupId ?? nearbyPickupId;
@@ -871,18 +1084,63 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     [floorNumber, totalMetersOnFloor, onCardiacArrest, setHoldingBreath]
   );
 
+  const scheduleProloguePursuitRetry = useCallback((delayMs = 1700) => {
+    if (prologueRetryTimerRef.current !== null) {
+      window.clearTimeout(prologueRetryTimerRef.current);
+    }
+    prologueRetryTimerRef.current = window.setTimeout(() => {
+      prologueRetryTimerRef.current = null;
+      setScriptedPursuitTick((t) => t + 1);
+    }, delayMs);
+  }, []);
+
   const handleGhostCaughtPlayer = useCallback(() => {
     if (gameOverFiredRef.current) return;
+    if (isPrologue) {
+      ambientAudio.playGhostBeamSnap();
+      acuteStressRef.current = 0.64;
+      recalcHeartbeat();
+      setToast('险些被她贴身抓住！快顺着红色路标冲进「6F 404 廊储物铁柜」按 [E] 躲起来！');
+      scheduleProloguePursuitRetry(1600);
+      return;
+    }
     ambientAudio.playGhostBeamSnap();
     ambientAudio.playCardiacFlatline();
     triggerDeath('ghost_caught');
-  }, [triggerDeath]);
+  }, [isPrologue, recalcHeartbeat, scheduleProloguePursuitRetry, triggerDeath]);
 
   const handleGhostBreachedWardrobe = useCallback(() => {
     if (gameOverFiredRef.current) return;
+    if (isPrologue) {
+      ambientAudio.playWardrobeBreach();
+      setHidingWardrobeId(null);
+      setHoldingBreath(false);
+      gameStore.setState({ hidingWardrobeId: null, isHoldingBreath: false });
+      acuteStressRef.current = 0.66;
+      recalcHeartbeat();
+      setPrologueState((prev) => ({
+        ...prev,
+        hidInCorridorWardrobe: false,
+        hidingInCorridorWardrobe: false,
+        witnessedWardrobeStalk: false,
+        survivedWardrobeStalk: false,
+      }));
+      setToast(
+        '屏息松早了被她猛地拽开柜门！稳住心神，重新钻回走廊储物铁柜并按住 [Space] 屏息撑到她离开！'
+      );
+      scheduleProloguePursuitRetry(1800);
+      return;
+    }
     ambientAudio.playWardrobeBreach();
     triggerDeath('wardrobe_breach');
-  }, [triggerDeath]);
+  }, [
+    isPrologue,
+    gameStore,
+    recalcHeartbeat,
+    scheduleProloguePursuitRetry,
+    setHoldingBreath,
+    triggerDeath,
+  ]);
 
   const handleGhostTelemetry = useCallback(
     (payload: GhostTelemetryPayload) => {
@@ -899,6 +1157,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
       const prevMode = prevGhostModeRef.current;
       prevGhostModeRef.current = payload.mode;
+      if (isPrologue && payload.mode !== prevMode) {
+        setPrologueGhostMode(payload.mode as GhostBehaviorMode);
+      }
 
       if (payload.justManifested) {
         encounterCountRef.current += 1;
@@ -926,7 +1187,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         setToast('灯光闪灭一瞬，那道苍白寿衣身影猛地逼近了一步！');
       }
     },
-    [initialStress, gameStore]
+    [initialStress, gameStore, isPrologue]
   );
 
   useEffect(() => {
@@ -1030,16 +1291,34 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     const spec = activeFloor.meters.find((m) => m.id === nearbyMeterId);
     if (!spec) return false;
 
+    if (isPrologue && spec.id === 'meter-6f-404') {
+      if (prologueState.step !== 'inspect_404_climax' && prologueState.step !== 'climax') {
+        ambientAudio.playRuleViolationBuzz();
+        setToast('外头戏腔还没散干净——先按指引躲进「6F 404 廊储物铁柜」按住 [Space] 屏息避险！');
+        return true;
+      }
+      ambientAudio.playHorrorTrigger('meter_arc_jolt');
+      setOpenMeterIds((prev) => (prev.includes(spec.id) ? prev : [...prev, spec.id]));
+      setPrologueState((prev) => ({ ...prev, step: 'climax' }));
+      return true;
+    }
+
     ambientAudio.playPaperFlip();
     setOpenMeterIds((prev) => (prev.includes(spec.id) ? prev : [...prev, spec.id]));
     setInspectingMeterId(spec.id);
     return true;
-  }, [nearbyMeterId, activeFloor.meters]);
+  }, [nearbyMeterId, activeFloor.meters, isPrologue, prologueState.step]);
 
   const interactNearbyDoor = useCallback(() => {
     if (!nearbyInteractiveDoorId || gameOverFiredRef.current) return false;
     const door = activeFloor.doors.find((d) => d.id === nearbyInteractiveDoorId);
     if (!door) return false;
+
+    if (isPrologue && PROLOGUE_LOCKED_DISTRACTION_DOORS.includes(door.id)) {
+      ambientAudio.playLockedDoorRattle();
+      setToast('601 猫眼后有人屏着气往外窥看——今晚别节外生枝，跟着指引先查清疑点电表。');
+      return true;
+    }
 
     const isOpen = openDoorIds.includes(door.id);
     const isUnlocked = unlockedDoorIds.includes(door.id);
@@ -1078,6 +1357,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     unlockedDoorIds,
     collectedKeyIds,
     unlockAnomaly,
+    isPrologue,
   ]);
 
   const toggleHideInWardrobe = useCallback(() => {
@@ -1119,6 +1399,19 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       const manifest = floorScenario.meters[inspectingMeterId];
       if (!manifest) return;
 
+      if (isPrologue) {
+        const guard = validatePrologueMeterDecision(prologueState.step, inspectingMeterId, decision);
+        if (!guard.allowed) {
+          ambientAudio.playRuleViolationBuzz();
+          if (guard.blockReason) {
+            setPrologueModalError(guard.blockReason);
+            setToast(guard.blockReason);
+          }
+          return;
+        }
+        setPrologueModalError(null);
+      }
+
       // 在全楼总表上签字 = 隐藏结局「顶替」（电表弹窗里已做过二次确认）
       if (isHiddenEndingSign(manifest, decision)) {
         setInspectingMeterId(null);
@@ -1149,15 +1442,17 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       }
 
       if (result.completed) {
-        // 所长对讲机：头一回签字、头一回标记异常、标记全楼总表，他都有话说
-        queueWalkie(
-          decision === 'flag'
-            ? manifest.isMasterMeter
-              ? 'master_flag'
-              : 'first_flag'
-            : 'first_meter',
-          manifest.isMasterMeter ? 0.6 : 0.9
-        );
+        // 所长对讲机：头一回签字、头一回标记异常、标记全楼总表，他都有话说（老周序章不播）
+        if (!isPrologue) {
+          queueWalkie(
+            decision === 'flag'
+              ? manifest.isMasterMeter
+                ? 'master_flag'
+                : 'first_flag'
+              : 'first_meter',
+            manifest.isMasterMeter ? 0.6 : 0.9
+          );
+        }
         const nextChecked = checkedMeterIds.includes(manifest.meterId)
           ? checkedMeterIds
           : [...checkedMeterIds, manifest.meterId];
@@ -1168,7 +1463,13 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           );
         }
         setInspectingMeterId(null);
-        if (nextChecked.length >= totalMetersOnFloor) {
+        if (isPrologue) {
+          setToast(
+            decision === 'sign'
+              ? '水表室正常分表已签字入账！顺手把墙边「6F 水表控制室总闸」按 [E] 拉上去。'
+              : '603 狂转起火表已标记异常拒签！别忘了按 [E] 拾取脚边的「焦黑 404 铜钥匙」。'
+          );
+        } else if (nextChecked.length >= totalMetersOnFloor) {
           const needBreakerHint =
             activeFloor.breaker && !powerRestored
               ? `请再拉合「${activeFloor.breaker.label}」解除楼梯间断电闭锁！`
@@ -1198,6 +1499,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       unlockAnomaly,
       finishPatrol,
       queueWalkie,
+      isPrologue,
+      prologueState.step,
     ]
   );
 
@@ -1248,6 +1551,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   // Ascend to the next floor with brief stairwell transition curtain, or finish on 7F with one of three endings.
   const ascendGuardRef = useRef(0);
   const ascendFloor = useCallback(() => {
+    if (isPrologue) {
+      ambientAudio.playLockedDoorRattle();
+      setToast('通往天台的铁门已被从外头反锁——跟着路标先把 404 室的电表查清！');
+      return;
+    }
     const now = Date.now();
     if (now - ascendGuardRef.current < 1600) return;
     ascendGuardRef.current = now;
@@ -1282,6 +1590,19 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     floorTransitionTimersRef.current.push(safety);
 
     const tSwap = window.setTimeout(() => {
+      const safeFloorBat = Math.max(55, Math.round(batteryPercentRef.current));
+      batteryPercentRef.current = safeFloorBat;
+      const savedCp = saveRunCheckpoint({
+        floorNumber: nextFloor,
+        thisRunNoteIds: [...collectedNoteIdsRef.current],
+        batteryPercent: safeFloorBat,
+        walkiePlayedBeatIds: [...walkieRef.current.playedBeatIds],
+        walkieStanceCounts: { ...walkieRef.current.stanceCounts },
+        savedAt: Date.now(),
+      });
+      setActiveCheckpoint(savedCp);
+      onCheckpointChange?.(savedCp);
+
       setFloorNumber(nextFloor);
       setOpenMeterIds([]);
       setCheckedMeterIds([]);
@@ -1295,6 +1616,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       breathStaminaRef.current = 1;
       prevGhostModeRef.current = 'hidden';
       gameStore.setState({
+        batteryPercent: safeFloorBat,
         hidingWardrobeId: null,
         isHoldingBreath: false,
         breathStamina: 1,
@@ -1403,7 +1725,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   ]);
 
   const fireHorrorTrigger = useCallback(() => {
-    if (gameOverFiredRef.current || isModalOverlayOpen || hidingWardrobeIdRef.current) return;
+    if (isPrologue || gameOverFiredRef.current || isModalOverlayOpen || hidingWardrobeIdRef.current) return;
     const evt = pickNextHorrorEvent(lastTriggerIdRef.current, Math.random);
     lastTriggerIdRef.current = evt.id;
     hasTriggeredOnceRef.current = true;
@@ -1644,10 +1966,12 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         justStompedRef.current = false;
       }
 
-      acuteStressRef.current = nextStress;
+      acuteStressRef.current = isPrologue ? Math.min(0.68, nextStress) : nextStress;
       const liveHb = recalcHeartbeat();
 
-      const overloadStep = advanceCardiacOverload(cardiacOverloadSecRef.current, liveHb.bpm, dtSec);
+      const overloadStep = isPrologue
+        ? { overloadSec: 0, remainingSec: HEARTBEAT_CONFIG.lethalHoldSeconds, progress: 0, isCardiacArrest: false }
+        : advanceCardiacOverload(cardiacOverloadSecRef.current, liveHb.bpm, dtSec);
       cardiacOverloadSecRef.current = overloadStep.overloadSec;
       setCardiacOverloadSec((prev) => (prev === overloadStep.overloadSec ? prev : overloadStep.overloadSec));
 
@@ -1665,7 +1989,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       corridorDwellSecRef.current += 1;
 
       const prevBat = batteryPercentRef.current;
-      const nextBat = drainBattery(prevBat, flashlightOnRef.current, 1);
+      const rawNextBat = drainBattery(prevBat, flashlightOnRef.current, 1);
+      const nextBat = isPrologue ? Math.max(35, rawNextBat) : rawNextBat;
       batteryPercentRef.current = nextBat;
       gameStore.setState({ batteryPercent: nextBat });
 
@@ -2173,6 +2498,12 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         paused={isSceneFrozen}
         suspendLoop={introCovering}
         floorNumber={floorNumber}
+        spawnOverride={prologueSpawnOverride}
+        suppressRandomGhost={isPrologue}
+        pauseAmbientGhost={!isPrologue && isWalkieSpeaking}
+        prologueJumpScareActive={prologueJumpScarePlaying}
+        onPrologueJumpScareComplete={handlePrologueJumpScareComplete}
+        scriptedPursuitSpawn={prologuePursuitSpawn}
         flashlightOn={flashlightOn}
         openMeterIds={openMeterIds}
         checkedMeterIds={checkedMeterIds}
@@ -2181,7 +2512,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         collectedKeyIds={collectedKeyIds}
         powerRestored={powerRestored}
         hidingWardrobeId={hidingWardrobeId}
-        collectedNoteIds={collectedNoteIds}
+        collectedNoteIds={isPrologue ? STORY_NOTES.map((n) => n.id) : collectedNoteIds}
         activeTaboo={activeTaboo ? { type: activeTaboo.type, phase: activeTaboo.phase } : null}
         stompTimestamp={stompTimestamp}
         activeTrigger={activeTrigger}
@@ -2454,6 +2785,19 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
         {/* Top-Right Compact Utility Controls */}
         <div className="pointer-events-auto absolute right-5 top-5 flex items-center gap-2">
+          {isPrologue && onSkipPrologue && (
+            <button
+              type="button"
+              data-testid="skip-prologue-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onSkipPrologue();
+              }}
+              className="cursor-pointer whitespace-nowrap border border-[#e2b857]/60 bg-[#171308]/88 px-3 py-2 text-xs font-medium tracking-[0.18em] text-[#f5e7bd] transition-colors hover:border-[#e2b857] hover:bg-[#2a220e] hover:text-[#fff8e2]"
+            >
+              跳过序章 → 正篇
+            </button>
+          )}
           {gameSettings.showFps && fpsSample && (
             <div
               data-testid="fps-hud-badge"
@@ -2635,6 +2979,50 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           </div>
         )}
 
+        {/* ===== 3D Viewport Dynamic Waypoint Beacon (Prologue all steps + 1F early steps) ===== */}
+        <HudWaypointBeacon
+          target={activeWaypointTarget}
+          frozen={isSceneFrozen || Boolean(hidingWardrobe) || prologueJumpScarePlaying}
+        />
+
+        {/* ===== Lao Zhou 6F Prologue Step-by-Step Guidance Card ===== */}
+        {!isSceneFrozen &&
+          !prologueJumpScarePlaying &&
+          isPrologue &&
+          prologueGuidance &&
+          prologueState.step !== 'climax' && (
+          <div
+            role="status"
+            data-testid="prologue-guidance-card"
+            className={`pointer-events-none fixed left-1/2 top-[76px] w-[min(600px,90vw)] -translate-x-1/2 border px-5 py-3 text-center shadow-[0_14px_40px_rgba(0,0,0,0.92)] ${
+              prologueGuidance.waypoint?.urgent
+                ? 'danger-toast-pulse border-[#d94136] bg-[#240807]/94'
+                : 'border-[#e2b857]/75 bg-[#12160c]/93'
+            }`}
+          >
+            <div className="font-mono-meter flex items-center justify-center gap-2 text-[12px] font-semibold tracking-[0.18em] text-[#fce9b8]">
+              <span className="border border-[#e2b857]/45 bg-[#221c0c] px-1.5 py-0.5 text-[10px] text-[#e2b857]">
+                {prologueGuidance.speaker}
+              </span>
+              <span>{prologueGuidance.title}</span>
+              <span className="font-mono-meter border border-[#e2b857]/50 px-1.5 py-0.5 text-[10px] tracking-[0.1em] text-[#d8c98f]">
+                {prologueGuidance.stepIndex}/{prologueGuidance.totalSteps}
+              </span>
+            </div>
+            <div className="mt-1.5 text-xs leading-relaxed tracking-wider text-[#f3ecd2]">
+              {prologueGuidance.body}
+            </div>
+            <div className="mx-auto mt-2 h-[3px] w-3/5 overflow-hidden bg-[#242a18]">
+              <div
+                className="h-full bg-[#e2b857] transition-[width] duration-500"
+                style={{
+                  width: `${Math.round((prologueGuidance.stepIndex / prologueGuidance.totalSteps) * 100)}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         {/* ===== First-Patrol Step-by-Step Tutorial Guidance Card (top-center, below alerts) ===== */}
         {!isSceneFrozen && tutorialHint && !showCriticalOverloadBar && !showRuleTabooBanner && (
           <div
@@ -2662,7 +3050,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         )}
 
         {/* ===== Top-Center Event Toast — tiered prominence: normal (amber) vs danger (crimson pulse) ===== */}
-        {toast && !isSceneFrozen && !showCriticalOverloadBar && !showRuleTabooBanner && (
+        {toast &&
+          !isSceneFrozen &&
+          !prologueJumpScarePlaying &&
+          !showCriticalOverloadBar &&
+          !showRuleTabooBanner && (
           <div
             role="status"
             data-testid={activeTrigger ? 'event-toast-danger' : 'event-toast-normal'}
@@ -2678,7 +3070,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
         {/* 所长对讲机字幕频道（订阅 store.walkieView，非阻塞，支持 1/2/3 回应） */}
         <HudWalkieTalkie
-          hidden={isSceneFrozen || gameOver || runComplete || Boolean(hidingWardrobe)}
+          hidden={isPrologue || isSceneFrozen || gameOver || runComplete || Boolean(hidingWardrobe)}
           onChoose={replyWalkie}
         />
 
@@ -3011,6 +3403,17 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
               </div>
 
               <div className="mt-6 flex flex-col gap-2.5">
+                {!isPrologue && activeCheckpoint && onRetryCheckpoint && (
+                  <button
+                    type="button"
+                    data-testid="retry-checkpoint-btn"
+                    onClick={onRetryCheckpoint}
+                    className="flex w-full cursor-pointer items-center justify-center gap-2 border-2 border-[#6ca879] bg-[#163320] py-3 text-sm font-semibold tracking-[0.22em] text-[#eef8ef] transition-colors hover:border-[#8be09d] hover:bg-[#20482e]"
+                  >
+                    <Play className="h-4 w-4 text-[#8be09d]" />
+                    <span>从 {activeCheckpoint.floorNumber}F 自动存档点重试</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   data-testid="restart-patrol-btn"
@@ -3018,7 +3421,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
                   className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#ef4a3f] bg-[#a31d17] py-3 text-sm font-semibold tracking-[0.28em] text-[#fff4f0] transition-colors hover:bg-[#c2261f]"
                 >
                   <RotateCcw className="h-4 w-4" />
-                  <span>重新巡楼</span>
+                  <span>{!isPrologue && activeCheckpoint ? '从 1F 重新巡楼' : '重新巡楼'}</span>
                 </button>
                 <button
                   type="button"
@@ -3166,6 +3569,15 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           onDecision={handleMeterDecision}
           onClose={() => setInspectingMeterId(null)}
         />
+        {isPrologue && inspectingManifest && prologueModalError && (
+          <div
+            role="alert"
+            data-testid="prologue-meter-guard-toast"
+            className="pointer-events-none fixed left-1/2 top-5 z-50 w-[min(620px,92vw)] -translate-x-1/2 border-2 border-[#ff4a3c] bg-[#2a0806]/96 px-5 py-3 text-center text-xs font-semibold leading-relaxed tracking-wider text-[#ffe2db] shadow-[0_14px_40px_rgba(0,0,0,0.95)]"
+          >
+            【老周】{prologueModalError}
+          </div>
+        )}
 
         {/* Lao Zhou Handwritten Investigation Note Overlay */}
         <StoryNoteModal
@@ -3193,6 +3605,15 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
             progressLabel={curtainSnapshot.progress.label}
           />
         )}
+        {/* Lao Zhou 6F Prologue 3-Beat Climax Overlay (Forged Signature -> Red Ink -> Live 3D Jump Scare -> Aftermath Cut) */}
+        <PrologueClimaxOverlay
+          open={isPrologueClimaxOpen}
+          jumpScarePlaying={prologueJumpScarePlaying}
+          showAftermathCaption={prologueShowAftermath}
+          onWriteRedNote={() => ambientAudio.playRedPenScratch()}
+          onTrigger3DJumpScare={handleTrigger3DJumpScare}
+          onComplete={() => onCompletePrologue?.()}
+        />
       </div>
     </>
   );
@@ -3206,7 +3627,11 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = (props) => {
   // 惰性构造：compileFloorLayout 只跑一次，后续 props 变化不重建 store
   const initialStateRef = useRef<ReturnType<typeof buildInitialGameState> | null>(null);
   if (initialStateRef.current === null) {
-    initialStateRef.current = buildInitialGameState(props.flashlightOn);
+    initialStateRef.current = buildInitialGameState(
+      props.flashlightOn,
+      props.mode,
+      props.initialCheckpoint
+    );
   }
   const store = useCreateGameStore(initialStateRef.current);
   return (
@@ -3220,12 +3645,21 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = (props) => {
  * 与旧实现逐字对齐的初始状态：
  * ?stress / ?battery / ?floor URL 覆盖，以及出生点的初始心率。
  */
-function buildInitialGameState(flashlightOn: boolean) {
-  const initialStress = parseInitialStressFromUrl();
-  const floorNumber = parseInitialFloorFromUrl();
+function buildInitialGameState(
+  flashlightOn: boolean,
+  mode: 'patrol' | 'prologue' = 'patrol',
+  checkpoint: RunCheckpoint | null = null
+) {
+  const isPrologue = mode === 'prologue';
+  const initialStress = isPrologue ? 0 : parseInitialStressFromUrl();
+  const floorNumber = isPrologue
+    ? 6
+    : checkpoint
+      ? checkpoint.floorNumber
+      : parseInitialFloorFromUrl();
   const compiled = compileFloorLayout(floorNumber);
   return createInitialGameState({
-    batteryPercent: parseInitialBatteryFromUrl(),
+    batteryPercent: !isPrologue && checkpoint ? checkpoint.batteryPercent : parseInitialBatteryFromUrl(),
     acuteStress: initialStress,
     ghostGazeIntensity: initialStress > 0.8 ? 0.95 : 0,
     ghostDistance: initialStress > 0.8 ? 3.5 : Infinity,

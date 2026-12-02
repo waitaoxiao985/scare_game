@@ -3,16 +3,22 @@ import { X } from 'lucide-react';
 import { GAME_META, RULES } from '../data/gameData';
 import { loadArchiveState } from '../utils/archiveStore';
 
-interface ClipboardModalProps {
+export interface ClipboardModalProps {
   open: boolean;
   onClose: () => void;
+  /** 序章（老周视角）下隐藏红字批注与二周目彩蛋，仅留小蒋蓝字 */
+  isPrologue?: boolean;
 }
 
 /**
  * Tactile wooden clipboard holding the authentic 1999 lead-printed night meter-reading rules
  * from waitaoxiao985/scare_game.
  */
-export const ClipboardModal: React.FC<ClipboardModalProps> = ({ open, onClose }) => {
+export const ClipboardModal: React.FC<ClipboardModalProps> = ({
+  open,
+  onClose,
+  isPrologue = false,
+}) => {
   const [hasHiddenEnding, setHasHiddenEnding] = useState(false);
 
   useEffect(() => {
@@ -81,7 +87,7 @@ export const ClipboardModal: React.FC<ClipboardModalProps> = ({ open, onClose })
                 </h3>
                 <p className="mt-1.5 indent-8 text-[#322819]">{rule.body}</p>
                 <p className="font-mono-meter mt-1.5 text-xs text-[#695b3c]">操作：{rule.keys}</p>
-                {rule.handwrittenNote && (
+                {rule.handwrittenNote && !(isPrologue && rule.handwrittenNote.color === 'red') && (
                   <p
                     className={`mt-2 pl-2 text-[13px] italic ${
                       rule.handwrittenNote.color === 'red' ? 'text-[#a8271f]' : 'text-[#284882]'
@@ -90,7 +96,7 @@ export const ClipboardModal: React.FC<ClipboardModalProps> = ({ open, onClose })
                     {rule.handwrittenNote.text}
                   </p>
                 )}
-                {rule.id === 6 && hasHiddenEnding && (
+                {!isPrologue && rule.id === 6 && hasHiddenEnding && (
                   <p
                     className="mt-2 pl-2 text-[13px] font-semibold italic text-[#a8271f]"
                     data-testid="clipboard-hidden-note"
@@ -104,7 +110,9 @@ export const ClipboardModal: React.FC<ClipboardModalProps> = ({ open, onClose })
 
           <div className="mt-6 flex flex-col items-center gap-3 border-t border-[#3c321e]/25 pt-5 text-center">
             <p className="text-xs text-[#5d5136]">
-              夹板是昨天清晨在供电所台阶上捡到的，上面多了老周的红字。何所长说：照着上面写的做，别自己拿主意。
+              {isPrologue
+                ? '1999 年 11 月 24 日深夜 · 老周随身木夹板（边缘留着半月前小蒋的蓝圆珠笔字）。'
+                : '夹板是昨天清晨在供电所台阶上捡到的，上面多了老周的红字。何所长说：照着上面写的做，别自己拿主意。'}
             </p>
             <button
               type="button"

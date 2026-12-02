@@ -1,6 +1,6 @@
 {
   "name": "xingfuli-404-desktop",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "幸福里 404：夜间抄表守则 — 独立 PC 单机游戏客户端",
   "author": "幸福里 404 工作室",
   "main": "main.cjs",
@@ -36,10 +36,6 @@
       "target": [
         {
           "target": "portable",
-          "arch": ["x64"]
-        },
-        {
-          "target": "nsis",
           "arch": ["x64"]
         }
       ]

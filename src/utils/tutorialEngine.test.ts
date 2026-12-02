@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   advanceTutorial,
   createInitialTutorialState,
+  getFirstFloorWaypoint,
   getTutorialHint,
   isTutorialComplete,
   loadTutorialCompleted,
@@ -10,6 +11,7 @@ import {
   TUTORIAL_TOTAL_STEPS,
   type TutorialContext,
 } from './tutorialEngine';
+import { compileFloorLayout } from './buildingLayouts';
 
 const ctx: TutorialContext = { floorNumber: 1, checkedMeters: 0, totalMeters: 4 };
 
@@ -81,4 +83,36 @@ test('loadTutorialCompleted / saveTutorialCompleted round-trips via injected sto
   assert.equal(loadTutorialCompleted(fakeStorage), false);
   saveTutorialCompleted(fakeStorage);
   assert.equal(loadTutorialCompleted(fakeStorage), true);
+});
+
+test('getFirstFloorWaypoint points to meter-1f-foyer on move, breaker/stairExit on ascend, and null otherwise', () => {
+  const floor1 = compileFloorLayout(1);
+  const foyer = floor1.meters.find((m) => m.id === 'meter-1f-foyer')!;
+
+  const moveWp = getFirstFloorWaypoint('move', floor1, [], false);
+  assert.ok(moveWp);
+  assert.equal(moveWp!.x, foyer.interactX);
+  assert.equal(moveWp!.z, foyer.interactZ);
+
+  assert.equal(getFirstFloorWaypoint('move', floor1, ['meter-1f-foyer'], false), null);
+  assert.equal(getFirstFloorWaypoint('inspect', floor1, ['meter-1f-foyer'], false), null);
+  assert.equal(getFirstFloorWaypoint('done', floor1, [], true), null);
+
+  // 1F has no breaker -> ascend points directly to stairExit
+  const ascendWp = getFirstFloorWaypoint('ascend', floor1, ['meter-1f-foyer'], false);
+  assert.ok(ascendWp);
+  assert.equal(ascendWp!.x, floor1.stairExit.x);
+  assert.equal(ascendWp!.z, floor1.stairExit.z);
+
+  // Floor with breaker unpulled -> ascend points to breaker until powerRestored
+  const floor2 = compileFloorLayout(2);
+  const breakerWp = getFirstFloorWaypoint('ascend', floor2, [], false);
+  assert.ok(breakerWp);
+  assert.equal(breakerWp!.x, floor2.breaker!.interactX);
+  assert.equal(breakerWp!.z, floor2.breaker!.interactZ);
+
+  const restoredWp = getFirstFloorWaypoint('ascend', floor2, [], true);
+  assert.ok(restoredWp);
+  assert.equal(restoredWp!.x, floor2.stairExit.x);
+  assert.equal(restoredWp!.z, floor2.stairExit.z);
 });

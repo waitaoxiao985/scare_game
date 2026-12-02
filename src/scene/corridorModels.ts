@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { CorridorTextureSet } from './corridorTextures';
 import {
   computeGhostPoseAnimation,
@@ -62,6 +63,8 @@ export interface PaleGhostRig {
     beamSnapPulse?: number,
     mode?: ExtendedGhostBehaviorMode
   ) => void;
+  /** Present only after `upgradePaleGhostWithGlb` successfully swaps in the baked hero asset. */
+  glb?: PaleGhostGlbHandle;
 }
 
 export interface BatteryPickupRig {
@@ -884,35 +887,88 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
   headPivot.position.set(0, 1.61, 0.038);
   bodyPivot.add(headPivot);
 
-  // Sculpted gaunt elongated skull (rotated -PI/2 so u=0.5 face detail faces +Z cleanly)
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.118, 22, 18), faceMat);
+  // Sculpted gaunt elongated skull with 3D facial anatomy relief (rotated -PI/2 so u=0.5 face detail faces +Z)
+  const skullGeo = new THREE.SphereGeometry(0.118, 28, 22);
+  const sPos = skullGeo.attributes.position;
+  for (let i = 0; i < sPos.count; i++) {
+    let vx = sPos.getX(i);
+    let vy = sPos.getY(i);
+    let vz = sPos.getZ(i);
+    // Because skull.rotation.y = -PI/2, local +X faces +Z (front), local -Z is right (+X)
+    if (vx > 0.015) {
+      const fx = -vz / 0.118;
+      const fy = vy / 0.118;
+      const absFx = Math.abs(fx);
+      let forwardDelta = 0;
+
+      // Deeply sunken orbital hollows around both eyes
+      const eyeDistSq = (absFx - 0.34) * (absFx - 0.34) + (fy - 0.13) * (fy - 0.13) * 1.45;
+      forwardDelta -= Math.exp(-eyeDistSq * 22.0) * 0.013;
+
+      // Subtle brow ridge overhang above sockets
+      const browDistSq = Math.max(0, absFx - 0.28) * Math.max(0, absFx - 0.28) * 3.0 + (fy - 0.30) * (fy - 0.30) * 18.0;
+      forwardDelta += Math.exp(-browDistSq * 2.4) * 0.0065;
+
+      // Sharp protruding gaunt zygomatic cheekbones
+      const cheekBoneSq = (absFx - 0.44) * (absFx - 0.44) * 8.5 + (fy + 0.04) * (fy + 0.04) * 16.0;
+      forwardDelta += Math.exp(-cheekBoneSq * 2.2) * 0.0095;
+
+      // Hollowed gaunt sunken cheeks below cheekbones
+      const cheekHollowSq = (absFx - 0.38) * (absFx - 0.38) * 9.0 + (fy + 0.32) * (fy + 0.32) * 10.0;
+      forwardDelta -= Math.exp(-cheekHollowSq * 2.0) * 0.012;
+
+      // Narrow sculpted nasal bridge & tip
+      const noseSq = fx * fx * 42.0 + (fy + 0.02) * (fy + 0.02) * 11.0;
+      forwardDelta += Math.exp(-noseSq * 2.0) * 0.013;
+
+      // Recessed slack parted mouth hollow
+      const mouthSq = fx * fx * 18.0 + (fy + 0.48) * (fy + 0.48) * 24.0;
+      forwardDelta -= Math.exp(-mouthSq * 2.2) * 0.0085;
+
+      vx += forwardDelta;
+
+      // Tapered narrow gaunt lower jaw & chin
+      if (fy < -0.25) {
+        const jawT = Math.min(1, (-0.25 - fy) / 0.65);
+        vz *= 1 - jawT * 0.14;
+        vy -= jawT * 0.006;
+      }
+    }
+    sPos.setXYZ(i, vx, vy, vz);
+  }
+  skullGeo.computeVertexNormals();
+  const skull = new THREE.Mesh(skullGeo, faceMat);
   skull.scale.set(0.84, 1.16, 0.94);
   skull.position.set(0, 0.11, 0.01);
   skull.rotation.y = -Math.PI / 2;
   skull.castShadow = true;
   headPivot.add(skull);
 
-  // 3D recessed eye sockets & wide unblinking glaring clearcoat sclera + pinpoint pupils
-  const socketGeo = new THREE.SphereGeometry(0.022, 10, 8);
+  // 3D recessed eye sockets, sunken upper orbital shadow ridges & wide unblinking clearcoat sclera + pinpoint pupils
+  const socketGeo = new THREE.SphereGeometry(0.023, 10, 8);
   const scleraGeo = new THREE.SphereGeometry(0.013, 10, 8);
   const pupilGeo = new THREE.SphereGeometry(0.0055, 8, 8);
+  const browLidGeo = new THREE.BoxGeometry(0.036, 0.007, 0.014);
   [-0.038, 0.038].forEach((ex) => {
     const sock = new THREE.Mesh(socketGeo, eyeSocketMat);
-    sock.scale.set(1.15, 0.85, 0.55);
-    sock.position.set(ex, 0.125, 0.106);
+    sock.scale.set(1.18, 0.88, 0.56);
+    sock.position.set(ex, 0.125, 0.105);
+    const browShadow = new THREE.Mesh(browLidGeo, eyeSocketMat);
+    browShadow.position.set(ex, 0.144, 0.108);
+    browShadow.rotation.z = ex < 0 ? 0.14 : -0.14;
     const sclera = new THREE.Mesh(scleraGeo, scleraMat);
     sclera.scale.set(1.1, 0.78, 0.6);
     sclera.position.set(ex, 0.125, 0.113);
     const pupil = new THREE.Mesh(pupilGeo, eyeSocketMat);
     pupil.position.set(ex, 0.125, 0.121);
-    [sock, sclera, pupil].forEach(markNoShadowCast);
-    headPivot.add(sock, sclera, pupil);
+    [sock, browShadow, sclera, pupil].forEach(markNoShadowCast);
+    headPivot.add(sock, browShadow, sclera, pupil);
   });
 
   // Sculpted 3D dark parted slack mouth hollow
-  const mouthCavity = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), eyeSocketMat);
-  mouthCavity.scale.set(1.05, 0.72, 0.45);
-  mouthCavity.position.set(0, 0.046, 0.104);
+  const mouthCavity = new THREE.Mesh(new THREE.SphereGeometry(0.023, 10, 8), eyeSocketMat);
+  mouthCavity.scale.set(1.08, 0.74, 0.48);
+  mouthCavity.position.set(0, 0.044, 0.103);
   markNoShadowCast(mouthCavity);
   headPivot.add(mouthCavity);
 
@@ -1021,6 +1077,66 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
       ],
       radius: 0.0185,
     },
+    // Chaotic wet face-clinging wisps & uneven tangled foreground tendrils (zero extra draw calls after merge)
+    {
+      pts: [
+        [-0.032, 0.125, 0.048],
+        [-0.064, 0.045, 0.114],
+        [-0.072, -0.09, 0.118],
+        [-0.062, -0.27, 0.11],
+        [-0.082, -0.48, 0.092],
+      ],
+      radius: 0.0095,
+    },
+    {
+      pts: [
+        [0.022, 0.122, 0.052],
+        [0.004, 0.055, 0.118],
+        [-0.006, -0.05, 0.119],
+        [-0.018, -0.19, 0.112],
+      ],
+      radius: 0.0075,
+    },
+    {
+      pts: [
+        [0.044, 0.118, 0.048],
+        [0.074, 0.025, 0.108],
+        [0.082, -0.12, 0.106],
+        [0.072, -0.34, 0.094],
+        [0.088, -0.58, 0.076],
+      ],
+      radius: 0.0105,
+    },
+    {
+      pts: [
+        [-0.068, 0.088, 0.026],
+        [-0.104, -0.06, 0.084],
+        [-0.124, -0.28, 0.074],
+        [-0.138, -0.56, 0.058],
+        [-0.128, -0.84, 0.042],
+      ],
+      radius: 0.0125,
+    },
+    {
+      pts: [
+        [0.068, 0.086, 0.026],
+        [0.108, -0.05, 0.082],
+        [0.122, -0.26, 0.07],
+        [0.136, -0.52, 0.055],
+        [0.144, -0.78, 0.04],
+      ],
+      radius: 0.0115,
+    },
+    {
+      pts: [
+        [-0.012, 0.105, -0.042],
+        [-0.036, -0.12, -0.128],
+        [-0.024, -0.42, -0.142],
+        [-0.048, -0.76, -0.128],
+        [-0.034, -1.04, -0.112],
+      ],
+      radius: 0.016,
+    },
   ];
 
   for (const def of strandDefs) {
@@ -1108,6 +1224,205 @@ export function createPaleGhostGroup(textures: CorridorTextureSet): PaleGhostRig
     setOpacity,
     animate,
   };
+}
+
+export interface PaleGhostGlbHandle {
+  root: THREE.Group;
+  mixer: THREE.AnimationMixer;
+  clipNames: string[];
+  playClip: (name: string, fadeSeconds?: number, once?: boolean) => void;
+  update: (dt: number) => void;
+  setOpacity: (alpha: number) => void;
+  dispose: () => void;
+}
+
+const PALE_GHOST_CLIP_BY_MODE: Partial<Record<ExtendedGhostBehaviorMode, string>> = {
+  pursuing: 'glide_pursuit',
+  wardrobe_stalk: 'wardrobe_sniff',
+};
+
+/**
+ * Swap the procedural onryo for the baked Blender hero asset (`public/models/lin_suqiu.glb`).
+ *
+ * The procedural rig stays alive underneath as the guaranteed fallback: Node unit tests and any
+ * browser where the GLB fails to load keep the exact old silhouette, pivots and animate() contract.
+ * The URL is deliberately relative so GitHub Pages sub-paths and Electron's `app://` both resolve.
+ */
+export async function upgradePaleGhostWithGlb(
+  rig: PaleGhostRig,
+  url = './models/lin_suqiu.glb'
+): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (rig.glb) return true;
+
+  let gltf: GLTF;
+  try {
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    gltf = await new GLTFLoader().loadAsync(url);
+  } catch (error) {
+    console.warn('[paleGhost] GLB upgrade skipped, keeping procedural fallback:', error);
+    return false;
+  }
+
+  const root = gltf.scene;
+  const ghostMaterials: THREE.MeshStandardMaterial[] = [];
+  root.traverse((child) => {
+    const mesh = child as THREE.SkinnedMesh;
+    if (!mesh.isMesh) return;
+    const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as
+      | THREE.MeshStandardMaterial
+      | undefined;
+    const name = (material?.name ?? '').toLowerCase();
+    const isHair = name.includes('hair');
+    // Main torso/robe carries the shadow; hair cards and claws would smear the contact shadow.
+    mesh.castShadow = !isHair;
+    mesh.receiveShadow = true;
+    // Skinned bounds are computed from the bind pose; animated lunges would pop out of frustum.
+    mesh.frustumCulled = false;
+    if (material) {
+      // Pure physical lighting (zero emissive): rely strictly on corridor bulbs, flashlight beam,
+      // and close-range crimson/amber point lights so shadows and skin relief read realistically.
+      material.emissiveMap = null;
+      material.emissive = new THREE.Color(0x000000);
+      material.emissiveIntensity = 0;
+      if (isHair) {
+        material.roughness = 0.28;
+      }
+      material.transparent = true;
+      material.opacity = 1;
+      material.depthWrite = true;
+      material.needsUpdate = true;
+      ghostMaterials.push(material);
+    }
+  });
+
+  // Hide (never delete) the procedural sub-meshes so the fallback stays one flag away.
+  // The unlit contact-shadow disc is the exception: it is what keeps the floating ghost
+  // visually pinned to the floor, so it survives the swap. It is the only basic material
+  // in the rig, and it is the one carrying a shadow texture.
+  rig.group.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    const isContactShadow =
+      material instanceof THREE.MeshBasicMaterial && Boolean(material.map);
+    if (isContactShadow) return;
+    mesh.visible = false;
+  });
+
+  rig.bodyPivot.add(root);
+
+  const mixer = new THREE.AnimationMixer(root);
+  const actions: Record<string, THREE.AnimationAction> = {};
+  for (const clip of gltf.animations) {
+    const action = mixer.clipAction(clip);
+    action.enabled = true;
+    action.setLoop(THREE.LoopRepeat, Infinity);
+    actions[clip.name] = action;
+  }
+  const clipNames = Object.keys(actions);
+
+  let currentClip = '';
+  let lastElapsed = Number.NaN;
+
+  mixer.addEventListener('finished', () => {
+    // Release the one-shot so the next frame falls back to the behaviour-mode loop.
+    currentClip = '';
+  });
+
+  const playClip = (name: string, fadeSeconds = 0.32, once = false) => {
+    const next = actions[name];
+    if (!next) return;
+    if (currentClip === name) {
+      // A looping clip already playing is a no-op. A one-shot (the choke lunge) only restarts
+      // once it has actually finished, otherwise the per-frame scare beat would freeze it on
+      // frame 0 forever.
+      if (!once) return;
+      const duration = next.getClip().duration;
+      if (next.time < duration - 0.02) return;
+    }
+    const prev = currentClip ? actions[currentClip] : null;
+    next.reset();
+    next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
+    next.clampWhenFinished = once;
+    next.enabled = true;
+    next.setEffectiveTimeScale(1);
+    next.setEffectiveWeight(1);
+    next.play();
+    if (prev && prev !== next) {
+      prev.crossFadeTo(next, fadeSeconds, false);
+    } else {
+      next.fadeIn(fadeSeconds);
+    }
+    currentClip = name;
+  };
+
+  const originalAnimate = rig.animate;
+  const originalSetOpacity = rig.setOpacity;
+
+  rig.animate = (
+    elapsed,
+    peekAmount,
+    leanSign,
+    gazeIntensity,
+    beamHitIntensity = 0,
+    beamSnapPulse = 0,
+    mode
+  ) => {
+    originalAnimate(
+      elapsed,
+      peekAmount,
+      leanSign,
+      gazeIntensity,
+      beamHitIntensity,
+      beamSnapPulse,
+      mode
+    );
+    const dt = Number.isFinite(lastElapsed) ? Math.min(0.1, Math.max(0, elapsed - lastElapsed)) : 0;
+    lastElapsed = elapsed;
+
+    // The scare beat feeds beamSnapPulse=1 + full gaze for the choke lunge; every other frame
+    // maps the behavior mode onto the matching baked action.
+    const wantsJumpScare = beamSnapPulse > 0.85 && gazeIntensity > 0.9;
+    if (wantsJumpScare) {
+      playClip('lunge_jumpscare', 0.08, true);
+    } else if (mode && mode !== 'hidden') {
+      playClip(PALE_GHOST_CLIP_BY_MODE[mode] ?? 'idle_peek', 0.32);
+    }
+    if (dt > 0) mixer.update(dt);
+  };
+
+  rig.setOpacity = (alpha: number) => {
+    originalSetOpacity(alpha);
+    const clamped = Math.max(0, Math.min(1, alpha));
+    for (const material of ghostMaterials) {
+      // `transparent` is a shader-program cache key in three.js. Flipping it at runtime forces
+      // every one of these eight materials to relink on the frame the ghost first appears —
+      // that was the 2-3s freeze. These materials are created transparent and stay transparent
+      // forever. `depthWrite` is only GL state, so it is still safe to switch per frame.
+      material.opacity = clamped;
+      material.depthWrite = clamped > 0.4;
+    }
+  };
+
+  const handle: PaleGhostGlbHandle = {
+    root,
+    mixer,
+    clipNames,
+    playClip,
+    update: (dt: number) => mixer.update(Math.min(0.1, Math.max(0, dt))),
+    setOpacity: rig.setOpacity,
+    dispose: () => {
+      mixer.stopAllAction();
+      mixer.uncacheRoot(root);
+      rig.bodyPivot.remove(root);
+      for (const material of ghostMaterials) material.dispose();
+    },
+  };
+  rig.glb = handle;
+
+  playClip(actions.idle_peek ? 'idle_peek' : clipNames[0] ?? '', 0.01);
+  return true;
 }
 
 /**

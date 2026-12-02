@@ -1,5 +1,6 @@
 node_modules/
 build/
+/models/
 dist/
 dev-dist/
 release/

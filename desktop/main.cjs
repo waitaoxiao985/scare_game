@@ -7,6 +7,21 @@ const APP_SCHEME = 'app';
 const APP_HOST = 'xingfuli404';
 const APP_DIST_DIR = path.join(__dirname, 'app');
 
+// Unlock discrete GPU & native D3D11 ANGLE WebGL2 performance for standalone PC client.
+// Pass --software-gl only for headless diagnostics.
+if (!process.argv.includes('--software-gl')) {
+  app.commandLine.appendSwitch('ignore-gpu-blocklist');
+  app.commandLine.appendSwitch('enable-gpu-rasterization');
+  app.commandLine.appendSwitch('enable-zero-copy');
+  app.commandLine.appendSwitch('force_high_performance_gpu');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-background-timer-throttling');
+  if (process.platform === 'win32') {
+    app.commandLine.appendSwitch('use-gl', 'angle');
+    app.commandLine.appendSwitch('use-angle', 'd3d11');
+  }
+}
+
 // Register secure custom protocol before app ready so WebGL2, ES Modules,
 // Web Audio, and localStorage persist cleanly without file:// CORS restrictions.
 protocol.registerSchemesAsPrivileged([

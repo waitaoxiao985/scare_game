@@ -168,3 +168,105 @@ export function clearArchiveState(storage?: Pick<Storage, 'removeItem'>): Persis
   }
   return { ...EMPTY_ARCHIVE_STATE };
 }
+
+// ================= PER-FLOOR AUTO-CHECKPOINT =================
+
+export const RUN_CHECKPOINT_STORAGE_KEY = 'xingfuli404.checkpoint.v1';
+
+export interface RunCheckpoint {
+  floorNumber: number;
+  thisRunNoteIds: string[];
+  batteryPercent: number;
+  walkiePlayedBeatIds: string[];
+  walkieStanceCounts: { probe: number; comply: number; defy: number; silent: number };
+  savedAt: number;
+}
+
+function sanitizeNonNegInt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
+function sanitizeStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return Array.from(
+    new Set(value.filter((item): item is string => typeof item === 'string' && item.length > 0))
+  );
+}
+
+function sanitizeRunCheckpoint(raw: unknown): RunCheckpoint | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.floorNumber !== 'number' || !Number.isFinite(obj.floorNumber)) {
+    return null;
+  }
+  const floorNumber = Math.max(2, Math.min(7, Math.floor(obj.floorNumber)));
+  const rawBattery =
+    typeof obj.batteryPercent === 'number' && Number.isFinite(obj.batteryPercent)
+      ? obj.batteryPercent
+      : 55;
+  const batteryPercent = Math.max(55, Math.min(100, Math.round(rawBattery)));
+  const rawStances =
+    obj.walkieStanceCounts && typeof obj.walkieStanceCounts === 'object'
+      ? (obj.walkieStanceCounts as Record<string, unknown>)
+      : {};
+  const savedAt =
+    typeof obj.savedAt === 'number' && Number.isFinite(obj.savedAt)
+      ? Math.max(0, Math.floor(obj.savedAt))
+      : 0;
+
+  return {
+    floorNumber,
+    thisRunNoteIds: sanitizeStringArray(obj.thisRunNoteIds),
+    batteryPercent,
+    walkiePlayedBeatIds: sanitizeStringArray(obj.walkiePlayedBeatIds),
+    walkieStanceCounts: {
+      probe: sanitizeNonNegInt(rawStances.probe),
+      comply: sanitizeNonNegInt(rawStances.comply),
+      defy: sanitizeNonNegInt(rawStances.defy),
+      silent: sanitizeNonNegInt(rawStances.silent),
+    },
+    savedAt,
+  };
+}
+
+export function saveRunCheckpoint(
+  cp: RunCheckpoint,
+  storage?: Pick<Storage, 'setItem'>
+): RunCheckpoint {
+  const clean = sanitizeRunCheckpoint(cp) ?? {
+    floorNumber: 2,
+    thisRunNoteIds: [],
+    batteryPercent: 55,
+    walkiePlayedBeatIds: [],
+    walkieStanceCounts: { probe: 0, comply: 0, defy: 0, silent: 0 },
+    savedAt: 0,
+  };
+  try {
+    const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+    store?.setItem(RUN_CHECKPOINT_STORAGE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore quota or private-browsing storage errors
+  }
+  return clean;
+}
+
+export function loadRunCheckpoint(storage?: Pick<Storage, 'getItem'>): RunCheckpoint | null {
+  try {
+    const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+    if (!store) return null;
+    const raw = store.getItem(RUN_CHECKPOINT_STORAGE_KEY);
+    if (!raw) return null;
+    return sanitizeRunCheckpoint(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+export function clearRunCheckpoint(storage?: Pick<Storage, 'removeItem'>): void {
+  try {
+    const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+    store?.removeItem(RUN_CHECKPOINT_STORAGE_KEY);
+  } catch {
+    // Ignore storage removal errors
+  }
+}

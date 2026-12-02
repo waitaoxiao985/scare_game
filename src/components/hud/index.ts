@@ -28,3 +28,8 @@ export {
   HudWardrobeStealth,
   type HudWardrobeStealthProps,
 } from './HudWardrobeStealth';
+export {
+  HudWaypointBeacon,
+  type HudWaypointBeaconProps,
+  type WaypointBeaconTarget,
+} from './HudWaypointBeacon';

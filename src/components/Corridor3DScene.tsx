@@ -14,10 +14,13 @@ import {
   createMeterBoxGroup,
   createPaleGhostGroup,
   createStoryNotePickupGroup,
+  upgradePaleGhostWithGlb,
 } from '../scene/corridorModels';
 import { getStoryNoteForFloor, type ResidentDoorAnchor } from '../data/storyClues';
+import { setPlayerPose } from '../utils/playerPoseStore';
 import { type ActiveTabooType, type TabooPhase } from '../utils/ruleEngine';
 import { createCorridorTextures } from '../scene/corridorTextures';
+import { loadWallPlasterMaps, loadWallPlasterShell } from '../scene/wallPlasterTextures';
 import { createRainField, type RainFieldRig } from '../scene/floorDressing';
 import { createFloorEnvironmentRig, type FloorEnvironmentRig } from '../scene/folkloreEnvironmentRig';
 import { computeThemeFogScale, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
@@ -188,6 +191,18 @@ interface Corridor3DSceneProps {
   hidingWardrobeId: string | null;
   /** Optional explicit breath-hold state inside a wardrobe (falls back to gameStore.isHoldingBreath) */
   isHoldingBreath?: boolean;
+  /** Optional prologue spawn position & yaw override (ignored when URL has ?pos=) */
+  spawnOverride?: { x: number; z: number; yaw: number } | null;
+  /** Suppresses random ghost manifestations while hidden (e.g., early prologue beats) */
+  suppressRandomGhost?: boolean;
+  /** Freezes ambient ghost countdown timer while ghost is hidden (without resetting it) */
+  pauseAmbientGhost?: boolean;
+  /** Plays the scripted 1.85s 3D 404-doorway lunge & floor-tackle jump-scare cutscene */
+  prologueJumpScareActive?: boolean;
+  /** Fires once when the 1.85s prologue jump-scare cutscene finishes */
+  onPrologueJumpScareComplete?: () => void;
+  /** Triggers a scripted pursuing ghost spawn whenever `tick` increments */
+  scriptedPursuitSpawn?: { tick: number; x: number; z: number } | null;
   collectedNoteIds?: readonly string[];
   activeTaboo?: { type: ActiveTabooType; phase: TabooPhase } | null;
   stompTimestamp: number;
@@ -292,6 +307,10 @@ function wrapAngleDelta(delta: number): number {
   return d;
 }
 
+function getInitialGhostCooldownSec(floorNum: number): number {
+  return floorNum <= 1 ? 52 : floorNum <= 3 ? 32 : 28;
+}
+
 /**
  * Full-bleed Three.js multi-floor 1999 residential building (7 completely distinct 35.2m × 35.2m
  * winding topologies with 3–5 curated enterable rooms per floor, hinged/locked doors, throwable
@@ -311,6 +330,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   powerRestored,
   hidingWardrobeId,
   isHoldingBreath,
+  spawnOverride = null,
+  suppressRandomGhost = false,
+  pauseAmbientGhost = false,
+  prologueJumpScareActive = false,
+  onPrologueJumpScareComplete,
+  scriptedPursuitSpawn = null,
   collectedNoteIds = [],
   activeTaboo = null,
   stompTimestamp,
@@ -375,6 +400,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     powerRestored,
     hidingWardrobeId,
     isHoldingBreath,
+    spawnOverride,
+    suppressRandomGhost,
+    pauseAmbientGhost,
+    prologueJumpScareActive,
+    onPrologueJumpScareComplete,
+    scriptedPursuitSpawn,
     collectedNoteSet: new Set(collectedNoteIds),
     activeTaboo,
     stompTimestamp,
@@ -468,6 +499,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.powerRestored = powerRestored;
   propsRef.current.hidingWardrobeId = hidingWardrobeId;
   propsRef.current.isHoldingBreath = isHoldingBreath;
+  propsRef.current.spawnOverride = spawnOverride;
+  propsRef.current.suppressRandomGhost = suppressRandomGhost;
+  propsRef.current.pauseAmbientGhost = pauseAmbientGhost;
+  propsRef.current.prologueJumpScareActive = prologueJumpScareActive;
+  propsRef.current.onPrologueJumpScareComplete = onPrologueJumpScareComplete;
+  propsRef.current.scriptedPursuitSpawn = scriptedPursuitSpawn;
   propsRef.current.activeTaboo = activeTaboo;
   propsRef.current.stompTimestamp = stompTimestamp;
   propsRef.current.activeTrigger = activeTrigger;
@@ -609,7 +646,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         window.devicePixelRatio || 1,
         isSoftwareGl ? 1 : initialQualityPreset.maxPixelRatio
       );
+      const ADAPTIVE_DPR_LEVELS = [1.0, 0.85, 0.72] as const;
+      let adaptiveDprLevel = 0;
+      let adaptiveSlowAccumMs = 0;
+      let adaptiveFastAccumMs = 0;
+      let appliedEffectiveDpr = initialDpr;
       renderer.setPixelRatio(initialDpr);
+      document.body.dataset.effectiveDpr = String(Number(initialDpr.toFixed(2)));
       renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -726,18 +769,38 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       if (disposed) return;
 
       const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      const textures = createCorridorTextures(maxAnisotropy);
+      // Real "墙皮" 3D sculpted peeling-plaster wall shell GLB + seamless photo fallback maps;
+      // on any load failure we silently fall back to boxed walls / procedural canvas bake.
+      const [wallSurface, wallShell] = await Promise.all([
+        loadWallPlasterMaps(maxAnisotropy),
+        loadWallPlasterShell(maxAnisotropy),
+      ]);
+      if (disposed) {
+        wallShell?.dispose();
+        return;
+      }
+      if (wallShell) {
+        cleanupStack.push(() => wallShell.dispose());
+      }
+      document.body.dataset.wallShellGlb = wallShell ? '1' : '0';
+      const textures = createCorridorTextures(maxAnisotropy, wallSurface);
       cleanupStack.push(() => textures.dispose());
 
-      // Pre-upload every procedural texture into VRAM in non-blocking batches
-      for (let i = 0; i < textures.allTextures.length; i++) {
+      // Pre-upload every procedural & 3D wall-shell texture into VRAM in non-blocking batches
+      const initialVramTextures: THREE.Texture[] = [
+        ...textures.allTextures,
+        ...(wallShell ? wallShell.textures : []),
+      ];
+      for (let i = 0; i < initialVramTextures.length; i++) {
         if (disposed) return;
-        const tex = textures.allTextures[i];
-        uploadedTextures.add(tex);
-        renderer.initTexture(tex);
-        if ((i + 1) % 6 === 0 && i + 1 < textures.allTextures.length) {
-          const uploadPct = 42 + Math.round(((i + 1) / textures.allTextures.length) * 12);
-          reportProgress(uploadPct, '上传老楼 PBR 贴图至显存');
+        const tex = initialVramTextures[i];
+        if (!uploadedTextures.has(tex)) {
+          uploadedTextures.add(tex);
+          renderer.initTexture(tex);
+        }
+        if ((i + 1) % 6 === 0 && i + 1 < initialVramTextures.length) {
+          const uploadPct = 42 + Math.round(((i + 1) / initialVramTextures.length) * 12);
+          reportProgress(uploadPct, '上传老楼 3D 墙皮与 PBR 贴图至显存');
           await yieldSlice();
         }
       }
@@ -753,8 +816,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       const floorMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: textures.terrazzoMap,
-        bumpMap: textures.terrazzoBump,
-        bumpScale: 0.015,
+        normalMap: textures.terrazzoNormalMap,
+        normalScale: new THREE.Vector2(0.65, 0.65),
         roughnessMap: textures.terrazzoRoughnessMap,
         roughness: 1.0,
         metalness: 0.08,
@@ -765,7 +828,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       const roomWoodMat = new THREE.MeshStandardMaterial({
         color: 0xd4c8b8,
         map: textures.roomWoodMap,
-        roughness: 0.82,
+        normalMap: textures.woodNormalMap,
+        normalScale: new THREE.Vector2(0.7, 0.7),
+        roughness: 0.78,
         metalness: 0.04,
       });
       const roomTileMat = new THREE.MeshStandardMaterial({
@@ -777,6 +842,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       const roomBurntMat = new THREE.MeshStandardMaterial({
         color: 0xb0a29a,
         map: textures.roomBurntMap,
+        normalMap: textures.concreteNormalMap,
+        normalScale: new THREE.Vector2(0.8, 0.8),
         roughness: 0.94,
         metalness: 0.02,
       });
@@ -788,8 +855,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       const wallMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: textures.wallMap,
-        bumpMap: textures.wallBump,
-        bumpScale: 0.02,
+        normalMap: textures.wallNormalMap,
+        normalScale: new THREE.Vector2(0.78, 0.78),
         roughnessMap: textures.wallRoughnessMap,
         roughness: 1.0,
         metalness: 0.06,
@@ -797,18 +864,19 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       });
       const roomPlasterMat = new THREE.MeshStandardMaterial({
         color: 0xdfd8c6,
-        map: textures.roomPlasterMap,
-        bumpMap: textures.wallBump,
-        bumpScale: 0.014,
-        roughness: 0.9,
+        map: wallSurface ? textures.wallMap : textures.roomPlasterMap,
+        normalMap: textures.wallNormalMap,
+        normalScale: new THREE.Vector2(0.62, 0.62),
+        roughnessMap: textures.wallRoughnessMap,
+        roughness: 0.95,
         metalness: 0.02,
       });
       const parapetMat = new THREE.MeshStandardMaterial({
         color: 0x8a8f8a,
         map: textures.concreteMap,
-        bumpMap: textures.concreteBump,
-        bumpScale: 0.02,
-        roughness: 0.94,
+        normalMap: textures.concreteNormalMap,
+        normalScale: new THREE.Vector2(0.72, 0.72),
+        roughness: 0.92,
         metalness: 0.04,
         envMapIntensity: 1.28,
       });
@@ -969,7 +1037,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       await yieldSlice();
       if (!stillValid()) return false;
 
-      // 1 & 2. Batched Static Architecture (Slabs, Ceilings, Beams, Walls, Lintels, Parapets & Copings)
+      // 1 & 2. Batched Static Architecture (Slabs, Ceilings, Beams, 3D Peeling Wall Shells, Lintels & Parapets)
       batchedArch = await buildBatchedFloorArchitectureAsync(
         floorData,
         {
@@ -982,6 +1050,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           beamMat,
           wallMat,
           roomPlasterMat,
+          wallShell,
+          wallThemeColors: {
+            corridor: theme.wallTint,
+          },
         },
         isSoftwareGl,
         yieldSlice
@@ -1203,6 +1275,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     const paleGhost = createPaleGhostGroup(textures);
     scene.add(paleGhost.group);
 
+    // Swap in the baked Blender hero asset (11.5k tris, 4 NLA actions) BEFORE the Stage 4
+    // precompile pass, so the SkinnedMesh skinning program is linked inside the composer's
+    // render target instead of hitching on the first scare.
+    await upgradePaleGhostWithGlb(paleGhost);
+    if (disposed) return;
+    document.body.dataset.paleGhostGlb = paleGhost.glb ? '1' : '0';
+    await uploadTexturesInObjectAsync(paleGhost.group);
+    if (disposed) return;
+
     const dustCloud = createCorridorDustPointCloud(DUST_PARTICLE_COUNT);
     const applyDustDrawRatio = (ratio: number) => {
       const safe = Math.max(0, Math.min(1, ratio));
@@ -1410,6 +1491,19 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       ghostProbe.rotation.y = camState.yaw + Math.PI;
       paleGhost.setOpacity(1);
       paleGhost.animate(0.1, 0, 1, 0.4, 0.4, 0);
+      // `compileAsync` links the forward pass only. The GLB's SkinnedMesh also needs its
+      // depth-shadow program, which is a different variant, and it is only created when the
+      // flashlight's shadow map actually draws the ghost. Cast shadow during warm-up so that
+      // program exists before the player can ever see it — otherwise the first reveal blocks
+      // for seconds while the GPU links it.
+      const ghostShadowCasters: THREE.Mesh[] = [];
+      paleGhost.group.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.visible) return;
+        if (mesh.castShadow) return;
+        ghostShadowCasters.push(mesh);
+        mesh.castShadow = true;
+      });
       volBeamMesh.visible = true;
       volCoreMesh.visible = true;
       dustCloud.points.visible = true;
@@ -1417,6 +1511,14 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       arcLight.position.set(camState.x, 1.5, camState.z - 1.5);
       arcLight.intensity = 1.2;
       if (meterRigs[0]) meterRigs[0].rig.sparkGroup.visible = true;
+
+      // The flashlight's shadow map is the only shadow source in the corridor, and its
+      // `castShadow` is toggled at runtime whenever the beam turns on or off. Every toggle
+      // changes the program cache key for every shadow-casting material, so the depth variants
+      // must exist before the player can trigger one. Warm them up with shadows forced on.
+      const prevFlashShadow = flashlight.castShadow;
+      flashlight.castShadow = true;
+      flashlight.shadow.needsUpdate = true;
 
       // Compile in small chunks. `compileAsync` still runs a synchronous `compile()` pass first
       // (program creation blocks), so each chunk must stay small: we compile the floor's prop
@@ -1492,8 +1594,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         // Post-processing materials: compiled one per frame so the main thread stays responsive
         emitStage(95, '预编译泛光、胶片颗粒与暗角色散后期管线');
         await yieldSlice();
-        if (!disposed) {
-          const postMaterials: THREE.Material[] = [];
+        if (!disposed) {          const postMaterials: THREE.Material[] = [];
           if (bloomPass) {
             const bloom = bloomPass as unknown as {
               materialHighPassFilter?: THREE.Material;
@@ -1522,6 +1623,28 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           quadGeo.dispose();
           quadScene.clear();
         }
+
+        // Final safety net: `compileAsync` links a program but does not guarantee the
+        // shadow-depth variant for a SkinnedMesh, and it never uploads a texture. Draw the
+        // ghost for real into the composer target a few times while the curtain still hides
+        // the screen. This is what actually removes the multi-second freeze on first reveal.
+        emitStage(97, '预热怨灵蒙皮与阴影通道');
+        await yieldSlice();
+        if (!disposed) {
+          for (let i = 0; i < 6; i++) {
+            if (disposed) break;
+            ghostProbe.visible = true;
+            ghostProbe.position.set(camState.x, 0, camState.z - 2.6);
+            ghostProbe.rotation.y = camState.yaw + Math.PI;
+            paleGhost.setOpacity(1);
+            paleGhost.animate(0.1 + i * 0.05, 0, 1, 0.4, 0.4, 0);
+            for (const mesh of ghostShadowCasters) mesh.castShadow = true;
+            flashlight.castShadow = true;
+            renderFrame();
+            (renderer.getContext() as WebGL2RenderingContext).flush();
+            await yieldPaint();
+          }
+        }
       } finally {
         // Restore every temporarily revealed effect
         ghostProbe.visible = prevGhostVisible;
@@ -1529,6 +1652,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           m.opacity = prevGhostOpacityMats[i] ?? m.opacity;
         });
         if (prevGhostVisible && !forceGhostOnStart) paleGhost.setOpacity(0);
+        for (const mesh of ghostShadowCasters) mesh.castShadow = false;
+        flashlight.castShadow = prevFlashShadow;
         volBeamMesh.visible = prevBeamVis;
         volCoreMesh.visible = prevCoreVis;
         dustCloud.points.visible = prevDustVis;
@@ -1540,7 +1665,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         void gl;
       }
     };
-
     // Streams stairwell floor-swap build progress to the transition curtain's phosphor bar.
     // No-op when no curtain is listening (e.g. progress callbacks detached).
     const reportSwapStage = (percent: number, label: string) => {
@@ -1555,10 +1679,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let spawnYaw = activeFloor.spawn.yaw;
     let forceGhostOnStart = false;
 
+    let hasUrlPosParam = false;
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
       const posParam = urlParams.get('pos');
       if (posParam) {
+        hasUrlPosParam = true;
         const parts = posParam.split(',').map(Number);
         if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
           const clamped = clampToCompiledFloor(activeFloor, parts[0], parts[1]);
@@ -1578,6 +1704,19 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       if (urlParams.get('ghost') === '1') {
         forceGhostOnStart = true;
       }
+    }
+    if (!hasUrlPosParam && propsRef.current.spawnOverride) {
+      const ov = propsRef.current.spawnOverride;
+      const clamped = clampToCompiledFloor(activeFloor, ov.x, ov.z);
+      const initColliders = buildActiveFloorColliders(
+        activeFloor,
+        propsRef.current.openDoorSet,
+        propsRef.current.hidingWardrobeId
+      );
+      const safe = resolveCircleWallCollision(clamped.x, clamped.z, 0, 0, PLAYER_RADIUS, initColliders);
+      spawnX = safe.x;
+      spawnZ = safe.z;
+      spawnYaw = ov.yaw;
     }
 
     const camState = {
@@ -1689,8 +1828,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           activeFloor.staticWallColliders,
           initialAllColliders
         )
-      : createInitialGhostState(7.5);
+      : createInitialGhostState(getInitialGhostCooldownSec(activeFloor.floorNumber));
     let lastForceGhostTick = propsRef.current.forceGhostTick;
+    let lastScriptedPursuitTick = propsRef.current.scriptedPursuitSpawn?.tick ?? 0;
     let lastGhostTelemetryPush = 0;
     let ghostSnapCount = 0;
     let ambientAdaptSmooth = 0;
@@ -1701,6 +1841,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let hitShakeState: HitShakeRuntimeState = createHitShakeState();
     let breachedWardrobeId: string | null = null;
     let lastFlashOnInWardrobe = propsRef.current.flashlightOn;
+    let prologueScareElapsed = 0;
+    let prologueScareWasActive = false;
+    let prologueScareCompleted = false;
+    let prologueScareStartYaw = 0;
+    let prologueScareStartPitch = 0;
 
     let isDragging = false;
     let activePointerId: number | null = null;
@@ -2170,7 +2315,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             hitShakeState = createHitShakeState();
             breachedWardrobeId = null;
             lastFlashOnInWardrobe = propsRef.current.flashlightOn;
-            ghostState = createInitialGhostState(7.0);
+            ghostState = createInitialGhostState(getInitialGhostCooldownSec(nextFloorData.floorNumber));
 
             // Aim the camera, the pooled ceiling lamps and the whole beam rig at the new
             // spawn BEFORE compiling/painting, so the unveiled frame is already the real one.
@@ -2279,40 +2424,65 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           lastFlashOnInWardrobe = isFlashOn;
         }
 
+        const isPrologueJumpScare = Boolean(propsRef.current.prologueJumpScareActive);
+        if (isPrologueJumpScare && !prologueScareWasActive) {
+          prologueScareElapsed = 0;
+          prologueScareCompleted = false;
+          prologueScareStartYaw = camState.yaw;
+          prologueScareStartPitch = camState.pitch;
+          keys.clear();
+        } else if (!isPrologueJumpScare && prologueScareWasActive) {
+          prologueScareElapsed = 0;
+          prologueScareCompleted = false;
+          paleGhost.group.position.y = 0;
+          paleGhost.group.rotation.set(0, 0, 0);
+          paleGhost.bodyPivot.position.y = 0;
+          paleGhost.bodyPivot.rotation.set(0, 0, 0);
+          paleGhost.group.visible = false;
+          arcLight.intensity = 0;
+        }
+        prologueScareWasActive = isPrologueJumpScare;
+
         // 1. Free-look keyboard turning & wardrobe peek yaw clamp (tightens when ghost stalks louvers)
-        const turnInput =
-          (keys.has('arrowleft') || keys.has('q') ? 1 : 0) - (keys.has('arrowright') ? 1 : 0);
-        if (turnInput !== 0) {
-          camState.targetYaw += turnInput * 2.05 * dt;
-        }
-        if (hidingWardrobe) {
-          const clampRig = computeWardrobeStalkCameraRig(
-            elapsed,
-            wardrobeStalkWeight,
-            prefersReducedMotion
-          );
-          const deltaFromPeek = wrapAngleDelta(camState.targetYaw - hidingWardrobe.peekYaw);
-          const clampedDelta = Math.max(
-            -clampRig.maxYawDelta,
-            Math.min(clampRig.maxYawDelta, deltaFromPeek)
-          );
-          camState.targetYaw = hidingWardrobe.peekYaw + clampedDelta;
-          camState.targetPitch = Math.max(
-            clampRig.minPitch,
-            Math.min(clampRig.maxPitch, camState.targetPitch)
-          );
+        if (!isPrologueJumpScare) {
+          const turnInput =
+            (keys.has('arrowleft') || keys.has('q') ? 1 : 0) - (keys.has('arrowright') ? 1 : 0);
+          if (turnInput !== 0) {
+            camState.targetYaw += turnInput * 2.05 * dt;
+          }
+          if (hidingWardrobe) {
+            const clampRig = computeWardrobeStalkCameraRig(
+              elapsed,
+              wardrobeStalkWeight,
+              prefersReducedMotion
+            );
+            const deltaFromPeek = wrapAngleDelta(camState.targetYaw - hidingWardrobe.peekYaw);
+            const clampedDelta = Math.max(
+              -clampRig.maxYawDelta,
+              Math.min(clampRig.maxYawDelta, deltaFromPeek)
+            );
+            camState.targetYaw = hidingWardrobe.peekYaw + clampedDelta;
+            camState.targetPitch = Math.max(
+              clampRig.minPitch,
+              Math.min(clampRig.maxPitch, camState.targetPitch)
+            );
+          }
+
+          const lookAlpha = 1 - Math.exp(-14 * dt);
+          camState.yaw = THREE.MathUtils.lerp(camState.yaw, camState.targetYaw, lookAlpha);
+          camState.pitch = THREE.MathUtils.lerp(camState.pitch, camState.targetPitch, lookAlpha);
         }
 
-        const lookAlpha = 1 - Math.exp(-14 * dt);
-        camState.yaw = THREE.MathUtils.lerp(camState.yaw, camState.targetYaw, lookAlpha);
-        camState.pitch = THREE.MathUtils.lerp(camState.pitch, camState.targetPitch, lookAlpha);
-
-        // 2. Movement (disabled while concealed inside wardrobe) + Sprint Stamina + Wall Sliding
+        // 2. Movement (disabled while concealed inside wardrobe or during 3D prologue jump-scare) + Sprint Stamina + Wall Sliding
         let isStationary = true;
         let isSprintingNow = false;
         let playerVx = 0;
         let playerVz = 0;
-        if (hidingWardrobe) {
+        if (isPrologueJumpScare) {
+          // Force player to halt completely during the 404 door lunge & tackle
+          isStationary = true;
+          isSprintingNow = false;
+        } else if (hidingWardrobe) {
           camState.x = THREE.MathUtils.damp(camState.x, hidingWardrobe.insideX, 10, dt);
           camState.z = THREE.MathUtils.damp(camState.z, hidingWardrobe.insideZ, 10, dt);
           sprintStamina = Math.min(100, sprintStamina + 26 * dt);
@@ -2369,6 +2539,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           }
         }
 
+        setPlayerPose(camState.x, camState.z, camState.yaw, !isStationary, camState.pitch, camera.fov);
+
         if (now - lastPlayerTelemetryPush >= 100) {
           lastPlayerTelemetryPush = now;
           reportPlayerTelemetry?.({
@@ -2416,6 +2588,29 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             liveColliders
           );
         }
+        const scriptedSpawn = propsRef.current.scriptedPursuitSpawn;
+        if (scriptedSpawn && scriptedSpawn.tick > lastScriptedPursuitTick) {
+          lastScriptedPursuitTick = scriptedSpawn.tick;
+          ghostState = {
+            ...ghostState,
+            mode: 'pursuing',
+            anchorId: null,
+            x: scriptedSpawn.x,
+            z: scriptedSpawn.z,
+            yaw: Math.atan2(camState.x - scriptedSpawn.x, camState.z - scriptedSpawn.z),
+            peekAmount: 1,
+            opacity: 0.96,
+            timerSec: 15,
+            elapsedInModeSec: 0,
+          };
+        }
+        if (propsRef.current.suppressRandomGhost && ghostState.mode === 'hidden') {
+          ghostState.timerSec = Math.max(ghostState.timerSec, 99);
+        }
+        const prevGhostStateForFreeze = ghostState;
+        const freezeAmbientGhost =
+          isPrologueJumpScare ||
+          (Boolean(propsRef.current.pauseAmbientGhost) && ghostState.mode === 'hidden');
         const ghostStepInput: ExtendedGhostStepInput = {
           playerX: camState.x,
           playerZ: camState.z,
@@ -2424,7 +2619,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           flashlightOn: isFlashOn,
           batteryPercent: chargePercent,
           corridorElapsedSec: elapsed,
-          dt,
+          dt: freezeAmbientGhost ? 0 : dt,
           wallColliders: activeFloor.staticWallColliders,
           allColliders: liveColliders,
           cornerAnchors: activeFloor.ghostAnchors,
@@ -2446,7 +2641,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           openDoorIds: openDoorSet,
         };
         const ghostStep = stepGhostBehavior(ghostState, ghostStepInput);
-        ghostState = ghostStep.state;
+        ghostState = freezeAmbientGhost ? prevGhostStateForFreeze : ghostStep.state;
         const ghostSignals = normalizeGhostStepSignals(ghostStep);
         const ghostMode = ghostSignals.mode;
 
@@ -2461,7 +2656,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         );
 
         // Short camera impact jolt & immediate upward callback on grab / wardrobe breach
-        if (ghostSignals.justBreachedWardrobe) {
+        if (!isPrologueJumpScare && ghostSignals.justBreachedWardrobe) {
           hitShakeState = triggerHitShake(hitShakeState, 'wardrobe_breach');
           breachedWardrobeId =
             activeHideId ??
@@ -2474,7 +2669,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             )?.id ??
             null;
           propsRef.current.onGhostBreachedWardrobe?.(breachedWardrobeId);
-        } else if (ghostSignals.justCaughtPlayer) {
+        } else if (!isPrologueJumpScare && ghostSignals.justCaughtPlayer) {
           hitShakeState = triggerHitShake(hitShakeState, 'caught');
           propsRef.current.onGhostCaughtPlayer?.();
         }
@@ -2531,20 +2726,207 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             ? computePursuitRedPulse(elapsed, ghostStep.distanceToPlayer, prefersReducedMotion)
             : null;
 
-        paleGhost.group.visible = ghostVisible;
-        if (ghostVisible) {
-          paleGhost.group.position.set(ghostRenderX, 0, ghostRenderZ);
-          paleGhost.group.rotation.y = ghostRenderYaw;
-          paleGhost.setOpacity(ghostState.opacity);
-          paleGhost.animate(
-            elapsed,
-            ghostState.peekAmount,
-            ghostState.leanSign,
-            ghostStep.gazeIntensity,
-            ghostStep.beamHitIntensity,
-            ghostState.beamSnapPulse,
-            ghostAnimMode
-          );
+        let scareEyeYOverride: number | null = null;
+        let scareRollOverride = 0;
+        let scareShakeYaw = 0;
+        let scareShakePitch = 0;
+        let scareFovKick = 0;
+        let scarePostBoost = 0;
+        let scareLightX = 0;
+        let scareLightY = 1.72;
+        let scareLightZ = -3.0;
+        let scareLightIntensity = 0;
+
+        if (isPrologueJumpScare) {
+          prologueScareElapsed += dt;
+          const scareT = Math.min(1.85, prologueScareElapsed);
+
+          const doorX = 0;
+          const doorZ = -3.2;
+          const ghostOriginX = 0;
+          const ghostOriginZ = -3.4;
+          const toDoorX = doorX - camState.x;
+          const toDoorZ = doorZ - camState.z;
+          const distToDoor = Math.hypot(toDoorX, toDoorZ);
+          const fwdDoorX = distToDoor > 0.15 ? toDoorX / distToDoor : 0;
+          const fwdDoorZ = distToDoor > 0.15 ? toDoorZ / distToDoor : -1;
+          const targetDoorYaw = Math.atan2(-fwdDoorX, -fwdDoorZ);
+          const yawDeltaToDoor = wrapAngleDelta(targetDoorYaw - prologueScareStartYaw);
+
+          const hasGlbGhost = Boolean(paleGhost.glb);
+          paleGhost.group.visible = true;
+          paleGhost.setOpacity(1.0);
+          paleGhost.glb?.playClip('lunge_jumpscare', 0.06, true);
+          paleGhost.animate(elapsed, 1.0, 1, 1.0, 0.9, 1.0, 'pursuing');
+
+          const redStrobe = Math.sin(scareT * 58) > -0.22 ? 1.0 : 0.32;
+
+          if (scareT < 0.26) {
+            // Phase 1 (0.00-0.26s): Halt player, smooth whip-pan toward 404 south door, ghost manifests 100% in crimson strobe
+            const p1 = scareT / 0.26;
+            const e1 = 1 - Math.pow(1 - p1, 3);
+            camState.yaw = prologueScareStartYaw + yawDeltaToDoor * e1;
+            camState.pitch = THREE.MathUtils.lerp(prologueScareStartPitch, 0.04, e1);
+            camState.targetYaw = camState.yaw;
+            camState.targetPitch = camState.pitch;
+            scareEyeYOverride = 1.56;
+            scareRollOverride = 0;
+            scareFovKick = e1 * 2.5;
+            scarePostBoost = 0.65;
+
+            paleGhost.group.position.set(ghostOriginX, 0, ghostOriginZ);
+            paleGhost.group.rotation.set(
+              0,
+              Math.atan2(camState.x - ghostOriginX, camState.z - ghostOriginZ),
+              0
+            );
+            if (hasGlbGhost) {
+              paleGhost.bodyPivot.rotation.set(0, 0, Math.sin(scareT * 38) * 0.03);
+            } else {
+              paleGhost.bodyPivot.rotation.set(0.14 * e1, 0, Math.sin(scareT * 38) * 0.05);
+              paleGhost.leftArm.rotation.x = THREE.MathUtils.lerp(-0.45, -1.42, e1);
+              paleGhost.rightArm.rotation.x = THREE.MathUtils.lerp(-0.45, -1.5, e1);
+              paleGhost.headPivot.rotation.set(
+                -0.08,
+                Math.sin(scareT * 46) * 0.14,
+                0.52 + Math.sin(scareT * 62) * 0.16
+              );
+            }
+
+            scareLightX = doorX;
+            scareLightY = 1.82;
+            scareLightZ = doorZ + 0.48;
+            scareLightIntensity = 8.4 * redStrobe;
+          } else if (scareT < 0.76) {
+            // Phase 2 (0.26-0.76s): Arms raised high forward-grabbing, violent head twitch, high-speed rush (>= 0.48m clear of near clip)
+            const p2 = (scareT - 0.26) / 0.5;
+            const e2 = Math.pow(p2, 1.55);
+            camState.yaw = targetDoorYaw;
+            camState.pitch = 0.04;
+            camState.targetYaw = camState.yaw;
+            camState.targetPitch = camState.pitch;
+            scareEyeYOverride = 1.56;
+            scareRollOverride = prefersReducedMotion ? 0 : Math.sin(scareT * 44) * 0.045 * e2;
+            scareShakeYaw = prefersReducedMotion ? 0 : Math.sin(scareT * 68) * (0.015 + 0.035 * e2);
+            scareShakePitch = prefersReducedMotion ? 0 : Math.cos(scareT * 61) * (0.012 + 0.028 * e2);
+            scareFovKick = 2.5 + e2 * 6.5;
+            scarePostBoost = 0.72 + e2 * 0.28;
+
+            const bodyRotX = hasGlbGhost ? 0.06 : 0.22;
+            const headForwardOffset = hasGlbGhost ? 0.34 : 1.68 * Math.sin(bodyRotX);
+            const endDist = Math.max(0.48 + headForwardOffset, hasGlbGhost ? 0.84 : 0.48 + headForwardOffset);
+            const endGroupX = camState.x + fwdDoorX * endDist;
+            const endGroupZ = camState.z + fwdDoorZ * endDist;
+            const curX = THREE.MathUtils.lerp(ghostOriginX, endGroupX, e2);
+            const curZ = THREE.MathUtils.lerp(ghostOriginZ, endGroupZ, e2);
+            const curY = hasGlbGhost ? 0 : THREE.MathUtils.lerp(0, -0.06, e2);
+
+            paleGhost.group.position.set(curX, curY, curZ);
+            paleGhost.group.rotation.set(0, Math.atan2(camState.x - curX, camState.z - curZ), 0);
+            if (hasGlbGhost) {
+              paleGhost.bodyPivot.rotation.set(bodyRotX, 0, Math.sin(scareT * 42) * 0.05);
+            } else {
+              paleGhost.bodyPivot.rotation.set(bodyRotX, 0, Math.sin(scareT * 42) * 0.08);
+              paleGhost.leftArm.rotation.x = -1.42;
+              paleGhost.rightArm.rotation.x = -1.5;
+              const twitchSign = Math.sin(scareT * 58) >= 0 ? 1 : -1;
+              paleGhost.headPivot.rotation.set(
+                -0.14 + Math.cos(scareT * 74) * 0.16,
+                Math.sin(scareT * 66) * 0.24,
+                twitchSign * (0.58 + 0.26 * e2) + Math.sin(scareT * 96) * 0.22
+              );
+            }
+
+            scareLightX = THREE.MathUtils.lerp(doorX, camState.x + fwdDoorX * 0.26, e2);
+            scareLightY = 1.78;
+            scareLightZ = THREE.MathUtils.lerp(doorZ + 0.48, camState.z + fwdDoorZ * 0.26, e2);
+            scareLightIntensity = (8.6 + 2.6 * e2) * redStrobe;
+          } else {
+            // Phase 3 (0.76-1.85s): Slammed flat to floor (eyeY->0.34, pitch->+0.62, roll->0.32 + impact shake), ghost looms overhead (>= 0.48m clear)
+            const dt3 = scareT - 0.76;
+            const slam = Math.min(1, dt3 / 0.22);
+            const slamEase = 1 - Math.pow(1 - slam, 3);
+            const impactDecay = Math.exp(-dt3 * 4.6);
+
+            camState.yaw = targetDoorYaw;
+            camState.pitch = THREE.MathUtils.lerp(0.04, 0.62, slamEase);
+            camState.targetYaw = camState.yaw;
+            camState.targetPitch = camState.pitch;
+            scareEyeYOverride =
+              THREE.MathUtils.lerp(1.56, 0.34, slamEase) +
+              (prefersReducedMotion ? 0 : Math.sin(dt3 * 36) * 0.042 * impactDecay);
+            scareRollOverride =
+              THREE.MathUtils.lerp(0, 0.32, slamEase) +
+              (prefersReducedMotion
+                ? 0
+                : Math.sin(dt3 * 64) * 0.15 * impactDecay + Math.sin(scareT * 28) * 0.025);
+            scareShakeYaw = prefersReducedMotion
+              ? 0
+              : Math.sin(dt3 * 78) * 0.14 * impactDecay + Math.sin(scareT * 36) * 0.024;
+            scareShakePitch = prefersReducedMotion
+              ? 0
+              : Math.cos(dt3 * 70) * 0.11 * impactDecay + Math.cos(scareT * 31) * 0.02;
+            scareFovKick = THREE.MathUtils.lerp(9.0, 5.5, slamEase) + 3.2 * impactDecay;
+            scarePostBoost = 1.0;
+
+            if (hasGlbGhost) {
+              const bodyRotX = THREE.MathUtils.lerp(0.06, 0.32, slamEase);
+              const groupDist = THREE.MathUtils.lerp(0.84, 0.9, slamEase);
+              const curX = camState.x + fwdDoorX * groupDist;
+              const curZ = camState.z + fwdDoorZ * groupDist;
+              const curY = THREE.MathUtils.lerp(0, -0.58, slamEase);
+              paleGhost.group.position.set(curX, curY, curZ);
+              paleGhost.group.rotation.set(0, Math.atan2(camState.x - curX, camState.z - curZ), 0);
+              paleGhost.bodyPivot.rotation.set(bodyRotX, 0, Math.sin(scareT * 34) * 0.04);
+            } else {
+              const bodyRotX = THREE.MathUtils.lerp(0.22, 0.72, slamEase);
+              const headForwardOffset = 1.68 * Math.sin(bodyRotX);
+              const headHeight = 1.68 * Math.cos(bodyRotX);
+              const targetHeadHoriz = THREE.MathUtils.lerp(0.48, 0.52, slamEase);
+              const targetHeadY = THREE.MathUtils.lerp(1.56, 0.34 + 0.38, slamEase);
+              const groupDist = targetHeadHoriz + headForwardOffset;
+              const curX = camState.x + fwdDoorX * groupDist;
+              const curZ = camState.z + fwdDoorZ * groupDist;
+              const curY = targetHeadY - headHeight;
+
+              paleGhost.group.position.set(curX, curY, curZ);
+              paleGhost.group.rotation.set(0, Math.atan2(camState.x - curX, camState.z - curZ), 0);
+              paleGhost.bodyPivot.rotation.set(bodyRotX, 0, Math.sin(scareT * 34) * 0.06);
+              paleGhost.leftArm.rotation.x = -1.42 + Math.sin(scareT * 24) * 0.08;
+              paleGhost.rightArm.rotation.x = -1.5 + Math.cos(scareT * 26) * 0.08;
+              paleGhost.headPivot.rotation.set(
+                THREE.MathUtils.lerp(-0.14, 0.36, slamEase) + Math.cos(scareT * 60) * 0.08,
+                Math.sin(scareT * 52) * 0.16,
+                0.46 + Math.sin(scareT * 58) * 0.24
+              );
+            }
+
+            scareLightX = camState.x + fwdDoorX * 0.26;
+            scareLightY = Math.max(0.82, scareEyeYOverride + 0.44);
+            scareLightZ = camState.z + fwdDoorZ * 0.26;
+            scareLightIntensity = (8.2 + 3.6 * impactDecay) * redStrobe;
+          }
+
+          if (!prologueScareCompleted && prologueScareElapsed >= 1.85) {
+            prologueScareCompleted = true;
+            propsRef.current.onPrologueJumpScareComplete?.();
+          }
+        } else {
+          paleGhost.group.visible = ghostVisible;
+          if (ghostVisible) {
+            paleGhost.group.position.set(ghostRenderX, 0, ghostRenderZ);
+            paleGhost.group.rotation.set(0, ghostRenderYaw, 0);
+            paleGhost.setOpacity(ghostState.opacity);
+            paleGhost.animate(
+              elapsed,
+              ghostState.peekAmount,
+              ghostState.leanSign,
+              ghostStep.gazeIntensity,
+              ghostStep.beamHitIntensity,
+              ghostState.beamSnapPulse,
+              ghostAnimMode
+            );
+          }
         }
 
         if (ghostStep.justLitSnap) ghostSnapCount += 1;
@@ -2602,11 +2984,18 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           hitShake.pitch;
         const shakeRoll =
           shakeAmp * Math.sin(elapsed * 43) * 0.055 + stalkCam.rollOffset + hitShake.roll;
-        const bobY = prefersReducedMotion || hidingWardrobe ? 0 : Math.sin(camState.walkPhase) * 0.024;
-        const eyeY = hidingWardrobe ? 1.44 + stalkCam.eyeYOffset : 1.56 + bobY;
+        const bobY = prefersReducedMotion || hidingWardrobe || isPrologueJumpScare ? 0 : Math.sin(camState.walkPhase) * 0.024;
+        const eyeY =
+          scareEyeYOverride !== null
+            ? scareEyeYOverride
+            : hidingWardrobe
+              ? 1.44 + stalkCam.eyeYOffset
+              : 1.56 + bobY;
 
-        const effYaw = camState.yaw + shakeYaw;
-        const effPitch = camState.pitch + shakePitch;
+        const effYaw = isPrologueJumpScare ? camState.yaw + scareShakeYaw : camState.yaw + shakeYaw;
+        const effPitch = isPrologueJumpScare
+          ? camState.pitch + scareShakePitch
+          : camState.pitch + shakePitch;
         const cosPitch = Math.cos(effPitch);
         const dirX = -Math.sin(effYaw) * cosPitch;
         const dirY = Math.sin(effPitch);
@@ -2615,7 +3004,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         camera.position.set(camState.x, eyeY, camState.z);
         _targetLook.set(camState.x + dirX * 5.0, eyeY + dirY * 5.0, camState.z + dirZ * 5.0);
         camera.lookAt(_targetLook);
-        camera.rotation.z += shakeRoll;
+        camera.rotation.z += isPrologueJumpScare ? scareRollOverride : shakeRoll;
 
         if (rooftopSky) {
           rooftopSky.update(elapsed, camState.x, camState.z, eyeY);
@@ -2637,6 +3026,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           dreadFovNarrow +
           stalkCam.fovOffset +
           hitShake.fovKick +
+          scareFovKick +
           (triggerState && !prefersReducedMotion ? triggerIntensity * triggerState.event.fovKick : 0);
         if (Math.abs(camera.fov - targetFov) > 0.05) {
           camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-14 * dt));
@@ -2797,10 +3187,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           ghostGazeIntensity: Math.max(
             ghostStep.gazeIntensity,
             stalkCam.postTensionLift,
-            pursuitRed ? pursuitRed.postDreadBoost : 0
+            pursuitRed ? pursuitRed.postDreadBoost : 0,
+            scarePostBoost
           ),
-          beamHitIntensity: ghostStep.beamHitIntensity,
-          triggerIntensity: Math.max(triggerIntensity, hitShake.postSurge),
+          beamHitIntensity: Math.max(ghostStep.beamHitIntensity, scarePostBoost * 0.85),
+          triggerIntensity: Math.max(triggerIntensity, hitShake.postSurge, scarePostBoost),
           lowBatterySeverity: lowBatWarn.severity,
           cardiacOverloadRatio: overloadRatio,
         });
@@ -3073,7 +3464,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           if (isArcingHere) entry.rig.sparkGroup.rotation.z = elapsed * 24;
         }
 
-        if (showArcSparks && meterRigs[closestMeterIdx]) {
+        if (isPrologueJumpScare) {
+          arcLight.position.set(scareLightX, scareLightY, scareLightZ);
+          arcLight.intensity = scareLightIntensity;
+          arcLight.distance = 8.5;
+          arcLight.color.setHex(0xd4403e);
+        } else if (showArcSparks && meterRigs[closestMeterIdx]) {
           const arcSpec = meterRigs[closestMeterIdx].spec;
           arcLight.position.set(arcSpec.interactX, 1.54, arcSpec.interactZ);
           arcLight.intensity = 8.2 * (0.45 + triggerStrobe * 1.4);
@@ -3254,14 +3650,26 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
       const currentQuality = propsRef.current.gameSettings.graphicsQuality;
       const qualityPreset = getGraphicsQualityPreset(currentQuality);
-      if (currentQuality !== appliedQuality) {
-        appliedQuality = currentQuality;
-        const nextDpr = Math.min(
+      const applyEffectiveDpr = () => {
+        const baseDpr = Math.min(
           window.devicePixelRatio || 1,
           isSoftwareGl ? 1 : qualityPreset.maxPixelRatio
         );
-        renderer.setPixelRatio(nextDpr);
-        composer?.setPixelRatio(nextDpr);
+        const scale = ADAPTIVE_DPR_LEVELS[adaptiveDprLevel] ?? 1.0;
+        const nextDpr = Math.max(0.72, Number((baseDpr * scale).toFixed(2)));
+        if (Math.abs(nextDpr - appliedEffectiveDpr) >= 0.02) {
+          appliedEffectiveDpr = nextDpr;
+          renderer.setPixelRatio(nextDpr);
+          composer?.setPixelRatio(nextDpr);
+          document.body.dataset.effectiveDpr = String(nextDpr);
+        }
+      };
+      if (currentQuality !== appliedQuality) {
+        appliedQuality = currentQuality;
+        adaptiveDprLevel = 0;
+        adaptiveSlowAccumMs = 0;
+        adaptiveFastAccumMs = 0;
+        applyEffectiveDpr();
         // Live-apply the remaining preset knobs so switching quality takes effect immediately
         bloomScale = qualityPreset.bloomScale;
         bloomResolutionDivisor = Math.max(2, qualityPreset.bloomResolutionDivisor);
@@ -3293,6 +3701,32 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       // the GPU on a frame nobody can see. The swap task paints the settled frame itself.
       if (!floorSwapInFlight) {
         renderFrame();
+
+        // Adaptive DPR drop protection: gently steps down pixel ratio if sustained <40 FPS,
+        // and recovers smoothly when sustained >64 FPS (zero React re-renders).
+        if (!isSoftwareGl && !propsRef.current.suspendLoop && rawDt > 0 && rawDt < 0.25) {
+          const frameMs = rawDt * 1000;
+          if (frameMs > 25) {
+            adaptiveSlowAccumMs += frameMs;
+            adaptiveFastAccumMs = 0;
+            if (adaptiveSlowAccumMs >= 1600 && adaptiveDprLevel < ADAPTIVE_DPR_LEVELS.length - 1) {
+              adaptiveDprLevel += 1;
+              adaptiveSlowAccumMs = 0;
+              applyEffectiveDpr();
+            }
+          } else if (frameMs < 15.5) {
+            adaptiveFastAccumMs += frameMs;
+            adaptiveSlowAccumMs = Math.max(0, adaptiveSlowAccumMs - frameMs);
+            if (adaptiveFastAccumMs >= 5000 && adaptiveDprLevel > 0) {
+              adaptiveDprLevel -= 1;
+              adaptiveFastAccumMs = 0;
+              applyEffectiveDpr();
+            }
+          } else {
+            adaptiveSlowAccumMs = Math.max(0, adaptiveSlowAccumMs - frameMs * 0.5);
+            adaptiveFastAccumMs = 0;
+          }
+        }
       }
 
       // Real-time FPS / frame-time sampling for the optional HUD badge

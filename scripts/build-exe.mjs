@@ -29,6 +29,16 @@ function run(cmd, cwd = ROOT) {
   execSync(cmd, { cwd, stdio: 'inherit' });
 }
 
+// 0. Keep desktop/package.json version synced with root package.json
+const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const desktopPkgPath = path.join(DESKTOP_DIR, 'package.json');
+const desktopPkg = JSON.parse(fs.readFileSync(desktopPkgPath, 'utf8'));
+if (rootPkg.version && desktopPkg.version !== rootPkg.version) {
+  desktopPkg.version = rootPkg.version;
+  fs.writeFileSync(desktopPkgPath, `${JSON.stringify(desktopPkg, null, 2)}\n`, 'utf8');
+  console.log(`[build-exe] Synced desktop/package.json version -> ${rootPkg.version}`);
+}
+
 // 1. Ensure 1999 app icons (.ico + PNGs) are up to date
 run('node scripts/generate-app-icons.mjs');
 
@@ -39,14 +49,21 @@ if (!fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
   throw new Error('Vite build did not produce dist/index.html');
 }
 
-// 3. Stage clean offline bundle + icons inside desktop/
+// 3. Stage clean offline bundle + ONLY app icons inside desktop/
+//    (Never copy temp Blender .blend/.log files from build/ into desktop/build/)
 fs.rmSync(DESKTOP_APP_DIR, { recursive: true, force: true });
 fs.cpSync(DIST_DIR, DESKTOP_APP_DIR, { recursive: true });
 
 fs.rmSync(DESKTOP_BUILD_DIR, { recursive: true, force: true });
-fs.cpSync(BUILD_DIR, DESKTOP_BUILD_DIR, { recursive: true });
+fs.mkdirSync(DESKTOP_BUILD_DIR, { recursive: true });
+for (const iconFile of ['icon.ico', 'icon.png', 'icon.icns']) {
+  const srcIcon = path.join(BUILD_DIR, iconFile);
+  if (fs.existsSync(srcIcon)) {
+    fs.copyFileSync(srcIcon, path.join(DESKTOP_BUILD_DIR, iconFile));
+  }
+}
 
-console.log('[build-exe] Staged dist/ and build/ icons into desktop/ successfully.');
+console.log('[build-exe] Staged dist/ and app icons into desktop/ successfully.');
 
 if (stageOnly) {
   console.log('[build-exe] --stage-only completed.');
@@ -58,11 +75,11 @@ if (!fs.existsSync(path.join(DESKTOP_DIR, 'node_modules', 'electron-builder'))) 
   run('npm install', DESKTOP_DIR);
 }
 
-// 5. Run electron-builder for target platform
-let scriptName = 'pack:win';
-if (args.has('--portable')) scriptName = 'pack:win:portable';
-else if (args.has('--mac')) scriptName = 'pack:mac';
+// 5. Run electron-builder for target platform (Windows defaults to fast single-file Portable .exe)
+let scriptName = 'pack:win:portable';
+if (args.has('--mac')) scriptName = 'pack:mac';
 else if (args.has('--linux')) scriptName = 'pack:linux';
+else if (args.has('--all-win')) scriptName = 'pack:win';
 
 run(`npm run ${scriptName}`, DESKTOP_DIR);
 

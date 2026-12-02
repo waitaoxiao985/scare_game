@@ -8,6 +8,8 @@
  * The engine holds no React or DOM dependencies so it stays unit-testable.
  */
 
+import type { CompiledFloorData } from './buildingLayouts';
+
 export const TUTORIAL_STORAGE_KEY = 'xingfuli404.tutorial.v1';
 
 /** Sequential guided steps; 'done' is the terminal state. */
@@ -114,4 +116,60 @@ export function saveTutorialCompleted(storage?: Pick<Storage, 'setItem'>): void 
   } catch {
     // Ignore private-mode storage quota failures
   }
+}
+
+export interface FirstFloorWaypoint {
+  x: number;
+  y: number;
+  z: number;
+  label: string;
+  keyHint?: string;
+}
+
+/**
+ * 1F 首轮巡检路标：
+ * - step === 'move' 且首表 meter-1f-foyer 未查时指向其交互点
+ * - step === 'ascend' 时未拉闸指向本层配电闸，否则指向 1F 楼梯间出口
+ * - 其余步骤返回 null
+ */
+export function getFirstFloorWaypoint(
+  step: TutorialStepId,
+  floor1: CompiledFloorData,
+  checkedMeterIds: readonly string[],
+  powerRestored: boolean
+): FirstFloorWaypoint | null {
+  if (step === 'move') {
+    if (checkedMeterIds.includes('meter-1f-foyer')) return null;
+    const foyerMeter =
+      floor1.meters.find((m) => m.id === 'meter-1f-foyer') ?? floor1.meters[0] ?? null;
+    if (!foyerMeter) return null;
+    return {
+      x: foyerMeter.interactX,
+      y: foyerMeter.y,
+      z: foyerMeter.interactZ,
+      label: foyerMeter.label,
+      keyHint: 'E',
+    };
+  }
+
+  if (step === 'ascend') {
+    if (floor1.breaker && !powerRestored) {
+      return {
+        x: floor1.breaker.interactX,
+        y: floor1.breaker.y,
+        z: floor1.breaker.interactZ,
+        label: floor1.breaker.label,
+        keyHint: 'E',
+      };
+    }
+    return {
+      x: floor1.stairExit.x,
+      y: 1.6,
+      z: floor1.stairExit.z,
+      label: floor1.stairExit.label,
+      keyHint: 'E',
+    };
+  }
+
+  return null;
 }

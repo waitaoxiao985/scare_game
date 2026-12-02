@@ -1,7 +1,37 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { CompiledFloorData } from '../utils/buildingLayouts';
+import type { CompiledFloorData, CompiledWallSpec } from '../utils/buildingLayouts';
 import { FLOOR_HEIGHT, WALL_THICKNESS } from '../utils/floorLayout';
+import type { WallPlasterShellTemplate } from './wallPlasterTextures';
+
+export interface WallShellThemeColors {
+  corridor: number;
+  plaster: number;
+  concrete: number;
+  burnt: number;
+  tile: number;
+  parapet: number;
+}
+
+export const DEFAULT_WALL_SHELL_COLORS: WallShellThemeColors = {
+  corridor: 0xf0eadb,
+  plaster: 0xeae2d2,
+  concrete: 0xc2c8c0,
+  burnt: 0x56463e,
+  tile: 0xd6e0da,
+  parapet: 0xbec4bc,
+};
+
+/**
+ * Shared invisible shadow-caster material for merged 12-tri wall occluder proxies.
+ * Skips color/depth writes in the main pass while WebGLShadowMap overrides it with
+ * MeshDepthMaterial during the flashlight shadow pass (~99% fewer shadow triangles).
+ */
+const WALL_SHADOW_PROXY_MATERIAL = new THREE.MeshBasicMaterial({
+  colorWrite: false,
+  depthWrite: false,
+  fog: false,
+});
 
 export interface FloorBatchMaterials {
   floorMat: THREE.Material;
@@ -13,6 +43,10 @@ export interface FloorBatchMaterials {
   beamMat: THREE.Material;
   wallMat: THREE.Material;
   roomPlasterMat: THREE.Material;
+  /** Optional real 3D double-sided peeling-plaster wall shell GLB panels (InstancedMesh) */
+  wallShell?: WallPlasterShellTemplate | null;
+  /** Optional per-theme instance tint colors applied to 3D wall shell instances */
+  wallThemeColors?: Partial<WallShellThemeColors>;
 }
 
 export interface BatchedFloorArchitecture {
@@ -31,9 +65,14 @@ interface BatchBucket {
   geometries: THREE.BufferGeometry[];
 }
 
-function scaleWallBoxUVs(geo: THREE.BoxGeometry, length: number, thickness: number): void {
+function scaleWallBoxUVs(
+  geo: THREE.BoxGeometry,
+  length: number,
+  thickness: number,
+  metersPerTile = 2.2
+): void {
   const uv = geo.attributes.uv;
-  const repeatMain = Math.max(0.25, length / 2.2);
+  const repeatMain = Math.max(0.25, length / metersPerTile);
   const repeatCap = Math.max(0.1, thickness / 2.2);
   for (let i = 0; i < 8; i++) {
     uv.setX(i, uv.getX(i) * repeatCap);
@@ -52,6 +91,112 @@ function scaleFloorPlaneUVs(geo: THREE.PlaneGeometry, width: number, depth: numb
     uv.setXY(i, uv.getX(i) * rx, uv.getY(i) * ry);
   }
   uv.needsUpdate = true;
+}
+
+interface WallShellPlacement {
+  matrix: THREE.Matrix4;
+  colorHex: number;
+}
+
+function hashWallVariant(x: number, z: number, subIndex: number): number {
+  const h = Math.imul(Math.round(x * 100), 73856093) ^ Math.imul(Math.round(z * 100), 19349663) ^ Math.imul(subIndex + 1, 83492791);
+  return Math.abs(h);
+}
+
+function resolveWallShellColor(
+  wallTheme: CompiledWallSpec['wallTheme'],
+  overrides?: Partial<WallShellThemeColors>
+): number {
+  const c = { ...DEFAULT_WALL_SHELL_COLORS, ...overrides };
+  switch (wallTheme) {
+    case 'burnt':
+      return c.burnt;
+    case 'concrete':
+      return c.concrete;
+    case 'parapet':
+      return c.parapet;
+    case 'tile':
+      return c.tile;
+    case 'plaster':
+      return c.plaster;
+    default:
+      return c.corridor;
+  }
+}
+
+function shouldUse3DWallShell(seg: CompiledWallSpec, len: number): boolean {
+  return !seg.isParapet && !seg.isLintel && seg.height >= 2.5 && len >= 1.25;
+}
+
+function collectWallShellPlacements(
+  seg: CompiledWallSpec,
+  len: number,
+  thick: number,
+  rotY: number,
+  colorHex: number,
+  panelAOut: WallShellPlacement[],
+  panelBOut: WallShellPlacement[]
+): number {
+  const subCount = Math.max(1, Math.round(len / 3.2));
+  const subLen = len / subCount;
+  const centerY = seg.yOffset + seg.height * 0.5;
+  const scaleH = seg.height + 0.02;
+  const dx = seg.x2 - seg.x1;
+  const dz = seg.z2 - seg.z1;
+  const dirX = len > 1e-5 ? dx / len : 1;
+  const dirZ = len > 1e-5 ? dz / len : 0;
+
+  for (let i = 0; i < subCount; i++) {
+    const startFrac = i / subCount;
+    const endFrac = (i + 1) / subCount;
+    const midFrac = (startFrac + endFrac) * 0.5;
+    const leftExtra = i === 0 ? thick * 0.5 : 0.015;
+    const rightExtra = i === subCount - 1 ? thick * 0.5 : 0.015;
+    const spanW = subLen + leftExtra + rightExtra;
+    const shiftAlong = (rightExtra - leftExtra) * 0.5;
+
+    const cx = seg.x1 + dx * midFrac + dirX * shiftAlong;
+    const cz = seg.z1 + dz * midFrac + dirZ * shiftAlong;
+
+    const hash = hashWallVariant(cx, cz, i);
+    const usePanelA = seg.wallTheme === 'burnt' ? hash % 3 !== 0 : hash % 2 === 0;
+    const flip180 = (hash >> 2) % 2 === 1;
+
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(0, rotY + (flip180 ? Math.PI : 0), 0)
+    );
+    m.compose(
+      new THREE.Vector3(cx, centerY, cz),
+      q,
+      new THREE.Vector3(spanW, scaleH, thick)
+    );
+
+    const target = usePanelA ? panelAOut : panelBOut;
+    target.push({ matrix: m, colorHex });
+  }
+  return subCount;
+}
+
+function buildWallShellInstancedMesh(
+  geometry: THREE.BufferGeometry,
+  material: THREE.Material,
+  placements: readonly WallShellPlacement[],
+  castShadow: boolean
+): THREE.InstancedMesh {
+  const inst = new THREE.InstancedMesh(geometry, material, placements.length);
+  const tmpColor = new THREE.Color();
+  for (let i = 0; i < placements.length; i++) {
+    inst.setMatrixAt(i, placements[i].matrix);
+    tmpColor.setHex(placements[i].colorHex);
+    inst.setColorAt(i, tmpColor);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  inst.castShadow = castShadow;
+  inst.receiveShadow = true;
+  inst.computeBoundingSphere();
+  return inst;
 }
 
 /**
@@ -86,6 +231,8 @@ export function buildBatchedFloorArchitecture(
 ): BatchedFloorArchitecture {
   const group = new THREE.Group();
   const buckets = new Map<string, BatchBucket>();
+  const wallShellA: WallShellPlacement[] = [];
+  const wallShellB: WallShellPlacement[] = [];
   const matrix = new THREE.Matrix4();
   const euler = new THREE.Euler();
   const quat = new THREE.Quaternion();
@@ -176,8 +323,39 @@ export function buildBatchedFloorArchitecture(
       const dz = seg.z2 - seg.z1;
       const len = Math.hypot(dx, dz);
       const thick = seg.thickness ?? WALL_THICKNESS;
+      const rotY = -Math.atan2(dz, dx);
+
+      if (materials.wallShell && shouldUse3DWallShell(seg, len)) {
+        const tint = resolveWallShellColor(seg.wallTheme, materials.wallThemeColors);
+        unbatchedCount += collectWallShellPlacements(
+          seg,
+          len,
+          thick,
+          rotY,
+          tint,
+          wallShellA,
+          wallShellB
+        );
+        if (!isSoftwareGl) {
+          const proxyGeo = new THREE.BoxGeometry(len + thick * 0.9, seg.height, thick * 0.72);
+          euler.set(0, rotY, 0);
+          quat.setFromEuler(euler);
+          pos.set((seg.x1 + seg.x2) / 2, seg.yOffset + seg.height / 2, (seg.z1 + seg.z2) / 2);
+          matrix.compose(pos, quat, oneScale);
+          pushToBucket(
+            'wall_shell_shadow_proxy',
+            WALL_SHADOW_PROXY_MATERIAL,
+            true,
+            false,
+            bakeToMergedGeo(proxyGeo, matrix)
+          );
+        }
+        continue;
+      }
+
       const wGeo = new THREE.BoxGeometry(len + thick, seg.height, thick);
-      scaleWallBoxUVs(wGeo, len + thick, thick);
+      // Photo plaster tiles are square: corridor walls use one 3.2 m tile per floor height.
+      scaleWallBoxUVs(wGeo, len + thick, thick, seg.wallTheme === 'corridor' ? 3.2 : 2.2);
 
       if (seg.isParapet || seg.isLintel) {
         const uv = wGeo.attributes.uv;
@@ -214,7 +392,6 @@ export function buildBatchedFloorArchitecture(
                 ? materials.roomPlasterMat
                 : materials.wallMat;
 
-      const rotY = -Math.atan2(dz, dx);
       euler.set(0, rotY, 0);
       quat.setFromEuler(euler);
       pos.set((seg.x1 + seg.x2) / 2, seg.yOffset + seg.height / 2, (seg.z1 + seg.z2) / 2);
@@ -232,6 +409,7 @@ export function buildBatchedFloorArchitecture(
 
   const finalizeBuckets = () => {
     const createdGeometries: THREE.BufferGeometry[] = [];
+    const createdInstances: THREE.InstancedMesh[] = [];
     let batchCount = 0;
 
     for (const bucket of buckets.values()) {
@@ -249,12 +427,38 @@ export function buildBatchedFloorArchitecture(
       batchCount++;
     }
 
+    if (materials.wallShell) {
+      if (wallShellA.length > 0) {
+        const instA = buildWallShellInstancedMesh(
+          materials.wallShell.panelA.geometry,
+          materials.wallShell.panelA.material,
+          wallShellA,
+          false
+        );
+        createdInstances.push(instA);
+        group.add(instA);
+        batchCount++;
+      }
+      if (wallShellB.length > 0) {
+        const instB = buildWallShellInstancedMesh(
+          materials.wallShell.panelB.geometry,
+          materials.wallShell.panelB.material,
+          wallShellB,
+          false
+        );
+        createdInstances.push(instB);
+        group.add(instB);
+        batchCount++;
+      }
+    }
+
     return {
       group,
       batchCount,
       unbatchedCount,
       dispose: () => {
         for (const g of createdGeometries) g.dispose();
+        for (const inst of createdInstances) inst.dispose();
         group.clear();
       },
     } satisfies BatchedFloorArchitecture;
@@ -278,6 +482,8 @@ export async function buildBatchedFloorArchitectureAsync(
 ): Promise<BatchedFloorArchitecture> {
   const group = new THREE.Group();
   const buckets = new Map<string, BatchBucket>();
+  const wallShellA: WallShellPlacement[] = [];
+  const wallShellB: WallShellPlacement[] = [];
   const matrix = new THREE.Matrix4();
   const euler = new THREE.Euler();
   const quat = new THREE.Quaternion();
@@ -367,8 +573,40 @@ export async function buildBatchedFloorArchitectureAsync(
     const dz = seg.z2 - seg.z1;
     const len = Math.hypot(dx, dz);
     const thick = seg.thickness ?? WALL_THICKNESS;
+    const rotY = -Math.atan2(dz, dx);
+
+    if (materials.wallShell && shouldUse3DWallShell(seg, len)) {
+      const tint = resolveWallShellColor(seg.wallTheme, materials.wallThemeColors);
+      unbatchedCount += collectWallShellPlacements(
+        seg,
+        len,
+        thick,
+        rotY,
+        tint,
+        wallShellA,
+        wallShellB
+      );
+      if (!isSoftwareGl) {
+        const proxyGeo = new THREE.BoxGeometry(len + thick * 0.9, seg.height, thick * 0.72);
+        euler.set(0, rotY, 0);
+        quat.setFromEuler(euler);
+        pos.set((seg.x1 + seg.x2) / 2, seg.yOffset + seg.height / 2, (seg.z1 + seg.z2) / 2);
+        matrix.compose(pos, quat, oneScale);
+        pushToBucket(
+          'wall_shell_shadow_proxy',
+          WALL_SHADOW_PROXY_MATERIAL,
+          true,
+          false,
+          bakeToMergedGeo(proxyGeo, matrix)
+        );
+      }
+      if (++processed % 12 === 0) await yieldFrame();
+      continue;
+    }
+
     const wGeo = new THREE.BoxGeometry(len + thick, seg.height, thick);
-    scaleWallBoxUVs(wGeo, len + thick, thick);
+    // Photo plaster tiles are square: corridor walls use one 3.2 m tile per floor height.
+    scaleWallBoxUVs(wGeo, len + thick, thick, seg.wallTheme === 'corridor' ? 3.2 : 2.2);
 
     if (seg.isParapet || seg.isLintel) {
       const uv = wGeo.attributes.uv;
@@ -404,7 +642,6 @@ export async function buildBatchedFloorArchitectureAsync(
               ? materials.roomPlasterMat
               : materials.wallMat;
 
-    const rotY = -Math.atan2(dz, dx);
     euler.set(0, rotY, 0);
     quat.setFromEuler(euler);
     pos.set((seg.x1 + seg.x2) / 2, seg.yOffset + seg.height / 2, (seg.z1 + seg.z2) / 2);
@@ -424,6 +661,7 @@ export async function buildBatchedFloorArchitectureAsync(
 
   // --- merge buckets, one per frame so the biggest merge never blocks a long stretch ---
   const createdGeometries: THREE.BufferGeometry[] = [];
+  const createdInstances: THREE.InstancedMesh[] = [];
   let batchCount = 0;
   for (const bucket of buckets.values()) {
     if (bucket.geometries.length === 0) continue;
@@ -440,12 +678,40 @@ export async function buildBatchedFloorArchitectureAsync(
     await yieldFrame();
   }
 
+  if (materials.wallShell) {
+    if (wallShellA.length > 0) {
+      const instA = buildWallShellInstancedMesh(
+        materials.wallShell.panelA.geometry,
+        materials.wallShell.panelA.material,
+        wallShellA,
+        false
+      );
+      createdInstances.push(instA);
+      group.add(instA);
+      batchCount++;
+      await yieldFrame();
+    }
+    if (wallShellB.length > 0) {
+      const instB = buildWallShellInstancedMesh(
+        materials.wallShell.panelB.geometry,
+        materials.wallShell.panelB.material,
+        wallShellB,
+        false
+      );
+      createdInstances.push(instB);
+      group.add(instB);
+      batchCount++;
+      await yieldFrame();
+    }
+  }
+
   return {
     group,
     batchCount,
     unbatchedCount,
     dispose: () => {
       for (const g of createdGeometries) g.dispose();
+      for (const inst of createdInstances) inst.dispose();
       group.clear();
     },
   };

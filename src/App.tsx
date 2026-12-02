@@ -6,9 +6,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
+  Compass,
+  Download,
   FileText,
   Flashlight,
   LogOut,
+  Play,
   Settings,
   SlidersHorizontal,
   Volume2,
@@ -31,6 +34,11 @@ import { TitleBootLoader } from './components/TitleBootLoader';
 import { TitleEmblem } from './components/TitleEmblem';
 import { COVER_PRESETS, GAME_META, LIGHTING_MOODS } from './data/gameData';
 import { useFullscreenState } from './hooks/usePWAInstall';
+import {
+  clearRunCheckpoint,
+  loadRunCheckpoint,
+  type RunCheckpoint,
+} from './utils/archiveStore';
 import type { CoverConfig } from './utils/coverRenderer';
 import {
   getDesktopBridge,
@@ -38,8 +46,18 @@ import {
   saveGameSettings,
   type GameSettings,
 } from './utils/gameSettings';
+import {
+  loadPrologueCompleted,
+  savePrologueCompleted,
+  shouldAutoStartPrologue,
+} from './utils/prologueEngine';
 
 type GamePhase = 'title' | 'intro' | 'playing' | 'paused' | 'gameover';
+type RunMode = 'patrol' | 'prologue';
+
+const WINDOWS_PORTABLE_EXE_URL =
+  'https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Portable-latest.exe';
+const WINDOWS_RELEASES_URL = 'https://github.com/waitaoxiao985/scare_game/releases';
 
 const DEFAULT_CONFIG: CoverConfig = {
   presetId: 'corridor',
@@ -55,7 +73,7 @@ export default function App() {
   const [phase, setPhase] = useState<GamePhase>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('autostart') === '1') {
+      if (params.get('autostart') === '1' || params.get('prologue') === '1') {
         return 'playing';
       }
       if (params.get('intro') === '1') {
@@ -65,11 +83,22 @@ export default function App() {
     return 'title';
   });
 
+  const [runMode, setRunMode] = useState<RunMode>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('prologue') === '1') {
+        return 'prologue';
+      }
+    }
+    return 'patrol';
+  });
+
   const [bootComplete, setBootComplete] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       if (
         params.get('autostart') === '1' ||
+        params.get('prologue') === '1' ||
         params.get('intro') === '1' ||
         params.get('skipboot') === '1'
       ) {
@@ -80,6 +109,10 @@ export default function App() {
   });
 
   const [sessionKey, setSessionKey] = useState(0);
+  const [savedCheckpoint, setSavedCheckpoint] = useState<RunCheckpoint | null>(() =>
+    loadRunCheckpoint()
+  );
+  const [resumeCheckpoint, setResumeCheckpoint] = useState<RunCheckpoint | null>(null);
   const [config, setConfig] = useState<CoverConfig>(DEFAULT_CONFIG);
   const [studioOpen, setStudioOpen] = useState(false);
   const [clipboardOpen, setClipboardOpen] = useState(false);
@@ -123,10 +156,11 @@ export default function App() {
     [config.moodId]
   );
 
-  // Mirror game shell state onto document.body.dataset.state
+  // Mirror game shell state onto document.body.dataset.state & dataset.mode
   useEffect(() => {
     document.body.dataset.state = phase;
-  }, [phase]);
+    document.body.dataset.mode = phase === 'title' ? 'title' : runMode;
+  }, [phase, runMode]);
 
   // `reuseWarmScene` is true when arriving from the opening cinematic: the 3D floor was already
   // pre-warmed behind the intro, so remounting it (sessionKey bump) would throw that work away and
@@ -140,11 +174,13 @@ export default function App() {
       if (
         url.searchParams.has('stress') ||
         url.searchParams.has('ghost') ||
-        url.searchParams.has('intro')
+        url.searchParams.has('intro') ||
+        url.searchParams.has('prologue')
       ) {
         url.searchParams.delete('stress');
         url.searchParams.delete('ghost');
         url.searchParams.delete('intro');
+        url.searchParams.delete('prologue');
         window.history.replaceState({}, '', url.toString());
       }
     }
@@ -154,7 +190,11 @@ export default function App() {
     setSettingsOpen(false);
     setDesktopModalOpen(false);
     setFlashlightOn(true);
+    setRunMode('patrol');
     if (!reuseWarmScene) {
+      clearRunCheckpoint();
+      setSavedCheckpoint(null);
+      setResumeCheckpoint(null);
       setSessionKey((k) => k + 1);
     }
     setPhase('playing');
@@ -167,7 +207,9 @@ export default function App() {
     }
   }, []);
 
-  const startPatrol = useCallback(() => {
+  const continueFromCheckpoint = useCallback((cp?: RunCheckpoint | null) => {
+    const targetCp = cp ?? loadRunCheckpoint();
+    if (!targetCp) return;
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -177,11 +219,94 @@ export default function App() {
     setSettingsOpen(false);
     setDesktopModalOpen(false);
     setFlashlightOn(true);
+    setSavedCheckpoint(targetCp);
+    setResumeCheckpoint(targetCp);
+    setRunMode('patrol');
+    setSessionKey((k) => k + 1);
+    setPhase('playing');
+    document.body.dataset.state = 'playing';
+    document.body.dataset.mode = 'patrol';
+    ambientAudio.unlock();
+    if (!ambientAudio.isRunning()) {
+      ambientAudio.start();
+      setAudioOn(true);
+    }
+  }, []);
+
+  const startPrologueTutorial = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setStudioOpen(false);
+    setClipboardOpen(false);
+    setArchiveOpen(false);
+    setSettingsOpen(false);
+    setDesktopModalOpen(false);
+    setFlashlightOn(true);
+    setResumeCheckpoint(null);
+    setRunMode('prologue');
+    setSessionKey((k) => k + 1);
+    setPhase('playing');
+    document.body.dataset.state = 'playing';
+    document.body.dataset.mode = 'prologue';
+    ambientAudio.unlock();
+    if (!ambientAudio.isRunning()) {
+      ambientAudio.start();
+      setAudioOn(true);
+    }
+  }, []);
+
+  const finishPrologueIntoMainIntro = useCallback(() => {
+    savePrologueCompleted();
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('prologue')) {
+        url.searchParams.delete('prologue');
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
+    setStudioOpen(false);
+    setClipboardOpen(false);
+    setArchiveOpen(false);
+    setSettingsOpen(false);
+    setDesktopModalOpen(false);
+    setFlashlightOn(true);
+    setResumeCheckpoint(null);
+    setRunMode('patrol');
+    setSessionKey((k) => k + 1);
     setPhase('intro');
     document.body.dataset.state = 'intro';
+    document.body.dataset.mode = 'patrol';
     ambientAudio.unlock();
     ambientAudio.playPaperFlip();
   }, []);
+
+  const startPatrol = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    const search = typeof window !== 'undefined' ? window.location.search : '';
+    if (shouldAutoStartPrologue(search, loadPrologueCompleted())) {
+      startPrologueTutorial();
+      return;
+    }
+    clearRunCheckpoint();
+    setSavedCheckpoint(null);
+    setResumeCheckpoint(null);
+    setStudioOpen(false);
+    setClipboardOpen(false);
+    setArchiveOpen(false);
+    setSettingsOpen(false);
+    setDesktopModalOpen(false);
+    setFlashlightOn(true);
+    setRunMode('patrol');
+    setSessionKey((k) => k + 1);
+    setPhase('intro');
+    document.body.dataset.state = 'intro';
+    document.body.dataset.mode = 'patrol';
+    ambientAudio.unlock();
+    ambientAudio.playPaperFlip();
+  }, [startPrologueTutorial]);
 
   const handleBootComplete = useCallback(() => {
     setBootComplete(true);
@@ -416,15 +541,51 @@ export default function App() {
                 {/* Capsule mode shows pure promotional key art without in-game menu buttons */}
                 {!isCapsule && (
                   <div className="mt-8 flex flex-col items-start gap-3">
+                    {savedCheckpoint && (
+                      <button
+                        type="button"
+                        data-testid="continue-checkpoint-btn"
+                        onClick={() => continueFromCheckpoint(savedCheckpoint)}
+                        className="group flex w-full max-w-[270px] cursor-pointer items-center justify-between whitespace-nowrap border-2 border-[#6ca879] bg-[#142b1c]/90 px-5 py-3.5 text-[15px] font-semibold tracking-[0.24em] text-[#eef8ef] shadow-[0_10px_30px_rgba(0,0,0,0.75)] transition-all duration-150 hover:border-[#8be09d] hover:bg-[#1d3e28]"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Play className="h-4 w-4 shrink-0 text-[#8be09d]" />
+                          <span>继续巡楼</span>
+                        </span>
+                        <span className="font-mono-meter text-xs tracking-normal text-[#b5ebc0]">
+                          {savedCheckpoint.floorNumber}F 存档点
+                        </span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       data-start="true"
                       onClick={startPatrol}
-                      className="group flex w-full max-w-[270px] cursor-pointer items-center justify-between whitespace-nowrap border border-[#d94136] bg-[#9c241e]/82 px-6 py-3.5 text-[15px] font-semibold tracking-[0.32em] text-[#fff5eb] shadow-[0_10px_30px_rgba(0,0,0,0.72)] transition-all duration-150 hover:border-[#f06458] hover:bg-[#b82c25] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2b857]"
+                      className={`group flex w-full max-w-[270px] cursor-pointer items-center justify-between whitespace-nowrap border px-6 py-3.5 text-[15px] font-semibold tracking-[0.32em] shadow-[0_10px_30px_rgba(0,0,0,0.72)] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2b857] ${
+                        savedCheckpoint
+                          ? 'border-[#d94136]/75 bg-[#5c1612]/80 py-2.5 text-xs text-[#f6dfd8] hover:border-[#f06458] hover:bg-[#8c201b]'
+                          : 'border-[#d94136] bg-[#9c241e]/82 text-[#fff5eb] hover:border-[#f06458] hover:bg-[#b82c25]'
+                      }`}
                     >
-                      <span>开始巡楼</span>
+                      <span>{savedCheckpoint ? '从 1F 新开巡楼' : '开始巡楼'}</span>
                       <span className="font-mono-meter text-xs tracking-normal text-[#f5cbbd]/80 transition-transform duration-150 group-hover:translate-x-1">
                         1F→7F
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="start-prologue-btn"
+                      onClick={startPrologueTutorial}
+                      className="flex w-full max-w-[270px] cursor-pointer items-center justify-between whitespace-nowrap border border-[#e2b857]/55 bg-[#18150b]/86 px-4 py-2.5 text-xs font-medium tracking-[0.18em] text-[#f5e7be] transition-colors hover:border-[#e2b857] hover:bg-[#272110] hover:text-[#fff6dc]"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Compass className="h-3.5 w-3.5 shrink-0 text-[#e2b857]" />
+                        <span>失联之夜 · 新手序章</span>
+                      </span>
+                      <span className="font-mono-meter text-[10px] tracking-normal text-[#d8c488]/85">
+                        老周·6F
                       </span>
                     </button>
 
@@ -475,6 +636,37 @@ export default function App() {
                         </button>
                       )}
                     </div>
+
+                    {!isDesktopExe && (
+                      <div className="flex w-full max-w-[270px] flex-col gap-1">
+                        <a
+                          href={WINDOWS_PORTABLE_EXE_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="绿色单文件免安装 · 启用独显 D3D11 硬件加速，流畅度远高于浏览器"
+                          className="flex w-full cursor-pointer items-center justify-between whitespace-nowrap border border-[#6ca879]/55 bg-[#0d1f16]/88 px-3.5 py-2 text-xs font-medium tracking-[0.14em] text-[#dff0d8] transition-colors hover:border-[#e2b857] hover:bg-[#163123] hover:text-[#fff6dc]"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Download className="h-3.5 w-3.5 shrink-0 text-[#7ed98b]" />
+                            <span>下载 Windows 桌面版</span>
+                          </span>
+                          <span className="font-mono-meter text-[10px] tracking-normal text-[#9ed6a6]">
+                            .exe 独显流畅
+                          </span>
+                        </a>
+                        <div className="flex items-center justify-between px-0.5 font-mono-meter text-[10px] text-[#8ea48d]/80">
+                          <span>浏览器卡顿建议用客户端</span>
+                          <a
+                            href={WINDOWS_RELEASES_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="underline decoration-[#588060]/60 underline-offset-2 hover:text-[#e2b857]"
+                          >
+                            历史版本
+                          </a>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -539,6 +731,8 @@ export default function App() {
       {(phase === 'intro' || phase === 'playing' || phase === 'paused' || phase === 'gameover') && (
         <CorridorPreview
           key={sessionKey}
+          mode={runMode}
+          initialCheckpoint={runMode === 'patrol' ? resumeCheckpoint : null}
           paused={phase === 'intro' || phase === 'paused'}
           introCovering={phase === 'intro'}
           gameOver={phase === 'gameover'}
@@ -566,13 +760,21 @@ export default function App() {
             setClipboardOpen(false);
             setArchiveOpen(false);
             setSettingsOpen(false);
+            setSavedCheckpoint(loadRunCheckpoint());
             setPhase('gameover');
           }}
-          onRestartPatrol={() => beginDirectPatrol(false)}
+          onRestartPatrol={() =>
+            runMode === 'prologue' ? startPrologueTutorial() : beginDirectPatrol(false)
+          }
+          onRetryCheckpoint={() => continueFromCheckpoint(loadRunCheckpoint())}
+          onCheckpointChange={setSavedCheckpoint}
+          onCompletePrologue={finishPrologueIntoMainIntro}
+          onSkipPrologue={finishPrologueIntoMainIntro}
           onReturnTitle={() => {
             setClipboardOpen(false);
             setArchiveOpen(false);
             setSettingsOpen(false);
+            setSavedCheckpoint(loadRunCheckpoint());
             setPhase('title');
           }}
         />
@@ -589,7 +791,11 @@ export default function App() {
       />
 
       {/* ================= AUTHENTIC GAME MODALS ================= */}
-      <ClipboardModal open={clipboardOpen} onClose={() => setClipboardOpen(false)} />
+      <ClipboardModal
+        open={clipboardOpen}
+        onClose={() => setClipboardOpen(false)}
+        isPrologue={runMode === 'prologue' && phase !== 'title'}
+      />
       <ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
       <SettingsModal
         open={settingsOpen}

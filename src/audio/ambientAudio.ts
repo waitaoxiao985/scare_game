@@ -1432,6 +1432,179 @@ class CorridorAmbientAudio {
     click.stop(now + 0.035);
   }
 
+  /** 红圆珠笔在木夹板纸面上干脆疾书的沙沙声（约 0.45s，受主音量与静音约束）。 */
+  public playRedPenScratch(): void {
+    if (this.muted || this.masterVolume <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    [
+      { offset: 0, dur: 0.1, freq: 2350, gain: 0.17 },
+      { offset: 0.11, dur: 0.095, freq: 2780, gain: 0.19 },
+      { offset: 0.215, dur: 0.11, freq: 2520, gain: 0.18 },
+      { offset: 0.335, dur: 0.115, freq: 3050, gain: 0.16 },
+    ].forEach(({ offset, dur, freq, gain }) => {
+      const t = now + offset;
+      this.spawnNoiseBurst(ctx, t, dur, freq, gain);
+      const board = ctx.createOscillator();
+      const bg = ctx.createGain();
+      board.type = 'triangle';
+      board.frequency.setValueAtTime(260, t);
+      board.frequency.exponentialRampToValueAtTime(135, t + 0.055);
+      bg.gain.setValueAtTime(0.045, t);
+      bg.gain.exponentialRampToValueAtTime(0.0008, t + 0.06);
+      board.connect(bg);
+      bg.connect(this.sfxGain!);
+      board.start(t);
+      board.stop(t + 0.065);
+    });
+  }
+
+  /**
+   * 序章真 3D 女鬼破门扑倒 1.85s 运镜专属三段合成音效（严格受主音量与静音约束）：
+   * 0.00s 门轴阴风骤响 → 0.26s 凄厉青衣高频滑音尖啸与急促扑脸步声 → 0.76s 扑倒砸地重击 + 心脏耳鸣长尾音。
+   */
+  public playPrologue3DJumpScare(): void {
+    if (this.muted || this.masterVolume <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+
+    // 1. 0.00s 门轴阴风骤响（锈蚀合页拉扯吱呀 + 阴冷穿堂风扫频）
+    this.spawnNoiseBurst(ctx, now, 0.36, 460, 0.28);
+    const hinge = ctx.createOscillator();
+    const hingeLfo = ctx.createOscillator();
+    const hingeLfoGain = ctx.createGain();
+    const hingeBp = ctx.createBiquadFilter();
+    const hingeGain = ctx.createGain();
+    hinge.type = 'sawtooth';
+    hinge.frequency.setValueAtTime(240, now);
+    hinge.frequency.linearRampToValueAtTime(490, now + 0.24);
+    hingeLfo.frequency.value = 34;
+    hingeLfoGain.gain.value = 22;
+    hingeLfo.connect(hingeLfoGain);
+    hingeLfoGain.connect(hinge.frequency);
+    hingeBp.type = 'bandpass';
+    hingeBp.frequency.value = 740;
+    hingeBp.Q.value = 4.5;
+    hingeGain.gain.setValueAtTime(0.0001, now);
+    hingeGain.gain.linearRampToValueAtTime(0.18, now + 0.04);
+    hingeGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
+    hinge.connect(hingeBp);
+    hingeBp.connect(hingeGain);
+    hingeGain.connect(this.sfxGain);
+    hinge.start(now);
+    hingeLfo.start(now);
+    hinge.stop(now + 0.3);
+    hingeLfo.stop(now + 0.3);
+
+    // 2. 0.26s 凄厉青衣高频滑音尖啸 + 急促扑脸步声
+    const shriekStart = now + 0.26;
+    const shriekBp = ctx.createBiquadFilter();
+    shriekBp.type = 'bandpass';
+    shriekBp.frequency.setValueAtTime(1650, shriekStart);
+    shriekBp.frequency.exponentialRampToValueAtTime(2550, shriekStart + 0.22);
+    shriekBp.frequency.exponentialRampToValueAtTime(1420, shriekStart + 0.62);
+    shriekBp.Q.value = 5.4;
+    shriekBp.connect(this.sfxGain);
+
+    const vib = ctx.createOscillator();
+    const vibGain = ctx.createGain();
+    vib.type = 'sine';
+    vib.frequency.value = 14;
+    vibGain.gain.value = 46;
+    vib.connect(vibGain);
+
+    [
+      { type: 'sawtooth' as OscillatorType, ratio: 1, peak: 0.24 },
+      { type: 'triangle' as OscillatorType, ratio: 1.5, peak: 0.11 },
+    ].forEach(({ type, ratio, peak }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(760 * ratio, shriekStart);
+      osc.frequency.exponentialRampToValueAtTime(1380 * ratio, shriekStart + 0.22);
+      osc.frequency.exponentialRampToValueAtTime(880 * ratio, shriekStart + 0.58);
+      vibGain.connect(osc.frequency);
+      gain.gain.setValueAtTime(0.0001, shriekStart);
+      gain.gain.linearRampToValueAtTime(peak, shriekStart + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0008, shriekStart + 0.64);
+      osc.connect(gain);
+      gain.connect(shriekBp);
+      osc.start(shriekStart);
+      osc.stop(shriekStart + 0.68);
+    });
+    vib.start(shriekStart);
+    vib.stop(shriekStart + 0.68);
+
+    [0.26, 0.37, 0.47, 0.57, 0.66].forEach((offset, idx) => {
+      const t = now + offset;
+      const lvl = 0.65 + idx * 0.1;
+      const step = ctx.createOscillator();
+      const sg = ctx.createGain();
+      step.type = 'triangle';
+      step.frequency.setValueAtTime(240 + (idx % 2) * 42, t);
+      step.frequency.exponentialRampToValueAtTime(72, t + 0.045);
+      sg.gain.setValueAtTime(0.22 * lvl, t);
+      sg.gain.exponentialRampToValueAtTime(0.0008, t + 0.055);
+      step.connect(sg);
+      sg.connect(this.sfxGain!);
+      step.start(t);
+      step.stop(t + 0.06);
+      this.spawnNoiseBurst(ctx, t, 0.045, 1950 + idx * 140, 0.15 * lvl);
+    });
+
+    // 3. 0.76s 被扑倒砸地的沉闷重击 + 心脏耳鸣长尾音
+    const slamAt = now + 0.76;
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(128, slamAt);
+    thud.frequency.exponentialRampToValueAtTime(22, slamAt + 0.68);
+    thudGain.gain.setValueAtTime(0.84, slamAt);
+    thudGain.gain.exponentialRampToValueAtTime(0.0008, slamAt + 0.78);
+    thud.connect(thudGain);
+    thudGain.connect(this.sfxGain);
+    thud.start(slamAt);
+    thud.stop(slamAt + 0.8);
+
+    this.spawnNoiseBurst(ctx, slamAt, 0.32, 320, 0.58);
+
+    // 震后余悸双拍心搏
+    [0.92, 1.09].forEach((offset, i) => {
+      const bt = now + offset;
+      const hb = ctx.createOscillator();
+      const hg = ctx.createGain();
+      hb.type = 'sine';
+      hb.frequency.setValueAtTime(i === 0 ? 74 : 90, bt);
+      hb.frequency.exponentialRampToValueAtTime(30, bt + 0.14);
+      hg.gain.setValueAtTime(i === 0 ? 0.42 : 0.3, bt);
+      hg.gain.exponentialRampToValueAtTime(0.0008, bt + 0.16);
+      hb.connect(hg);
+      hg.connect(this.sfxGain!);
+      hb.start(bt);
+      hb.stop(bt + 0.18);
+    });
+
+    // 持续刺耳耳鸣长尾音（至 ~2.1s）
+    [2860, 2882].forEach((freq) => {
+      const ring = ctx.createOscillator();
+      const rg = ctx.createGain();
+      ring.type = 'sine';
+      ring.frequency.setValueAtTime(freq, slamAt + 0.03);
+      ring.frequency.exponentialRampToValueAtTime(freq * 0.96, slamAt + 1.35);
+      rg.gain.setValueAtTime(0.0001, slamAt + 0.03);
+      rg.gain.linearRampToValueAtTime(0.11, slamAt + 0.16);
+      rg.gain.setValueAtTime(0.095, slamAt + 0.55);
+      rg.gain.exponentialRampToValueAtTime(0.0005, slamAt + 1.38);
+      ring.connect(rg);
+      rg.connect(this.sfxGain!);
+      ring.start(slamAt + 0.03);
+      ring.stop(slamAt + 1.42);
+    });
+  }
+
   private spawnNoiseBurst(
     ctx: AudioContext,
     startTime: number,

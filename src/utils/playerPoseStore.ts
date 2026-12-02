@@ -11,14 +11,28 @@ export interface PlayerPose {
   yaw: number;
   /** 玩家是否处于移动状态（用于小地图脉冲） */
   moving: boolean;
+  pitch: number;
+  fov: number;
 }
 
-const DEFAULT_POSE: PlayerPose = { x: 0, z: 5.45, yaw: 0, moving: false };
+const DEFAULT_POSE: PlayerPose = { x: 0, z: 5.45, yaw: 0, moving: false, pitch: 0, fov: 68 };
 
-let pose: PlayerPose = { ...DEFAULT_POSE };
+const pose: PlayerPose = { ...DEFAULT_POSE };
 
-export function setPlayerPose(x: number, z: number, yaw: number, moving: boolean): void {
-  pose = { x, z, yaw, moving };
+export function setPlayerPose(
+  x: number,
+  z: number,
+  yaw: number,
+  moving: boolean,
+  pitch = 0,
+  fov = 68
+): void {
+  pose.x = x;
+  pose.z = z;
+  pose.yaw = yaw;
+  pose.moving = moving;
+  pose.pitch = pitch;
+  pose.fov = fov;
 }
 
 export function getPlayerPose(): PlayerPose {
@@ -26,5 +40,10 @@ export function getPlayerPose(): PlayerPose {
 }
 
 export function resetPlayerPose(): void {
-  pose = { ...DEFAULT_POSE };
+  pose.x = DEFAULT_POSE.x;
+  pose.z = DEFAULT_POSE.z;
+  pose.yaw = DEFAULT_POSE.yaw;
+  pose.moving = DEFAULT_POSE.moving;
+  pose.pitch = DEFAULT_POSE.pitch;
+  pose.fov = DEFAULT_POSE.fov;
 }

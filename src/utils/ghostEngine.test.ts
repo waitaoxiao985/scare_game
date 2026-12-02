@@ -6,6 +6,7 @@ import {
   createForcedAheadGhostState,
   createInitialGhostState,
   findGhostGridPath,
+  getInitialGhostCooldownForFloor,
   GHOST_CONFIG,
   GHOST_CORNER_ANCHORS,
   hasLineOfSight2D,
@@ -175,26 +176,58 @@ test('stepGhostBehavior forces active ghost to retreat and suppresses gaze when 
   assert.equal(hiddenStep.justLitSnap, false);
 });
 
-test('ghost escalates into pursuing on flashlight snap, sustained stare, close sprint, and 4F+ hunt', () => {
-  // 1. Flashlight snap escalation
+test('ghost escalates into pursuing on 2F+ via 1.25s continuous beam, sustained stare, close sprint, and 4F+ hunt', () => {
+  // 1. Flashlight snap fires on frame 1 WITHOUT immediate pursuit; requires >= 1.25s continuous hold on 2F+
   const forced = createForcedAheadGhostState(0, 1.0, 0);
-  const snapRes = stepGhostBehavior(
-    { ...forced, wasLitByBeam: false, beamSnapCooldownSec: 0 },
-    {
+  let beamState: GhostRuntimeState = { ...forced, wasLitByBeam: false, beamSnapCooldownSec: 0, beamLitAccumSec: 0 };
+  const firstHit = stepGhostBehavior(beamState, {
+    playerX: 0,
+    playerZ: 1.0,
+    playerYaw: 0,
+    playerPitch: 0,
+    flashlightOn: true,
+    batteryPercent: 80,
+    corridorElapsedSec: 12,
+    dt: 0.1,
+    floorNumber: 2,
+  });
+  assert.equal(firstHit.justLitSnap, true);
+  assert.equal(firstHit.state.mode, 'flicker_approach', 'Single-frame sweep should snap head without instant pursuit');
+  assert.equal(firstHit.state.beamLitAccumSec, 0.1);
+
+  // Brief turn-away decays beamLitAccumSec at 2.0 * dt
+  const cooled = stepGhostBehavior(firstHit.state, {
+    playerX: 0,
+    playerZ: 1.0,
+    playerYaw: Math.PI,
+    playerPitch: 0,
+    flashlightOn: true,
+    batteryPercent: 80,
+    corridorElapsedSec: 12.05,
+    dt: 0.05,
+    floorNumber: 2,
+  });
+  assert.equal(cooled.state.beamLitAccumSec, 0);
+
+  // Continuous illumination >= 1.25s on 2F+ escalates to pursuing
+  beamState = { ...forced, wasLitByBeam: true, beamLitAccumSec: 0 };
+  for (let i = 0; i < 13 && beamState.mode !== 'pursuing'; i++) {
+    const out = stepGhostBehavior(beamState, {
       playerX: 0,
       playerZ: 1.0,
       playerYaw: 0,
       playerPitch: 0,
       flashlightOn: true,
       batteryPercent: 80,
-      corridorElapsedSec: 12,
+      corridorElapsedSec: 13 + i * 0.1,
       dt: 0.1,
-    }
-  );
-  assert.equal(snapRes.justLitSnap, true);
-  assert.equal(snapRes.state.mode, 'pursuing');
+      floorNumber: 2,
+    });
+    beamState = out.state;
+  }
+  assert.equal(beamState.mode, 'pursuing');
 
-  // 2. Sustained stare escalation
+  // 2. Sustained stare escalation (2F+)
   const staredRes = stepGhostBehavior(
     { ...forced, staredAtSec: GHOST_CONFIG.starePursuitThresholdSec, wasLitByBeam: true },
     {
@@ -206,11 +239,12 @@ test('ghost escalates into pursuing on flashlight snap, sustained stare, close s
       batteryPercent: 80,
       corridorElapsedSec: 15,
       dt: 0.1,
+      floorNumber: 2,
     }
   );
   assert.equal(staredRes.state.mode, 'pursuing');
 
-  // 3. Close-range sprint provocation
+  // 3. Close-range sprint provocation (2F+)
   const sprintRes = stepGhostBehavior(
     { ...forced, wasLitByBeam: true },
     {
@@ -222,6 +256,7 @@ test('ghost escalates into pursuing on flashlight snap, sustained stare, close s
       batteryPercent: 80,
       corridorElapsedSec: 15,
       dt: 0.1,
+      floorNumber: 2,
       isPlayerSprinting: true,
     }
   );
@@ -242,6 +277,68 @@ test('ghost escalates into pursuing on flashlight snap, sustained stare, close s
   });
   assert.equal(huntRes.justManifested, true);
   assert.equal(huntRes.state.mode, 'pursuing');
+});
+
+test('floor-tiered safe cooldown, pauseAmbientSpawn during walkie calls, and 1F newbie protection hold strictly', () => {
+  // Floor-tiered initial cooldowns
+  assert.equal(getInitialGhostCooldownForFloor(1), 52);
+  assert.equal(getInitialGhostCooldownForFloor(2), 32);
+  assert.equal(getInitialGhostCooldownForFloor(3), 32);
+  assert.equal(getInitialGhostCooldownForFloor(4), 28);
+  assert.equal(getInitialGhostCooldownForFloor(7), 28);
+  assert.equal(createInitialGhostState().timerSec, 52);
+
+  // pauseAmbientSpawn freezes hidden countdown and blocks ambient manifestation
+  const nearReady = createInitialGhostState(0.05);
+  const paused = stepGhostBehavior(nearReady, {
+    playerX: 0,
+    playerZ: 2.0,
+    playerYaw: 0,
+    playerPitch: 0,
+    flashlightOn: false,
+    batteryPercent: 80,
+    corridorElapsedSec: 60,
+    dt: 0.25,
+    floorNumber: 4,
+    pauseAmbientSpawn: true,
+    rng: () => 0.1,
+  });
+  assert.equal(paused.state.mode, 'hidden');
+  assert.equal(paused.justManifested, false);
+  assert.equal(paused.state.timerSec, 0.05);
+
+  // 1F newbie protection: staring full, close sprint, and sustained beam NEVER auto-escalate to pursuing
+  const forced = createForcedAheadGhostState(0, 1.0, 0);
+  const f1Stare = stepGhostBehavior(
+    { ...forced, staredAtSec: GHOST_CONFIG.starePursuitThresholdSec, wasLitByBeam: true },
+    {
+      playerX: 0,
+      playerZ: 1.0,
+      playerYaw: 0,
+      playerPitch: 0,
+      flashlightOn: false,
+      batteryPercent: 80,
+      corridorElapsedSec: 15,
+      dt: 0.1,
+      floorNumber: 1,
+    }
+  );
+  assert.equal(f1Stare.state.mode, 'retreating');
+
+  let f1Beam: GhostRuntimeState = { ...forced, wasLitByBeam: true, beamLitAccumSec: 1.2 };
+  const f1BeamOut = stepGhostBehavior(f1Beam, {
+    playerX: 0,
+    playerZ: 1.0,
+    playerYaw: 0,
+    playerPitch: 0,
+    flashlightOn: true,
+    batteryPercent: 80,
+    corridorElapsedSec: 15,
+    dt: 0.1,
+    floorNumber: 1,
+    isPlayerSprinting: true,
+  });
+  assert.notEqual(f1BeamOut.state.mode, 'pursuing');
 });
 
 test('pursuing ghost pathfinds via floor grid through opened doors and catches player within 1.15m', () => {

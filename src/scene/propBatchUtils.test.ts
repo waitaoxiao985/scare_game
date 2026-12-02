@@ -21,6 +21,7 @@ import { countSubtreeMeshes } from './propBatchUtils';
 
 function createMockTextureSet(): CorridorTextureSet {
   const mk = () => new THREE.Texture() as unknown as THREE.CanvasTexture;
+  const mkData = () => new THREE.DataTexture() as THREE.DataTexture;
   const units = ['101', '102', '103', '104', '105', '106', '107'] as const;
   const unitPlaques = Object.fromEntries(units.map((u) => [u, mk()])) as Record<
     ResidentUnitId,
@@ -30,9 +31,11 @@ function createMockTextureSet(): CorridorTextureSet {
     terrazzoMap: mk(),
     terrazzoBump: mk(),
     terrazzoRoughnessMap: mk(),
+    terrazzoNormalMap: mkData(),
     wallMap: mk(),
     wallBump: mk(),
     wallRoughnessMap: mk(),
+    wallNormalMap: mkData(),
     hazardSignMap: mk(),
     coupletMap: mk(),
     doorPlaqueMap: mk(),
@@ -48,7 +51,9 @@ function createMockTextureSet(): CorridorTextureSet {
     flashlightBarrelBump: mk(),
     concreteMap: mk(),
     concreteBump: mk(),
+    concreteNormalMap: mkData(),
     roomWoodMap: mk(),
+    woodNormalMap: mkData(),
     roomTileMap: mk(),
     roomPlasterMap: mk(),
     roomBurntMap: mk(),

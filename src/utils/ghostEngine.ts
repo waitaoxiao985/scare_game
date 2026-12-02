@@ -78,6 +78,8 @@ export interface GhostRuntimeState {
   beamSnapCooldownSec: number;
   /** 0..1 decaying surge pulse driving violent snapped-neck lock-on & shroud shiver */
   beamSnapPulse: number;
+  /** Continuous seconds the ghost has stayed inside the player's flashlight beam */
+  beamLitAccumSec: number;
   /** Seconds spent sniffing directly outside the player's hiding wardrobe */
   wardrobeSniffSec: number;
   /** Accumulated seconds with !isHoldingBreath during wardrobe sniffing */
@@ -117,6 +119,8 @@ export interface GhostStepInput {
   navFloor?: GhostNavFloor;
   /** Opened door IDs allowing the ghost to pathfind into rooms */
   openDoorIds?: ReadonlySet<string>;
+  /** When true (e.g. during active walkie-talkie dialogue), freezes hidden spawn timer & prevents ambient manifestation */
+  pauseAmbientSpawn?: boolean;
   /** Optional deterministic RNG for testing */
   rng?: () => number;
 }
@@ -271,7 +275,16 @@ export const GHOST_CONFIG = {
   wardrobeBreathFailSec: 0.45,
   /** Overall timeout for approaching an unreachable wardrobe before retreating */
   wardrobeStalkTimeoutSec: 14.0,
+  /** Continuous flashlight beam hold seconds before escalating into pursuit (2F+) */
+  beamPursuitHoldSec: 1.25,
 } as const;
+
+/** Floor-tiered initial ghost manifestation safe-window cooldown (seconds). */
+export function getInitialGhostCooldownForFloor(floorNumber: number): number {
+  if (floorNumber <= 1) return 52;
+  if (floorNumber <= 3) return 32;
+  return 28;
+}
 
 export function createInitialGhostState(initialDelaySec?: number): GhostRuntimeState {
   return {
@@ -282,7 +295,7 @@ export function createInitialGhostState(initialDelaySec?: number): GhostRuntimeS
     yaw: 0,
     peekAmount: 0,
     opacity: 0,
-    timerSec: initialDelaySec ?? GHOST_CONFIG.initialCooldownMinSec,
+    timerSec: initialDelaySec ?? getInitialGhostCooldownForFloor(1),
     elapsedInModeSec: 0,
     approachStep: 0,
     leanSign: 1,
@@ -291,6 +304,7 @@ export function createInitialGhostState(initialDelaySec?: number): GhostRuntimeS
     wasLitByBeam: false,
     beamSnapCooldownSec: 0,
     beamSnapPulse: 0,
+    beamLitAccumSec: 0,
     wardrobeSniffSec: 0,
     unheldBreathSec: 0,
     stalkWardrobe: null,
@@ -581,6 +595,7 @@ export function createForcedAheadGhostState(
     wasLitByBeam: false,
     beamSnapCooldownSec: 0,
     beamSnapPulse: 0.92,
+    beamLitAccumSec: 0,
     wardrobeSniffSec: 0,
     unheldBreathSec: 0,
     stalkWardrobe: null,
@@ -845,6 +860,7 @@ function enterPursuingState(
       ? GHOST_CONFIG.pursuitDurationSec + 2.5
       : GHOST_CONFIG.pursuitDurationSec;
   next.elapsedInModeSec = 0;
+  next.beamLitAccumSec = 0;
   next.wardrobeSniffSec = 0;
   next.unheldBreathSec = 0;
   next.stalkWardrobe = null;
@@ -857,6 +873,7 @@ function enterRetreatingState(next: GhostRuntimeState, keepAnchor = false): void
   if (!keepAnchor) next.anchorId = null;
   next.timerSec = GHOST_CONFIG.retreatDurationSec;
   next.elapsedInModeSec = 0;
+  next.beamLitAccumSec = 0;
   next.wardrobeSniffSec = 0;
   next.unheldBreathSec = 0;
   next.stalkWardrobe = null;
@@ -879,6 +896,7 @@ export function stepGhostBehavior(
   const cornerAnchors = input.cornerAnchors ?? GHOST_CORNER_ANCHORS;
   const isPlayerHidden = Boolean(input.isPlayerHidden);
   const floorNumber = input.floorNumber ?? 1;
+  const allowPursuitEscalation = floorNumber >= 2;
   const isPlayerSprinting = Boolean(input.isPlayerSprinting);
   const isHoldingBreath = Boolean(input.isHoldingBreath);
   const flashEffectiveOn = input.flashlightOn && input.batteryPercent > 0;
@@ -889,6 +907,7 @@ export function stepGhostBehavior(
 
   const next: GhostRuntimeState = {
     ...prev,
+    beamLitAccumSec: prev.beamLitAccumSec ?? 0,
     wardrobeSniffSec: prev.wardrobeSniffSec ?? 0,
     unheldBreathSec: prev.unheldBreathSec ?? 0,
     stalkWardrobe: prev.stalkWardrobe ?? null,
@@ -899,14 +918,18 @@ export function stepGhostBehavior(
     next.peekAmount = 0;
     next.opacity = 0;
     next.staredAtSec = 0;
+    next.beamLitAccumSec = 0;
     next.wardrobeSniffSec = 0;
     next.unheldBreathSec = 0;
     next.stalkWardrobe = null;
     // Darkness or longer patrol slightly accelerates next ghost manifestation; hiding in wardrobe pauses spawns
-    const paceBoost = isPlayerHidden ? 0.15 : flashEffectiveOn ? 1.0 : 1.32;
-    next.timerSec -= dt * paceBoost;
+    // Walkie-talkie / narrative calls freeze the hidden timer completely so ghosts never interrupt dialogue
+    if (!input.pauseAmbientSpawn) {
+      const paceBoost = isPlayerHidden ? 0.15 : flashEffectiveOn ? 1.0 : 1.32;
+      next.timerSec -= dt * paceBoost;
+    }
 
-    if (next.timerSec <= 0 && !isPlayerHidden) {
+    if (!input.pauseAmbientSpawn && next.timerSec <= 0 && !isPlayerHidden) {
       // 4F+ roaming hunt chance: manifests directly into active pursuit from corridor sightline or corner
       const highFloorHuntChance = floorNumber >= 6 ? 0.55 : floorNumber >= 4 ? 0.35 : 0;
       const shouldDirectHunt = highFloorHuntChance > 0 && rng() < highFloorHuntChance;
@@ -1015,15 +1038,17 @@ export function stepGhostBehavior(
       next.timerSec -= dt;
 
       const dist = Math.hypot(next.x - input.playerX, next.z - input.playerZ);
-      // Escalate into pursuit on sustained stare or close-range sprinting
+      // 1F newbie protection: never auto-escalate into pursuing; stare/approach recoils cleanly
       if (
-        next.staredAtSec >= GHOST_CONFIG.starePursuitThresholdSec ||
-        (isPlayerSprinting && dist < GHOST_CONFIG.sprintProvokeDist)
+        allowPursuitEscalation &&
+        (next.staredAtSec >= GHOST_CONFIG.starePursuitThresholdSec ||
+          (isPlayerSprinting && dist < GHOST_CONFIG.sprintProvokeDist))
       ) {
         enterPursuingState(next, input.playerX, input.playerZ, floorNumber);
       } else if (
         dist < GHOST_CONFIG.closeSpookDist ||
         next.timerSec <= 0 ||
+        next.staredAtSec >= GHOST_CONFIG.starePursuitThresholdSec ||
         next.staredAtSec > GHOST_CONFIG.maxStareSec
       ) {
         enterRetreatingState(next, true);
@@ -1062,12 +1087,17 @@ export function stepGhostBehavior(
 
       const dist = Math.hypot(next.x - input.playerX, next.z - input.playerZ);
       if (
-        next.staredAtSec >= GHOST_CONFIG.starePursuitThresholdSec ||
-        (isPlayerSprinting && dist < GHOST_CONFIG.sprintProvokeDist) ||
-        (floorNumber >= 4 && next.approachStep >= 2 && next.elapsedInModeSec >= 4.4)
+        allowPursuitEscalation &&
+        (next.staredAtSec >= GHOST_CONFIG.starePursuitThresholdSec ||
+          (isPlayerSprinting && dist < GHOST_CONFIG.sprintProvokeDist) ||
+          (floorNumber >= 4 && next.approachStep >= 2 && next.elapsedInModeSec >= 4.4))
       ) {
         enterPursuingState(next, input.playerX, input.playerZ, floorNumber);
-      } else if (dist < GHOST_CONFIG.closeSpookDist || next.timerSec <= 0) {
+      } else if (
+        dist < GHOST_CONFIG.closeSpookDist ||
+        next.timerSec <= 0 ||
+        next.staredAtSec >= GHOST_CONFIG.starePursuitThresholdSec
+      ) {
         enterRetreatingState(next);
       }
     }
@@ -1194,6 +1224,7 @@ export function stepGhostBehavior(
       next.staredAtSec = 0;
       next.wasLitByBeam = false;
       next.beamSnapPulse = 0;
+      next.beamLitAccumSec = 0;
       next.wardrobeSniffSec = 0;
       next.unheldBreathSec = 0;
       next.stalkWardrobe = null;
@@ -1239,12 +1270,23 @@ export function stepGhostBehavior(
     next.beamSnapCooldownSec = 3.2;
     // Immediately snap ghost body yaw straight toward the player's light source
     next.yaw = Math.atan2(input.playerX - next.x, input.playerZ - next.z);
-    // Flashlight beam snap escalates active stalking modes into full pursuit
-    if (!justManifested && (next.mode === 'corner_peek' || next.mode === 'flicker_approach')) {
-      enterPursuingState(next, input.playerX, input.playerZ, floorNumber);
-    }
   }
   next.wasLitByBeam = !isPlayerHidden && next.mode !== 'hidden' && beam.inBeam;
+
+  // Flashlight pursuit buffer: requires continuous illumination >= beamPursuitHoldSec (1.25s) on 2F+
+  const inActiveBeam =
+    !isPlayerHidden &&
+    !justManifested &&
+    (next.mode === 'corner_peek' || next.mode === 'flicker_approach') &&
+    beam.inBeam;
+  if (inActiveBeam) {
+    next.beamLitAccumSec = Number((next.beamLitAccumSec + dt).toFixed(4));
+    if (allowPursuitEscalation && next.beamLitAccumSec >= GHOST_CONFIG.beamPursuitHoldSec) {
+      enterPursuingState(next, input.playerX, input.playerZ, floorNumber);
+    }
+  } else {
+    next.beamLitAccumSec = Number(Math.max(0, next.beamLitAccumSec - dt * 2.0).toFixed(4));
+  }
 
   if (gaze.gazeIntensity > 0.22) {
     next.staredAtSec += dt;
