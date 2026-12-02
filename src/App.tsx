@@ -551,6 +551,7 @@ export default function App() {
           stompTimestamp={stompTimestamp}
           audioOn={audioOn}
           onToggleFlashlight={toggleFlashlight}
+          onSetFlashlight={setFlashlightOn}
           onToggleAudio={toggleAudio}
           onStomp={triggerStomp}
           onOpenClipboard={() => {

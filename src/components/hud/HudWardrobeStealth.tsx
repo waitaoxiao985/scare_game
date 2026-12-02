@@ -30,6 +30,8 @@ export interface HudWardrobeStealthProps {
   breathStamina?: number;
   /** 可选：父层显式传入是否正在按住 [Space] 屏息；省略时读取 store.isHoldingBreath */
   isHoldingBreath?: boolean;
+  /** 可选：玩家在柜内手动重新打开有电的手电时告警 */
+  flashlightLeaking?: boolean;
 }
 
 type WardrobeStoreExt = GameStoreState & {
@@ -54,19 +56,25 @@ const selectWardrobeStealthSlice = (s: GameStoreState): WardrobeStealthTuple => 
   const storeHiding = s.hidingWardrobeId !== null;
   const storeStalking = s.ghostMode === 'wardrobe_stalk';
   const rawStamina = ext.breathStamina;
+  // gameStore.breathStamina is 0..1 (quantized in 0.05 increments -> 0..100% display).
   const hasActiveStamina =
     typeof rawStamina === 'number' &&
     Number.isFinite(rawStamina) &&
-    (storeHiding || storeStalking || rawStamina < 100);
+    (storeHiding || storeStalking || rawStamina < 1);
   const storeHolding = Boolean(ext.isHoldingBreath) && (storeHiding || storeStalking);
 
   if (!storeHiding && !storeStalking && !hasActiveStamina && !storeHolding) {
     return IDLE_TUPLE;
   }
 
-  const quantizedStamina = hasActiveStamina
-    ? Math.max(0, Math.min(100, Math.round(rawStamina)))
-    : null;
+  const scaledPercent =
+    hasActiveStamina && rawStamina !== undefined
+      ? rawStamina <= 1
+        ? rawStamina * 100
+        : rawStamina
+      : null;
+  const quantizedStamina =
+    scaledPercent !== null ? Math.max(0, Math.min(100, Math.round(scaledPercent))) : null;
   return [storeHiding, storeStalking, quantizedStamina, storeHolding];
 };
 
@@ -77,6 +85,7 @@ export const HudWardrobeStealth = React.memo(function HudWardrobeStealth({
   ghostMode: ghostModeProp,
   breathStamina: breathStaminaProp,
   isHoldingBreath: isHoldingBreathProp,
+  flashlightLeaking = false,
 }: HudWardrobeStealthProps) {
   const [storeHiding, storeStalking, storeStamina, storeHolding] = useGameSelector(
     selectWardrobeStealthSlice,
@@ -174,6 +183,18 @@ export const HudWardrobeStealth = React.memo(function HudWardrobeStealth({
                 );
               })}
             </div>
+          </div>
+        </div>
+      ) : flashlightLeaking ? (
+        <div className="danger-toast-pulse border-2 border-[#ff4236] bg-[#240505]/95 px-4 py-2.5 text-center shadow-[0_10px_28px_rgba(0,0,0,0.88)]">
+          {wardrobeLabel && (
+            <div className="font-mono-meter mb-0.5 text-[10px] tracking-[0.22em] text-[#f4b8ae]">
+              柜内隐蔽 · {wardrobeLabel}
+            </div>
+          )}
+          <div className="font-mono-meter flex items-center justify-center gap-2 text-xs font-bold tracking-[0.14em] text-[#ffd4ce] [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]">
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#ff5448]" aria-hidden="true" />
+            <span>手电光正透出柜缝！立刻按 [F] 关灯！</span>
           </div>
         </div>
       ) : (

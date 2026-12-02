@@ -39,6 +39,7 @@ import { HudBatteryGauge } from './hud/HudBatteryGauge';
 import { HudLowBatteryOverlay } from './hud/HudLowBatteryOverlay';
 import { HudHeartbeatVignette } from './hud/HudHeartbeatVignette';
 import { HudWalkieTalkie } from './hud/HudWalkieTalkie';
+import { HudWardrobeStealth } from './hud/HudWardrobeStealth';
 import {
   ENDING_COPY,
   ENDING_TONE_CLASS,
@@ -129,6 +130,7 @@ import {
   type WalkieState,
   type WalkieStepResult,
 } from '../utils/walkieTalkieEngine';
+import type { GhostBehaviorMode } from '../utils/ghostEngine';
 import {
   Corridor3DScene,
   type ActiveHorrorTriggerState,
@@ -220,6 +222,8 @@ function formatClockForFloor(floor: number): string {
   return `1999-11-27 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
+export type DeathCause = 'cardiac_arrest' | 'ghost_caught' | 'wardrobe_breach';
+
 export interface CardiacArrestSummary {
   elapsedSec: number;
   metersChecked: number;
@@ -227,6 +231,7 @@ export interface CardiacArrestSummary {
   peakBpm: number;
   encounters: number;
   zoneName: string;
+  cause?: DeathCause;
 }
 
 interface CorridorPreviewProps {
@@ -243,6 +248,7 @@ interface CorridorPreviewProps {
   stompTimestamp: number;
   audioOn: boolean;
   onToggleFlashlight: () => void;
+  onSetFlashlight?: (on: boolean) => void;
   onToggleAudio: () => void;
   onStomp: () => void;
   onOpenClipboard: () => void;
@@ -275,6 +281,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   stompTimestamp,
   audioOn,
   onToggleFlashlight,
+  onSetFlashlight,
   onToggleAudio,
   onStomp,
   onOpenClipboard,
@@ -500,6 +507,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const footstepCountRef = useRef(0);
   const locationLabelRef = useRef<string>(activeFloor.topologyTitle);
   const hidingWardrobeIdRef = useRef<string | null>(null);
+  const holdingBreathRef = useRef<boolean>(false);
+  const breathStaminaRef = useRef<number>(1);
+  const prevGhostModeRef = useRef<GhostBehaviorMode>('hidden');
   // Live player world position (pushed via player telemetry at ~10Hz; feeds battery replenish)
   const playerPosRef = useRef<{ x: number; z: number }>({
     x: PLAYER_SPAWN.x,
@@ -686,9 +696,28 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     document.body.dataset.footstepCount = String(footstepCountRef.current);
   }, []);
 
+  const setHoldingBreath = useCallback(
+    (next: boolean) => {
+      if (holdingBreathRef.current === next) return;
+      holdingBreathRef.current = next;
+      gameStore.setState({ isHoldingBreath: next });
+    },
+    [gameStore]
+  );
+
   useEffect(() => {
     hidingWardrobeIdRef.current = hidingWardrobeId;
-  }, [hidingWardrobeId]);
+    gameStore.setState({ hidingWardrobeId });
+    if (!hidingWardrobeId) {
+      setHoldingBreath(false);
+    }
+  }, [hidingWardrobeId, gameStore, setHoldingBreath]);
+
+  useEffect(() => {
+    if (isSceneFrozen) {
+      setHoldingBreath(false);
+    }
+  }, [isSceneFrozen, setHoldingBreath]);
 
   const handleLocationChange = useCallback((loc: LocationTelemetryPayload) => {
     locationLabelRef.current = loc.label;
@@ -758,6 +787,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const inDarkness = useGameSelector((s) => isPlayerInDarkness(flashlightOn, s.batteryPercent));
   /** 手电还有电（布尔切片：只在归零瞬间翻转） */
   const batteryAlive = useGameSelector((s) => s.batteryPercent > 0);
+  useEffect(() => {
+    if (hidingWardrobeId && flashlightOn && batteryAlive) {
+      setToast('警告：柜内开灯会透出百叶门缝！请按 [F] 关灯！');
+    }
+  }, [hidingWardrobeId, flashlightOn, batteryAlive]);
   // 同上：只有跨过 15% 临界点才翻转
   const lowBatteryWarningRaw = useGameSelector((s) =>
     computeLowBatteryWarningState(s.batteryPercent, flashlightOn, 0).isWarningActive
@@ -813,6 +847,43 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     return next;
   }, [gameStore]);
 
+  const triggerDeath = useCallback(
+    (cause: DeathCause, peakBpmOverride?: number) => {
+      if (gameOverFiredRef.current) return;
+      gameOverFiredRef.current = true;
+      setHoldingBreath(false);
+      const updatedArchive = recordDeathInArchive(archiveStateRef.current, floorNumber);
+      archiveStateRef.current = updatedArchive;
+      saveArchiveState(updatedArchive);
+      setArchiveState(updatedArchive);
+
+      setArrestSummary({
+        elapsedSec: corridorDwellSecRef.current,
+        metersChecked: checkedMetersCountRef.current,
+        totalMeters: totalMetersOnFloor,
+        peakBpm: Math.max(peakBpmRef.current, peakBpmOverride ?? heartbeatStateRef.current.bpm),
+        encounters: encounterCountRef.current,
+        zoneName: locationLabelRef.current,
+        cause,
+      });
+      onCardiacArrest();
+    },
+    [floorNumber, totalMetersOnFloor, onCardiacArrest, setHoldingBreath]
+  );
+
+  const handleGhostCaughtPlayer = useCallback(() => {
+    if (gameOverFiredRef.current) return;
+    ambientAudio.playGhostBeamSnap();
+    ambientAudio.playCardiacFlatline();
+    triggerDeath('ghost_caught');
+  }, [triggerDeath]);
+
+  const handleGhostBreachedWardrobe = useCallback(() => {
+    if (gameOverFiredRef.current) return;
+    ambientAudio.playWardrobeBreach();
+    triggerDeath('wardrobe_breach');
+  }, [triggerDeath]);
+
   const handleGhostTelemetry = useCallback(
     (payload: GhostTelemetryPayload) => {
       if (gameOverFiredRef.current) return;
@@ -822,13 +893,25 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         ghostDistanceRef.current = payload.distance;
       }
       isStationaryRef.current = payload.isStationary;
-      // 只把 2 位小数量化后的对视强度写进 store（HUD 靠它跨阈值提示）
+      // 只把 2 位小数量化后的对视强度与模式写进 store（HUD 靠它们跨阈值提示）
       const quantizedGaze = Math.round(ghostGazeRef.current * 100) / 100;
-      gameStore.setState({ ghostGazeLevel: quantizedGaze });
+      gameStore.setState({ ghostGazeLevel: quantizedGaze, ghostMode: payload.mode });
+
+      const prevMode = prevGhostModeRef.current;
+      prevGhostModeRef.current = payload.mode;
 
       if (payload.justManifested) {
         encounterCountRef.current += 1;
         setEncounterCount(encounterCountRef.current);
+      }
+
+      if (payload.mode === 'pursuing' && prevMode !== 'pursuing') {
+        ambientAudio.playGhostPursuitStinger();
+        setToast('危险：她追上来了！快冲进房门或钻进衣柜避险！');
+      } else if (payload.mode === 'wardrobe_stalk' && prevMode !== 'wardrobe_stalk') {
+        ambientAudio.playWardrobeSniff();
+        setToast('她在木柜百叶门缝外停住了！按住 [Space] 屏息，切勿松手！');
+      } else if (payload.justManifested) {
         ambientAudio.playGhostWhisper(0.86);
         setToast(
           payload.mode === 'corner_peek'
@@ -843,7 +926,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         setToast('灯光闪灭一瞬，那道苍白寿衣身影猛地逼近了一步！');
       }
     },
-    [initialStress]
+    [initialStress, gameStore]
   );
 
   useEffect(() => {
@@ -1001,6 +1084,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     if (gameOverFiredRef.current) return false;
     if (hidingWardrobeId) {
       setHidingWardrobeId(null);
+      setHoldingBreath(false);
+      gameStore.setState({ hidingWardrobeId: null, isHoldingBreath: false });
       ambientAudio.playWardrobeToggle(false);
       setToast('你轻手轻脚推开百叶柜门走了出来。');
       return true;
@@ -1009,14 +1094,24 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     const wb = activeFloor.wardrobes.find((w) => w.id === nearbyWardrobeId);
     if (!wb) return false;
     setHidingWardrobeId(wb.id);
+    setHoldingBreath(false);
+    gameStore.setState({ hidingWardrobeId: wb.id, isHoldingBreath: false });
+    if (flashlightOnRef.current) {
+      if (onSetFlashlight) onSetFlashlight(false);
+      else onToggleFlashlight();
+    }
     ambientAudio.playWardrobeToggle(true);
-    setToast(
-      flashlightOnRef.current
-        ? `已藏身「${wb.label}」内！快按 [F] 关掉手电，屏息透过百叶缝隙观察外头动静。`
-        : `已藏身「${wb.label}」内，屏息躲避怨灵——再按 [E] 推门离开。`
-    );
+    setToast(`已藏身「${wb.label}」内，手电已自动熄灭——若她追至门外，按住 [Space] 屏息；再按 [E] 离开。`);
     return true;
-  }, [hidingWardrobeId, nearbyWardrobeId, activeFloor.wardrobes]);
+  }, [
+    hidingWardrobeId,
+    nearbyWardrobeId,
+    activeFloor.wardrobes,
+    gameStore,
+    setHoldingBreath,
+    onSetFlashlight,
+    onToggleFlashlight,
+  ]);
 
   const handleMeterDecision = useCallback(
     (decision: MeterDecision) => {
@@ -1196,6 +1291,15 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       setCollectedKeyIds([]);
       setPowerRestored(false);
       setHidingWardrobeId(null);
+      setHoldingBreath(false);
+      breathStaminaRef.current = 1;
+      prevGhostModeRef.current = 'hidden';
+      gameStore.setState({
+        hidingWardrobeId: null,
+        isHoldingBreath: false,
+        breathStamina: 1,
+        ghostMode: 'hidden',
+      });
       setNearbyInteractiveDoorId(null);
       setNearbyKeyId(null);
       setNearbyBreaker(false);
@@ -1467,6 +1571,21 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       if (walkieRes.events.length > 0) applyWalkieResult(walkieRes);
       else walkieRef.current = walkieRes.state;
 
+      const isHidingNow = hidingWardrobeIdRef.current !== null;
+      const prevBreath = breathStaminaRef.current;
+      if (holdingBreathRef.current && isHidingNow) {
+        breathStaminaRef.current = Math.max(0, prevBreath - 0.22 * dtSec);
+        if (breathStaminaRef.current <= 0) {
+          setHoldingBreath(false);
+          setToast('屏息气力耗尽——你忍不住急促喘了一口气！');
+        }
+      } else if (prevBreath < 1) {
+        breathStaminaRef.current = Math.min(1, prevBreath + 0.25 * dtSec);
+      }
+      if (breathStaminaRef.current !== prevBreath) {
+        gameStore.setState({ breathStamina: breathStaminaRef.current });
+      }
+
       let nextStress = advanceAcuteStress(acuteStressRef.current, {
         ghostGazeIntensity: ghostGazeRef.current,
         ghostDistance: ghostDistanceRef.current,
@@ -1474,6 +1593,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         isStationary: isStationaryRef.current,
         inDarkness: isPlayerInDarkness(flashlightOnRef.current, batteryPercentRef.current),
         dtSec,
+        isHiding: isHidingNow,
       });
 
       // Sprinting elevates heart rate slightly, adding tactical tension when fleeing
@@ -1489,6 +1609,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           isStationary: isStationaryRef.current,
           cameraPitchRad: cameraPitchRef.current,
           justStomped: justStompedRef.current,
+          isHiding: isHidingNow,
         });
         justStompedRef.current = false;
         nextStress = Math.max(0, Math.min(1, nextStress + tabooRes.stressDelta));
@@ -1531,22 +1652,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       setCardiacOverloadSec((prev) => (prev === overloadStep.overloadSec ? prev : overloadStep.overloadSec));
 
       if (overloadStep.isCardiacArrest) {
-        gameOverFiredRef.current = true;
-        const updatedArchive = recordDeathInArchive(archiveStateRef.current, floorNumber);
-        archiveStateRef.current = updatedArchive;
-        saveArchiveState(updatedArchive);
-        setArchiveState(updatedArchive);
-
         ambientAudio.playCardiacFlatline();
-        setArrestSummary({
-          elapsedSec: corridorDwellSecRef.current,
-          metersChecked: checkedMetersCountRef.current,
-          totalMeters: totalMetersOnFloor,
-          peakBpm: Math.max(peakBpmRef.current, liveHb.bpm),
-          encounters: encounterCountRef.current,
-          zoneName: locationLabelRef.current,
-        });
-        onCardiacArrest();
+        triggerDeath('cardiac_arrest', liveHb.bpm);
         return;
       }
 
@@ -1883,9 +1990,15 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           e.preventDefault();
           handleKnockDoor();
         }
-      } else if (lower === ' ') {
-        // Normal player action: stomp to wake the sound-activated light (or purge Rule 3 await_stomp!).
+      } else if (lower === ' ' || e.code === 'Space') {
         e.preventDefault();
+        if (hidingWardrobeIdRef.current) {
+          if (!e.repeat && breathStaminaRef.current > 0.04) {
+            setHoldingBreath(true);
+          }
+          return;
+        }
+        // Normal player action: stomp to wake the sound-activated light (or purge Rule 3 await_stomp!).
         onStomp();
         ambientAudio.playStomp();
         if (
@@ -1898,6 +2011,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
             isStationary: true,
             cameraPitchRad: cameraPitchRef.current,
             justStomped: true,
+            isHiding: false,
           });
           activeTabooRef.current = null;
           setActiveTaboo(null);
@@ -1932,8 +2046,22 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         setForceGhostTick((t) => t + 1);
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === ' ' || e.code === 'Space') {
+        setHoldingBreath(false);
+      }
+    };
+    const onWindowBlur = () => {
+      setHoldingBreath(false);
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
+    };
   }, [
     paused,
     gameOver,
@@ -1953,6 +2081,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     unlockAnomaly,
     replyWalkie,
     setDockCollapsed,
+    setHoldingBreath,
   ]);
 
   const overloadRemainingSec = Math.max(
@@ -2080,6 +2209,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         onPlayerTelemetry={handlePlayerTelemetry}
         onFootstep={handleFootstep}
         onGhostTelemetry={handleGhostTelemetry}
+        onGhostCaughtPlayer={handleGhostCaughtPlayer}
+        onGhostBreachedWardrobe={handleGhostBreachedWardrobe}
         onLoadProgress={handleSceneLoadProgress}
         onSceneReady={handleSceneReady}
         onFloorSwapProgress={handleFloorSwapProgress}
@@ -2119,21 +2250,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
             ))}
           </div>
 
-          {/* Bottom solid wardrobe kickplate with stealth status positioned cleanly above bottom [E] prompt */}
-          <div className="flex h-[186px] w-full flex-col items-center justify-start border-t-4 border-[#1c120a] bg-[#090604]/97 pt-3 text-center shadow-[0_-8px_24px_rgba(0,0,0,0.92)]">
-            <div className="font-mono-meter text-xs tracking-[0.22em] text-[#b4ccb0]">
-              藏身于「{hidingWardrobe.label}」 · 移动鼠标从百叶缝隙窥视外头
-            </div>
-            {flashlightOn && batteryAlive ? (
-              <div className="font-mono-meter mt-1 text-[11px] tracking-wider text-[#ff7369]">
-                警告：手电筒仍亮着，请按 [F] 关灯以免光束透出柜缝！
-              </div>
-            ) : (
-              <div className="font-mono-meter mt-1 text-[11px] tracking-wider text-[#8fa08a]">
-                已隐蔽屏息 · 怨灵无法察觉 · 按 [E] 推门离开
-              </div>
-            )}
-          </div>
+          {/* Bottom solid wardrobe kickplate (HudWardrobeStealth renders cleanly above at z-22) */}
+          <div className="h-[186px] w-full border-t-4 border-[#1c120a] bg-[#090604]/97 shadow-[0_-8px_24px_rgba(0,0,0,0.92)]" />
         </div>
       )}
 
@@ -2560,8 +2678,15 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
         {/* 所长对讲机字幕频道（订阅 store.walkieView，非阻塞，支持 1/2/3 回应） */}
         <HudWalkieTalkie
-          hidden={isSceneFrozen || gameOver || runComplete}
+          hidden={isSceneFrozen || gameOver || runComplete || Boolean(hidingWardrobe)}
           onChoose={replyWalkie}
+        />
+
+        {/* 衣柜避险状态与门外窥探 10 段屏息气力条 */}
+        <HudWardrobeStealth
+          frozen={isSceneFrozen}
+          wardrobeLabel={hidingWardrobe?.label}
+          flashlightLeaking={flashlightOn && batteryAlive}
         />
 
         {/* Bottom-Left: Hardcore Zero-Minimap Floor Objectives Strip */}
@@ -2700,7 +2825,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
               className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 border border-[#7ea386]/18 bg-[#040705]/24 px-3.5 py-1.5 transition-colors hover:border-[#7ea386]/35 hover:bg-[#060b08]/45"
             >
               <div className="font-mono-meter text-[11px] tracking-wider text-[#e2ebd9]/80 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">
-                WASD 移动 · Shift 疾走 · E 推门/拿钥匙/拉闸/藏柜/查表 · R 敲门 · F 手电 · Space 跺脚
+                WASD 移动 · Shift 疾走 · E 推门/拿钥匙/拉闸/藏柜/查表 · R 敲门 · F 手电 · Space 跺脚/柜内屏息
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -2812,8 +2937,30 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           </div>
         )}
 
-        {/* Sudden Cardiac Death Game Over Modal (>= 180 BPM sustained for 6.5 seconds) */}
-        {gameOver && (
+        {/* Game Over Modal (Cardiac Arrest / Caught in Corridor / Wardrobe Breached) */}
+        {gameOver && (() => {
+          const deathCause = arrestSummary?.cause ?? 'cardiac_arrest';
+          const deathZone = arrestSummary?.zoneName ?? locationInfo.label;
+          const deathCopy =
+            deathCause === 'ghost_caught'
+              ? {
+                  tag: 'GAME OVER · CAUGHT IN CORRIDOR',
+                  title: '被她认出了',
+                  desc: `苍白寿衣的身影在「${deathZone}」的廊道深处追上了你——回头看清那张脸的瞬间，呼吸戛然而止。`,
+                }
+              : deathCause === 'wardrobe_breach'
+                ? {
+                    tag: 'GAME OVER · WARDROBE BREACHED',
+                    title: '柜门被拽开了',
+                    desc: `她在「${deathZone}」的百叶柜门外听见了你的喘息——木条应声碎裂，冷风直扑面门。`,
+                  }
+                : {
+                    tag: 'GAME OVER · CARDIAC ARREST',
+                    title: '心源性猝死',
+                    desc: `心率持续达到 180 BPM 以上超过 6.5 秒，你在「${deathZone}」的浓黑长廊中骤然倒下。`,
+                  };
+
+          return (
           <div
             className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#060101]/92 p-6"
             role="dialog"
@@ -2823,17 +2970,16 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           >
             <div className="w-full max-w-[440px] border border-[#d9382e]/75 bg-[#0d0404] p-8 text-center shadow-[0_28px_80px_rgba(0,0,0,0.96)]">
               <div className="font-mono-meter text-[11px] tracking-[0.3em] text-[#ef5a4f]">
-                GAME OVER · CARDIAC ARREST
+                {deathCopy.tag}
               </div>
               <h2
                 id="gameover-heading"
                 className="font-display-horror mt-2 text-3xl tracking-[0.3em] text-[#ffeae6]"
               >
-                心源性猝死
+                {deathCopy.title}
               </h2>
               <p className="mt-3 text-xs leading-relaxed tracking-wider text-[#c9a39d]">
-                心率持续达到 180 BPM 以上超过 6.5 秒，你在「{arrestSummary?.zoneName ?? locationInfo.label}
-                」的浓黑长廊中骤然倒下。
+                {deathCopy.desc}
               </p>
 
               <div className="font-mono-meter mt-5 grid grid-cols-2 gap-2 border-y border-[#7d241f]/45 py-4 text-left text-xs tabular-nums">
@@ -2884,7 +3030,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Rooftop Completion — Three Endings: Normal («侥幸下班») / True («404 结案») / Hidden («顶替») */}
         {runComplete && (() => {
