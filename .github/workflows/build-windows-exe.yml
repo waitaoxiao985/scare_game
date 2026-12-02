@@ -62,8 +62,8 @@ jobs:
           tag_name: latest
           target_commitish: ${{ github.sha }}
           name: "幸福里 404 最新免安装版 (Windows Portable)"
-          prerelease: true
-          make_latest: false
+          prerelease: false
+          make_latest: true
           body: |
             自动构建自 `main` 分支提交 `${{ github.sha }}`（绿色单文件免安装，内置独显强制加速与 D3D11 WebGL2 硬件渲染）。
 
