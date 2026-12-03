@@ -104,8 +104,7 @@ export const DesktopClientModal: React.FC<DesktopClientModalProps> = ({ open, on
               <li>1. 在 GitHub 仓库顶部进入 <strong>Actions</strong> → 选择 <strong>Build Windows EXE (幸福里 404)</strong>。</li>
               <li>2. 点击右侧 <strong>Run workflow</strong>，等待约 3 分钟完成自动封装。</li>
               <li>
-                3. 直接下载成品包：包含 <strong className="text-[#f0c76a]">幸福里404-绿色免安装版.exe</strong>（双击即玩）与{' '}
-                <strong className="text-[#f0c76a]">幸福里404-安装程序-Setup.exe</strong>（带桌面快捷方式）。
+                3. 直接下载最新置顶 Release 中的 <strong className="text-[#f0c76a]">Xingfuli404-Setup-latest.exe</strong>（中文向导安装程序，可自选安装盘并自动创建桌面快捷方式，内置静默自动升级）。
               </li>
             </ol>
           </section>

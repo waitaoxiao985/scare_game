@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   DEFAULT_GAME_SETTINGS,
   getGraphicsQualityPreset,
+  isWebDownloadOnlyMode,
   loadGameSettings,
   sanitizeGameSettings,
   saveGameSettings,
@@ -82,4 +83,27 @@ test('saveGameSettings and loadGameSettings round-trip cleanly with storage fall
   assert.equal(loaded.invertY, true);
   assert.equal(loaded.masterVolume, 62);
   assert.equal(loaded.showFps, true);
+});
+
+test('isWebDownloadOnlyMode restricts public web hosts while allowing Electron and localhost dev', () => {
+  assert.equal(
+    isWebDownloadOnlyMode({ isDesktop: true, hostname: 'waitaoxiao985.github.io', search: '' }),
+    false
+  );
+  assert.equal(
+    isWebDownloadOnlyMode({ isDesktop: false, hostname: 'waitaoxiao985.github.io', search: '' }),
+    true
+  );
+  assert.equal(
+    isWebDownloadOnlyMode({ isDesktop: false, hostname: 'localhost', search: '' }),
+    false
+  );
+  assert.equal(
+    isWebDownloadOnlyMode({ isDesktop: false, hostname: '127.0.0.1', search: '?downloadOnly=1' }),
+    true
+  );
+  assert.equal(
+    isWebDownloadOnlyMode({ isDesktop: false, hostname: 'waitaoxiao985.github.io', search: '?play=1' }),
+    false
+  );
 });

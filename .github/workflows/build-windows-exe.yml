@@ -33,30 +33,30 @@ jobs:
         working-directory: desktop
         run: npm install
 
-      - name: Build Windows single-file Portable .exe
-        run: npm run dist:win:portable
+      - name: Build Windows NSIS Setup.exe installer
+        run: npm run dist:win
 
-      - name: Prepare rolling latest Portable .exe
+      - name: Prepare rolling latest Setup.exe
         shell: pwsh
         run: |
-          $exe = Get-ChildItem "release\Xingfuli404-Portable-*.exe" | Where-Object { $_.Name -ne "Xingfuli404-Portable-latest.exe" } | Select-Object -First 1
-          if (-not $exe) { throw "Portable .exe not found in release/" }
-          Copy-Item -Force $exe.FullName "release\Xingfuli404-Portable-latest.exe"
-          Write-Host "Prepared release/Xingfuli404-Portable-latest.exe from $($exe.Name)"
+          $exe = Get-ChildItem "release\Xingfuli404-Setup-*.exe" | Where-Object { $_.Name -ne "Xingfuli404-Setup-latest.exe" } | Select-Object -First 1
+          if (-not $exe) { throw "Setup .exe not found in release/" }
+          Copy-Item -Force $exe.FullName "release\Xingfuli404-Setup-latest.exe"
+          Write-Host "Prepared release/Xingfuli404-Setup-latest.exe from $($exe.Name)"
 
       - name: Generate client update manifest (latest.json)
         shell: pwsh
         run: |
-          node scripts/publish-update.mjs --asset release/Xingfuli404-Portable-latest.exe --asset-name Xingfuli404-Portable-latest.exe --kind portable --notes-file docs/release-notes.txt --base-url "https://github.com/${{ github.repository }}/releases/download/latest/"
+          node scripts/publish-update.mjs --asset release/Xingfuli404-Setup-latest.exe --asset-name Xingfuli404-Setup-latest.exe --kind installer --notes-file docs/release-notes.txt --base-url "https://github.com/${{ github.repository }}/releases/download/latest/"
           if (-not (Test-Path "release/latest.json")) { throw "latest.json was not generated" }
           Get-Content "release/latest.json" -Raw | Write-Host
 
-      - name: Upload Windows Portable EXE artifact
+      - name: Upload Windows Setup EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: xingfuli-404-windows-portable
+          name: xingfuli-404-windows-setup
           path: |
-            release/Xingfuli404-Portable-*.exe
+            release/Xingfuli404-Setup-*.exe
             release/latest.json
           if-no-files-found: error
 
@@ -81,8 +81,8 @@ jobs:
             ""
             "---"
             ""
-            "- **绿色单文件免安装**：下载 ``Xingfuli404-Portable-latest.exe`` 双击即玩（内置独显强制加速与 D3D11 WebGL2 硬件渲染）"
-            "- **桌面端自动更新**：已安装 ``v2.7.0+`` 客户端的玩家启动后会自动检测 ``latest.json`` 并一键升级"
+            "- **Windows 安装程序**：下载 ``Xingfuli404-Setup-latest.exe`` 运行中文安装向导（可自选安装目录、自动创建桌面与开始菜单快捷方式；内置独显强制加速与 D3D11 WebGL2 硬件渲染）"
+            "- **客户端静默自动更新**：安装后每次启动自动检测 ``latest.json``，点「立即更新 → 重启并安装」即可静默覆盖升级并自动重启游戏"
             "- **快捷键**：``F11`` / ``Alt + Enter`` 全屏，``F`` 开关手电，``Tab`` 抄表夹板"
             "- **构建提交**：``$shortSha``"
           ) -join "`n"
@@ -94,9 +94,9 @@ jobs:
           $global:LASTEXITCODE = 0
 
           gh release create latest `
-            "release/Xingfuli404-Portable-latest.exe" `
+            "release/Xingfuli404-Setup-latest.exe" `
             "release/latest.json" `
             --target "${{ github.sha }}" `
-            --title "幸福里 404 v$version（最新 Windows 免安装版）" `
+            --title "幸福里 404 v$version（最新 Windows 安装程序）" `
             --notes-file "release/release-body.md" `
             --latest

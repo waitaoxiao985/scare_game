@@ -43,6 +43,7 @@ import {
 import type { CoverConfig } from './utils/coverRenderer';
 import {
   getDesktopBridge,
+  isWebDownloadOnlyMode,
   loadGameSettings,
   saveGameSettings,
   type GameSettings,
@@ -56,9 +57,10 @@ import {
 type GamePhase = 'title' | 'intro' | 'playing' | 'paused' | 'gameover';
 type RunMode = 'patrol' | 'prologue';
 
-const WINDOWS_PORTABLE_EXE_URL =
-  'https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Portable-latest.exe';
-const WINDOWS_RELEASES_URL = 'https://github.com/waitaoxiao985/scare_game/releases';
+const WINDOWS_SETUP_EXE_URL =
+  'https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe';
+const WINDOWS_RELEASES_URL = 'https://github.com/waitaoxiao985/scare_game/releases/latest';
+const APP_DISPLAY_VERSION = 'v2.8.0';
 
 const DEFAULT_CONFIG: CoverConfig = {
   presetId: 'corridor',
@@ -71,7 +73,10 @@ const DEFAULT_CONFIG: CoverConfig = {
 };
 
 export default function App() {
+  const webDownloadOnly = useMemo(() => isWebDownloadOnlyMode(), []);
+
   const [phase, setPhase] = useState<GamePhase>(() => {
+    if (isWebDownloadOnlyMode()) return 'title';
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       if (params.get('autostart') === '1' || params.get('prologue') === '1') {
@@ -95,6 +100,7 @@ export default function App() {
   });
 
   const [bootComplete, setBootComplete] = useState<boolean>(() => {
+    if (isWebDownloadOnlyMode()) return true;
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       if (
@@ -383,6 +389,8 @@ export default function App() {
         return;
       }
 
+      if (webDownloadOnly) return;
+
       if (phase === 'title' && bootComplete && !studioOpen && !clipboardOpen && !archiveOpen && !settingsOpen && !desktopModalOpen) {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -402,6 +410,7 @@ export default function App() {
     settingsOpen,
     desktopModalOpen,
     isDesktopExe,
+    webDownloadOnly,
     startPatrol,
     toggleFlashlight,
     toggleFullscreen,
@@ -484,32 +493,36 @@ export default function App() {
               {audioOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
             </button>
 
-            <button
-              type="button"
-              data-testid="title-settings-btn"
-              onClick={() => setSettingsOpen(true)}
-              aria-label="打开系统设置"
-              title="系统设置（画质、灵敏度、全屏、音量）"
-              className="flex h-10 w-10 cursor-pointer items-center justify-center border border-[#588060]/35 bg-[#080d0a]/80 text-[#a5b5a0] transition-colors hover:border-[#e2b857]/65 hover:text-[#f2ead0]"
-            >
-              <Settings className="h-4 w-4" />
-            </button>
+            {!webDownloadOnly && (
+              <>
+                <button
+                  type="button"
+                  data-testid="title-settings-btn"
+                  onClick={() => setSettingsOpen(true)}
+                  aria-label="打开系统设置"
+                  title="系统设置（画质、灵敏度、全屏、音量）"
+                  className="flex h-10 w-10 cursor-pointer items-center justify-center border border-[#588060]/35 bg-[#080d0a]/80 text-[#a5b5a0] transition-colors hover:border-[#e2b857]/65 hover:text-[#f2ead0]"
+                >
+                  <Settings className="h-4 w-4" />
+                </button>
 
-            <PWAInstallButton onOpenDesktopGuide={() => setDesktopModalOpen(true)} />
+                <PWAInstallButton onOpenDesktopGuide={() => setDesktopModalOpen(true)} />
 
-            <button
-              type="button"
-              onClick={() => setStudioOpen((v) => !v)}
-              aria-expanded={studioOpen}
-              className={`flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap border px-3.5 text-xs font-medium tracking-[0.16em] transition-colors ${
-                studioOpen
-                  ? 'border-[#d94136] bg-[#3a1614]/90 text-[#ffece6]'
-                  : 'border-[#e2b857]/45 bg-[#0c1510]/85 text-[#ede4c8] hover:border-[#e2b857] hover:bg-[#17281e]'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-              <span>封面工坊</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setStudioOpen((v) => !v)}
+                  aria-expanded={studioOpen}
+                  className={`flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap border px-3.5 text-xs font-medium tracking-[0.16em] transition-colors ${
+                    studioOpen
+                      ? 'border-[#d94136] bg-[#3a1614]/90 text-[#ffece6]'
+                      : 'border-[#e2b857]/45 bg-[#0c1510]/85 text-[#ede4c8] hover:border-[#e2b857] hover:bg-[#17281e]'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                  <span>封面工坊</span>
+                </button>
+              </>
+            )}
           </div>
 
           {/* Focal Title Lockup & Menu Actions */}
@@ -548,8 +561,64 @@ export default function App() {
                   </p>
                 )}
 
-                {/* Capsule mode shows pure promotional key art without in-game menu buttons */}
-                {!isCapsule && (
+                {/* Public GitHub Pages renders a pure Windows Installer download landing page;
+                    Electron desktop & localhost dev show full gameplay menu */}
+                {!isCapsule && webDownloadOnly && (
+                  <div
+                    data-testid="web-download-only-panel"
+                    className="mt-7 flex w-full max-w-[400px] flex-col gap-3.5 border border-[#588060]/45 bg-[#08120c]/88 p-5 shadow-[0_18px_50px_rgba(0,0,0,0.82)] backdrop-blur-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-[#588060]/25 pb-2.5">
+                      <span className="font-mono-meter text-[11px] tracking-[0.2em] text-[#e2b857]">
+                        {APP_DISPLAY_VERSION} · WINDOWS 独立客户端
+                      </span>
+                      <span className="font-mono-meter border border-[#6ca879]/45 bg-[#122619] px-1.5 py-0.5 text-[10px] text-[#9ed6a6]">
+                        仅限程序安装
+                      </span>
+                    </div>
+
+                    <p className="text-xs leading-relaxed tracking-[0.06em] text-[#d5dac4]/88">
+                      因 1F–7F 3D 实体墙皮外壳与动态光影已超出网页浏览器承载上限，本作仅通过 Windows 独立安装程序提供完整流畅体验。
+                    </p>
+
+                    <a
+                      href={WINDOWS_SETUP_EXE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="download-windows-setup-cta"
+                      className="group flex w-full cursor-pointer items-center justify-between whitespace-nowrap border border-[#d94136] bg-[#9c241e]/90 px-5 py-3.5 text-sm font-semibold tracking-[0.2em] text-[#fff5eb] shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors hover:border-[#f06458] hover:bg-[#b82c25]"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Download className="h-4 w-4 shrink-0 text-[#ffd7a8]" />
+                        <span>下载 Windows 安装程序</span>
+                      </span>
+                      <span className="font-mono-meter text-[11px] tracking-normal text-[#f7c8b8]">
+                        Setup.exe
+                      </span>
+                    </a>
+
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 font-mono-meter text-[11px] text-[#9cb299]">
+                      <span>· 中文向导 · 自选安装盘</span>
+                      <span>· 独显 D3D11 硬件加速</span>
+                      <span>· 桌面快捷方式一键启动</span>
+                      <span>· 启动检测 · 静默自动升级</span>
+                    </div>
+
+                    <div className="flex items-center justify-between border-t border-[#588060]/25 pt-2.5 font-mono-meter text-[10px] text-[#8ba087]">
+                      <span>Windows 10 / 11 (x64) · 免费单机</span>
+                      <a
+                        href={WINDOWS_RELEASES_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#d9c890] underline decoration-[#e2b857]/50 underline-offset-2 hover:text-[#fff2c6]"
+                      >
+                        更新日志与 Release 页 →
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {!isCapsule && !webDownloadOnly && (
                   <div className="mt-8 flex flex-col items-start gap-3">
                     {savedCheckpoint && (
                       <button
@@ -650,18 +719,18 @@ export default function App() {
                     {!isDesktopExe && (
                       <div className="flex w-full max-w-[270px] flex-col gap-1">
                         <a
-                          href={WINDOWS_PORTABLE_EXE_URL}
+                          href={WINDOWS_SETUP_EXE_URL}
                           target="_blank"
                           rel="noopener noreferrer"
-                          title="绿色单文件免安装 · 启用独显 D3D11 硬件加速，流畅度远高于浏览器"
+                          title="Windows 中文安装程序 · 启用独显 D3D11 硬件加速并支持自动更新"
                           className="flex w-full cursor-pointer items-center justify-between whitespace-nowrap border border-[#6ca879]/55 bg-[#0d1f16]/88 px-3.5 py-2 text-xs font-medium tracking-[0.14em] text-[#dff0d8] transition-colors hover:border-[#e2b857] hover:bg-[#163123] hover:text-[#fff6dc]"
                         >
                           <span className="flex items-center gap-2">
                             <Download className="h-3.5 w-3.5 shrink-0 text-[#7ed98b]" />
-                            <span>下载 Windows 桌面版</span>
+                            <span>下载 Windows 安装程序</span>
                           </span>
                           <span className="font-mono-meter text-[10px] tracking-normal text-[#9ed6a6]">
-                            .exe 独显流畅
+                            Setup.exe
                           </span>
                         </a>
                         <div className="flex items-center justify-between px-0.5 font-mono-meter text-[10px] text-[#8ea48d]/80">
@@ -672,7 +741,7 @@ export default function App() {
                             rel="noopener noreferrer"
                             className="underline decoration-[#588060]/60 underline-offset-2 hover:text-[#e2b857]"
                           >
-                            历史版本
+                            更新日志
                           </a>
                         </div>
                       </div>
@@ -692,7 +761,9 @@ export default function App() {
           {/* Single Flat Borderless Control Hint & Quick Cover Switcher in Bottom Safe Margin */}
           <div className="flex flex-wrap items-center justify-between gap-4 px-6 pb-5 sm:px-14 lg:px-20">
             <div className="font-mono-meter text-[11px] tracking-[0.12em] text-[#9aa894]/80">
-              Enter 开始巡楼 · Tab 守则夹板 · F 开关手电
+              {webDownloadOnly
+                ? 'Windows 10 / 11 (x64) · 下载安装后双击桌面图标进入幸福里 4 号楼'
+                : 'Enter 开始巡楼 · Tab 守则夹板 · F 开关手电'}
             </div>
 
             {/* Quiet inline variant switcher so user can preview all 3 covers right away */}

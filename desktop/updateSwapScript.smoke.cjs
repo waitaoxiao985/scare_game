@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { buildSwapScript } = require('./updateSwapScript.cjs');
+const { buildSwapScript, buildInstallerUpgradeScript } = require('./updateSwapScript.cjs');
 
 if (process.platform !== 'win32') {
   console.log('[smoke] 仅 Windows 可用，跳过。');
@@ -43,4 +43,32 @@ child.on('exit', (code) => {
     return;
   }
   console.log('[smoke] 通过：替换脚本可正确覆盖中文路径下的 exe');
+
+  // 验证安装版静默升级脚本生成与执行（用 cmd /c exit 0 模拟静默安装器）
+  const instScriptPath = path.join(dir, 'apply-installer-update.ps1');
+  fs.writeFileSync(
+    instScriptPath,
+    buildInstallerUpgradeScript({
+      installerExe: 'cmd.exe',
+      targetExe: oldExe,
+      logPath,
+      relaunch: false,
+      installerArgs: ['/c', 'exit', '0'],
+    }),
+    'utf8',
+  );
+  const instChild = spawn(
+    'powershell.exe',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', instScriptPath],
+    { stdio: 'inherit' },
+  );
+  instChild.on('exit', (instCode) => {
+    console.log(`[smoke] installer ps1 exit=${instCode}`);
+    if (instCode !== 0) {
+      console.error('[smoke] 失败：安装版静默升级脚本返回非零退出码');
+      process.exitCode = 1;
+      return;
+    }
+    console.log('[smoke] 通过：安装版静默升级与重启脚本校验成功');
+  });
 });

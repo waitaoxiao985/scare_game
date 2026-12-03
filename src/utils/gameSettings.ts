@@ -182,3 +182,38 @@ export function getDesktopBridge(): DesktopGameBridge | null {
 export function isElectronDesktop(): boolean {
   return getDesktopBridge() !== null;
 }
+
+export function isLocalDevHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return (
+    host === '' ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '[::1]' ||
+    host === '::1' ||
+    host.endsWith('.local')
+  );
+}
+
+/**
+ * 公网网页端（如 GitHub Pages）默认只展示 Windows 安装程序下载页，禁止浏览器直接运行 3D 游戏；
+ * Electron 桌面客户端与本地 localhost 调试环境正常进入完整游戏（本地也可加 ?downloadOnly=1 预览下载页）。
+ */
+export function isWebDownloadOnlyMode(options?: {
+  isDesktop?: boolean;
+  hostname?: string;
+  search?: string;
+}): boolean {
+  const desktop = options?.isDesktop ?? isElectronDesktop();
+  if (desktop) return false;
+
+  const search =
+    options?.search ?? (typeof window !== 'undefined' ? window.location.search : '');
+  const params = new URLSearchParams(search);
+  if (params.get('downloadOnly') === '1') return true;
+  if (params.get('play') === '1' || params.get('webplay') === '1') return false;
+
+  const hostname =
+    options?.hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '');
+  return !isLocalDevHostname(hostname);
+}

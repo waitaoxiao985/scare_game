@@ -2,8 +2,7 @@
  * Single-command Windows .exe / macOS .dmg / Linux AppImage packager for 《幸福里 404》.
  *
  * Usage:
- *   node scripts/build-exe.mjs                 (builds Windows portable .exe + Setup.exe)
- *   node scripts/build-exe.mjs --portable      (builds Windows single-file portable .exe only)
+ *   node scripts/build-exe.mjs                 (builds Windows NSIS Setup.exe installer)
  *   node scripts/build-exe.mjs --mac           (builds macOS .dmg)
  *   node scripts/build-exe.mjs --linux         (builds Linux .AppImage)
  *   node scripts/build-exe.mjs --stage-only    (prepares desktop/app & desktop/build without launching electron-builder)
@@ -75,11 +74,10 @@ if (!fs.existsSync(path.join(DESKTOP_DIR, 'node_modules', 'electron-builder'))) 
   run('npm install', DESKTOP_DIR);
 }
 
-// 5. Run electron-builder for target platform (Windows defaults to fast single-file Portable .exe)
-let scriptName = 'pack:win:portable';
+// 5. Run electron-builder for target platform (Windows builds official NSIS Setup.exe installer)
+let scriptName = 'pack:win';
 if (args.has('--mac')) scriptName = 'pack:mac';
 else if (args.has('--linux')) scriptName = 'pack:linux';
-else if (args.has('--all-win')) scriptName = 'pack:win';
 
 run(`npm run ${scriptName}`, DESKTOP_DIR);
 

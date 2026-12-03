@@ -1,10 +1,10 @@
 # 幸福里 404：夜间抄表守则
 
-> **v2.7.1** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
+> **v2.8.0** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
 > **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`
-> **在线游玩**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)
-> **最新发布**：[v2.7.1 · 修复结算重复触发、长按误签与序章旧存档串档](https://github.com/waitaoxiao985/scare_game/releases/latest)
-> **Windows 桌面版**：[下载绿色免安装 Portable.exe（独显加速）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Portable-latest.exe)
+> **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（仅提供 Windows 安装程序下载）
+> **最新发布**：[v2.8.0 · 全面切换 Windows 安装程序、公网纯下载页与静默自动升级重启](https://github.com/waitaoxiao985/scare_game/releases/latest)
+> **Windows 安装程序**：[下载 Xingfuli404-Setup-latest.exe（独显加速）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员**陈默**（老周带出来的徒弟），手握接触不良的铁壳手电、一册《夜间抄表与巡楼守则》，以及一张已经填好你名字的销户单，必须在凌晨六点前巡完即将拆迁的 **幸福里 4 号楼（1F–7F）**——腰间对讲机里何所长一再叮嘱：照着夹板上写的做，别自己拿主意。
 
@@ -36,12 +36,12 @@
 
 ## 最新更新
 
-### v2.7.1 · 玩法稳定性修复：结算防重、防长按误签与序章清档
+### v2.8.0 · 全面切换 Windows 安装程序、公网纯下载引导页与静默自动重启升级
 
-- **结算防重复触发**：通关结算后立即冻结全局与场景快捷键，并为 `finishPatrol` 增加同步护栏（`runCompleteRef` + `document.body.dataset.runComplete`），避免同帧输入重复累加归档局数或改写结局记录。
-- **防止长按误过二次确认**：电表特写弹窗（`MeterInspectModal`）与全局快捷键统一过滤 `e.repeat` 键盘连发，长按 `E / Q` 不再连过 7F「四〇四 · 全楼总表」签字二次确认。
-- **修复序章旧存档串档**：序章开始及由序章进入 1F 正篇时自动清除旧每层自动存档，并使 `activeCheckpoint` 与 `initialCheckpoint` 保持同源，杜绝新周目死亡后带着旧笔记跳回旧楼层。
-- **桌面端自动升级**：`v2.7.0` 客户端启动后可静默拉取 `latest.json` 一键更新至 `v2.7.1`；更早版本手动下载一次最新 `Portable.exe` 即可启用后续自动更新。
+- **下线免安装便携版，全面改为 Windows 中文安装程序（`Setup.exe`）**：彻底移除 `Portable.exe`，以后仅分发 NSIS 正式安装程序 `Xingfuli404-Setup-latest.exe`，支持中文安装向导、自选安装目录（C/D 盘）并自动创建桌面与开始菜单快捷方式，内置强制独显 + D3D11 ANGLE WebGL2 硬件加速。
+- **公网网页切换为官方下载引导页**：因 1F–7F 3D 实体墙皮外壳与动态光影已超出普通浏览器承载上限，GitHub Pages 公网页面改为 1999 风格纯下载着陆页，停止浏览器直接运行 3D 游戏（本地 `localhost` 开发环境与 Electron 桌面端保留完整游玩与自测）。
+- **安装版静默覆盖升级与自动重启**：已安装客户端检测到新版本后点击「立即更新 → 重启并安装」，会在主进程退出后静默执行 `Setup.exe /S` 原地升级并自动重新拉起新版游戏；旧便携版（`v2.7.0` / `v2.7.1`）用户首次升级时会自动打开中文安装向导完成迁移。
+- **置顶 Release 自动化**：每次 `git push origin main` 自动重建置顶 `latest` Release（始终稳居 Releases 页第一位），内含最新 `Xingfuli404-Setup-latest.exe` 与 `latest.json` 更新清单，全程无需手动打 Tag。
 
 ---
 
@@ -69,30 +69,29 @@
 
 ![桌面版与 .exe 安装指南](docs/screenshots/desktop_client.png)
 
-最新 release 提供单文件绿色免安装 Windows 产物（内置强制独显 + D3D11 ANGLE WebGL2 硬件加速，流畅度显著优于浏览器）：
+最新 release 提供 Windows 正式中文安装程序（内置强制独显 + D3D11 ANGLE WebGL2 硬件加速，流畅度显著优于浏览器）：
 
 | 产物 | 说明 |
 | :--- | :--- |
-| `Xingfuli404-Portable-latest.exe` | 单文件绿色版，双击即玩，无需安装（当前版本 `v2.7.1`，内置自动更新） |
+| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.8.0`，可自选安装目录、自动建桌面快捷方式、内置静默自动升级） |
 
-**下载地址**：[下载绿色免安装 Portable.exe（latest）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Portable-latest.exe) · [GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
+**下载地址**：[下载 Windows 安装程序 Setup.exe（latest）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
 
-> **自动更新**：v2.7.0 起客户端启动时自动检测 `latest` Release 的更新清单，弹窗点「立即更新 → 重启并安装」即可完成升级（下载后校验 SHA-256 再替换 exe）。v2.7.0 之前的版本需要手动下载一次。
+> **自动更新**：安装完成后，客户端每次启动会静默检测 `latest` Release 的更新清单，弹窗点「立即更新 → 重启并安装」即可静默覆盖升级并自动重新拉起游戏（下载后校验 SHA-256）。
 
 **云端自动打包（无需手动打 Tag）**：每次推送 `main` 时，`.github/workflows/build-windows-exe.yml` 会在 `windows-latest` 上自动执行：
 
 1. 安装 Web 依赖与 `desktop/` 下的 Electron 依赖
 2. 生成 `.ico` / PWA 图标
 3. 构建 Vite 生产包并复制到 `desktop/app/`
-4. 运行 `electron-builder` 只产出单文件免安装 `Portable.exe`
-5. 生成 `latest.json` 更新清单并自动重建置顶 Release（始终排在 Releases 页第一位，附带 `Xingfuli404-Portable-latest.exe` + `latest.json`）
+4. 运行 `electron-builder` 构建 Windows NSIS 中文安装程序 `Setup.exe`
+5. 生成 `latest.json` 更新清单并自动重建置顶 Release（始终排在 Releases 页第一位，附带 `Xingfuli404-Setup-latest.exe` + `latest.json`）
 
 **本机打包**（Windows + Node.js 22+）：
 
 ```bash
 npm install
-npm run dist:win            # 产出绿色免安装单文件 Portable.exe
-npm run dist:win:portable   # 产出绿色免安装单文件 Portable.exe
+npm run dist:win            # 产出 Windows 中文安装程序 Xingfuli404-Setup-<version>.exe
 ```
 
 产物输出到 `release/`。桌面版使用自定义 `app://` 安全协议加载离线资源，支持 `F11 / Alt+Enter` 全屏、单实例运行与本地存档。
@@ -449,10 +448,10 @@ Vite 使用相对 `base: './'`，封面与开场图通过 `new URL(..., import.m
 1. `actions/checkout` + Node.js 22（`windows-latest`）
 2. 安装 Web 依赖与 `desktop/` 下的 Electron 依赖
 3. 生成 `.ico` / PWA 图标
-4. `npm run dist:win` 仅构建绿色免安装单文件 `Portable.exe`
-5. 自动生成 `latest.json` 并重建置顶 Release（刷新发布时间，始终排在 Releases 页第一位，附带 `Xingfuli404-Portable-latest.exe` + `latest.json`）
+4. `npm run dist:win` 构建 Windows NSIS 中文安装程序 `Setup.exe`
+5. 自动生成 `latest.json` 并重建置顶 Release（刷新发布时间，始终排在 Releases 页第一位，附带 `Xingfuli404-Setup-latest.exe` + `latest.json`）
 
-因此发布新版本只需：更新 `package.json` 版本号与 `docs/release-notes.txt` → 提交 → `git push origin main`（全程无需手动打 Tag，自动更新 Web、置顶 Release 便携版与客户端自动更新清单）。
+因此发布新版本只需：更新 `package.json` 版本号与 `docs/release-notes.txt` → 提交 → `git push origin main`（全程无需手动打 Tag，自动更新下载官网、置顶 Release 安装程序与客户端自动更新清单）。
 
 > 客户端的自动更新只认 `package.json` 的版本号：滚动 exe 每次构建都会更新，但版本号不变就不会给玩家推送更新。
 
@@ -482,13 +481,13 @@ A：正常刷新不会丢，数据保存在浏览器 `localStorage`；清理站�
 A：移动、交互、手电与跺脚都可键盘完成；视角仍需鼠标或拖拽。
 
 **Q：Windows `.exe` 在哪里下载？**  
-A：直接下载置顶的 [Xingfuli404-Portable-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Portable-latest.exe)（单文件绿色免安装，双击即玩），也可在网页版标题页点击「下载 Windows 桌面版」按钮或到 Actions 构建页获取临时 Artifact。
+A：直接下载置顶的 [Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)（中文安装向导，可自选安装盘并创建桌面快捷方式），也可打开 [下载官网](https://waitaoxiao985.github.io/scare_game/) 一键下载。
 
 **Q：Windows 提示“已保护你的电脑”怎么办？**  
 A：当前 exe 未做代码签名，SmartScreen 会拦截未知发布者。点击「更多信息」→「仍要运行」即可；介意的话可自行从源码执行 `npm run dist:win` 打包。
 
 **Q：桌面版怎么更新？**  
-A：v2.7.0 起启动时会静默检测 `latest` Release 的更新清单，有新版本才弹窗：点「立即更新」下载并校验 SHA-256，再点「重启并安装」自动替换 exe 并重新拉起。下载失败时可在弹窗里点「浏览器下载」手动获取。v2.7.0 之前的版本需手动换一次包。
+A：安装完成后，每次启动会自动静默检测 `latest` Release 的更新清单，有新版本时弹窗提示：点「立即更新」下载并校验 SHA-256，再点「重启并安装」即可静默覆盖升级并自动重启游戏。下载失败时可在弹窗里点「浏览器下载」手动获取。
 
 **Q：PWA 怎么安装？**  
 A：用 Chrome / Edge 打开在线版，点击地址栏右侧安装图标；安装后为独立窗口，Service Worker 会缓存资源以支持离线启动。
@@ -502,6 +501,7 @@ A：两者都使用 `localStorage`，但来源不同（`https://...` 与 `app://
 
 | 版本 | 主要内容 |
 | :---: | :--- |
+| **v2.8.0** | 下线免安装便携版，全面切换为 Windows NSIS 中文安装程序（`Xingfuli404-Setup-latest.exe`，支持自选安装盘与桌面快捷方式）、公网 GitHub Pages 改为纯下载着陆页停止浏览器直接游玩、客户端支持静默覆盖升级并自动重启游戏 |
 | **v2.7.1** | 玩法稳定性修复：通关结算输入冻结与同步防重护栏、电表弹窗与全局快捷键屏蔽长按 `repeat` 防误过 7F 总表二次确认、序章开局/进正篇清除旧自动存档防跨周目串档；支持从 `v2.7.0` 客户端自动升级 |
 | **v2.7.0** | 桌面客户端自动更新（启动静默检测 `latest.json`、下载校验 SHA-256、退出后自替换 exe 并重启）、更新失败镜像回退与浏览器下载兜底、CI 自动生成并上传更新清单（固定 `releases/download/latest/latest.json`） |
 | **v2.6.0** | 全建筑 3D 实体墙皮外壳与低模阴影代理（阴影面数降 ~99%）+ 动态掉帧 DPR 保护、6F 老周新手序章与 3D 突脸演出、1F 52 秒开局保护与每层自动存档、`lin_suqiu.glb` 对称骨骼与物理光照重构、Windows 独显加速绿色便携版（`main` 滚动 `latest` Release + `v*` 正式 Release） |

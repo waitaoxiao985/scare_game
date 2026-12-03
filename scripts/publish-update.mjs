@@ -159,16 +159,17 @@ async function addWindows() {
       process.exit(1);
     }
     const serverName = String(assetNameOverride || path.basename(file));
-    await addArtifact('win32', file, serverName, kindOverride || 'portable');
+    const inferredKind = /portable/i.test(serverName) ? 'portable' : 'installer';
+    await addArtifact('win32', file, serverName, kindOverride || inferredKind);
     return;
   }
 
-  const portable = pick(/portable/i, /setup/i) || pick(/\.exe$/i, /setup/i);
-  const setup = pick(/setup/i);
-  if (portable) {
-    await addArtifact('win32', path.join(releaseDir, portable), portable, kindOverride || 'portable');
-  } else if (setup) {
+  const setup = pick(/setup/i) || pick(/\.exe$/i, /portable/i);
+  const portable = pick(/portable/i, /setup/i);
+  if (setup) {
     await addArtifact('win32', path.join(releaseDir, setup), setup, kindOverride || 'installer');
+  } else if (portable) {
+    await addArtifact('win32', path.join(releaseDir, portable), portable, kindOverride || 'portable');
   }
 }
 

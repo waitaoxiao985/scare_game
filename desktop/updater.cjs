@@ -17,7 +17,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { parseManifest, isNewer, formatBytes } = require('./updateManifest.cjs');
-const { buildSwapScript } = require('./updateSwapScript.cjs');
+const { buildSwapScript, buildInstallerUpgradeScript } = require('./updateSwapScript.cjs');
 
 const DEFAULT_CONFIG = {
   feedUrl: '',
@@ -339,6 +339,29 @@ function relaunchViaScript(targetExe, newExe) {
   child.unref();
 }
 
+function runInstallerSilentAndRelaunch(installerExe, targetExe) {
+  const dir = path.dirname(installerExe);
+  const scriptPath = path.join(dir, 'apply-installer-update.ps1');
+  const logPath = path.join(dir, 'update.log');
+  fs.writeFileSync(
+    scriptPath,
+    buildInstallerUpgradeScript({
+      installerExe,
+      targetExe,
+      logPath,
+      waitPid: process.pid,
+      relaunch: true,
+    }),
+    'utf8',
+  );
+  const child = spawn(
+    'powershell.exe',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
+    { detached: true, stdio: 'ignore', windowsHide: true },
+  );
+  child.unref();
+}
+
 function finishQuit() {
   setState({ stage: 'restarting', message: '正在重启游戏完成更新…' });
   setTimeout(() => app.quit(), 400);
@@ -359,8 +382,13 @@ function applyUpdate() {
       return snapshot();
     }
     if (kind === 'installer' || mode === 'installer' || (mode === 'auto' && !portableExe && kind !== 'portable')) {
-      // 安装版：静默运行安装包，由安装器自己接管后续。
-      spawn(downloadedPath, ['/S'], { detached: true, stdio: 'ignore' }).unref();
+      if (portableExe) {
+        // 旧版便携版首次迁移到正式安装程序：打开中文安装向导，让玩家自选安装目录。
+        spawn(downloadedPath, [], { detached: true, stdio: 'ignore' }).unref();
+      } else {
+        // 已安装桌面客户端：静默执行 NSIS /S 覆盖升级，完成后自动拉起新版游戏。
+        runInstallerSilentAndRelaunch(downloadedPath, process.execPath);
+      }
       finishQuit();
       return snapshot();
     }
