@@ -1,0 +1,167 @@
+'use strict';
+
+/**
+ * 更新清单的纯函数解析层 —— 不依赖 Electron / fs，方便 node --test 直接跑。
+ *
+ * latest.json 约定（同时兼容单平台扁平写法）：
+ * {
+ *   "version": "2.7.0",
+ *   "notes": "1. 修复七楼电表跳闸卡死\n2. 新增……",
+ *   "pubDate": "2026-12-10T12:00:00Z",
+ *   "mandatory": false,
+ *   "platforms": {
+ *     "win32": { "url": "Xingfuli404-Portable-2.7.0.exe", "size": 12345, "sha256": "…" }
+ *   }
+ * }
+ */
+
+function normalizeVersion(value) {
+  const text = String(value == null ? '' : value).trim();
+  if (!text) return '';
+  return text.replace(/^[vV]/, '').split(/[+\-\s]/)[0];
+}
+
+function parseVersionTuple(value) {
+  const core = normalizeVersion(value);
+  const parts = core.split('.');
+  return [0, 1, 2].map((index) => {
+    const parsed = Number.parseInt(parts[index], 10);
+    return Number.isFinite(parsed) ? parsed : 0;
+  });
+}
+
+/** -1 / 0 / 1；非语义化版本按 0.0.0 处理，不会抛错。 */
+function compareVersions(a, b) {
+  const left = parseVersionTuple(a);
+  const right = parseVersionTuple(b);
+  for (let i = 0; i < 3; i += 1) {
+    if (left[i] !== right[i]) return left[i] > right[i] ? 1 : -1;
+  }
+  return 0;
+}
+
+function isNewer(candidate, current) {
+  return compareVersions(candidate, current) > 0;
+}
+
+function safeFileName(value) {
+  const text = String(value || '').split(/[\\/]/).pop() || '';
+  return text.replace(/[^\w.\-\u4e00-\u9fa5]/g, '_').slice(0, 120);
+}
+
+function isHttpUrl(value) {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function fileNameFromUrl(url) {
+  try {
+    const base = url.pathname.split('/').filter(Boolean).pop() || '';
+    return decodeURIComponent(base);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * @param {unknown} raw 远程清单 JSON
+ * @param {{ manifestUrl?: string, platform?: string, arch?: string }} [options]
+ * @returns {null | { version: string, notes: string, pubDate: string, mandatory: boolean, minVersion: string, asset: { url: string, size: number, sha256: string, fileName: string } }}
+ */
+function parseManifest(raw, options = {}) {
+  const { manifestUrl = '', platform = process.platform, arch = process.arch } = options;
+  if (!raw || typeof raw !== 'object') return null;
+
+  const version = normalizeVersion(raw.version);
+  if (!/^\d+\.\d+/.test(version)) return null;
+
+  const table = raw.platforms && typeof raw.platforms === 'object' ? raw.platforms : null;
+  let asset = null;
+  if (table) {
+    const candidates = [`${platform}-${arch}`, platform];
+    for (const key of candidates) {
+      if (table[key] && typeof table[key] === 'object') {
+        asset = table[key];
+        break;
+      }
+    }
+    if (!asset) {
+      const fallbackKey = Object.keys(table).find((key) => key.split('-')[0] === platform);
+      if (fallbackKey) asset = table[fallbackKey];
+    }
+  }
+  if (!asset && (raw.url || raw.downloadUrl)) {
+    asset = { url: raw.url || raw.downloadUrl, size: raw.size, sha256: raw.sha256, fileName: raw.fileName };
+  }
+  if (!asset || typeof asset.url !== 'string' || !asset.url.trim()) return null;
+
+  let resolved;
+  try {
+    resolved = manifestUrl ? new URL(asset.url, manifestUrl) : new URL(asset.url);
+  } catch {
+    return null;
+  }
+  if (resolved.protocol !== 'https:' && resolved.protocol !== 'http:') return null;
+
+  const notes = Array.isArray(raw.notes)
+    ? raw.notes
+        .filter((line) => typeof line === 'string' && line.trim())
+        .join('\n')
+    : typeof raw.notes === 'string'
+      ? raw.notes
+      : '';
+
+  const size = Number(asset.size);
+  const mainUrl = resolved.toString();
+  const mirrors = Array.isArray(asset.mirrors)
+    ? asset.mirrors
+        .map((value) => {
+          try {
+            const mirror = new URL(String(value), manifestUrl || mainUrl);
+            if (mirror.protocol !== 'https:' && mirror.protocol !== 'http:') return null;
+            return mirror.toString();
+          } catch {
+            return null;
+          }
+        })
+        .filter((value) => Boolean(value) && value !== mainUrl)
+    : [];
+
+  return {
+    version,
+    notes,
+    pubDate: typeof raw.pubDate === 'string' ? raw.pubDate : '',
+    mandatory: raw.mandatory === true || raw.force === true,
+    minVersion: normalizeVersion(raw.minVersion),
+    releaseUrl: isHttpUrl(raw.releaseUrl) ? raw.releaseUrl : '',
+    asset: {
+      url: mainUrl,
+      mirrors,
+      size: Number.isFinite(size) && size > 0 ? size : 0,
+      sha256: typeof asset.sha256 === 'string' ? asset.sha256.trim().toLowerCase() : '',
+      fileName: safeFileName(asset.fileName || fileNameFromUrl(resolved) || `xingfuli404-${version}.update`),
+      kind: asset.kind === 'installer' || asset.kind === 'portable' ? asset.kind : '',
+    },
+  };
+}
+
+function formatBytes(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value <= 0) return '0 MB';
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(0)} KB`;
+  return `${(value / 1024 / 1024).toFixed(1)} MB`;
+}
+
+module.exports = {
+  normalizeVersion,
+  compareVersions,
+  isNewer,
+  parseManifest,
+  formatBytes,
+  safeFileName,
+};

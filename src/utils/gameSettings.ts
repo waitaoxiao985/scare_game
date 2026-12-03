@@ -1,3 +1,5 @@
+import type { DesktopUpdaterBridge } from './desktopUpdater';
+
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export interface GameSettings {
@@ -42,6 +44,8 @@ export interface DesktopGameBridge {
   toggleFullscreen: () => Promise<boolean>;
   setFullscreen: (fullscreen: boolean) => Promise<boolean>;
   quit: () => void;
+  /** 桌面客户端自更新桥（仅 Electron 打包版存在） */
+  updater?: DesktopUpdaterBridge;
 }
 
 declare global {

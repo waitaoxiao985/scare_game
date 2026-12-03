@@ -1,0 +1,8 @@
+{
+  "feedUrl": "https://github.com/waitaoxiao985/scare_game/releases/download/latest/latest.json",
+  "autoCheckOnLaunch": true,
+  "checkDelayMs": 3000,
+  "autoDownload": false,
+  "applyMode": "auto",
+  "requestTimeoutMs": 15000
+}

@@ -1,9 +1,9 @@
 # 幸福里 404：夜间抄表守则
 
-> **v2.6.0** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏  
-> **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`  
-> **在线游玩**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)  
-> **最新发布**：[v2.6.0 · 3D 实体墙皮外壳、6F 老周序章、独显桌面客户端与自动存档](https://github.com/waitaoxiao985/scare_game/releases/latest)  
+> **v2.7.0** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
+> **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`
+> **在线游玩**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)
+> **最新发布**：[v2.7.0 · 客户端自动更新：启动检测、一键升级](https://github.com/waitaoxiao985/scare_game/releases/latest)
 > **Windows 桌面版**：[下载绿色免安装 Portable.exe（独显加速）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Portable-latest.exe)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员**陈默**（老周带出来的徒弟），手握接触不良的铁壳手电、一册《夜间抄表与巡楼守则》，以及一张已经填好你名字的销户单，必须在凌晨六点前巡完即将拆迁的 **幸福里 4 号楼（1F–7F）**——腰间对讲机里何所长一再叮嘱：照着夹板上写的做，别自己拿主意。
@@ -36,13 +36,12 @@
 
 ## 最新更新
 
-### v2.6.0 · 3D 实体墙皮外壳、6F 老周序章、每层自动存档与独显桌面版
+### v2.7.0 · 客户端自动更新、更新源接入 GitHub Release
 
-- **全建筑 3D 实体墙皮外壳与阴影减负**：1F–7F 全高墙体统一升级为双面板 3D 立体脱落墙皮外壳（`InstancedMesh` 每层仅 2 个 Draw Call、603/404 过火房逐实例烟熏着色），并拆离为隐形低模遮光代理投阴影（阴影面数降约 99%），同时新增动态掉帧 DPR 保护。
-- **6F 老周新手序章与 3D 突脸演出**：新增可游玩序章「失联之夜 · 老周 6F」、3D 视口航点指示，以及实景 3D 门口突脸扑倒过场动画。
-- **节奏与容错优化**：1F 新增 52 秒开局保护期并在对讲机播报期间暂停刷鬼；新增每层固定自动存档点，支持断点续玩。
-- **女鬼 3D 建模与光照重构**：`lin_suqiu.glb` 对称骨骼重绑，去除不自然自发光，改走真实物理光照响应。
-- **Windows 绿色便携版独显加速与自动发布**：Electron 客户端内置独显强制加速与 D3D11 ANGLE WebGL2 硬件渲染；改为只产出单文件免安装 `Portable.exe`；网页版标题页新增桌面版直链下载按钮；每次推送 `main` 自动滚动构建并置顶更新 `latest` Release（推送 `v*` 标签发布正式版本号 Release）。
+- **桌面客户端自动更新**：启动后静默拉取 `latest.json` 清单，只有版本号更高才弹窗；点「立即更新」下载安装包并校验 SHA-256，点「重启并安装」后退出、覆盖原 exe 并自动重新拉起，桌面快捷方式无需重建。
+- **更新链路容错**：启动检测失败不打扰玩家（离线、超时、服务器 502 全部静默）；下载失败可自动切换镜像地址，或一键在浏览器打开 Release 页面手动下载；支持强制更新与「稍后再说」。
+- **发布流程自动化**：GitHub Actions 在构建便携版 exe 的同时生成 `latest.json`（版本号 / 更新说明 / 文件大小 / SHA-256），与 exe 一起上传到 `latest` Release；客户端固定读取 `releases/download/latest/latest.json`。
+- **升级说明**：v2.7.0 之前的客户端不含更新模块，需要手动下载一次本版本，之后即可自动更新。
 
 ---
 
@@ -74,9 +73,11 @@
 
 | 产物 | 说明 |
 | :--- | :--- |
-| `Xingfuli404-Portable-latest.exe` | 单文件绿色版，双击即玩，无需安装（正式 tag 版为 `Xingfuli404-Portable-2.6.0.exe`） |
+| `Xingfuli404-Portable-latest.exe` | 单文件绿色版，双击即玩，无需安装（正式 tag 版为 `Xingfuli404-Portable-2.7.0.exe`） |
 
 **下载地址**：[下载绿色免安装 Portable.exe（latest）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Portable-latest.exe) · [GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
+
+> **自动更新**：v2.7.0 起客户端启动时自动检测 `latest` Release 的更新清单，弹窗点「立即更新 → 重启并安装」即可完成升级（下载后校验 SHA-256 再替换 exe）。v2.7.0 之前的版本需要手动下载一次。
 
 **云端自动打包（双轨发布）**：`.github/workflows/build-windows-exe.yml` 会在 `windows-latest` 上自动执行：
 
@@ -84,7 +85,7 @@
 2. 生成 `.ico` / PWA 图标
 3. 构建 Vite 生产包并复制到 `desktop/app/`
 4. 运行 `electron-builder` 只产出单文件免安装 `Portable.exe`
-5. 上传 Actions Artifact：推送 `main` 时自动滚动更新置顶 `latest` Release（`Xingfuli404-Portable-latest.exe`）；推送 `v*` 标签时发布对应正式版本号 Release
+5. 上传 Actions Artifact：推送 `main` 时生成 `latest.json` 更新清单并自动滚动更新置顶 `latest` Release（`Xingfuli404-Portable-latest.exe` + `latest.json`）；推送 `v*` 标签时发布对应正式版本号 Release
 
 **本机打包**（Windows + Node.js 22+）：
 
@@ -449,9 +450,11 @@ Vite 使用相对 `base: './'`，封面与开场图通过 `new URL(..., import.m
 2. 安装 Web 依赖与 `desktop/` 下的 Electron 依赖
 3. 生成 `.ico` / PWA 图标
 4. `npm run dist:win` 仅构建绿色免安装单文件 `Portable.exe`
-5. 上传 Actions Artifact：推送 `main` 自动滚动更新置顶 `latest` Release（`Xingfuli404-Portable-latest.exe`），推送 `v*` 标签发布对应正式版本号 Release
+5. 上传 Actions Artifact：推送 `main` 自动生成 `latest.json` 并滚动更新置顶 `latest` Release（`Xingfuli404-Portable-latest.exe` + `latest.json`），推送 `v*` 标签发布对应正式版本号 Release
 
-因此发布新版本只需：更新版本号 → 提交 → `git push origin main`（自动更新 Web + `latest` 便携版）；如需正式版归档再打并推送 `v*` 标签。
+因此发布新版本只需：更新版本号 → 提交 → `git push origin main`（自动更新 Web + `latest` 便携版 + 客户端更新清单）；如需正式版归档再打并推送 `v*` 标签。
+
+> 客户端的自动更新只认 `package.json` 的版本号：滚动 exe 每次构建都会更新，但版本号不变就不会给玩家推送更新。
 
 ---
 
@@ -484,6 +487,9 @@ A：直接下载置顶的 [Xingfuli404-Portable-latest.exe](https://github.com/w
 **Q：Windows 提示“已保护你的电脑”怎么办？**  
 A：当前 exe 未做代码签名，SmartScreen 会拦截未知发布者。点击「更多信息」→「仍要运行」即可；介意的话可自行从源码执行 `npm run dist:win` 打包。
 
+**Q：桌面版怎么更新？**  
+A：v2.7.0 起启动时会静默检测 `latest` Release 的更新清单，有新版本才弹窗：点「立即更新」下载并校验 SHA-256，再点「重启并安装」自动替换 exe 并重新拉起。下载失败时可在弹窗里点「浏览器下载」手动获取。v2.7.0 之前的版本需手动换一次包。
+
 **Q：PWA 怎么安装？**  
 A：用 Chrome / Edge 打开在线版，点击地址栏右侧安装图标；安装后为独立窗口，Service Worker 会缓存资源以支持离线启动。
 
@@ -496,6 +502,7 @@ A：两者都使用 `localStorage`，但来源不同（`https://...` 与 `app://
 
 | 版本 | 主要内容 |
 | :---: | :--- |
+| **v2.7.0** | 桌面客户端自动更新（启动静默检测 `latest.json`、下载校验 SHA-256、退出后自替换 exe 并重启）、更新失败镜像回退与浏览器下载兜底、CI 自动生成并上传更新清单（固定 `releases/download/latest/latest.json`） |
 | **v2.6.0** | 全建筑 3D 实体墙皮外壳与低模阴影代理（阴影面数降 ~99%）+ 动态掉帧 DPR 保护、6F 老周新手序章与 3D 突脸演出、1F 52 秒开局保护与每层自动存档、`lin_suqiu.glb` 对称骨骼与物理光照重构、Windows 独显加速绿色便携版（`main` 滚动 `latest` Release + `v*` 正式 Release） |
 | **v2.5.1** | 网页补丁：衣柜硬核避险重做（走廊补柜、穿门追捕、入柜自动熄灯、按住 `Space` 屏息气力条与抓捕/破柜结算）、切层遮罩预编译零暴露、四幕手动翻页开场与 HUD 水平居中（Windows .exe 未重新打包） |
 | **v2.5.0** | 剧情大改写：幕后代签销户单与“楼是认纸的”暗线真相、非阻塞所长对讲机（`1/2/3` 回应）、7F 总表二次确认与三大结局（404 结案 / 侥幸下班 / 隐藏结局「顶替」）、二周目夹板红字彩蛋；Windows 桌面版同步打包 |

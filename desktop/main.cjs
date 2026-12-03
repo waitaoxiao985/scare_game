@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, Menu, protocol, net } = require('electron')
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { initUpdater } = require('./updater.cjs');
 
 const APP_SCHEME = 'app';
 const APP_HOST = 'xingfuli404';
@@ -87,6 +88,7 @@ function createGameWindow() {
       sandbox: true,
       backgroundThrottling: false,
       spellcheck: false,
+      additionalArguments: [`--app-version=${app.getVersion()}`],
     },
   });
 
@@ -157,6 +159,13 @@ app.whenReady().then(() => {
   ipcMain.on('game:quit', () => {
     app.quit();
   });
+
+  ipcMain.on('game:app-version', (event) => {
+    event.returnValue = app.getVersion();
+  });
+
+  // Self-updater: silent check on launch, renderer drives download/apply over IPC.
+  initUpdater();
 
   createGameWindow();
 

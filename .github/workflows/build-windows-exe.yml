@@ -47,6 +47,14 @@ jobs:
           Copy-Item -Force $exe.FullName "release\Xingfuli404-Portable-latest.exe"
           Write-Host "Prepared release/Xingfuli404-Portable-latest.exe from $($exe.Name)"
 
+      - name: Generate client update manifest (latest.json)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        shell: pwsh
+        run: |
+          node scripts/publish-update.mjs --asset release/Xingfuli404-Portable-latest.exe --asset-name Xingfuli404-Portable-latest.exe --kind portable --notes-file docs/release-notes.txt --base-url "https://github.com/${{ github.repository }}/releases/download/latest/"
+          if (-not (Test-Path "release/latest.json")) { throw "latest.json was not generated" }
+          Get-Content "release/latest.json" -Raw | Write-Host
+
       - name: Upload Windows Portable EXE artifact
         uses: actions/upload-artifact@v4
         with:
@@ -71,6 +79,7 @@ jobs:
             - 快捷键：`F11` 或 `Alt + Enter` 切换全屏，`F` 开关手电，`Tab` 抄表夹板
           files: |
             release/Xingfuli404-Portable-latest.exe
+            release/latest.json
 
       - name: Publish formal versioned GitHub Release (on v* tag)
         if: startsWith(github.ref, 'refs/tags/v')

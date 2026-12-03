@@ -30,6 +30,7 @@ import {
 } from './components/DesktopClientModal';
 import { OpeningIntroOverlay } from './components/OpeningIntroOverlay';
 import { SettingsModal } from './components/SettingsModal';
+import { UpdatePromptModal } from './components/UpdatePromptModal';
 import { TitleBootLoader } from './components/TitleBootLoader';
 import { TitleEmblem } from './components/TitleEmblem';
 import { COVER_PRESETS, GAME_META, LIGHTING_MOODS } from './data/gameData';
@@ -809,6 +810,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
       />
       <DesktopClientModal open={desktopModalOpen} onClose={() => setDesktopModalOpen(false)} />
+      <UpdatePromptModal />
       <OfflineIndicator />
     </main>
   );
