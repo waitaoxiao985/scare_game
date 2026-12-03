@@ -244,6 +244,8 @@ export default function App() {
     setSettingsOpen(false);
     setDesktopModalOpen(false);
     setFlashlightOn(true);
+    clearRunCheckpoint();
+    setSavedCheckpoint(null);
     setResumeCheckpoint(null);
     setRunMode('prologue');
     setSessionKey((k) => k + 1);
@@ -272,6 +274,10 @@ export default function App() {
     setSettingsOpen(false);
     setDesktopModalOpen(false);
     setFlashlightOn(true);
+    // 序章是「新的一夜」：旧的每层自动存档必须一并作废，否则正篇会在 1F
+    // 却仍持有旧楼层的 checkpoint，死亡后可从旧档带着旧笔记跳回去。
+    clearRunCheckpoint();
+    setSavedCheckpoint(null);
     setResumeCheckpoint(null);
     setRunMode('patrol');
     setSessionKey((k) => k + 1);
@@ -342,6 +348,9 @@ export default function App() {
       const inInput =
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
       if (inInput) return;
+      // 结算幕布由 CorridorPreview 自行渲染，但 App 的全局快捷键仍在：
+      // 用 dataset 标记冻结 F/Tab/标题快捷键，也顺手挡掉长按 repeat。
+      if (e.repeat || document.body.dataset.runComplete === '1') return;
 
       if (e.key === 'F11' && !isDesktopExe) {
         e.preventDefault();

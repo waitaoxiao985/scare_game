@@ -184,6 +184,8 @@ export const MeterInspectModal: React.FC<MeterInspectModalProps> = ({
   useEffect(() => {
     if (!manifest) return;
     const onKey = (e: KeyboardEvent) => {
+      // 长按 E/Q 的自动重复不能代替玩家逐次确认，尤其不能连过「总表签字」二次确认。
+      if (e.repeat) return;
       const lower = e.key.toLowerCase();
       if (e.key === 'Escape') {
         e.preventDefault();

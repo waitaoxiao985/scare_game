@@ -52,7 +52,6 @@ import { DEFAULT_GAME_SETTINGS, type GameSettings } from '../utils/gameSettings'
 import {
   clearRunCheckpoint,
   loadArchiveState,
-  loadRunCheckpoint,
   recordDeathInArchive,
   recordRunCompletionInArchive,
   saveArchiveState,
@@ -325,7 +324,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 }) => {
   const isPrologue = mode === 'prologue';
   const [activeCheckpoint, setActiveCheckpoint] = useState<RunCheckpoint | null>(() =>
-    isPrologue ? null : initialCheckpoint ?? loadRunCheckpoint()
+    isPrologue ? null : initialCheckpoint
   );
   // 渲染探针：验收脚本（scripts/verify-no-rerender.mjs）读取它统计 10 秒内的重渲染次数。
   // 站着不动时这个数字应该几乎不再增长。
@@ -422,6 +421,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [stompFlash, setStompFlash] = useState(0);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [runComplete, setRunComplete] = useState(false);
+  /** 同步护栏：结算回调可能在同一次输入里被重复触发，state 更新有延迟，用 ref 先挡住。 */
+  const runCompleteRef = useRef(false);
   const [endingKind, setEndingKind] = useState<EndingKind>('normal');
   const [finalNoteCount, setFinalNoteCount] = useState(0);
   // 所长对讲机：引擎状态放在 ref，由 20Hz 固定步长推进；HUD 只订阅 store 里的离散视图
@@ -780,6 +781,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
    */
   const finishPatrol = useCallback(
     (kind: EndingKind) => {
+      if (runCompleteRef.current) return;
+      runCompleteRef.current = true;
+      document.body.dataset.runComplete = '1';
       clearRunCheckpoint();
       setActiveCheckpoint(null);
       onCheckpointChange?.(null);
@@ -2270,6 +2274,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       floorTransitionTimersRef.current = [];
       delete document.body.dataset.lastFootstep;
       delete document.body.dataset.footstepCount;
+      delete document.body.dataset.runComplete;
     };
   }, []);
 
@@ -2287,6 +2292,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // 离散操作只认「按下」那一帧：长按产生的 repeat 不能连续交互/签字/跺脚；
+      // 结算画面出现后更要整体冻结输入，避免再次触发 finishPatrol 刷归档统计。
+      if (e.repeat || runComplete) return;
       if (gameOver) {
         if (e.key === 'Enter' || e.key.toLowerCase() === 'r') {
           e.preventDefault();
@@ -2390,6 +2398,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   }, [
     paused,
     gameOver,
+    runComplete,
     clipboardOpen,
     archiveOpen,
     isModalOverlayOpen,
