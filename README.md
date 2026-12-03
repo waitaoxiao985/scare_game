@@ -3,7 +3,7 @@
 > **v2.7.1** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
 > **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`
 > **在线游玩**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)
-> **最新发布**：[v2.7.1 · 修复结算重复触发、长按误签与序章旧存档串档](https://github.com/waitaoxiao985/scare_game/releases/tag/v2.7.1)
+> **最新发布**：[v2.7.1 · 修复结算重复触发、长按误签与序章旧存档串档](https://github.com/waitaoxiao985/scare_game/releases/latest)
 > **Windows 桌面版**：[下载绿色免安装 Portable.exe（独显加速）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Portable-latest.exe)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员**陈默**（老周带出来的徒弟），手握接触不良的铁壳手电、一册《夜间抄表与巡楼守则》，以及一张已经填好你名字的销户单，必须在凌晨六点前巡完即将拆迁的 **幸福里 4 号楼（1F–7F）**——腰间对讲机里何所长一再叮嘱：照着夹板上写的做，别自己拿主意。
@@ -73,19 +73,19 @@
 
 | 产物 | 说明 |
 | :--- | :--- |
-| `Xingfuli404-Portable-latest.exe` | 单文件绿色版，双击即玩，无需安装（正式 tag 版为 `Xingfuli404-Portable-2.7.1.exe`） |
+| `Xingfuli404-Portable-latest.exe` | 单文件绿色版，双击即玩，无需安装（当前版本 `v2.7.1`，内置自动更新） |
 
 **下载地址**：[下载绿色免安装 Portable.exe（latest）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Portable-latest.exe) · [GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
 
 > **自动更新**：v2.7.0 起客户端启动时自动检测 `latest` Release 的更新清单，弹窗点「立即更新 → 重启并安装」即可完成升级（下载后校验 SHA-256 再替换 exe）。v2.7.0 之前的版本需要手动下载一次。
 
-**云端自动打包（双轨发布）**：`.github/workflows/build-windows-exe.yml` 会在 `windows-latest` 上自动执行：
+**云端自动打包（无需手动打 Tag）**：每次推送 `main` 时，`.github/workflows/build-windows-exe.yml` 会在 `windows-latest` 上自动执行：
 
 1. 安装 Web 依赖与 `desktop/` 下的 Electron 依赖
 2. 生成 `.ico` / PWA 图标
 3. 构建 Vite 生产包并复制到 `desktop/app/`
 4. 运行 `electron-builder` 只产出单文件免安装 `Portable.exe`
-5. 上传 Actions Artifact：推送 `main` 时生成 `latest.json` 更新清单并自动滚动更新置顶 `latest` Release（`Xingfuli404-Portable-latest.exe` + `latest.json`）；推送 `v*` 标签时发布对应正式版本号 Release
+5. 生成 `latest.json` 更新清单并自动重建置顶 Release（始终排在 Releases 页第一位，附带 `Xingfuli404-Portable-latest.exe` + `latest.json`）
 
 **本机打包**（Windows + Node.js 22+）：
 
@@ -450,9 +450,9 @@ Vite 使用相对 `base: './'`，封面与开场图通过 `new URL(..., import.m
 2. 安装 Web 依赖与 `desktop/` 下的 Electron 依赖
 3. 生成 `.ico` / PWA 图标
 4. `npm run dist:win` 仅构建绿色免安装单文件 `Portable.exe`
-5. 上传 Actions Artifact：推送 `main` 自动生成 `latest.json` 并滚动更新置顶 `latest` Release（`Xingfuli404-Portable-latest.exe` + `latest.json`），推送 `v*` 标签发布对应正式版本号 Release
+5. 自动生成 `latest.json` 并重建置顶 Release（刷新发布时间，始终排在 Releases 页第一位，附带 `Xingfuli404-Portable-latest.exe` + `latest.json`）
 
-因此发布新版本只需：更新版本号 → 提交 → `git push origin main`（自动更新 Web + `latest` 便携版 + 客户端更新清单）；如需正式版归档再打并推送 `v*` 标签。
+因此发布新版本只需：更新 `package.json` 版本号与 `docs/release-notes.txt` → 提交 → `git push origin main`（全程无需手动打 Tag，自动更新 Web、置顶 Release 便携版与客户端自动更新清单）。
 
 > 客户端的自动更新只认 `package.json` 的版本号：滚动 exe 每次构建都会更新，但版本号不变就不会给玩家推送更新。
 

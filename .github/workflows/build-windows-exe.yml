@@ -5,15 +5,13 @@ on:
   push:
     branches:
       - main
-    tags:
-      - 'v*'
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-windows-exe-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: build-windows-exe-main
+  cancel-in-progress: true
 
 jobs:
   build-windows-exe:
@@ -38,8 +36,7 @@ jobs:
       - name: Build Windows single-file Portable .exe
         run: npm run dist:win:portable
 
-      - name: Prepare rolling latest Portable .exe (main / manual runs)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+      - name: Prepare rolling latest Portable .exe
         shell: pwsh
         run: |
           $exe = Get-ChildItem "release\Xingfuli404-Portable-*.exe" | Where-Object { $_.Name -ne "Xingfuli404-Portable-latest.exe" } | Select-Object -First 1
@@ -48,7 +45,6 @@ jobs:
           Write-Host "Prepared release/Xingfuli404-Portable-latest.exe from $($exe.Name)"
 
       - name: Generate client update manifest (latest.json)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         shell: pwsh
         run: |
           node scripts/publish-update.mjs --asset release/Xingfuli404-Portable-latest.exe --asset-name Xingfuli404-Portable-latest.exe --kind portable --notes-file docs/release-notes.txt --base-url "https://github.com/${{ github.repository }}/releases/download/latest/"
@@ -61,31 +57,46 @@ jobs:
           name: xingfuli-404-windows-portable
           path: |
             release/Xingfuli404-Portable-*.exe
+            release/latest.json
           if-no-files-found: error
 
-      - name: Update rolling latest GitHub Release (on main push / manual)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          target_commitish: ${{ github.sha }}
-          name: "幸福里 404 最新免安装版 (Windows Portable)"
-          prerelease: false
-          make_latest: true
-          body: |
-            自动构建自 `main` 分支提交 `${{ github.sha }}`（绿色单文件免安装，内置独显强制加速与 D3D11 WebGL2 硬件渲染）。
+      - name: Publish pinned top Release (recreate latest so it always ranks #1)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          $version = $pkg.version
+          $shortSha = "${{ github.sha }}".Substring(0, 7)
+          $notes = if (Test-Path "docs/release-notes.txt") {
+            (Get-Content "docs/release-notes.txt" -Raw -Encoding UTF8).Trim()
+          } else {
+            "自动构建自 main 分支最新版本。"
+          }
 
-            - 直接下载：`Xingfuli404-Portable-latest.exe`
-            - 快捷键：`F11` 或 `Alt + Enter` 切换全屏，`F` 开关手电，`Tab` 抄表夹板
-          files: |
-            release/Xingfuli404-Portable-latest.exe
-            release/latest.json
+          $body = @(
+            "### 幸福里 404 v$version · 更新内容"
+            ""
+            $notes
+            ""
+            "---"
+            ""
+            "- **绿色单文件免安装**：下载 ``Xingfuli404-Portable-latest.exe`` 双击即玩（内置独显强制加速与 D3D11 WebGL2 硬件渲染）"
+            "- **桌面端自动更新**：已安装 ``v2.7.0+`` 客户端的玩家启动后会自动检测 ``latest.json`` 并一键升级"
+            "- **快捷键**：``F11`` / ``Alt + Enter`` 全屏，``F`` 开关手电，``Tab`` 抄表夹板"
+            "- **构建提交**：``$shortSha``"
+          ) -join "`n"
+          Set-Content -Path "release/release-body.md" -Value $body -Encoding UTF8
 
-      - name: Publish formal versioned GitHub Release (on v* tag)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          make_latest: true
-          files: |
-            release/Xingfuli404-Portable-*.exe
-          generate_release_notes: true
+          # Recreate the `latest` release so its `published_at` timestamp refreshes to NOW,
+          # keeping it permanently pinned at #1 on the GitHub Releases page & repo sidebar.
+          gh release delete latest --yes --cleanup-tag 2>$null
+          $global:LASTEXITCODE = 0
+
+          gh release create latest `
+            "release/Xingfuli404-Portable-latest.exe" `
+            "release/latest.json" `
+            --target "${{ github.sha }}" `
+            --title "幸福里 404 v$version（最新 Windows 免安装版）" `
+            --notes-file "release/release-body.md" `
+            --latest
