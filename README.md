@@ -1,9 +1,9 @@
 # 幸福里 404：夜间抄表守则
 
-> **v2.7.0** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
+> **v2.7.1** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
 > **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`
 > **在线游玩**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)
-> **最新发布**：[v2.7.0 · 客户端自动更新：启动检测、一键升级](https://github.com/waitaoxiao985/scare_game/releases/latest)
+> **最新发布**：[v2.7.1 · 修复结算重复触发、长按误签与序章旧存档串档](https://github.com/waitaoxiao985/scare_game/releases/tag/v2.7.1)
 > **Windows 桌面版**：[下载绿色免安装 Portable.exe（独显加速）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Portable-latest.exe)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员**陈默**（老周带出来的徒弟），手握接触不良的铁壳手电、一册《夜间抄表与巡楼守则》，以及一张已经填好你名字的销户单，必须在凌晨六点前巡完即将拆迁的 **幸福里 4 号楼（1F–7F）**——腰间对讲机里何所长一再叮嘱：照着夹板上写的做，别自己拿主意。
@@ -36,12 +36,12 @@
 
 ## 最新更新
 
-### v2.7.0 · 客户端自动更新、更新源接入 GitHub Release
+### v2.7.1 · 玩法稳定性修复：结算防重、防长按误签与序章清档
 
-- **桌面客户端自动更新**：启动后静默拉取 `latest.json` 清单，只有版本号更高才弹窗；点「立即更新」下载安装包并校验 SHA-256，点「重启并安装」后退出、覆盖原 exe 并自动重新拉起，桌面快捷方式无需重建。
-- **更新链路容错**：启动检测失败不打扰玩家（离线、超时、服务器 502 全部静默）；下载失败可自动切换镜像地址，或一键在浏览器打开 Release 页面手动下载；支持强制更新与「稍后再说」。
-- **发布流程自动化**：GitHub Actions 在构建便携版 exe 的同时生成 `latest.json`（版本号 / 更新说明 / 文件大小 / SHA-256），与 exe 一起上传到 `latest` Release；客户端固定读取 `releases/download/latest/latest.json`。
-- **升级说明**：v2.7.0 之前的客户端不含更新模块，需要手动下载一次本版本，之后即可自动更新。
+- **结算防重复触发**：通关结算后立即冻结全局与场景快捷键，并为 `finishPatrol` 增加同步护栏（`runCompleteRef` + `document.body.dataset.runComplete`），避免同帧输入重复累加归档局数或改写结局记录。
+- **防止长按误过二次确认**：电表特写弹窗（`MeterInspectModal`）与全局快捷键统一过滤 `e.repeat` 键盘连发，长按 `E / Q` 不再连过 7F「四〇四 · 全楼总表」签字二次确认。
+- **修复序章旧存档串档**：序章开始及由序章进入 1F 正篇时自动清除旧每层自动存档，并使 `activeCheckpoint` 与 `initialCheckpoint` 保持同源，杜绝新周目死亡后带着旧笔记跳回旧楼层。
+- **桌面端自动升级**：`v2.7.0` 客户端启动后可静默拉取 `latest.json` 一键更新至 `v2.7.1`；更早版本手动下载一次最新 `Portable.exe` 即可启用后续自动更新。
 
 ---
 
@@ -73,7 +73,7 @@
 
 | 产物 | 说明 |
 | :--- | :--- |
-| `Xingfuli404-Portable-latest.exe` | 单文件绿色版，双击即玩，无需安装（正式 tag 版为 `Xingfuli404-Portable-2.7.0.exe`） |
+| `Xingfuli404-Portable-latest.exe` | 单文件绿色版，双击即玩，无需安装（正式 tag 版为 `Xingfuli404-Portable-2.7.1.exe`） |
 
 **下载地址**：[下载绿色免安装 Portable.exe（latest）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Portable-latest.exe) · [GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
 
@@ -502,6 +502,7 @@ A：两者都使用 `localStorage`，但来源不同（`https://...` 与 `app://
 
 | 版本 | 主要内容 |
 | :---: | :--- |
+| **v2.7.1** | 玩法稳定性修复：通关结算输入冻结与同步防重护栏、电表弹窗与全局快捷键屏蔽长按 `repeat` 防误过 7F 总表二次确认、序章开局/进正篇清除旧自动存档防跨周目串档；支持从 `v2.7.0` 客户端自动升级 |
 | **v2.7.0** | 桌面客户端自动更新（启动静默检测 `latest.json`、下载校验 SHA-256、退出后自替换 exe 并重启）、更新失败镜像回退与浏览器下载兜底、CI 自动生成并上传更新清单（固定 `releases/download/latest/latest.json`） |
 | **v2.6.0** | 全建筑 3D 实体墙皮外壳与低模阴影代理（阴影面数降 ~99%）+ 动态掉帧 DPR 保护、6F 老周新手序章与 3D 突脸演出、1F 52 秒开局保护与每层自动存档、`lin_suqiu.glb` 对称骨骼与物理光照重构、Windows 独显加速绿色便携版（`main` 滚动 `latest` Release + `v*` 正式 Release） |
 | **v2.5.1** | 网页补丁：衣柜硬核避险重做（走廊补柜、穿门追捕、入柜自动熄灯、按住 `Space` 屏息气力条与抓捕/破柜结算）、切层遮罩预编译零暴露、四幕手动翻页开场与 HUD 水平居中（Windows .exe 未重新打包） |
