@@ -185,6 +185,13 @@ const DEATH_FX_REDUCED_MS = 240;
 /** 跳过保护窗口：避免「触发死亡的同一次按键」立刻把演出跳过。 */
 const DEATH_FX_SKIP_GRACE_MS = 160;
 
+/** 楼层过渡「推开防火门」演出兜底时长（3D 引擎会在演出自然走完时回报完成）。 */
+const DOOR_TRANSITION_TOTAL_MS = 2400;
+/** prefers-reduced-motion 简化版：0.6s 短黑场淡入淡出后直接恢复操作。 */
+const DOOR_TRANSITION_REDUCED_MS = 700;
+/** 跳过保护窗口：避免「触发进入/换层的那次按键」把演出瞬间跳过。 */
+const DOOR_TRANSITION_SKIP_GRACE_MS = 180;
+
 /** Live stairwell curtain state; `progress` is streamed in by the 3D engine during the build. */
 interface FloorCurtainState {
   targetFloor: number;
@@ -240,6 +247,22 @@ function parseDisableRandomTriggersFromUrl(): boolean {
   return new URLSearchParams(window.location.search).get('notriggers') === '1';
 }
 
+/** ?doortransition=0 — 关闭进楼 / 换层的「推开防火门」演出（回归调试与无障碍验证用）。
+ *  skipboot=1 属自动化参数，同样跳过开场过场，避免旧回归脚本被2.3s演出吞键。 */
+function isDoorTransitionDisabledFromUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('doortransition') === '0' || params.get('skipboot') === '1';
+}
+
+/** ?doortransition=swap — 自动化验证用：首帧就绪后按「换层」档位重放同一段推门演出。 */
+function parseDoorTransitionForcedCauseFromUrl(): DoorTransitionCause | null {
+  if (typeof window === 'undefined') return null;
+  return new URLSearchParams(window.location.search).get('doortransition') === 'swap'
+    ? 'floor_swap'
+    : null;
+}
+
 function formatClockForFloor(floor: number): string {
   const totalMin = 5 + Math.round(((floor - 1) / (MAX_FLOOR - 1)) * 350);
   const hh = Math.floor(totalMin / 60) % 24;
@@ -255,6 +278,16 @@ type DeathFxMode = 'full' | 'flash';
 interface DeathFxRuntime {
   cause: DeathCause;
   mode: DeathFxMode;
+  startedAt: number;
+}
+
+/** 推门演出触发原因：首次进入楼层（含读档续跑） / 楼梯换层。 */
+type DoorTransitionCause = 'entry' | 'floor_swap';
+type DoorTransitionMode = 'full' | 'reduced';
+
+interface DoorTransitionRuntime {
+  cause: DoorTransitionCause;
+  mode: DoorTransitionMode;
   startedAt: number;
 }
 
@@ -490,6 +523,15 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [isSprinting, setIsSprinting] = useState(false);
   const [floorTransition, setFloorTransition] = useState<FloorCurtainState | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
+  // 楼层过渡「推开防火门」：React 仅保存启停 / 模式（低频），逐帧镜头与门景全在 3D 引擎闭包里。
+  const [doorTransition, setDoorTransition] = useState<DoorTransitionRuntime | null>(null);
+  const [doorTransitionTick, setDoorTransitionTick] = useState(0);
+  const [doorTransitionAbortTick, setDoorTransitionAbortTick] = useState(0);
+  const doorTransitionRef = useRef<DoorTransitionRuntime | null>(null);
+  const doorTransitionTimerRef = useRef<number | null>(null);
+  const entryDoorTransitionDoneRef = useRef(false);
+  const doorTransitionDisabledRef = useRef(isDoorTransitionDisabledFromUrl());
+  const doorTransitionForcedCauseRef = useRef(parseDoorTransitionForcedCauseFromUrl());
   const [fpsSample, setFpsSample] = useState<{ fps: number; frameMs: number } | null>(null);
   const [warmupProgress, setWarmupProgress] = useState<{ percent: number; label: string }>(() => ({
     percent: 6,
@@ -539,6 +581,102 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const curtainCompleteLatchRef = useRef(false);
   const curtainSafetyTimerRef = useRef<number | null>(null);
 
+  /**
+   * 收尾「推开防火门」演出：清掉兜底定时器并撤掉遮罩 / 隐藏状态。
+   * 由 3D 引擎自然播完回报，或任意键 / 点击 / 死亡打断时调用；幂等。
+   */
+  const finishDoorTransition = useCallback((skipped: boolean) => {
+    if (doorTransitionTimerRef.current !== null) {
+      window.clearTimeout(doorTransitionTimerRef.current);
+      doorTransitionTimerRef.current = null;
+    }
+    if (!doorTransitionRef.current) return;
+    doorTransitionRef.current = null;
+    setDoorTransition(null);
+    document.body.dataset.doorTransition = 'done';
+    document.body.dataset.doorTransitionEndedAt = String(Date.now());
+    if (skipped) document.body.dataset.doorTransitionSkipped = '1';
+  }, []);
+
+  /**
+   * 启动「推开防火门」演出。装载遮罩（SceneWarmup / FloorTransition）仍然负责兜底；
+   * 本演出只在场景首帧就绪之后播放，期间锁输入、隐 HUD、由引擎帧循环驱动。
+   */
+  const startDoorTransition = useCallback(
+    (cause: DoorTransitionCause) => {
+      if (doorTransitionDisabledRef.current) return;
+      if (doorTransitionRef.current || gameOverFiredRef.current) return;
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const next: DoorTransitionRuntime = {
+        cause,
+        mode: prefersReduced ? 'reduced' : 'full',
+        startedAt: Date.now(),
+      };
+      doorTransitionRef.current = next;
+      setDoorTransition(next);
+      setDoorTransitionTick((t) => t + 1);
+      document.body.dataset.doorTransition = next.mode;
+      document.body.dataset.doorTransitionCause = cause;
+      document.body.dataset.doorTransitionStartedAt = String(next.startedAt);
+      document.body.dataset.doorTransitionPhase = 'started';
+      if (doorTransitionTimerRef.current !== null) {
+        window.clearTimeout(doorTransitionTimerRef.current);
+      }
+      // 兜底：引擎完成回调因丢帧 / 标签页休眠没到，也绝不把玩家锁在黑幕里。
+      doorTransitionTimerRef.current = window.setTimeout(
+        () => {
+          doorTransitionTimerRef.current = null;
+          document.body.dataset.doorTransitionSafetyLift = '1';
+          setDoorTransitionAbortTick((t) => t + 1);
+          finishDoorTransition(true);
+        },
+        next.mode === 'reduced'
+          ? DOOR_TRANSITION_REDUCED_MS + 800
+          : DOOR_TRANSITION_TOTAL_MS + 1500
+      );
+    },
+    [finishDoorTransition]
+  );
+
+  const handleDoorTransitionComplete = useCallback(() => {
+    finishDoorTransition(false);
+  }, [finishDoorTransition]);
+
+  // 演出期间任意键 / 点击 = 跳过，立刻恢复操作。捕获阶段吞掉事件，避免同一次按键
+  // 又触发交互 / 暂停 / 指针锁定；180ms 保护窗防止「换层 E 键」把演出瞬间跳掉。
+  useEffect(() => {
+    if (!doorTransition) return;
+    const startedAt = doorTransition.startedAt;
+    const trySkip = (e: Event) => {
+      if (Date.now() - startedAt < DOOR_TRANSITION_SKIP_GRACE_MS) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      document.body.dataset.doorTransitionSkipped = '1';
+      setDoorTransitionAbortTick((t) => t + 1);
+      finishDoorTransition(true);
+    };
+    window.addEventListener('keydown', trySkip, true);
+    window.addEventListener('pointerdown', trySkip, true);
+    return () => {
+      window.removeEventListener('keydown', trySkip, true);
+      window.removeEventListener('pointerdown', trySkip, true);
+    };
+  }, [doorTransition, finishDoorTransition]);
+
+  // 首次进入楼层 / 读档继续巡楼：首帧绘制完成且没有开场字幕遮挡时，播一次推门演出。
+  // 换层由 hideFloorCurtain（引擎确认首帧就绪）单独触发；序章保留自己的 3D 开场调度。
+  useEffect(() => {
+    if (!sceneReady || introCovering || paused || gameOver || runComplete || isPrologue) return;
+    if (entryDoorTransitionDoneRef.current) return;
+    if (floorTransitionRef.current) return;
+    if (gameOverFiredRef.current) return;
+    entryDoorTransitionDoneRef.current = true;
+    startDoorTransition(doorTransitionForcedCauseRef.current ?? 'entry');
+  }, [sceneReady, introCovering, paused, gameOver, runComplete, isPrologue, startDoorTransition]);
+
   const showFloorCurtain = useCallback((next: FloorCurtainState) => {
     floorTransitionRef.current = next;
     curtainShownAtRef.current = Date.now();
@@ -560,7 +698,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         ? `已登上 ${ft.targetFloor}F 顶层天台「${ft.topologyTitle}」。进机房查表并拉闸，结束这一夜的巡楼。`
         : `已登上 ${ft.targetFloor}F「${ft.topologyTitle}」。${ft.theme.tagline}`
     );
-  }, []);
+    // 只有引擎回报「新层首帧已就绪」才播推门；安全兜底抬幕时直接恢复操作。
+    if (curtainCompleteLatchRef.current && !gameOverFiredRef.current) {
+      startDoorTransition('floor_swap');
+    }
+  }, [startDoorTransition]);
 
   const handleFloorSwapProgress = useCallback((percent: number, label: string) => {
     const ft = floorTransitionRef.current;
@@ -642,7 +784,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const isSceneFrozen = paused || !sceneReady || gameOver || runComplete || isModalOverlayOpen;
   const isWalkieSpeaking = useGameSelector((s) => s.walkieView !== null);
   const showPointerLockHint =
-    !isSceneFrozen && pointerLockStatus.engaged && !pointerLockStatus.active;
+    !isSceneFrozen && doorTransition === null && pointerLockStatus.engaged && !pointerLockStatus.active;
 
   const handlePointerLockStateChange = useCallback(
     (locked: boolean, reason: 'acquired' | 'lost' | 'manual') => {
@@ -1151,6 +1293,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     (cause: DeathCause, peakBpmOverride?: number, detail?: string) => {
       if (gameOverFiredRef.current) return;
       gameOverFiredRef.current = true;
+      // 死亡若发生在进楼 / 换层推门演出中：立刻收场，把画面让给死亡突脸。
+      if (doorTransitionRef.current) {
+        setDoorTransitionAbortTick((t) => t + 1);
+        finishDoorTransition(true);
+      }
       setHoldingBreath(false);
       // 演出前先拆掉所有会挡镜头的状态：柜内视角、电表弹窗、禁忌红雾、惊吓花屏
       setHidingWardrobeId(null);
@@ -1209,7 +1356,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         mode === 'full' ? DEATH_FX_TOTAL_MS : DEATH_FX_REDUCED_MS
       );
     },
-    [floorNumber, totalMetersOnFloor, gameStore, finalizeDeath, setHoldingBreath]
+    [floorNumber, totalMetersOnFloor, gameStore, finalizeDeath, setHoldingBreath, finishDoorTransition]
   );
 
   // 结算前按任意键/点击 = 跳过剩余演出，直接进结算（带 160ms 防误触窗口）
@@ -2052,6 +2199,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         return;
       }
       if (gameOverFiredRef.current) return;
+      // 进楼 / 换层推门演出期间：冻结心跳、压力、禁忌与电量等固定步长逻辑，
+      // 避免黑幕遮挡时偷偷推进死因；演出结束自动恢复。
+      if (doorTransitionRef.current) return;
 
       // 所长对讲机：躲柜 / 犯禁忌 / 惊吓演出 / 心率过载期间整段通话原地冻结
       const walkieRes = stepWalkie(walkieRef.current, dtSec, {
@@ -2462,6 +2612,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       // 离散操作只认「按下」那一帧：长按产生的 repeat 不能连续交互/签字/跺脚；
       // 结算画面出现后更要整体冻结输入，避免再次触发 finishPatrol 刷归档统计。
       if (e.repeat || runComplete) return;
+      // 推门演出期间键盘整体让位（捕获阶段的跳过监听已吞掉按键，这里是双保险）。
+      if (doorTransitionRef.current) return;
       if (gameOver) {
         if (e.key === 'Enter' || e.key.toLowerCase() === 'r') {
           e.preventDefault();
@@ -2680,6 +2832,10 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         prologueJumpScareActive={prologueJumpScarePlaying}
         onPrologueJumpScareComplete={handlePrologueJumpScareComplete}
         deathScareTick={deathScareTick}
+        doorTransitionTick={doorTransitionTick}
+        doorTransitionMode={doorTransition?.mode ?? 'full'}
+        doorTransitionAbortTick={doorTransitionAbortTick}
+        onDoorTransitionComplete={handleDoorTransitionComplete}
         scriptedPursuitSpawn={prologuePursuitSpawn}
         flashlightOn={flashlightOn}
         openMeterIds={openMeterIds}
@@ -2908,8 +3064,16 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         </div>
       )}
 
-      {/* World-Matched Playing HUD (zero backdrop-filter over WebGL) */}
-      <div className="pointer-events-none fixed inset-0 z-20" data-testid="playing-hud">
+      {/* World-Matched Playing HUD (zero backdrop-filter over WebGL)。
+          推门演出期间整层 HUD 淡出并禁用指针命中，演出结束自动恢复。 */}
+      <div
+        className={`pointer-events-none fixed inset-0 z-20 transition-opacity duration-200 ${
+          doorTransition ? 'door-transition-hidden opacity-0' : 'opacity-100'
+        }`}
+        data-testid="playing-hud"
+        data-door-transition={doorTransition ? doorTransition.mode : undefined}
+        aria-hidden={doorTransition !== null ? true : undefined}
+      >
         {/* Top-Left World-Matched Zone, Meter, Heartbeat & Battery Cluster */}
         <div className="pointer-events-auto absolute left-5 top-5 min-w-[216px] border border-[#588060]/35 bg-[#050906]/78 px-4 py-3 shadow-[0_10px_28px_rgba(0,0,0,0.75)]">
           <div className="flex items-baseline justify-between gap-3">

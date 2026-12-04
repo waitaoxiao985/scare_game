@@ -962,6 +962,192 @@ class CorridorAmbientAudio {
     }
   }
 
+  /**
+   * 楼层过渡「推开防火门」底层氛围：低频呼吸 / 细耳鸣 / 钢筋楼体低鸣。
+   * 与 ambient 常驻底噪区分，只在 1.5~2.5s 的推门演出期间存在。
+   */
+  public playDoorTransitionBed(durationSec: number): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const sfx = this.sfxGain;
+    const now = ctx.currentTime;
+    const dur = Math.max(0.4, durationSec);
+
+    // 1) 呼吸底噪：循环白噪 → 低通 → 缓慢起伏的音量 LFO
+    const noiseLen = Math.max(1, Math.floor(ctx.sampleRate * 1.4));
+    const noiseBuf = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
+    const noiseData = noiseBuf.getChannelData(0);
+    for (let i = 0; i < noiseLen; i += 1) {
+      noiseData[i] = Math.random() * 2 - 1;
+    }
+    const breathSrc = ctx.createBufferSource();
+    breathSrc.buffer = noiseBuf;
+    breathSrc.loop = true;
+    const breathLp = ctx.createBiquadFilter();
+    breathLp.type = 'lowpass';
+    breathLp.frequency.value = 150;
+    breathLp.Q.value = 0.6;
+    const breathGain = ctx.createGain();
+    const breathLfo = ctx.createOscillator();
+    const breathLfoGain = ctx.createGain();
+    breathLfo.type = 'sine';
+    breathLfo.frequency.value = 0.55;
+    breathLfoGain.gain.value = 0.045;
+    breathGain.gain.setValueAtTime(0.0001, now);
+    breathGain.gain.linearRampToValueAtTime(0.075, now + 0.3);
+    breathGain.gain.setValueAtTime(0.075, now + Math.max(0.31, dur - 0.35));
+    breathGain.gain.exponentialRampToValueAtTime(0.0004, now + dur);
+    breathLfo.connect(breathLfoGain);
+    breathLfoGain.connect(breathGain.gain);
+    breathSrc.connect(breathLp);
+    breathLp.connect(breathGain);
+    breathGain.connect(sfx);
+    breathSrc.start(now);
+    breathLfo.start(now);
+    breathSrc.stop(now + dur + 0.05);
+    breathLfo.stop(now + dur + 0.05);
+
+    // 2) 极轻的细耳鸣，像耳膜在安静楼道里绷紧
+    [2731, 2746].forEach((freq, i) => {
+      const ring = ctx.createOscillator();
+      const rg = ctx.createGain();
+      ring.type = 'sine';
+      ring.frequency.setValueAtTime(freq, now);
+      rg.gain.setValueAtTime(0.0001, now);
+      rg.gain.linearRampToValueAtTime(i === 0 ? 0.015 : 0.009, now + 0.18);
+      rg.gain.setValueAtTime(i === 0 ? 0.015 : 0.009, now + Math.max(0.19, dur - 0.4));
+      rg.gain.exponentialRampToValueAtTime(0.0004, now + dur - 0.05);
+      ring.connect(rg);
+      rg.connect(sfx);
+      ring.start(now);
+      ring.stop(now + dur);
+    });
+
+    // 3) 钢筋楼体的低鸣（两根不协和低频正弦，轻微颤抖）
+    [47, 71.5].forEach((freq, i) => {
+      const hum = ctx.createOscillator();
+      const hg = ctx.createGain();
+      hum.type = 'sine';
+      hum.frequency.setValueAtTime(freq, now);
+      hum.frequency.linearRampToValueAtTime(freq * 0.985, now + dur);
+      hg.gain.setValueAtTime(0.0001, now);
+      hg.gain.linearRampToValueAtTime(i === 0 ? 0.05 : 0.022, now + 0.4);
+      hg.gain.exponentialRampToValueAtTime(0.0004, now + dur);
+      hum.connect(hg);
+      hg.connect(sfx);
+      hum.start(now);
+      hum.stop(now + dur);
+    });
+  }
+
+  /** 「推开防火门」的门轴吱呀：低速扭转的金属呻吟，带不均匀的顿挫。 */
+  public playFireDoorHinge(durationSec = 0.85): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const sfx = this.sfxGain;
+    const now = ctx.currentTime;
+    const dur = Math.max(0.3, durationSec);
+
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const filt = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(96, now);
+    osc.frequency.linearRampToValueAtTime(150, now + dur * 0.35);
+    osc.frequency.setValueAtTime(132, now + dur * 0.42);
+    osc.frequency.linearRampToValueAtTime(214, now + dur * 0.8);
+    osc.frequency.linearRampToValueAtTime(186, now + dur);
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(21, now);
+    lfo.frequency.linearRampToValueAtTime(13, now + dur);
+    lfoGain.gain.value = 22;
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(420, now);
+    filt.frequency.linearRampToValueAtTime(760, now + dur);
+    filt.Q.value = 5.2;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.085, now + 0.09);
+    gain.gain.setValueAtTime(0.062, now + dur * 0.38);
+    gain.gain.linearRampToValueAtTime(0.1, now + dur * 0.52);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + dur);
+    osc.connect(filt);
+    filt.connect(gain);
+    gain.connect(sfx);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + dur + 0.02);
+    lfo.stop(now + dur + 0.02);
+
+    // 门扇钢材被推动时的低频挤压声
+    this.spawnNoiseBurst(ctx, now + 0.05, dur * 0.75, 260, 0.05);
+  }
+
+  /** 过渡中的一步落地：闷响 + 鞋底与水泥的摩擦。 */
+  public playDoorTransitionStep(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const sfx = this.sfxGain;
+    const now = ctx.currentTime;
+
+    const thud = ctx.createOscillator();
+    const gain = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(108, now);
+    thud.frequency.exponentialRampToValueAtTime(38, now + 0.1);
+    gain.gain.setValueAtTime(0.2, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    thud.connect(gain);
+    gain.connect(sfx);
+    thud.start(now);
+    thud.stop(now + 0.14);
+
+    this.spawnNoiseBurst(ctx, now + 0.01, 0.075, 780, 0.085);
+  }
+
+  /** 门扇缓缓合拢：锁舌入扣的咔哒 + 门框闷响。走 sfx 增益，受静音与主音量控制。 */
+  public playDoorLatchClunk(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const sfx = this.sfxGain;
+    const now = ctx.currentTime;
+
+    // 金属锁舌咔哒
+    const tick = ctx.createOscillator();
+    const tickGain = ctx.createGain();
+    tick.type = 'square';
+    tick.frequency.setValueAtTime(1380, now);
+    tick.frequency.exponentialRampToValueAtTime(260, now + 0.045);
+    tickGain.gain.setValueAtTime(0.11, now);
+    tickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    tick.connect(tickGain);
+    tickGain.connect(sfx);
+    tick.start(now);
+    tick.stop(now + 0.06);
+
+    // 关上时门框的低频闷响
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(92, now + 0.03);
+    thud.frequency.exponentialRampToValueAtTime(34, now + 0.2);
+    thudGain.gain.setValueAtTime(0.24, now + 0.03);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    thud.connect(thudGain);
+    thudGain.connect(sfx);
+    thud.start(now + 0.03);
+    thud.stop(now + 0.26);
+
+    this.spawnNoiseBurst(ctx, now + 0.02, 0.09, 540, 0.1);
+  }
+
   /** Metallic padlock chain rattle when trying a locked iron/404 door without its key. */
   public playLockedDoorRattle(): void {
     if (this.muted) return;

@@ -28,6 +28,11 @@ import {
 } from '../scene/propModelsLoader';
 import { loadWallPlasterMaps, loadWallPlasterShell } from '../scene/wallPlasterTextures';
 import { createRainField, type RainFieldRig } from '../scene/floorDressing';
+import {
+  createFireDoorTransitionRig,
+  FIRE_DOOR_SWING_RADIANS,
+  scanFreeDistanceAhead,
+} from '../scene/fireDoorTransition';
 import { createFloorEnvironmentRig, type FloorEnvironmentRig } from '../scene/folkloreEnvironmentRig';
 import { computeThemeFogScale, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
 import {
@@ -217,6 +222,17 @@ interface Corridor3DSceneProps {
    * 约 0.8s 后自行收场（结算由父层的 CSS 白闪接管）。不新增逐帧 React 渲染。
    */
   deathScareTick?: number;
+  /**
+   * 楼层过渡「推开防火门」：父层每次 +1 启动一次第一人称推门演出
+   * （首次进入 / 登上新楼层 / 读档继续巡楼）。全程在帧循环内脚本化，零逐帧 React 渲染。
+   */
+  doorTransitionTick?: number;
+  /** 'reduced' 时只做短黑场淡入淡出：不搭门景、不推镜头（prefers-reduced-motion）。 */
+  doorTransitionMode?: 'full' | 'reduced';
+  /** 父层请求提前收场（任意键/点击跳过、死亡打断）：+1 即撤掉门景与黑幕。 */
+  doorTransitionAbortTick?: number;
+  /** 演出自然走完（非跳过）时触发一次，父层据此恢复 HUD 与输入。 */
+  onDoorTransitionComplete?: () => void;
   /** Triggers a scripted pursuing ghost spawn whenever `tick` increments */
   scriptedPursuitSpawn?: { tick: number; x: number; z: number } | null;
   collectedNoteIds?: readonly string[];
@@ -360,6 +376,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   prologueJumpScareActive = false,
   onPrologueJumpScareComplete,
   deathScareTick = 0,
+  doorTransitionTick = 0,
+  doorTransitionMode = 'full',
+  doorTransitionAbortTick = 0,
+  onDoorTransitionComplete,
   scriptedPursuitSpawn = null,
   collectedNoteIds = [],
   activeTaboo = null,
@@ -432,6 +452,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     prologueJumpScareActive,
     onPrologueJumpScareComplete,
     deathScareTick,
+    doorTransitionTick,
+    doorTransitionMode,
+    doorTransitionAbortTick,
+    onDoorTransitionComplete,
     scriptedPursuitSpawn,
     collectedNoteSet: new Set(collectedNoteIds),
     activeTaboo,
@@ -534,6 +558,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.prologueJumpScareActive = prologueJumpScareActive;
   propsRef.current.onPrologueJumpScareComplete = onPrologueJumpScareComplete;
   propsRef.current.deathScareTick = deathScareTick;
+  propsRef.current.doorTransitionTick = doorTransitionTick;
+  propsRef.current.doorTransitionMode = doorTransitionMode;
+  propsRef.current.doorTransitionAbortTick = doorTransitionAbortTick;
+  propsRef.current.onDoorTransitionComplete = onDoorTransitionComplete;
   propsRef.current.scriptedPursuitSpawn = scriptedPursuitSpawn;
   propsRef.current.activeTaboo = activeTaboo;
   propsRef.current.stompTimestamp = stompTimestamp;
@@ -1362,6 +1390,37 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     const arcLight = new THREE.PointLight(0x88d8ff, 0, 6.2, 1.9);
     scene.add(arcLight);
 
+    // ================= FLOOR-TRANSITION FIRE DOOR SET PIECE =================
+    // Built once here; only visible during the scripted 1.5–2.5s "push the fire door open"
+    // performance that covers entering a floor / ascending the stairwell. All animation is
+    // driven by the tick loop script below (zero per-frame React renders).
+    const fireDoorRig = createFireDoorTransitionRig();
+    scene.add(fireDoorRig.group);
+    // Dormant until the tick script places and reveals it. The warm-up stage draws it once
+    // behind the loading curtain so its materials/textures never compile on showtime.
+    fireDoorRig.group.visible = false;
+
+    // Camera-parented black veil: a true black frame painted over the already-rendered scene,
+    // used to hand off from the loading curtain and to veil the push-through. The scene itself
+    // must NOT be reported as frozen while this plays, or the performance would be paused.
+    const doorVeilMat = new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      fog: false,
+    });
+    const doorVeilGeo = new THREE.PlaneGeometry(2, 2);
+    const doorVeil = new THREE.Mesh(doorVeilGeo, doorVeilMat);
+    doorVeil.position.set(0, 0, -0.22);
+    doorVeil.frustumCulled = false;
+    doorVeil.renderOrder = 999;
+    doorVeil.visible = false;
+    camera.add(doorVeil);
+    scene.add(camera);
+
     const themeLampBase = _themeLampColor.setHex(activeTheme.lampColor);
     let themeLampScale = activeTheme.lampIntensity;
     const themeStairColor = new THREE.Color();
@@ -1718,6 +1777,54 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             await yieldPaint();
           }
         }
+
+        // 「推开防火门」演出构件同样是休眠对象（门扇 / 门框 / 安全出口牌 / 门缝光带 /
+        // 相机黑幕）。若等第一帧推门才现编程序，弱机（尤其软件渲染）首帧会阻塞数秒，
+        // 兜底定时器甚至会把它误判为卡死而跳过演出。这里在遮罩之下真实画两帧预热。
+        emitStage(98, '预热防火门、安全出口牌与推门黑幕');
+        await yieldSlice();
+        if (!disposed) {
+          const prevDoorVisible = fireDoorRig.group.visible;
+          const prevVeilVisible = doorVeil.visible;
+          const prevVeilOpacity = doorVeilMat.opacity;
+          try {
+            camera.updateMatrixWorld(true);
+            _camForward.set(0, 0, -1).applyQuaternion(camera.quaternion);
+            const doorProbeX = camera.position.x + _camForward.x * 2.1;
+            const doorProbeZ = camera.position.z + _camForward.z * 2.1;
+            fireDoorRig.group.position.set(doorProbeX, 0, doorProbeZ);
+            fireDoorRig.group.rotation.y = Math.atan2(
+              camera.position.x - doorProbeX,
+              camera.position.z - doorProbeZ
+            );
+            fireDoorRig.group.visible = true;
+            doorVeil.visible = true;
+            doorVeilMat.opacity = 0.999;
+            fireDoorRig.setDoorAngle(0.7);
+            fireDoorRig.update({ reveal: 1, openProgress: 1, timeSec: 0.12 });
+            await renderer.compileAsync(fireDoorRig.group, camera, scene);
+            if (!disposed) {
+              // compileAsync 只链接程序；贴图上传与半透明混合管线仍要真实绘制才算预热。
+              for (let i = 0; i < 2; i++) {
+                if (disposed) break;
+                fireDoorRig.update({
+                  reveal: 1,
+                  openProgress: 0.55 + i * 0.45,
+                  timeSec: 0.12 + i * 0.06,
+                });
+                renderFrame();
+                (renderer.getContext() as WebGL2RenderingContext).flush();
+                await yieldPaint();
+              }
+            }
+          } finally {
+            fireDoorRig.group.visible = prevDoorVisible;
+            fireDoorRig.setDoorAngle(0);
+            fireDoorRig.update({ reveal: 0, openProgress: 0, timeSec: 0 });
+            doorVeil.visible = prevVeilVisible;
+            doorVeilMat.opacity = prevVeilOpacity;
+          }
+        }
       } finally {
         // Restore every temporarily revealed effect
         ghostProbe.visible = prevGhostVisible;
@@ -1932,6 +2039,25 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let deathScareElapsed = 0;
     let deathScareStartPitch = 0;
 
+    // 楼层过渡「推开防火门」演出（首次进入 / 换层 / 读档继续）：全在帧循环内脚本化
+    let doorFxTickKey = propsRef.current.doorTransitionTick ?? 0;
+    let doorFxAbortKey = propsRef.current.doorTransitionAbortTick ?? 0;
+    let doorFxActive = false;
+    let doorFxReduced = false;
+    let doorFxElapsed = 0;
+    let doorFxDoorDist = 2.15;
+    let doorFxTravelEnd = 2.7;
+    let doorFxCamForward = 0;
+    let doorFxCamBob = 0;
+    let doorFxPitchOffset = 0;
+    let doorFxYawSway = 0;
+    let doorFxFovKick = 0;
+    let doorFxHingePlayed = false;
+    let doorFxStep1Played = false;
+    let doorFxStep2Played = false;
+    let doorFxLatchPlayed = false;
+    let doorFxClickPlayed = false;
+
     let isDragging = false;
     let activePointerId: number | null = null;
     let pointerLockFilter = createPointerLockFilterState(performance.now());
@@ -2099,7 +2225,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (propsRef.current.paused) {
+      if (propsRef.current.paused || doorFxActive) {
         if (isDragging) cancelActiveDrag();
         return;
       }
@@ -2192,7 +2318,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         (e.clientX - pointerDownX) * (e.clientX - pointerDownX) +
         (e.clientY - pointerDownY) * (e.clientY - pointerDownY);
       cancelActiveDrag();
-      if (moveDistSq < 36 && !propsRef.current.paused && !isPointerLocked()) {
+      if (moveDistSq < 36 && !propsRef.current.paused && !doorFxActive && !isPointerLocked()) {
         const clickedId = raycastBatteryAt(e.clientX, e.clientY);
         if (clickedId) {
           propsRef.current.onCollectPickup?.(clickedId);
@@ -2208,7 +2334,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       cancelActiveDrag();
     };
     const onDoubleClick = () => {
-      if (propsRef.current.paused) return;
+      if (propsRef.current.paused || doorFxActive) return;
       if (document.pointerLockElement === renderer.domElement) {
         // Deliberate release: the player wants the OS cursor back, so do not nag with
         // the "lock lost" hint until they explicitly click into pointer lock again.
@@ -2400,6 +2526,18 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       }
       wasPausedLastTick = isPaused;
 
+      // 跳过/打断「推门」演出：父层按键或死亡打断后 +1，立刻撤掉门景与黑幕（暂停中也收尾）。
+      const incomingDoorAbort = propsRef.current.doorTransitionAbortTick ?? 0;
+      if (incomingDoorAbort !== doorFxAbortKey) {
+        doorFxAbortKey = incomingDoorAbort;
+        if (doorFxActive) {
+          doorFxActive = false;
+          doorVeil.visible = false;
+          doorVeilMat.opacity = 0;
+          fireDoorRig.group.visible = false;
+        }
+      }
+
       // 0. Hot-swap entire floor architecture when ascending floors (1F..7F).
       // Runs even while the stairwell curtain holds gameplay paused: the new floor's
       // geometry, props and shader programs must be fully built and the first frame
@@ -2560,6 +2698,64 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           lastFlashOnInWardrobe = isFlashOn;
         }
 
+        // ===== 楼层过渡「推开防火门」：tick 自增即开演 =====
+        // 门景固定摆在玩家前方 0.95–2.15m（向前探测碰撞体，避免把门摆进墙里），
+        // 黑幕 → 微光显门 → 推门透光 → 迈步穿门 → 黑场收拢 → 手电亮起。
+        const incomingDoorTick = propsRef.current.doorTransitionTick ?? 0;
+        if (incomingDoorTick !== doorFxTickKey) {
+          doorFxTickKey = incomingDoorTick;
+          if (doorFxTickKey > 0) {
+            doorFxActive = true;
+            doorFxReduced = propsRef.current.doorTransitionMode === 'reduced';
+            doorFxElapsed = 0;
+            doorFxCamForward = 0;
+            doorFxCamBob = 0;
+            doorFxPitchOffset = 0;
+            doorFxYawSway = 0;
+            doorFxFovKick = 0;
+            doorFxHingePlayed = false;
+            doorFxStep1Played = false;
+            doorFxStep2Played = false;
+            doorFxLatchPlayed = false;
+            doorFxClickPlayed = false;
+            keys.clear();
+            cancelActiveDrag();
+            paleGhost.group.visible = false;
+
+            // 向前探一条净空射线，把门景拉近到墙前，保证穿门镜头不会戳进墙体。
+            const fwdDoorX = -Math.sin(camState.yaw);
+            const fwdDoorZ = -Math.cos(camState.yaw);
+            const freeDist = scanFreeDistanceAhead(
+              getLiveColliders(activeFloor, openDoorSet, activeHideId),
+              camState.x,
+              camState.z,
+              fwdDoorX,
+              fwdDoorZ,
+              doorFxReduced ? 2.4 : 3.6
+            );
+            doorFxDoorDist = Math.min(2.15, Math.max(0.95, freeDist - 0.55));
+            doorFxTravelEnd =
+              doorFxDoorDist + Math.min(0.56, Math.max(0.3, freeDist - doorFxDoorDist - 0.12));
+            const doorGroupX = camState.x + fwdDoorX * doorFxDoorDist;
+            const doorGroupZ = camState.z + fwdDoorZ * doorFxDoorDist;
+            fireDoorRig.group.position.set(doorGroupX, 0, doorGroupZ);
+            // 门组正面 +Z 朝向玩家（与门牌/推杠同面）
+            fireDoorRig.group.rotation.y = Math.atan2(
+              camState.x - doorGroupX,
+              camState.z - doorGroupZ
+            );
+            fireDoorRig.setDoorAngle(0);
+            fireDoorRig.update({ reveal: 0, openProgress: 0, timeSec: 0 });
+            fireDoorRig.group.visible = !doorFxReduced;
+
+            doorVeil.visible = true;
+            doorVeilMat.opacity = 1;
+
+            ambientAudio.playDoorTransitionBed(doorFxReduced ? 0.62 : 2.32);
+            document.body.dataset.doorTransitionPhase = 'started';
+          }
+        }
+
         // 死亡突脸演出：tick 自增即开演（父层已冻结游戏逻辑，仅此演出在跑）
         const incomingDeathTick = propsRef.current.deathScareTick ?? 0;
         if (incomingDeathTick !== deathScareKey) {
@@ -2594,7 +2790,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         prologueScareWasActive = isPrologueJumpScare;
 
         // 1. Free-look keyboard turning & wardrobe peek yaw clamp (tightens when ghost stalks louvers)
-        if (!isPrologueJumpScare && !isDeathScare) {
+        if (!isPrologueJumpScare && !isDeathScare && !doorFxActive) {
           const turnInput =
             (keys.has('arrowleft') || keys.has('q') ? 1 : 0) - (keys.has('arrowright') ? 1 : 0);
           if (turnInput !== 0) {
@@ -2628,8 +2824,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         let isSprintingNow = false;
         let playerVx = 0;
         let playerVz = 0;
-        if (isPrologueJumpScare || isDeathScare) {
-          // Force player to halt completely during the 404 door lunge & tackle / death scare
+        if (isPrologueJumpScare || isDeathScare || doorFxActive) {
+          // Force player to halt completely during the 404 door lunge & tackle / death scare / door push
           isStationary = true;
           isSprintingNow = false;
         } else if (hidingWardrobe) {
@@ -3135,6 +3331,141 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             paleGhost.bodyPivot.position.y = 0;
             paleGhost.bodyPivot.rotation.set(0, 0, 0);
           }
+        } else if (doorFxActive) {
+          // ===== 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 =====
+          doorFxElapsed += dt;
+          const t = doorFxElapsed;
+
+          if (doorFxReduced) {
+            // prefers-reduced-motion 简化版：0.6s 短黑场淡入淡出，不搭门景、不推镜头、不摇黄。
+            fireDoorRig.group.visible = false;
+            const fadeIn = Math.min(1, t / 0.1);
+            const fadeOut = Math.min(1, Math.max(0, (t - 0.34) / 0.2));
+            doorVeilMat.opacity = Math.max(0, Math.min(1, fadeIn - fadeOut));
+            doorVeil.visible = true;
+            if (!doorFxClickPlayed && t >= 0.24) {
+              doorFxClickPlayed = true;
+              if (isFlashOn) ambientAudio.playFlashlightClick(true);
+            }
+            if (t >= 0.6) {
+              doorFxActive = false;
+              doorVeil.visible = false;
+              doorVeilMat.opacity = 0;
+              document.body.dataset.doorTransitionPhase = 'complete';
+              propsRef.current.onDoorTransitionComplete?.();
+            }
+          } else {
+            const T_REVEAL_END = 0.5;
+            const T_OPEN_START = 0.55;
+            const T_OPEN_END = 1.4;
+            const T_WALK_END = 1.62;
+            const T_VEIL_FULL = 1.9;
+            const T_END = 2.3;
+
+            const reveal = Math.max(0, Math.min(1, t / T_REVEAL_END));
+            const revealEase = reveal * reveal * (3 - 2 * reveal);
+            const openP = Math.max(
+              0,
+              Math.min(1, (t - T_OPEN_START) / (T_OPEN_END - T_OPEN_START))
+            );
+            const openEase = 1 - Math.pow(1 - openP, 3);
+
+            // 门扇推开到 ~87°，玩家穿过门框后缓缓回弹、被门框挡停在半掩（随后被黑场吞掉）。
+            let doorAngle = openEase * FIRE_DOOR_SWING_RADIANS;
+            if (t > T_WALK_END) {
+              const closeP = Math.min(1, (t - T_WALK_END) / 0.32);
+              doorAngle *= 1 - closeP * closeP;
+            }
+            fireDoorRig.setDoorAngle(doorAngle);
+            fireDoorRig.group.visible = true;
+            fireDoorRig.update({ reveal: revealEase, openProgress: openEase, timeSec: t });
+
+            // 第一人称步态：先小幅前压看门 → 推门时再压半步 → 迈步穿过门框后立定
+            let fwd: number;
+            if (t < T_OPEN_START) {
+              const p = Math.max(0, t / T_OPEN_START);
+              fwd = 0.14 * p * p * (3 - 2 * p);
+            } else if (t < 1.06) {
+              const p = Math.min(1, (t - T_OPEN_START) / (1.06 - T_OPEN_START));
+              const e = p * p * (3 - 2 * p);
+              fwd = THREE.MathUtils.lerp(0.14, doorFxDoorDist * 0.42, e);
+            } else if (t < T_WALK_END) {
+              const p = Math.min(1, (t - 1.06) / (T_WALK_END - 1.06));
+              const e = p * p * (3 - 2 * p);
+              fwd = THREE.MathUtils.lerp(doorFxDoorDist * 0.42, doorFxTravelEnd, e);
+            } else {
+              fwd = doorFxTravelEnd;
+            }
+            doorFxCamForward = fwd;
+
+            const walkAmt =
+              t >= 0.9 && t <= T_WALK_END
+                ? Math.min(1, (t - 0.9) / 0.12) * Math.min(1, Math.max(0, (T_WALK_END - t) / 0.1))
+                : 0;
+            doorFxCamBob =
+              prefersReducedMotion || walkAmt <= 0
+                ? 0
+                : Math.sin(((t - 0.9) * Math.PI) / 0.16) * 0.026 * walkAmt;
+            doorFxYawSway = prefersReducedMotion || t < 0.7 ? 0 : Math.sin(t * 7.3) * 0.006;
+            doorFxPitchOffset =
+              -0.055 * revealEase +
+              (prefersReducedMotion || t < 0.7 ? 0 : Math.sin(t * 5.1) * 0.004);
+            doorFxFovKick = 3.4 * Math.min(1, Math.max(0, (t - 0.92) / 0.42));
+
+            // 黑幕：开场全黑 → 微光显门 → 穿门期间透亮 → 背后门合拢时收黑 → 手电亮起再退场
+            let veil: number;
+            if (t < T_REVEAL_END) {
+              const p = t / T_REVEAL_END;
+              veil = 1 - p * p * (3 - 2 * p);
+            } else if (t < T_WALK_END) {
+              veil = 0;
+            } else if (t < T_VEIL_FULL) {
+              const p = Math.min(1, (t - T_WALK_END) / (T_VEIL_FULL - T_WALK_END));
+              veil = p * p * (3 - 2 * p);
+            } else if (t < 2.12) {
+              veil = 1;
+            } else {
+              const p = Math.min(1, (t - 2.12) / (T_END - 2.12));
+              veil = 1 - p * p * (3 - 2 * p);
+            }
+            doorVeilMat.opacity = veil;
+            doorVeil.visible = veil > 0.002;
+
+            // 合成音效时间点与画面同步：门轴吱呀 / 两步落地 / 锁舌合门 / 手电咔哒。
+            if (!doorFxHingePlayed && t >= T_OPEN_START) {
+              doorFxHingePlayed = true;
+              ambientAudio.playFireDoorHinge(0.85);
+              document.body.dataset.doorTransitionPhase = 'opening';
+            }
+            if (!doorFxStep1Played && t >= 1.06) {
+              doorFxStep1Played = true;
+              ambientAudio.playDoorTransitionStep();
+              document.body.dataset.doorTransitionPhase = 'walking';
+            }
+            if (!doorFxStep2Played && t >= 1.3) {
+              doorFxStep2Played = true;
+              ambientAudio.playDoorTransitionStep();
+            }
+            if (!doorFxLatchPlayed && t >= 1.94) {
+              doorFxLatchPlayed = true;
+              ambientAudio.playDoorLatchClunk();
+              document.body.dataset.doorTransitionPhase = 'closing';
+            }
+            if (!doorFxClickPlayed && t >= 2.08) {
+              doorFxClickPlayed = true;
+              if (isFlashOn) ambientAudio.playFlashlightClick(true);
+            }
+
+            if (t >= T_END) {
+              doorFxActive = false;
+              fireDoorRig.group.visible = false;
+              fireDoorRig.setDoorAngle(0);
+              doorVeil.visible = false;
+              doorVeilMat.opacity = 0;
+              document.body.dataset.doorTransitionPhase = 'complete';
+              propsRef.current.onDoorTransitionComplete?.();
+            }
+          }
         } else {
           paleGhost.group.visible = ghostVisible;
           if (ghostVisible) {
@@ -3208,27 +3539,42 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           hitShake.pitch;
         const shakeRoll =
           shakeAmp * Math.sin(elapsed * 43) * 0.055 + stalkCam.rollOffset + hitShake.roll;
-        const bobY = prefersReducedMotion || hidingWardrobe || isPrologueJumpScare || isDeathScare ? 0 : Math.sin(camState.walkPhase) * 0.024;
+        const bobY = prefersReducedMotion || hidingWardrobe || isPrologueJumpScare || isDeathScare || doorFxActive ? 0 : Math.sin(camState.walkPhase) * 0.024;
         const eyeY =
           scareEyeYOverride !== null
             ? scareEyeYOverride
             : hidingWardrobe
               ? 1.44 + stalkCam.eyeYOffset
-              : 1.56 + bobY;
+              : 1.56 + (doorFxActive ? doorFxCamBob : bobY);
 
-        const effYaw = isPrologueJumpScare || isDeathScare ? camState.yaw + scareShakeYaw : camState.yaw + shakeYaw;
+        const doorCamActive = doorFxActive && !doorFxReduced;
+        const effYaw =
+          isPrologueJumpScare || isDeathScare
+            ? camState.yaw + scareShakeYaw
+            : doorCamActive
+              ? camState.yaw + doorFxYawSway
+              : camState.yaw + shakeYaw;
         const effPitch = isPrologueJumpScare || isDeathScare
           ? camState.pitch + scareShakePitch
-          : camState.pitch + shakePitch;
+          : doorCamActive
+            ? camState.pitch + doorFxPitchOffset
+            : camState.pitch + shakePitch;
         const cosPitch = Math.cos(effPitch);
         const dirX = -Math.sin(effYaw) * cosPitch;
         const dirY = Math.sin(effPitch);
         const dirZ = -Math.cos(effYaw) * cosPitch;
 
-        camera.position.set(camState.x, eyeY, camState.z);
-        _targetLook.set(camState.x + dirX * 5.0, eyeY + dirY * 5.0, camState.z + dirZ * 5.0);
+        // 推门演出期间镜头沿门轴方向平移（黑幕期间也保持对准门景），其余时间钉在玩家身上。
+        const camPoseX = camState.x + (doorCamActive ? -Math.sin(camState.yaw) * doorFxCamForward : 0);
+        const camPoseZ = camState.z + (doorCamActive ? -Math.cos(camState.yaw) * doorFxCamForward : 0);
+        camera.position.set(camPoseX, eyeY, camPoseZ);
+        _targetLook.set(camPoseX + dirX * 5.0, eyeY + dirY * 5.0, camPoseZ + dirZ * 5.0);
         camera.lookAt(_targetLook);
-        camera.rotation.z += isPrologueJumpScare || isDeathScare ? scareRollOverride : shakeRoll;
+        camera.rotation.z += isPrologueJumpScare || isDeathScare
+          ? scareRollOverride
+          : doorCamActive
+            ? 0
+            : shakeRoll;
 
         if (rooftopSky) {
           rooftopSky.update(elapsed, camState.x, camState.z, eyeY);
@@ -3251,6 +3597,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           stalkCam.fovOffset +
           hitShake.fovKick +
           scareFovKick +
+          (doorCamActive ? doorFxFovKick : 0) +
           (triggerState && !prefersReducedMotion ? triggerIntensity * triggerState.event.fovKick : 0);
         if (Math.abs(camera.fov - targetFov) > 0.05) {
           camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-14 * dt));
@@ -3265,7 +3612,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         }
 
         // 6. Handheld 1999 Flashlight + Volumetric Beam + Dust
-        const flashOutput = computeFlashlightOutput(chargePercent, isFlashOn, elapsed);
+        // 推门演出期间强制熄灯（尾段"咔哒"亮起靠演出结束后自然回温），避免光圈提前照亮门景。
+        const flashEffectivelyOn = isFlashOn && !doorFxActive;
+        const flashOutput = computeFlashlightOutput(chargePercent, flashEffectivelyOn, elapsed);
         const flashKin = stepFlashlightKinematics(flashlightState, {
           targetYaw: effYaw,
           targetPitch: effPitch,
@@ -3286,7 +3635,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         handheldFlashlight.group.visible = !hidingWardrobe;
         const swayRight = (flashKin.originOffsetRight - 0.13) * 0.65;
         const swayUp = (flashKin.originOffsetUp + 0.08) * 0.65;
-        const offRelaxDrop = isFlashOn ? 0 : -0.016;
+        const offRelaxDrop = flashEffectivelyOn ? 0 : -0.016;
         handheldFlashlight.group.position
           .copy(camera.position)
           .addScaledVector(_camRight, 0.195 + swayRight)
@@ -3343,7 +3692,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         _flashColorScratch.copy(_flashNormalColor).lerp(_flashDyingColor, flashTrans.warmthShift);
         flashlight.color.copy(_flashColorScratch);
         flashlightSpill.color.copy(_flashColorScratch);
-        handheldFlashlight.updateState(warmIntensityScale, _flashColorScratch, isFlashOn, dt);
+        handheldFlashlight.updateState(warmIntensityScale, _flashColorScratch, flashEffectivelyOn, dt);
 
         const activeRange = warmIntensityScale > 0.002 ? 23.0 * beamRangeMultiplier : 0.1;
         flashlight.distance = activeRange;
@@ -3743,7 +4092,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           if (isArcingHere) entry.rig.sparkGroup.rotation.z = elapsed * 24;
         }
 
-        if (isPrologueJumpScare || isDeathScare) {
+        if (doorFxActive) {
+          // 推门演出期间所有叙事打光让位给门景三点光（绿牌 / 门面补光 / 门缝光带）
+          arcLight.intensity = 0;
+        } else if (isPrologueJumpScare || isDeathScare) {
           arcLight.position.set(scareLightX, scareLightY, scareLightZ);
           arcLight.intensity = scareLightIntensity;
           arcLight.distance = 8.5;
@@ -3925,6 +4277,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             (isTabooRedHold ? 0.16 : hemiBaseIntensity) +
             (!isTabooRedHold && !isTabooAwaitStomp ? stompBoost * 0.12 : 0);
         }
+
+        // 推门演出期间：楼体灯 / 灯泡辉光 / 环境半球光全部让位给门景，
+        // 只留绿牌、门面补光与门缝光带；演出结束后下一帧自动恢复。
+        if (doorFxActive) {
+          const doorDim = doorFxReduced ? 0.3 : 0.05;
+          for (const pl of pooledLights) pl.intensity *= doorDim;
+          for (const l of lampRigs) l.rig.bulbMat.emissive.multiplyScalar(doorDim);
+          hemiLight.intensity *= doorFxReduced ? 0.45 : 0.14;
+        }
       }
 
       const currentQuality = propsRef.current.gameSettings.graphicsQuality;
@@ -4062,6 +4423,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         disposeObjectTree(paleGhost.group);
         disposeObjectTree(storyNoteRig.group);
         disposeObjectTree(handheldFlashlight.group);
+        scene.remove(fireDoorRig.group);
+        fireDoorRig.dispose();
+        camera.remove(doorVeil);
+        doorVeilGeo.dispose();
+        doorVeilMat.dispose();
         volBeamGeo.dispose();
         volBeamMat.dispose();
         volCoreGeo.dispose();
@@ -4151,6 +4517,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       delete document.body.dataset.staticUnbatchedCount;
       delete document.body.dataset.envParticleCount;
       delete document.body.dataset.stompImpulseCount;
+      delete document.body.dataset.doorTransitionPhase;
       delete document.body.dataset.sceneReady;
       delete document.body.dataset.shaderWarmed;
       delete document.body.dataset.ghostPrewarmed;

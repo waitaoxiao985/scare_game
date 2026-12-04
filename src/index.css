@@ -498,3 +498,13 @@ body[data-state='playing']
     opacity: 0.95;
   }
 }
+
+/* ===== 楼层过渡「推开防火门」：演出期间整层 HUD 隐形且不可点击 =====
+   门景与黑幕全部由 WebGL 帧循环绘制，这里只负责隔离 HTML 层输入，
+   防止指针锁定 / 死亡演出 / 对讲机按钮与过场冲突。 */
+.door-transition-hidden,
+.door-transition-hidden * {
+  pointer-events: none !important;
+  user-select: none !important;
+}
+
