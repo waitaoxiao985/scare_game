@@ -41,6 +41,7 @@ import { HudHeartbeatVignette } from './hud/HudHeartbeatVignette';
 import { HudWalkieTalkie } from './hud/HudWalkieTalkie';
 import { HudWardrobeStealth } from './hud/HudWardrobeStealth';
 import { HudWaypointBeacon } from './hud/HudWaypointBeacon';
+import { HudCrosshair } from './hud/HudCrosshair';
 import { PrologueClimaxOverlay } from './PrologueClimaxOverlay';
 import {
   ENDING_COPY,
@@ -351,6 +352,15 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [collectedKeyIds, setCollectedKeyIds] = useState<string[]>([]);
   const [powerRestored, setPowerRestored] = useState<boolean>(false);
   const [hidingWardrobeId, setHidingWardrobeId] = useState<string | null>(null);
+  /**
+   * Pointer-lock status mirrored from the 3D engine (low-frequency events only).
+   * `engaged` flips on once the player has actually grabbed the mouse; a later loss
+   * then shows the non-blocking "click to re-lock" hint — completely separate from pause.
+   */
+  const [pointerLockStatus, setPointerLockStatus] = useState<{
+    active: boolean;
+    engaged: boolean;
+  }>({ active: false, engaged: false });
   const [nearbyInteractiveDoorId, setNearbyInteractiveDoorId] = useState<string | null>(null);
   const [nearbyKeyId, setNearbyKeyId] = useState<string | null>(null);
   const [nearbyBreaker, setNearbyBreaker] = useState<boolean>(false);
@@ -605,6 +615,28 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     settingsOpen;
   const isSceneFrozen = paused || !sceneReady || gameOver || runComplete || isModalOverlayOpen;
   const isWalkieSpeaking = useGameSelector((s) => s.walkieView !== null);
+  const showPointerLockHint =
+    !isSceneFrozen && pointerLockStatus.engaged && !pointerLockStatus.active;
+
+  const handlePointerLockStateChange = useCallback(
+    (locked: boolean, reason: 'acquired' | 'lost' | 'manual') => {
+      setPointerLockStatus((prev) => {
+        if (locked) {
+          if (prev.active && prev.engaged) return prev;
+          return { active: true, engaged: true };
+        }
+        if (reason === 'manual') {
+          if (!prev.active && !prev.engaged) return prev;
+          return { active: false, engaged: false };
+        }
+        // Unexpected loss (native Esc release / Alt-Tab / browser chrome):
+        // keep the game running and surface a click-to-re-lock hint instead of pausing.
+        if (!prev.active) return prev;
+        return { active: false, engaged: prev.engaged };
+      });
+    },
+    []
+  );
 
   // Release pointer lock whenever any modal opens so the player immediately regains cursor control.
   useEffect(() => {
@@ -2556,6 +2588,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         onFloorSwapProgress={handleFloorSwapProgress}
         onFloorSwapComplete={handleFloorSwapComplete}
         onFpsSample={handleFpsSample}
+        onPointerLockStateChange={handlePointerLockStateChange}
         gameSettings={gameSettings}
       />
 
@@ -2911,14 +2944,30 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           </button>
         </div>
 
-        {/* Center Reticle */}
+        {/* Configurable center crosshair (default: a tiny faint bone-white dot) */}
         {!isSceneFrozen && (
+          <HudCrosshair
+            enabled={gameSettings.crosshairEnabled}
+            style={gameSettings.crosshairStyle}
+            size={gameSettings.crosshairSize}
+            color={gameSettings.crosshairColor}
+            opacity={gameSettings.crosshairOpacity}
+          />
+        )}
+
+        {/* Pointer-lock released: non-blocking recovery hint (never triggers a second pause) */}
+        {showPointerLockHint && (
           <div
-            className="pointer-events-none fixed left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2"
-            aria-hidden="true"
+            role="status"
+            data-testid="pointer-lock-hint"
+            className="pointer-events-none fixed left-1/2 top-[15vh] z-[24] -translate-x-1/2 whitespace-nowrap border border-[#e2b857]/45 bg-[#07100b]/92 px-4 py-1.5 text-center shadow-[0_10px_30px_rgba(0,0,0,0.85)]"
           >
-            <span className="absolute left-[3px] top-0 h-2 w-[2px] bg-[#ebe6cf]/75 shadow-[0_0_2px_#000]" />
-            <span className="absolute left-0 top-[3px] h-[2px] w-2 bg-[#ebe6cf]/75 shadow-[0_0_2px_#000]" />
+            <div className="font-mono-meter text-[11px] tracking-[0.16em] text-[#f0e7c8]">
+              视角锁定已释放 · 点击走廊画面重新锁定 · Esc 暂停
+            </div>
+            <div className="mt-0.5 text-[10px] tracking-[0.1em] text-[#8ea28a]">
+              也可按住左键拖拽环视 · 双击画面可主动释放鼠标
+            </div>
           </div>
         )}
 

@@ -124,3 +124,30 @@
     animation: none;
   }
 }
+
+/* ==========================================================================
+   Gameplay cursor policy
+   --------------------------------------------------------------------------
+   The corridor hides the OS cursor during live play (the crosshair anchors aim).
+   Menus live in their own phase (body[data-state] !== 'playing'), while dialogs
+   opened mid-run plus every interactive control opt back into a visible cursor.
+   ========================================================================== */
+body[data-state='playing'] {
+  cursor: none;
+}
+
+body[data-state='playing'] [role='dialog'],
+body[data-state='playing'] [role='dialog'] * {
+  cursor: auto;
+}
+
+body[data-state='playing']
+  :is(button, a, input, select, textarea, label, summary, [role='button'], [role='switch'], [role='slider']) {
+  cursor: pointer;
+}
+
+body[data-state='playing']
+  [role='dialog']
+  :is(button, a, input, select, textarea, label, summary, [role='button'], [role='switch'], [role='slider']) {
+  cursor: pointer;
+}

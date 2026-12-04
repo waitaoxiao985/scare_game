@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applyCameraLookStep,
+  applyLookDynamics,
   CAMERA_LOOK_CONFIG,
+  computeDragLookDelta,
+  computePointerLookDelta,
+  createLookDynamicsState,
   createPointerLockFilterState,
   sanitizePointerDragMove,
   sanitizePointerLockMove,
@@ -88,3 +92,79 @@ test('applyCameraLookStep clamps pitch and stays finite under invalid input', ()
   assert.equal(step2.targetYaw, 0);
   assert.equal(step2.targetPitch, CAMERA_LOOK_CONFIG.minPitch);
 });
+
+test('applyLookDynamics enforces a radial dead zone and rescales residual movement', () => {
+  const options = { deadzonePx: 2, smoothing: 0, acceleration: 0 };
+
+  const inside = applyLookDynamics(1.2, 0.8, createLookDynamicsState(), options);
+  assert.equal(inside.dx, 0);
+  assert.equal(inside.dy, 0);
+
+  const horizontal = applyLookDynamics(4, 0, createLookDynamicsState(), options);
+  assert.ok(Math.abs(horizontal.dx - 2) < 1e-9);
+  assert.equal(horizontal.dy, 0);
+
+  const vertical = applyLookDynamics(0, 3, createLookDynamicsState(), options);
+  assert.equal(vertical.dx, 0);
+  assert.ok(Math.abs(vertical.dy - 1) < 1e-9);
+
+  // Defaults are fully linear: raw pixels pass straight through.
+  const passthrough = applyLookDynamics(7.5, -3, createLookDynamicsState());
+  assert.equal(passthrough.dx, 7.5);
+  assert.equal(passthrough.dy, -3);
+});
+
+test('applyLookDynamics smoothing damps toward raw movement and carries state across events', () => {
+  const options = { deadzonePx: 0, smoothing: 0.5, acceleration: 0 };
+
+  const first = applyLookDynamics(10, 0, createLookDynamicsState(), options);
+  assert.ok(Math.abs(first.dx - 5) < 1e-9);
+
+  const second = applyLookDynamics(10, 0, first.state, options);
+  assert.ok(Math.abs(second.dx - 7.5) < 1e-9);
+
+  const third = applyLookDynamics(0, 0, second.state, options);
+  assert.ok(Math.abs(third.dx - 3.75) < 1e-9);
+});
+
+test('applyLookDynamics acceleration adds speed-dependent gain capped at 2x', () => {
+  const options = { deadzonePx: 0, smoothing: 0, acceleration: 1 };
+
+  // Slow precise movement is untouched (gain ~1 at very low speed)
+  const slow = applyLookDynamics(1, 0, createLookDynamicsState(), options);
+  assert.ok(Math.abs(slow.dx - (1 + 1 / 36)) < 1e-9);
+
+  // Medium flick gets a partial boost
+  const medium = applyLookDynamics(18, 0, createLookDynamicsState(), options);
+  assert.ok(Math.abs(medium.dx - 27) < 1e-9);
+
+  // Fast flick saturates at exactly 2x
+  const fast = applyLookDynamics(72, 0, createLookDynamicsState(), options);
+  assert.ok(Math.abs(fast.dx - 144) < 1e-9);
+});
+
+test('computePointerLookDelta / computeDragLookDelta match the sanitized rotation math', () => {
+  const pointer = computePointerLookDelta(18, -6);
+  assert.ok(
+    Math.abs(pointer.deltaYaw - -18 * CAMERA_LOOK_CONFIG.pointerLockSensitivityYaw) < 1e-12
+  );
+  assert.ok(
+    Math.abs(pointer.deltaPitch - 6 * CAMERA_LOOK_CONFIG.pointerLockSensitivityPitch) < 1e-12
+  );
+
+  const huge = computePointerLookDelta(10_000, 0);
+  assert.equal(huge.deltaYaw, -CAMERA_LOOK_CONFIG.maxStepYawRad);
+
+  const drag = computeDragLookDelta(30, 12);
+  assert.ok(Math.abs(drag.deltaYaw - -30 * CAMERA_LOOK_CONFIG.dragSensitivityYaw) < 1e-12);
+  assert.ok(Math.abs(drag.deltaPitch - -12 * CAMERA_LOOK_CONFIG.dragSensitivityPitch) < 1e-12);
+
+  // With dynamics off the refactored sanitizer must return exactly the same delta.
+  // (Skip Chromium's two settle-warp events so the packet is actually processed.)
+  const filter = { ...createPointerLockFilterState(0), remainingIgnoredEvents: 0 };
+  const sanitized = sanitizePointerLockMove(filter, 20, -8, 200);
+  const direct = computePointerLookDelta(20, -8);
+  assert.equal(sanitized.result.deltaYaw, direct.deltaYaw);
+  assert.equal(sanitized.result.deltaPitch, direct.deltaPitch);
+});
+

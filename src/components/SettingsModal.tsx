@@ -1,11 +1,29 @@
-import React, { useEffect } from 'react';
-import { Maximize2, Minimize2, Monitor, MousePointer2, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
 import {
+  Crosshair,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  MousePointer2,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import {
+  CROSSHAIR_COLORS,
+  CROSSHAIR_STYLES,
   DEFAULT_GAME_SETTINGS,
   GRAPHICS_QUALITY_PRESETS,
   type GameSettings,
   type GraphicsQuality,
 } from '../utils/gameSettings';
+import {
+  applyLookDynamics,
+  computePointerLookDelta,
+  createLookDynamicsState,
+} from '../utils/cameraLookEngine';
+import { CrosshairGlyph } from './hud/HudCrosshair';
 
 interface SettingsModalProps {
   open: boolean;
@@ -20,6 +38,152 @@ interface SettingsModalProps {
 }
 
 const QUALITY_ORDER: readonly GraphicsQuality[] = ['low', 'medium', 'high'];
+
+const PREVIEW_YAW_LIMIT_DEG = 75;
+const PREVIEW_PITCH_LIMIT_DEG = 30;
+const PREVIEW_GRID_STYLE: React.CSSProperties = {
+  backgroundImage:
+    'linear-gradient(rgba(88,128,96,0.10) 1px, transparent 1px), linear-gradient(90deg, rgba(88,128,96,0.10) 1px, transparent 1px)',
+  backgroundSize: '18px 18px',
+};
+
+const clampPreview = (value: number, min: number, max: number) =>
+  Math.max(min, Math.min(max, value));
+
+interface LookPreviewPadProps {
+  settings: GameSettings;
+}
+
+/**
+ * Live mouse-look preview: moving the pointer inside the pad simulates the exact
+ * pointer-lock pipeline (spike-guarded deltas -> deadzone/smoothing/acceleration ->
+ * sensitivity/invert) with pure functions, so tuning is felt instantly without
+ * entering the corridor. The marker is updated imperatively to avoid per-event renders.
+ */
+const LookPreviewPad: React.FC<LookPreviewPadProps> = ({ settings }) => {
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const markerRef = useRef<HTMLDivElement | null>(null);
+  const readoutRef = useRef<HTMLDivElement | null>(null);
+  const lastPointRef = useRef<{ x: number; y: number } | null>(null);
+  const dynamicsRef = useRef(createLookDynamicsState());
+  // Accumulated camera-space yaw/pitch in radians (negative = turned right / looked down).
+  const yawRef = useRef(0);
+  const pitchRef = useRef(0);
+
+  const yawLimitRad = (PREVIEW_YAW_LIMIT_DEG * Math.PI) / 180;
+  const pitchLimitRad = (PREVIEW_PITCH_LIMIT_DEG * Math.PI) / 180;
+
+  const renderPreview = () => {
+    const marker = markerRef.current;
+    const pad = padRef.current;
+    if (!marker || !pad) return;
+    const halfWidth = Math.max(24, pad.clientWidth / 2 - 16);
+    const halfHeight = Math.max(24, pad.clientHeight / 2 - 16);
+    const x = clampPreview((-yawRef.current / yawLimitRad) * halfWidth, -halfWidth, halfWidth);
+    const y = clampPreview((-pitchRef.current / pitchLimitRad) * halfHeight, -halfHeight, halfHeight);
+    marker.style.transform = `translate(-50%, -50%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    if (readoutRef.current) {
+      const horizontal = (-yawRef.current * 180) / Math.PI;
+      const vertical = (-pitchRef.current * 180) / Math.PI;
+      readoutRef.current.textContent = `水平 ${horizontal.toFixed(1)}° · 垂直 ${vertical.toFixed(1)}°`;
+    }
+  };
+
+  useEffect(() => {
+    renderPreview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const resetPreview = () => {
+    yawRef.current = 0;
+    pitchRef.current = 0;
+    dynamicsRef.current = createLookDynamicsState();
+    renderPreview();
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const last = lastPointRef.current;
+    lastPointRef.current = { x: event.clientX, y: event.clientY };
+    if (!last) return;
+    const rawDx = event.clientX - last.x;
+    const rawDy = event.clientY - last.y;
+    // Mirror the in-game spike guard: ignore teleport-sized jumps (cursor re-entry).
+    if (Math.abs(rawDx) > 160 || Math.abs(rawDy) > 160) return;
+    const s = settingsRef.current;
+    const dynamics = applyLookDynamics(rawDx, rawDy, dynamicsRef.current, {
+      deadzonePx: s.mouseDeadzone,
+      smoothing: s.mouseSmoothing,
+      acceleration: s.mouseAcceleration,
+    });
+    dynamicsRef.current = dynamics.state;
+    if (dynamics.dx === 0 && dynamics.dy === 0) return;
+    const deltas = computePointerLookDelta(dynamics.dx, dynamics.dy);
+    const ySign = s.invertY ? -1 : 1;
+    yawRef.current = clampPreview(
+      yawRef.current + deltas.deltaYaw * s.mouseSensitivity,
+      -yawLimitRad,
+      yawLimitRad
+    );
+    pitchRef.current = clampPreview(
+      pitchRef.current + deltas.deltaPitch * s.mouseSensitivity * ySign,
+      -pitchLimitRad,
+      pitchLimitRad
+    );
+    renderPreview();
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold tracking-[0.16em] text-[#b9c9b2]">
+          视角实时预览
+        </span>
+        <button
+          type="button"
+          onClick={resetPreview}
+          className="cursor-pointer border border-[#588060]/40 bg-[#0f1c14] px-2 py-0.5 text-[10px] tracking-[0.14em] text-[#c9d5c0] transition-colors hover:border-[#e2b857]/70 hover:text-[#f3ecd2]"
+        >
+          回中
+        </button>
+      </div>
+      <div
+        ref={padRef}
+        data-testid="look-preview-pad"
+        onPointerMove={handlePointerMove}
+        onPointerEnter={(event) => {
+          lastPointRef.current = { x: event.clientX, y: event.clientY };
+        }}
+        onPointerLeave={() => {
+          lastPointRef.current = null;
+        }}
+        className="relative h-[132px] w-full cursor-crosshair touch-none select-none overflow-hidden border border-[#588060]/30 bg-[#040a07]"
+        style={PREVIEW_GRID_STYLE}
+      >
+        <span className="pointer-events-none absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-[#588060]/15" />
+        <span className="pointer-events-none absolute left-0 top-1/2 h-px w-full -translate-y-1/2 bg-[#588060]/15" />
+        <div
+          ref={markerRef}
+          className="pointer-events-none absolute left-1/2 top-1/2 h-3.5 w-3.5 rounded-full border border-[#e8e1c8]/85 bg-[#e8e1c8]/15 shadow-[0_0_8px_rgba(232,225,200,0.45)]"
+          style={{ transform: 'translate(-50%, -50%)' }}
+        >
+          <span className="absolute left-1/2 top-1/2 h-[3px] w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e8e1c8]" />
+        </div>
+        <div className="font-mono-meter pointer-events-none absolute left-2 top-1.5 text-[10px] tracking-[0.12em] text-[#7c9078]">
+          在此区域移动鼠标试转视角
+        </div>
+        <div
+          ref={readoutRef}
+          className="font-mono-meter pointer-events-none absolute bottom-1.5 left-2 text-[10px] tabular-nums tracking-[0.1em] text-[#a9b6a8]"
+        />
+      </div>
+      <p className="text-[11px] text-[#7c9078]">
+        灵敏度、反转、死区、平滑、加速度即时生效；此处只试转视角，不会移动角色。
+      </p>
+    </div>
+  );
+};
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
@@ -245,6 +409,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             </div>
 
+            {/* Live mouse-look preview (pure-function pipeline, no gameplay needed) */}
+            <LookPreviewPad settings={settings} />
+
             {/* Invert Y */}
             <div className="flex items-center justify-between gap-4">
               <div>
@@ -267,6 +434,282 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 {settings.invertY ? '已开启' : '已关闭'}
               </button>
+            </div>
+
+            {/* Crosshair */}
+            <div className="border-t border-[#588060]/20 pt-3">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-sm font-medium text-[#ede6ce]">游戏准星</div>
+                  <div className="text-xs text-[#8ea28a]">
+                    默认是一粒极淡的骨白小点；可按恐怖演出自行关闭
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span
+                    className="flex h-8 w-10 shrink-0 items-center justify-center border border-[#588060]/35 bg-[#050b07]"
+                    aria-hidden="true"
+                  >
+                    {settings.crosshairEnabled ? (
+                      <CrosshairGlyph
+                        style={settings.crosshairStyle}
+                        size={settings.crosshairSize}
+                        color={settings.crosshairColor}
+                      />
+                    ) : (
+                      <span className="text-[10px] tracking-[0.1em] text-[#5f6f5b]">关闭</span>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.crosshairEnabled}
+                    data-testid="toggle-crosshair-btn"
+                    onClick={() =>
+                      onChangeSettings((prev) => ({
+                        ...prev,
+                        crosshairEnabled: !prev.crosshairEnabled,
+                      }))
+                    }
+                    className={`cursor-pointer whitespace-nowrap border px-3.5 py-1.5 text-xs font-medium tracking-[0.14em] transition-colors ${
+                      settings.crosshairEnabled
+                        ? 'border-[#d94136] bg-[#5a1915]/85 text-[#fff4ea]'
+                        : 'border-[#588060]/40 bg-[#0e1912] text-[#a5b5a0] hover:border-[#e2b857]/60'
+                    }`}
+                  >
+                    {settings.crosshairEnabled ? '已开启' : '已关闭'}
+                  </button>
+                </div>
+              </div>
+
+              {settings.crosshairEnabled && (
+                <div className="mt-3 space-y-3">
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between text-sm">
+                      <span className="font-medium text-[#ede6ce]">准星样式</span>
+                      <span className="font-mono-meter text-[11px] text-[#8ea28a]">
+                        {
+                          (CROSSHAIR_STYLES.find((s) => s.id === settings.crosshairStyle) ??
+                            CROSSHAIR_STYLES[0]).hint
+                        }
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2" role="group" aria-label="准星样式">
+                      {CROSSHAIR_STYLES.map((styleOption) => {
+                        const active = settings.crosshairStyle === styleOption.id;
+                        return (
+                          <button
+                            key={styleOption.id}
+                            type="button"
+                            data-testid={`crosshair-style-${styleOption.id}`}
+                            onClick={() =>
+                              onChangeSettings((prev) => ({
+                                ...prev,
+                                crosshairStyle: styleOption.id,
+                              }))
+                            }
+                            className={`cursor-pointer border px-3 py-1.5 text-xs font-medium tracking-[0.16em] transition-colors ${
+                              active
+                                ? 'border-[#d94136] bg-[#5a1915]/85 text-[#fff4ea]'
+                                : 'border-[#588060]/35 bg-[#0e1912] text-[#b4c2ae] hover:border-[#e2b857]/60 hover:text-[#f2ead0]'
+                            }`}
+                          >
+                            {styleOption.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-sm">
+                      <label htmlFor="setting-crosshair-size" className="font-medium text-[#ede6ce]">
+                        准星大小
+                      </label>
+                      <span
+                        className="font-mono-meter text-xs tabular-nums text-[#e2b857]"
+                        data-testid="setting-crosshair-size-value"
+                      >
+                        {settings.crosshairSize}px
+                      </span>
+                    </div>
+                    <input
+                      id="setting-crosshair-size"
+                      type="range"
+                      min={2}
+                      max={12}
+                      step={1}
+                      value={settings.crosshairSize}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        onChangeSettings((prev) => ({ ...prev, crosshairSize: val }));
+                      }}
+                      className="h-1.5 w-full cursor-pointer accent-[#d94136]"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-sm font-medium text-[#ede6ce]">准星颜色</span>
+                    <div className="flex items-center gap-2" role="group" aria-label="准星颜色">
+                      {CROSSHAIR_COLORS.map((colorOption) => {
+                        const active = settings.crosshairColor === colorOption.id;
+                        return (
+                          <button
+                            key={colorOption.id}
+                            type="button"
+                            data-testid={`crosshair-color-${colorOption.id}`}
+                            aria-pressed={active}
+                            aria-label={`准星颜色：${colorOption.label}`}
+                            title={colorOption.label}
+                            onClick={() =>
+                              onChangeSettings((prev) => ({
+                                ...prev,
+                                crosshairColor: colorOption.id,
+                              }))
+                            }
+                            className={`h-6 w-6 cursor-pointer rounded-full border transition-transform ${
+                              active
+                                ? 'scale-110 border-[#f3ecd2] shadow-[0_0_0_2px_rgba(217,65,54,0.55)]'
+                                : 'border-black/60 hover:scale-105'
+                            }`}
+                            style={{ backgroundColor: colorOption.hex }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-sm">
+                      <label htmlFor="setting-crosshair-opacity" className="font-medium text-[#ede6ce]">
+                        准星透明度
+                      </label>
+                      <span
+                        className="font-mono-meter text-xs tabular-nums text-[#e2b857]"
+                        data-testid="setting-crosshair-opacity-value"
+                      >
+                        {Math.round(settings.crosshairOpacity * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      id="setting-crosshair-opacity"
+                      type="range"
+                      min={5}
+                      max={100}
+                      step={1}
+                      value={Math.round(settings.crosshairOpacity * 100)}
+                      onChange={(e) => {
+                        const val = Number(e.target.value) / 100;
+                        onChangeSettings((prev) => ({ ...prev, crosshairOpacity: val }));
+                      }}
+                      className="h-1.5 w-full cursor-pointer accent-[#d94136]"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Advanced mouse feel */}
+            <div className="space-y-3 border-t border-[#588060]/20 pt-3">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-sm font-medium text-[#ede6ce]">
+                  <Crosshair className="h-3.5 w-3.5 shrink-0 text-[#8ba087]" />
+                  鼠标手感（进阶）
+                </span>
+                <span className="font-mono-meter text-[10px] tracking-[0.12em] text-[#7c9078]">
+                  默认全关 · 线性响应
+                </span>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between text-sm">
+                  <label htmlFor="setting-deadzone" className="font-medium text-[#ede6ce]">
+                    死区
+                  </label>
+                  <span
+                    className="font-mono-meter text-xs tabular-nums text-[#e2b857]"
+                    data-testid="setting-deadzone-value"
+                  >
+                    {settings.mouseDeadzone.toFixed(1)}px
+                  </span>
+                </div>
+                <input
+                  id="setting-deadzone"
+                  type="range"
+                  min={0}
+                  max={4}
+                  step={0.1}
+                  value={settings.mouseDeadzone}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    onChangeSettings((prev) => ({ ...prev, mouseDeadzone: val }));
+                  }}
+                  className="h-1.5 w-full cursor-pointer accent-[#d94136]"
+                />
+                <p className="mt-0.5 text-[11px] text-[#7c9078]">
+                  忽略小于该像素的微抖，0 为关闭
+                </p>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between text-sm">
+                  <label htmlFor="setting-smoothing" className="font-medium text-[#ede6ce]">
+                    平滑
+                  </label>
+                  <span
+                    className="font-mono-meter text-xs tabular-nums text-[#e2b857]"
+                    data-testid="setting-smoothing-value"
+                  >
+                    {Math.round(settings.mouseSmoothing * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="setting-smoothing"
+                  type="range"
+                  min={0}
+                  max={0.9}
+                  step={0.05}
+                  value={settings.mouseSmoothing}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    onChangeSettings((prev) => ({ ...prev, mouseSmoothing: val }));
+                  }}
+                  className="h-1.5 w-full cursor-pointer accent-[#d94136]"
+                />
+                <p className="mt-0.5 text-[11px] text-[#7c9078]">
+                  降低高速抽动，0 为原始手感
+                </p>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between text-sm">
+                  <label htmlFor="setting-acceleration" className="font-medium text-[#ede6ce]">
+                    加速度
+                  </label>
+                  <span
+                    className="font-mono-meter text-xs tabular-nums text-[#e2b857]"
+                    data-testid="setting-acceleration-value"
+                  >
+                    {Math.round(settings.mouseAcceleration * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="setting-acceleration"
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={settings.mouseAcceleration}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    onChangeSettings((prev) => ({ ...prev, mouseAcceleration: val }));
+                  }}
+                  className="h-1.5 w-full cursor-pointer accent-[#d94136]"
+                />
+                <p className="mt-0.5 text-[11px] text-[#7c9078]">
+                  快速甩鼠最多 2x 转速，0 为关闭
+                </p>
+              </div>
             </div>
           </section>
 

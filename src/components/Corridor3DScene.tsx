@@ -100,6 +100,10 @@ import {
 } from '../utils/postProcessEngine';
 import {
   applyCameraLookStep,
+  applyLookDynamics,
+  computeDragLookDelta,
+  computePointerLookDelta,
+  createLookDynamicsState,
   createPointerLockFilterState,
   sanitizePointerDragMove,
   sanitizePointerLockMove,
@@ -261,6 +265,14 @@ interface Corridor3DSceneProps {
   /** Fires once the swapped floor's geometry + shaders are built and the first frame is painted */
   onFloorSwapComplete?: () => void;
   onFpsSample?: (sample: { fps: number; frameMs: number }) => void;
+  /**
+   * Reports pointer-lock acquisition / unexpected loss / deliberate release
+   * (double-click) so the parent can show a "click to re-lock" hint without pausing.
+   */
+  onPointerLockStateChange?: (
+    locked: boolean,
+    reason: 'acquired' | 'lost' | 'manual'
+  ) => void;
   gameSettings?: GameSettings;
 }
 
@@ -381,6 +393,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   onFloorSwapProgress,
   onFloorSwapComplete,
   onFpsSample,
+  onPointerLockStateChange,
   gameSettings = DEFAULT_GAME_SETTINGS,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -455,6 +468,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     onFloorSwapProgress,
     onFloorSwapComplete,
     onFpsSample,
+    onPointerLockStateChange,
     gameSettings,
   });
 
@@ -546,6 +560,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.onFloorSwapProgress = onFloorSwapProgress;
   propsRef.current.onFloorSwapComplete = onFloorSwapComplete;
   propsRef.current.onFpsSample = onFpsSample;
+  propsRef.current.onPointerLockStateChange = onPointerLockStateChange;
 
   useEffect(() => {
     if (!suspendLoop) {
@@ -673,7 +688,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
       renderer.domElement.style.touchAction = 'none';
-      renderer.domElement.style.cursor = 'grab';
+      // Gameplay intentionally hides the OS cursor; interactive elements re-enable it via CSS.
+      renderer.domElement.style.cursor = 'none';
       container.appendChild(renderer.domElement);
       document.body.dataset.graphicsQuality = appliedQuality;
 
@@ -1906,6 +1922,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let isDragging = false;
     let activePointerId: number | null = null;
     let pointerLockFilter = createPointerLockFilterState(performance.now());
+    let pointerLockEngaged = false;
+    // Set when the player deliberately double-clicks out of pointer lock; suppresses the
+    // "lock lost" hint until the next explicit acquisition.
+    let manualLockReleasePending = false;
+    let lookDynamics = createLookDynamicsState();
+    let dragDynamics = createLookDynamicsState();
     let lookSpikesRejected = 0;
     let pointerDownX = 0;
     let pointerDownY = 0;
@@ -1994,7 +2016,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       hoveredBatteryId = nextId;
       propsRef.current.onHoveredPickupChange?.(nextId);
       if (!isDragging) {
-        renderer.domElement.style.cursor = nextId ? 'pointer' : 'grab';
+        renderer.domElement.style.cursor = nextId ? 'pointer' : 'none';
       }
     };
 
@@ -2012,7 +2034,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
     const isPointerLocked = () => document.pointerLockElement === renderer.domElement;
     const setDefaultCursor = () => {
-      renderer.domElement.style.cursor = hoveredBatteryId ? 'pointer' : 'grab';
+      renderer.domElement.style.cursor = hoveredBatteryId ? 'pointer' : 'none';
     };
     const requestLookLock = () => {
       try {
@@ -2037,6 +2059,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       }
       isDragging = false;
       activePointerId = null;
+      dragDynamics = createLookDynamicsState();
       setDefaultCursor();
     };
 
@@ -2049,6 +2072,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       }
       isDragging = true;
       activePointerId = e.pointerId;
+      dragDynamics = createLookDynamicsState();
       pointerDownX = e.clientX;
       pointerDownY = e.clientY;
       lastDragX = e.clientX;
@@ -2058,7 +2082,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       } catch {
         // ignore
       }
-      renderer.domElement.style.cursor = 'grabbing';
+      renderer.domElement.style.cursor = 'none';
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -2074,19 +2098,31 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           document.body.dataset.lookSpikesRejected = String(lookSpikesRejected);
           return;
         }
-        const sens = propsRef.current.gameSettings.mouseSensitivity;
-        const ySign = propsRef.current.gameSettings.invertY ? -1 : 1;
+        const settings = propsRef.current.gameSettings;
+        // Optional dead zone / smoothing / acceleration shaping (pure, state kept in locals).
+        const dynamics = applyLookDynamics(e.movementX, e.movementY, lookDynamics, {
+          deadzonePx: settings.mouseDeadzone,
+          smoothing: settings.mouseSmoothing,
+          acceleration: settings.mouseAcceleration,
+        });
+        lookDynamics = dynamics.state;
+        if (dynamics.dx === 0 && dynamics.dy === 0) return;
+        const deltas = computePointerLookDelta(dynamics.dx, dynamics.dy);
+        const sens = settings.mouseSensitivity;
+        const ySign = settings.invertY ? -1 : 1;
         const nextPose = applyCameraLookStep(
           camState.targetYaw,
           camState.targetPitch,
-          filtered.result.deltaYaw * sens,
-          filtered.result.deltaPitch * sens * ySign
+          deltas.deltaYaw * sens,
+          deltas.deltaPitch * sens * ySign
         );
         camState.targetYaw = nextPose.targetYaw;
         camState.targetPitch = nextPose.targetPitch;
         return;
       }
       if (isDragging) {
+        const rawDx = e.clientX - lastDragX;
+        const rawDy = e.clientY - lastDragY;
         const dragRes = sanitizePointerDragMove(
           e.clientX,
           e.clientY,
@@ -2108,13 +2144,22 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           document.body.dataset.lookSpikesRejected = String(lookSpikesRejected);
           return;
         }
-        const sens = propsRef.current.gameSettings.mouseSensitivity;
-        const ySign = propsRef.current.gameSettings.invertY ? -1 : 1;
+        const settings = propsRef.current.gameSettings;
+        const dynamics = applyLookDynamics(rawDx, rawDy, dragDynamics, {
+          deadzonePx: settings.mouseDeadzone,
+          smoothing: settings.mouseSmoothing,
+          acceleration: settings.mouseAcceleration,
+        });
+        dragDynamics = dynamics.state;
+        if (dynamics.dx === 0 && dynamics.dy === 0) return;
+        const deltas = computeDragLookDelta(dynamics.dx, dynamics.dy);
+        const sens = settings.mouseSensitivity;
+        const ySign = settings.invertY ? -1 : 1;
         const nextPose = applyCameraLookStep(
           camState.targetYaw,
           camState.targetPitch,
-          dragRes.deltaYaw * sens,
-          dragRes.deltaPitch * sens * ySign
+          deltas.deltaYaw * sens,
+          deltas.deltaPitch * sens * ySign
         );
         camState.targetYaw = nextPose.targetYaw;
         camState.targetPitch = nextPose.targetPitch;
@@ -2152,6 +2197,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     const onDoubleClick = () => {
       if (propsRef.current.paused) return;
       if (document.pointerLockElement === renderer.domElement) {
+        // Deliberate release: the player wants the OS cursor back, so do not nag with
+        // the "lock lost" hint until they explicitly click into pointer lock again.
+        manualLockReleasePending = true;
         document.exitPointerLock?.();
       }
     };
@@ -2171,7 +2219,26 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     };
     const onPointerLockChange = () => {
       pointerLockFilter = createPointerLockFilterState(performance.now());
+      lookDynamics = createLookDynamicsState();
+      dragDynamics = createLookDynamicsState();
       cancelActiveDrag();
+      const locked = isPointerLocked();
+      if (locked) {
+        pointerLockEngaged = true;
+        manualLockReleasePending = false;
+        propsRef.current.onPointerLockStateChange?.(true, 'acquired');
+        return;
+      }
+      if (!pointerLockEngaged) return;
+      if (manualLockReleasePending) {
+        manualLockReleasePending = false;
+        pointerLockEngaged = false;
+        propsRef.current.onPointerLockStateChange?.(false, 'manual');
+        return;
+      }
+      // Unexpected loss (Esc native release, Alt-Tab, browser UI): the parent shows a
+      // non-blocking "click to re-lock" hint. Pause stays exclusively on the Esc/P flow.
+      propsRef.current.onPointerLockStateChange?.(false, 'lost');
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);

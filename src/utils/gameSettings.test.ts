@@ -72,6 +72,14 @@ test('saveGameSettings and loadGameSettings round-trip cleanly with storage fall
       invertY: true,
       masterVolume: 62,
       showFps: true,
+      crosshairEnabled: true,
+      crosshairStyle: 'ring',
+      crosshairSize: 5,
+      crosshairColor: 'amber',
+      crosshairOpacity: 0.7,
+      mouseDeadzone: 0.4,
+      mouseSmoothing: 0.25,
+      mouseAcceleration: 0.15,
     },
     mockStorage
   );
@@ -83,6 +91,40 @@ test('saveGameSettings and loadGameSettings round-trip cleanly with storage fall
   assert.equal(loaded.invertY, true);
   assert.equal(loaded.masterVolume, 62);
   assert.equal(loaded.showFps, true);
+  assert.equal(loaded.crosshairStyle, 'ring');
+  assert.equal(loaded.crosshairColor, 'amber');
+  assert.equal(loaded.crosshairOpacity, 0.7);
+  assert.equal(loaded.mouseDeadzone, 0.4);
+  assert.equal(loaded.mouseSmoothing, 0.25);
+  assert.equal(loaded.mouseAcceleration, 0.15);
+});
+
+test('sanitizeGameSettings clamps crosshair and mouse-feel fields to safe defaults', () => {
+  const cleaned = sanitizeGameSettings({
+    crosshairEnabled: 'yes' as unknown as boolean,
+    crosshairStyle: 'triangle' as unknown as GameSettings['crosshairStyle'],
+    crosshairSize: 99,
+    crosshairColor: 'rainbow' as unknown as GameSettings['crosshairColor'],
+    crosshairOpacity: -1,
+    mouseDeadzone: 9,
+    mouseSmoothing: 2,
+    mouseAcceleration: -3,
+  });
+
+  assert.equal(cleaned.crosshairEnabled, DEFAULT_GAME_SETTINGS.crosshairEnabled);
+  assert.equal(cleaned.crosshairStyle, 'dot');
+  assert.equal(cleaned.crosshairSize, 12);
+  assert.equal(cleaned.crosshairColor, 'bone');
+  assert.equal(cleaned.crosshairOpacity, 0.05);
+  assert.equal(cleaned.mouseDeadzone, 4);
+  assert.equal(cleaned.mouseSmoothing, 0.9);
+  assert.equal(cleaned.mouseAcceleration, 0);
+
+  const legacy = sanitizeGameSettings({ fov: 70, mouseSensitivity: 1 });
+  assert.equal(legacy.crosshairStyle, 'dot');
+  assert.equal(legacy.crosshairSize, 3);
+  assert.equal(legacy.crosshairOpacity, 0.45);
+  assert.equal(legacy.mouseDeadzone, 0);
 });
 
 test('isWebDownloadOnlyMode restricts public web hosts while allowing Electron and localhost dev', () => {

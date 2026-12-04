@@ -58,10 +58,114 @@ export interface SanitizedDragResult extends SanitizedLookDelta {
   nextLastY: number;
 }
 
+/**
+ * Optional mouse-feel shaping applied to raw relative movement before it is
+ * converted into a camera rotation. All values default to "off" (linear response)
+ * so the historical feel is preserved unless the player opts in.
+ */
+export interface LookDynamicsOptions {
+  /** Radial dead zone in raw mouse pixels (0..4); movement below it is ignored. */
+  deadzonePx: number;
+  /** Exponential smoothing factor (0..0.9); 0 = raw, higher = more damped. */
+  smoothing: number;
+  /** Speed-dependent gain (0..1); 0 = linear, 1 = up to 2x on fast flicks. */
+  acceleration: number;
+}
+
+export interface LookDynamicsState {
+  smoothX: number;
+  smoothY: number;
+}
+
+export const DEFAULT_LOOK_DYNAMICS_OPTIONS: LookDynamicsOptions = {
+  deadzonePx: 0,
+  smoothing: 0,
+  acceleration: 0,
+};
+
 function clamp(v: number, min: number, max: number): number {
   if (!Number.isFinite(v)) return min;
   return Math.max(min, Math.min(max, v));
 }
+
+export function createLookDynamicsState(): LookDynamicsState {
+  return { smoothX: 0, smoothY: 0 };
+}
+
+/**
+ * Shapes raw relative mouse movement with an optional radial dead zone,
+ * exponential smoothing and speed-dependent acceleration gain.
+ * Pure function: keep the caller's filter state in plain variables (never React state).
+ */
+export function applyLookDynamics(
+  rawX: number,
+  rawY: number,
+  state: LookDynamicsState,
+  options: LookDynamicsOptions = DEFAULT_LOOK_DYNAMICS_OPTIONS
+): { state: LookDynamicsState; dx: number; dy: number } {
+  const deadzone = clamp(options.deadzonePx, 0, 6);
+  const smoothing = clamp(options.smoothing, 0, 0.9);
+  const acceleration = clamp(options.acceleration, 0, 1);
+
+  let x = Number.isFinite(rawX) ? rawX : 0;
+  let y = Number.isFinite(rawY) ? rawY : 0;
+
+  const magnitude = Math.hypot(x, y);
+  if (magnitude <= deadzone) {
+    x = 0;
+    y = 0;
+  } else {
+    const scale = (magnitude - deadzone) / magnitude;
+    x *= scale;
+    y *= scale;
+  }
+
+  const alpha = 1 - smoothing;
+  const prevX = Number.isFinite(state.smoothX) ? state.smoothX : 0;
+  const prevY = Number.isFinite(state.smoothY) ? state.smoothY : 0;
+  const smoothX = prevX + (x - prevX) * alpha;
+  const smoothY = prevY + (y - prevY) * alpha;
+
+  // Speed-dependent gain: stays 1x for slow precise aiming, grows up to 2x on fast flicks.
+  const speed = Math.hypot(smoothX, smoothY);
+  const gain = 1 + acceleration * Math.min(speed / 36, 1);
+
+  return { state: { smoothX, smoothY }, dx: smoothX * gain, dy: smoothY * gain };
+}
+
+/** Converts raw pointer-lock pixels into a clamped look delta (before user sensitivity). */
+export function computePointerLookDelta(
+  movementX: number,
+  movementY: number,
+  config: CameraLookConfig = CAMERA_LOOK_CONFIG
+): { deltaYaw: number; deltaPitch: number } {
+  return {
+    deltaYaw: clamp(
+      -movementX * config.pointerLockSensitivityYaw,
+      -config.maxStepYawRad,
+      config.maxStepYawRad
+    ),
+    deltaPitch: clamp(
+      -movementY * config.pointerLockSensitivityPitch,
+      -config.maxStepPitchRad,
+      config.maxStepPitchRad
+    ),
+  };
+}
+
+/** Converts raw drag pixels into a clamped look delta (before user sensitivity). */
+export function computeDragLookDelta(
+  dx: number,
+  dy: number,
+  config: CameraLookConfig = CAMERA_LOOK_CONFIG
+): { deltaYaw: number; deltaPitch: number } {
+  return {
+    deltaYaw: clamp(-dx * config.dragSensitivityYaw, -config.maxStepYawRad, config.maxStepYawRad),
+    deltaPitch: clamp(-dy * config.dragSensitivityPitch, -config.maxStepPitchRad, config.maxStepPitchRad),
+  };
+}
+
+
 
 export function createPointerLockFilterState(nowMs = 0): PointerLockFilterState {
   return {
@@ -126,16 +230,7 @@ export function sanitizePointerLockMove(
   next.recentAvgAbsX = next.recentAvgAbsX * 0.65 + absX * 0.35;
   next.recentAvgAbsY = next.recentAvgAbsY * 0.65 + absY * 0.35;
 
-  const deltaYaw = clamp(
-    -movementX * config.pointerLockSensitivityYaw,
-    -config.maxStepYawRad,
-    config.maxStepYawRad
-  );
-  const deltaPitch = clamp(
-    -movementY * config.pointerLockSensitivityPitch,
-    -config.maxStepPitchRad,
-    config.maxStepPitchRad
-  );
+  const { deltaYaw, deltaPitch } = computePointerLookDelta(movementX, movementY, config);
 
   return { state: next, result: { deltaYaw, deltaPitch, rejectedSpike: false } };
 }
@@ -207,12 +302,7 @@ export function sanitizePointerDragMove(
     };
   }
 
-  const deltaYaw = clamp(-dx * config.dragSensitivityYaw, -config.maxStepYawRad, config.maxStepYawRad);
-  const deltaPitch = clamp(
-    -dy * config.dragSensitivityPitch,
-    -config.maxStepPitchRad,
-    config.maxStepPitchRad
-  );
+  const { deltaYaw, deltaPitch } = computeDragLookDelta(dx, dy, config);
 
   return {
     shouldCancelDrag: false,

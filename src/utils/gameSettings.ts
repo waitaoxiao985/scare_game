@@ -2,6 +2,22 @@ import type { DesktopUpdaterBridge } from './desktopUpdater';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
+export type CrosshairStyle = 'dot' | 'ring' | 'cross';
+export type CrosshairColorId = 'bone' | 'ash' | 'crimson' | 'amber';
+
+export const CROSSHAIR_STYLES: readonly { id: CrosshairStyle; label: string; hint: string }[] = [
+  { id: 'dot', label: '圆点', hint: '最小侵入 · 恐怖调性默认' },
+  { id: 'ring', label: '圆环', hint: '圆环 + 中心微点' },
+  { id: 'cross', label: '十字', hint: '经典十字准线' },
+];
+
+export const CROSSHAIR_COLORS: readonly { id: CrosshairColorId; label: string; hex: string }[] = [
+  { id: 'bone', label: '骨白', hex: '#e8e1c8' },
+  { id: 'ash', label: '灰绿', hex: '#a9b6a8' },
+  { id: 'crimson', label: '血红', hex: '#d94136' },
+  { id: 'amber', label: '琥珀', hex: '#e2b857' },
+];
+
 export interface GameSettings {
   graphicsQuality: GraphicsQuality;
   /** Vertical field of view in degrees (60..88) */
@@ -14,6 +30,20 @@ export interface GameSettings {
   masterVolume: number;
   /** Optional real-time FPS & frame-time HUD badge */
   showFps: boolean;
+  /** In-game center crosshair (default: a very small faint bone-white dot) */
+  crosshairEnabled: boolean;
+  crosshairStyle: CrosshairStyle;
+  /** Crosshair base size in CSS pixels (2..12) */
+  crosshairSize: number;
+  crosshairColor: CrosshairColorId;
+  /** Crosshair opacity (0.05..1) */
+  crosshairOpacity: number;
+  /** Radial mouse dead zone in raw pixels (0..4), 0 = off */
+  mouseDeadzone: number;
+  /** Mouse look smoothing factor (0..0.9), 0 = raw linear response */
+  mouseSmoothing: number;
+  /** Speed-dependent mouse acceleration gain (0..1), 0 = off */
+  mouseAcceleration: number;
 }
 
 export interface GraphicsQualityPreset {
@@ -63,6 +93,17 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   invertY: false,
   masterVolume: 75,
   showFps: false,
+  // Horror-appropriate default: a 3px bone-white dot at 45% opacity. Barely there,
+  // but enough to anchor the view — fully optional.
+  crosshairEnabled: true,
+  crosshairStyle: 'dot',
+  crosshairSize: 3,
+  crosshairColor: 'bone',
+  crosshairOpacity: 0.45,
+  // Advanced mouse feel is opt-in; defaults keep the historical linear response.
+  mouseDeadzone: 0,
+  mouseSmoothing: 0,
+  mouseAcceleration: 0,
 };
 
 export const GRAPHICS_QUALITY_PRESETS: Record<GraphicsQuality, GraphicsQualityPreset> = {
@@ -116,6 +157,18 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
   return Math.min(max, Math.max(min, num));
 }
 
+function sanitizeCrosshairStyle(value: unknown): CrosshairStyle {
+  return CROSSHAIR_STYLES.some((entry) => entry.id === value)
+    ? (value as CrosshairStyle)
+    : DEFAULT_GAME_SETTINGS.crosshairStyle;
+}
+
+function sanitizeCrosshairColor(value: unknown): CrosshairColorId {
+  return CROSSHAIR_COLORS.some((entry) => entry.id === value)
+    ? (value as CrosshairColorId)
+    : DEFAULT_GAME_SETTINGS.crosshairColor;
+}
+
 export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefined): GameSettings {
   if (!raw || typeof raw !== 'object') {
     return { ...DEFAULT_GAME_SETTINGS };
@@ -139,6 +192,31 @@ export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefin
       clampNumber(raw.masterVolume, 0, 100, DEFAULT_GAME_SETTINGS.masterVolume)
     ),
     showFps: typeof raw.showFps === 'boolean' ? raw.showFps : DEFAULT_GAME_SETTINGS.showFps,
+    crosshairEnabled:
+      typeof raw.crosshairEnabled === 'boolean'
+        ? raw.crosshairEnabled
+        : DEFAULT_GAME_SETTINGS.crosshairEnabled,
+    crosshairStyle: sanitizeCrosshairStyle(raw.crosshairStyle),
+    crosshairSize: Math.round(
+      clampNumber(raw.crosshairSize, 2, 12, DEFAULT_GAME_SETTINGS.crosshairSize)
+    ),
+    crosshairColor: sanitizeCrosshairColor(raw.crosshairColor),
+    crosshairOpacity:
+      Math.round(
+        clampNumber(raw.crosshairOpacity, 0.05, 1, DEFAULT_GAME_SETTINGS.crosshairOpacity) * 100
+      ) / 100,
+    mouseDeadzone:
+      Math.round(
+        clampNumber(raw.mouseDeadzone, 0, 4, DEFAULT_GAME_SETTINGS.mouseDeadzone) * 10
+      ) / 10,
+    mouseSmoothing:
+      Math.round(
+        clampNumber(raw.mouseSmoothing, 0, 0.9, DEFAULT_GAME_SETTINGS.mouseSmoothing) * 100
+      ) / 100,
+    mouseAcceleration:
+      Math.round(
+        clampNumber(raw.mouseAcceleration, 0, 1, DEFAULT_GAME_SETTINGS.mouseAcceleration) * 100
+      ) / 100,
   };
 }
 
