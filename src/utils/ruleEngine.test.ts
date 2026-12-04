@@ -61,12 +61,21 @@ test('evaluateMeterJudgment enforces Rule 1 (sign normal) and Rule 2 (flag anoma
   assert.equal(badSign.correct, false);
   assert.equal(badSign.severity, 'violation');
   assert.equal(badSign.anomalyIdToUnlock, 7);
-  assert.ok(badSign.stressDelta >= 0.4);
+  // 签错异常表＝C 方案：当场判死，蜂鸣/红闪并入死亡演出
+  assert.equal(badSign.lethal, true);
+  assert.equal(badSign.stressDelta, 1);
+  assert.ok(badSign.message.includes('认账'));
+
 
   const goodFlag = evaluateMeterJudgment(sparkBox, 'flag');
   assert.equal(goodFlag.correct, true);
   assert.equal(goodFlag.completed, true);
   assert.equal(goodFlag.anomalyIdToUnlock, 7);
+
+  // 其他分支绝不带 lethal 标记
+  assert.equal(okSign.lethal, undefined);
+  assert.equal(falseFlag.lethal, undefined);
+  assert.equal(goodFlag.lethal, undefined);
 });
 
 test('evaluateDoorKnock verifies Rule 5 blackout unit and triggers 404 door slam', () => {

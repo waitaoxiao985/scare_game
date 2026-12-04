@@ -308,7 +308,7 @@ export function validatePrologueMeterDecision(
     return {
       allowed: false,
       blockReason:
-        '手收回去！表盘转得直冒火星、读数都飙到 0404.4 了，签字就是认账——按守则标记异常拒签！',
+        '手收回去！表盘转得直冒火星、读数都飙到 0404.4 了——签字就是认账，签了人就回不去了！按守则标记异常拒签！',
     };
   }
   return { allowed: true, blockReason: null };

@@ -267,13 +267,16 @@ export interface MeterJudgmentResult {
   anomalyIdToUnlock: number | null;
   message: string;
   severity: 'ok' | 'warn' | 'violation';
+  /** 签错异常表＝当场判死（C 方案）：true 时调用方必须直接触发死亡演出，而不是只弹提示。 */
+  lethal?: boolean;
 }
 
 /**
  * Evaluates the player's judgment inside the Meter Inspection Modal.
  * - Normal meter + 'sign' -> Correct, calms slight tension, completes meter.
  * - Anomalous meter + 'flag' -> Correct, unlocks anomaly in archive, completes meter!
- * - Anomalous meter + 'sign' -> RULE 2 VIOLATION ("签字即认账") -> heavy stress spike, unlocks anomaly as warning, does NOT complete cleanly until re-flagged (or marks compromised).
+ * - Anomalous meter + 'sign' -> RULE 2 VIOLATION ("签字即认账") -> lethal: true.
+ *   调用方必须直接触发死亡演出（签错必死），蜂鸣/红闪并入死亡演出，不再给补救机会。
  * - Normal meter + 'flag' -> False alarm -> gentle warning + slight stress, asks player to re-check and sign.
  */
 export function evaluateMeterJudgment(
@@ -317,14 +320,15 @@ export function evaluateMeterJudgment(
     };
   }
 
-  // Signed an anomalous meter -> Rule 2 violation!
+  // Signed an anomalous meter -> Rule 2 violation! 签错必死：勾名即认账，回执当场生效。
   return {
     correct: false,
     completed: false,
-    stressDelta: 0.48,
+    stressDelta: 1,
     anomalyIdToUnlock: manifest.anomalyId,
-    message: `违背第二条【退避原则】！签字即认账——异常电表骤然震鸣，心率剧烈飙升！请立即按 Q 标记异常拒签！`,
+    message: `违背第二条【退避原则】！你在「${manifest.label}」落了笔——签字即认账，认账即留人。墨迹未干，认账的回执已经生效。`,
     severity: 'violation',
+    lethal: true,
   };
 }
 

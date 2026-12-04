@@ -178,6 +178,13 @@ const CURTAIN_MIN_SHOW_MS = 1250;
  */
 const CURTAIN_SAFETY_MS = 20000;
 
+/** 死亡突脸演出总时长：鬼脸急推 + 花屏撕裂 + 白闪压黑，到点后进入静态结算框。 */
+const DEATH_FX_TOTAL_MS = 1000;
+/** prefers-reduced-motion 简化模式：只白闪一下（约 0.24s）就直接结算。 */
+const DEATH_FX_REDUCED_MS = 240;
+/** 跳过保护窗口：避免「触发死亡的同一次按键」立刻把演出跳过。 */
+const DEATH_FX_SKIP_GRACE_MS = 160;
+
 /** Live stairwell curtain state; `progress` is streamed in by the 3D engine during the build. */
 interface FloorCurtainState {
   targetFloor: number;
@@ -240,7 +247,16 @@ function formatClockForFloor(floor: number): string {
   return `1999-11-27 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
-export type DeathCause = 'cardiac_arrest' | 'ghost_caught' | 'wardrobe_breach';
+export type DeathCause = 'cardiac_arrest' | 'ghost_caught' | 'wardrobe_breach' | 'rule_violation';
+
+/** 死亡演出模式：full＝鬼脸急推+花屏+白闪；flash＝reduced-motion 简化白闪。 */
+type DeathFxMode = 'full' | 'flash';
+
+interface DeathFxRuntime {
+  cause: DeathCause;
+  mode: DeathFxMode;
+  startedAt: number;
+}
 
 export interface CardiacArrestSummary {
   elapsedSec: number;
@@ -250,6 +266,8 @@ export interface CardiacArrestSummary {
   encounters: number;
   zoneName: string;
   cause?: DeathCause;
+  /** 死因细节（例如违规签字的那块异常电表名），结算框可展示 */
+  detail?: string;
 }
 
 interface CorridorPreviewProps {
@@ -414,6 +432,10 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [cardiacOverloadSec, setCardiacOverloadSec] = useState(0);
   const [forceGhostTick, setForceGhostTick] = useState(0);
   const [arrestSummary, setArrestSummary] = useState<CardiacArrestSummary | null>(null);
+  /** 死亡突脸演出（所有死因共用）：非空时整屏演出中，结束才真正进结算。 */
+  const [deathFx, setDeathFx] = useState<DeathFxRuntime | null>(null);
+  /** 每次 +1 通知 3D 引擎播放一次性鬼脸急推（不新增逐帧 React 渲染）。 */
+  const [deathScareTick, setDeathScareTick] = useState(0);
   const [activeHallucination, setActiveHallucination] = useState<HallucinationEffect | null>(null);
   const [lowBatFlickerPulse, setLowBatFlickerPulse] = useState(false);
   const [collectedPickupIds, setCollectedPickupIds] = useState<string[]>([]);
@@ -593,6 +615,10 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const encounterCountRef = useRef<number>(0);
   const checkedMetersCountRef = useRef<number>(0);
   const gameOverFiredRef = useRef<boolean>(false);
+  // ===== 死亡演出（突脸）调度：演出期间仍保持 phase='playing'，播完才 onCardiacArrest =====
+  const pendingArrestSummaryRef = useRef<CardiacArrestSummary | null>(null);
+  const deathFinalizedRef = useRef<boolean>(false);
+  const deathFinalizeTimerRef = useRef<number | null>(null);
   const beatFlashTimerRef = useRef<number | null>(null);
   const footstepCountRef = useRef(0);
   const locationLabelRef = useRef<string>(activeFloor.topologyTitle);
@@ -1096,17 +1122,52 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     return next;
   }, [gameStore]);
 
+  /**
+   * 演出播完后真正进入静态结算框（幂等；跳过时会被提前调用）。
+   */
+  const finalizeDeath = useCallback(() => {
+    if (deathFinalizedRef.current) return;
+    deathFinalizedRef.current = true;
+    if (deathFinalizeTimerRef.current !== null) {
+      window.clearTimeout(deathFinalizeTimerRef.current);
+      deathFinalizeTimerRef.current = null;
+    }
+    const summary = pendingArrestSummaryRef.current;
+    pendingArrestSummaryRef.current = null;
+    if (summary) setArrestSummary(summary);
+    setDeathFx(null);
+    document.body.dataset.deathFx = 'done';
+    document.body.dataset.deathFxEndedAt = String(Date.now());
+    onCardiacArrest();
+  }, [onCardiacArrest]);
+
+  /**
+   * 统一死亡漏斗：所有死因共用同一段 0.6–1.2s 的突脸演出
+   * （3D 鬼脸急推 + 花屏撕裂 + 红闪蜂鸣 + 白闪压黑 + 环境声骤停），
+   * 播完才 onCardiacArrest 进入结算；期间任意按键/点击可跳过。
+   * prefers-reduced-motion：只保留一次白闪（~0.24s）后直接结算。
+   */
   const triggerDeath = useCallback(
-    (cause: DeathCause, peakBpmOverride?: number) => {
+    (cause: DeathCause, peakBpmOverride?: number, detail?: string) => {
       if (gameOverFiredRef.current) return;
       gameOverFiredRef.current = true;
       setHoldingBreath(false);
+      // 演出前先拆掉所有会挡镜头的状态：柜内视角、电表弹窗、禁忌红雾、惊吓花屏
+      setHidingWardrobeId(null);
+      gameStore.setState({ hidingWardrobeId: null, isHoldingBreath: false });
+      setInspectingMeterId(null);
+      setActiveTrigger(null);
+      activeTriggerRef.current = null;
+      activeTabooRef.current = null;
+      setActiveTaboo(null);
+      setActiveHallucination(null);
+
       const updatedArchive = recordDeathInArchive(archiveStateRef.current, floorNumber);
       archiveStateRef.current = updatedArchive;
       saveArchiveState(updatedArchive);
       setArchiveState(updatedArchive);
 
-      setArrestSummary({
+      pendingArrestSummaryRef.current = {
         elapsedSec: corridorDwellSecRef.current,
         metersChecked: checkedMetersCountRef.current,
         totalMeters: totalMetersOnFloor,
@@ -1114,11 +1175,75 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         encounters: encounterCountRef.current,
         zoneName: locationLabelRef.current,
         cause,
-      });
-      onCardiacArrest();
+        detail,
+      };
+
+      // 声音骤停：环境电流底噪瞬间掐断，余下交给死亡演出
+      ambientAudio.stop();
+      // 蜂鸣/红闪并入演出本身（不再弹 toast 打断）
+      if (cause === 'rule_violation') {
+        ambientAudio.playRuleViolationBuzz();
+      }
+
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const mode: DeathFxMode = prefersReduced ? 'flash' : 'full';
+      document.body.dataset.deathCause = cause;
+      document.body.dataset.deathFx = mode === 'full' ? 'active' : 'flash';
+      document.body.dataset.deathFxStartedAt = String(Date.now());
+      setDeathFx({ cause, mode, startedAt: Date.now() });
+      if (mode === 'full') {
+        setDeathScareTick((t) => t + 1);
+      }
+      if (mode === 'full' && cause === 'rule_violation') {
+        // 白闪落下的一瞬接一声心电拉直，把「签错必死」钉死
+        window.setTimeout(() => ambientAudio.playCardiacFlatline(), 640);
+      }
+      if (deathFinalizeTimerRef.current !== null) {
+        window.clearTimeout(deathFinalizeTimerRef.current);
+      }
+      deathFinalizeTimerRef.current = window.setTimeout(
+        () => finalizeDeath(),
+        mode === 'full' ? DEATH_FX_TOTAL_MS : DEATH_FX_REDUCED_MS
+      );
     },
-    [floorNumber, totalMetersOnFloor, onCardiacArrest, setHoldingBreath]
+    [floorNumber, totalMetersOnFloor, gameStore, finalizeDeath, setHoldingBreath]
   );
+
+  // 结算前按任意键/点击 = 跳过剩余演出，直接进结算（带 160ms 防误触窗口）
+  useEffect(() => {
+    if (!deathFx) return;
+    const trySkip = (e: Event) => {
+      if (Date.now() - deathFx.startedAt < DEATH_FX_SKIP_GRACE_MS) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      document.body.dataset.deathFxSkipped = '1';
+      finalizeDeath();
+    };
+    window.addEventListener('keydown', trySkip, true);
+    window.addEventListener('pointerdown', trySkip, true);
+    return () => {
+      window.removeEventListener('keydown', trySkip, true);
+      window.removeEventListener('pointerdown', trySkip, true);
+    };
+  }, [deathFx, finalizeDeath]);
+
+  // 卸载（重开巡楼会按 sessionKey 重挂载）时清理演出计时器与 dataset 探针
+  useEffect(() => {
+    return () => {
+      if (deathFinalizeTimerRef.current !== null) {
+        window.clearTimeout(deathFinalizeTimerRef.current);
+        deathFinalizeTimerRef.current = null;
+      }
+      delete document.body.dataset.deathFx;
+      delete document.body.dataset.deathCause;
+      delete document.body.dataset.deathFxSkipped;
+      delete document.body.dataset.deathFxStartedAt;
+      delete document.body.dataset.deathFxEndedAt;
+    };
+  }, []);
 
   const scheduleProloguePursuitRetry = useCallback((delayMs = 1700) => {
     if (prologueRetryTimerRef.current !== null) {
@@ -1467,6 +1592,14 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         unlockAnomaly(9);
       }
 
+      // 签错必死（C 方案）：对异常电表落笔 = 当场判死，蜂鸣/红闪并入统一死亡演出，
+      // 不弹预先 toast，也不给补救机会。
+      if (result.lethal) {
+        setInspectingMeterId(null);
+        triggerDeath('rule_violation', undefined, manifest.label);
+        return;
+      }
+
       if (result.correct) {
         ambientAudio.playSignCheck();
       } else {
@@ -1535,6 +1668,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       unlockAnomaly,
       finishPatrol,
       queueWalkie,
+      triggerDeath,
       isPrologue,
       prologueState.step,
     ]
@@ -1705,6 +1839,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   ]);
 
   const handlePrimaryInteract = useCallback(() => {
+    if (gameOverFiredRef.current) return;
     if (hidingWardrobeId) {
       toggleHideInWardrobe();
       return;
@@ -2544,6 +2679,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         pauseAmbientGhost={!isPrologue && isWalkieSpeaking}
         prologueJumpScareActive={prologueJumpScarePlaying}
         onPrologueJumpScareComplete={handlePrologueJumpScareComplete}
+        deathScareTick={deathScareTick}
         scriptedPursuitSpawn={prologuePursuitSpawn}
         flashlightOn={flashlightOn}
         openMeterIds={openMeterIds}
@@ -2744,6 +2880,33 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           }}
         />
       </div>
+
+      {/* 死亡突脸演出（所有死因共用，纯 CSS 一次性动画；不新增逐帧 React 渲染）：
+          红闪蜂鸣 → 花屏撕裂 → 白闪 → 压黑，结束后进入静态结算框。
+          prefers-reduced-motion 时 data-mode=flash，只播一次白闪。 */}
+      {deathFx && (
+        <div
+          className={`death-fx pointer-events-none fixed inset-0 z-[45] overflow-hidden ${
+            deathFx.mode === 'flash' ? 'death-fx-flash' : ''
+          }`}
+          data-testid="death-fx-overlay"
+          data-mode={deathFx.mode}
+          data-cause={deathFx.cause}
+          aria-hidden="true"
+        >
+          <div className="death-fx-red" />
+          {deathFx.mode === 'full' && (
+            <>
+              <div className="death-fx-tear death-fx-tear-a" />
+              <div className="death-fx-tear death-fx-tear-b" />
+              <div className="death-fx-tear death-fx-tear-c" />
+              <div className="death-fx-grain" />
+            </>
+          )}
+          <div className="death-fx-white" />
+          <div className="death-fx-black" />
+        </div>
+      )}
 
       {/* World-Matched Playing HUD (zero backdrop-filter over WebGL) */}
       <div className="pointer-events-none fixed inset-0 z-20" data-testid="playing-hud">
@@ -3413,6 +3576,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         {gameOver && (() => {
           const deathCause = arrestSummary?.cause ?? 'cardiac_arrest';
           const deathZone = arrestSummary?.zoneName ?? locationInfo.label;
+          const deathDetail = arrestSummary?.detail ?? null;
           const deathCopy =
             deathCause === 'ghost_caught'
               ? {
@@ -3426,11 +3590,17 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
                     title: '柜门被拽开了',
                     desc: `她在「${deathZone}」的百叶柜门外听见了你的喘息——木条应声碎裂，冷风直扑面门。`,
                   }
-                : {
-                    tag: 'GAME OVER · CARDIAC ARREST',
-                    title: '心源性猝死',
-                    desc: `心率持续达到 180 BPM 以上超过 6.5 秒，你在「${deathZone}」的浓黑长廊中骤然倒下。`,
-                  };
+                : deathCause === 'rule_violation'
+                  ? {
+                      tag: 'GAME OVER · RULE 2 VIOLATION',
+                      title: '签字即认账',
+                      desc: `你给「${deathDetail ?? deathZone}」落了笔。墨迹未干，认账的回执便已生效——冰凉的手指从背后搭上了你的肩，心跳声停在了这一页。`,
+                    }
+                  : {
+                      tag: 'GAME OVER · CARDIAC ARREST',
+                      title: '心源性猝死',
+                      desc: `心率持续达到 180 BPM 以上超过 6.5 秒，你在「${deathZone}」的浓黑长廊中骤然倒下。`,
+                    };
 
           return (
           <div

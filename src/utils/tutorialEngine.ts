@@ -84,7 +84,7 @@ export function getTutorialHint(state: TutorialState): TutorialHint | null {
         stepIndex: 2,
         totalSteps: TUTORIAL_TOTAL_STEPS,
         title: '巡楼指引 · 判定与搜证',
-        body: '核对铝盘转速与读数：运转正常就「签字确认」，有异样务必「标记异常」（对异常电表签字会很危险）。搜遍房间查完本层全部电表——钥匙可能藏在屋里，木衣柜也可按 [E] 避险。',
+        body: '核对铝盘转速与读数：运转正常就「签字确认」，有异样务必「标记异常」——给异常电表签字＝当场毙命，没有第二次机会。搜遍房间查完本层全部电表——钥匙可能藏在屋里，木衣柜也可按 [E] 避险。',
       };
     case 'ascend':
       return {

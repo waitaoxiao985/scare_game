@@ -212,6 +212,11 @@ interface Corridor3DSceneProps {
   prologueJumpScareActive?: boolean;
   /** Fires once when the 1.85s prologue jump-scare cutscene finishes */
   onPrologueJumpScareComplete?: () => void;
+  /**
+   * 死亡突脸演出：父层每次触发死亡 +1，引擎播放一次性「鬼脸贴脸急推 + 血红频闪」，
+   * 约 0.8s 后自行收场（结算由父层的 CSS 白闪接管）。不新增逐帧 React 渲染。
+   */
+  deathScareTick?: number;
   /** Triggers a scripted pursuing ghost spawn whenever `tick` increments */
   scriptedPursuitSpawn?: { tick: number; x: number; z: number } | null;
   collectedNoteIds?: readonly string[];
@@ -354,6 +359,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   pauseAmbientGhost = false,
   prologueJumpScareActive = false,
   onPrologueJumpScareComplete,
+  deathScareTick = 0,
   scriptedPursuitSpawn = null,
   collectedNoteIds = [],
   activeTaboo = null,
@@ -425,6 +431,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     pauseAmbientGhost,
     prologueJumpScareActive,
     onPrologueJumpScareComplete,
+    deathScareTick,
     scriptedPursuitSpawn,
     collectedNoteSet: new Set(collectedNoteIds),
     activeTaboo,
@@ -526,6 +533,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.pauseAmbientGhost = pauseAmbientGhost;
   propsRef.current.prologueJumpScareActive = prologueJumpScareActive;
   propsRef.current.onPrologueJumpScareComplete = onPrologueJumpScareComplete;
+  propsRef.current.deathScareTick = deathScareTick;
   propsRef.current.scriptedPursuitSpawn = scriptedPursuitSpawn;
   propsRef.current.activeTaboo = activeTaboo;
   propsRef.current.stompTimestamp = stompTimestamp;
@@ -1918,6 +1926,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let prologueScareCompleted = false;
     let prologueScareStartYaw = 0;
     let prologueScareStartPitch = 0;
+    // 死亡突脸演出（所有死因共用）：由 deathScareTick 自增触发，一次性播放
+    let deathScareKey = propsRef.current.deathScareTick ?? 0;
+    let deathScareActive = false;
+    let deathScareElapsed = 0;
+    let deathScareStartPitch = 0;
 
     let isDragging = false;
     let activePointerId: number | null = null;
@@ -2547,6 +2560,20 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           lastFlashOnInWardrobe = isFlashOn;
         }
 
+        // 死亡突脸演出：tick 自增即开演（父层已冻结游戏逻辑，仅此演出在跑）
+        const incomingDeathTick = propsRef.current.deathScareTick ?? 0;
+        if (incomingDeathTick !== deathScareKey) {
+          deathScareKey = incomingDeathTick;
+          if (deathScareKey > 0) {
+            deathScareActive = true;
+            deathScareElapsed = 0;
+            deathScareStartPitch = camState.pitch;
+            keys.clear();
+            cancelActiveDrag();
+          }
+        }
+        const isDeathScare = deathScareActive;
+
         const isPrologueJumpScare = Boolean(propsRef.current.prologueJumpScareActive);
         if (isPrologueJumpScare && !prologueScareWasActive) {
           prologueScareElapsed = 0;
@@ -2567,7 +2594,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         prologueScareWasActive = isPrologueJumpScare;
 
         // 1. Free-look keyboard turning & wardrobe peek yaw clamp (tightens when ghost stalks louvers)
-        if (!isPrologueJumpScare) {
+        if (!isPrologueJumpScare && !isDeathScare) {
           const turnInput =
             (keys.has('arrowleft') || keys.has('q') ? 1 : 0) - (keys.has('arrowright') ? 1 : 0);
           if (turnInput !== 0) {
@@ -2601,8 +2628,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         let isSprintingNow = false;
         let playerVx = 0;
         let playerVz = 0;
-        if (isPrologueJumpScare) {
-          // Force player to halt completely during the 404 door lunge & tackle
+        if (isPrologueJumpScare || isDeathScare) {
+          // Force player to halt completely during the 404 door lunge & tackle / death scare
           isStationary = true;
           isSprintingNow = false;
         } else if (hidingWardrobe) {
@@ -3034,6 +3061,80 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             prologueScareCompleted = true;
             propsRef.current.onPrologueJumpScareComplete?.();
           }
+        } else if (isDeathScare) {
+          // ===== 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 =====
+          deathScareElapsed += dt;
+          const t = deathScareElapsed;
+          const hasGlbGhost = Boolean(paleGhost.glb);
+          const fwdX = -Math.sin(camState.yaw);
+          const fwdZ = -Math.cos(camState.yaw);
+
+          // 强制把视线抬平，保证鬼脸充满画面（低头的玩家也能被贴脸）
+          const levelEase = Math.min(1, t / 0.18);
+          camState.pitch = THREE.MathUtils.lerp(deathScareStartPitch, 0.02, levelEase);
+          camState.targetPitch = camState.pitch;
+          camState.targetYaw = camState.yaw;
+
+          // 2.05m -> 0.74m 急推；之后保留极小的痉挛抖动
+          const rush = Math.min(1, t / 0.44);
+          const rushEase = 1 - Math.pow(1 - rush, 3);
+          const jitter =
+            t > 0.44 && !prefersReducedMotion ? Math.sin((t - 0.44) * 92) * 0.012 : 0;
+          const ghostDist = THREE.MathUtils.lerp(2.05, 0.74, rushEase) + jitter;
+          const ghostX = camState.x + fwdX * ghostDist;
+          const ghostZ = camState.z + fwdZ * ghostDist;
+
+          paleGhost.group.visible = true;
+          paleGhost.setOpacity(1.0);
+          paleGhost.glb?.playClip('lunge_jumpscare', 0.05, true);
+          paleGhost.animate(elapsed, 1.0, 1, 1.0, 0.9, 1.0, 'pursuing');
+          paleGhost.group.position.set(ghostX, 0, ghostZ);
+          paleGhost.group.rotation.set(
+            0,
+            Math.atan2(camState.x - ghostX, camState.z - ghostZ),
+            0
+          );
+          if (hasGlbGhost) {
+            paleGhost.bodyPivot.rotation.set(
+              0.08 + rushEase * 0.1,
+              0,
+              prefersReducedMotion ? 0 : Math.sin(t * 46) * 0.04
+            );
+          } else {
+            paleGhost.bodyPivot.rotation.set(0.2 + rushEase * 0.16, 0, Math.sin(t * 44) * 0.06);
+            paleGhost.leftArm.rotation.x = -1.42;
+            paleGhost.rightArm.rotation.x = -1.5;
+            paleGhost.headPivot.rotation.set(
+              -0.1 + Math.cos(t * 72) * 0.14,
+              Math.sin(t * 64) * 0.2,
+              0.5 + Math.sin(t * 90) * 0.2
+            );
+          }
+
+          scareEyeYOverride = 1.54;
+          scareRollOverride = prefersReducedMotion ? 0 : Math.sin(t * 42) * 0.05 * rushEase;
+          scareShakeYaw = prefersReducedMotion
+            ? 0
+            : Math.sin(t * 68) * (0.008 + 0.03 * rushEase);
+          scareShakePitch = prefersReducedMotion
+            ? 0
+            : Math.cos(t * 61) * (0.007 + 0.026 * rushEase);
+          scareFovKick = 3.0 + rushEase * 9.5 + (prefersReducedMotion ? 0 : Math.sin(t * 30) * 0.6);
+          scarePostBoost = 0.7 + rushEase * 0.3;
+
+          const redStrobe = Math.sin(t * 58) > -0.2 ? 1.0 : 0.32;
+          scareLightX = ghostX;
+          scareLightY = 1.8;
+          scareLightZ = ghostZ;
+          scareLightIntensity = (9.5 + 3.2 * rushEase) * redStrobe * (prefersReducedMotion ? 0.15 : 1);
+
+          if (t >= 0.8) {
+            deathScareActive = false;
+            paleGhost.group.visible = false;
+            paleGhost.group.position.y = 0;
+            paleGhost.bodyPivot.position.y = 0;
+            paleGhost.bodyPivot.rotation.set(0, 0, 0);
+          }
         } else {
           paleGhost.group.visible = ghostVisible;
           if (ghostVisible) {
@@ -3107,7 +3208,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           hitShake.pitch;
         const shakeRoll =
           shakeAmp * Math.sin(elapsed * 43) * 0.055 + stalkCam.rollOffset + hitShake.roll;
-        const bobY = prefersReducedMotion || hidingWardrobe || isPrologueJumpScare ? 0 : Math.sin(camState.walkPhase) * 0.024;
+        const bobY = prefersReducedMotion || hidingWardrobe || isPrologueJumpScare || isDeathScare ? 0 : Math.sin(camState.walkPhase) * 0.024;
         const eyeY =
           scareEyeYOverride !== null
             ? scareEyeYOverride
@@ -3115,8 +3216,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
               ? 1.44 + stalkCam.eyeYOffset
               : 1.56 + bobY;
 
-        const effYaw = isPrologueJumpScare ? camState.yaw + scareShakeYaw : camState.yaw + shakeYaw;
-        const effPitch = isPrologueJumpScare
+        const effYaw = isPrologueJumpScare || isDeathScare ? camState.yaw + scareShakeYaw : camState.yaw + shakeYaw;
+        const effPitch = isPrologueJumpScare || isDeathScare
           ? camState.pitch + scareShakePitch
           : camState.pitch + shakePitch;
         const cosPitch = Math.cos(effPitch);
@@ -3127,7 +3228,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         camera.position.set(camState.x, eyeY, camState.z);
         _targetLook.set(camState.x + dirX * 5.0, eyeY + dirY * 5.0, camState.z + dirZ * 5.0);
         camera.lookAt(_targetLook);
-        camera.rotation.z += isPrologueJumpScare ? scareRollOverride : shakeRoll;
+        camera.rotation.z += isPrologueJumpScare || isDeathScare ? scareRollOverride : shakeRoll;
 
         if (rooftopSky) {
           rooftopSky.update(elapsed, camState.x, camState.z, eyeY);
@@ -3642,7 +3743,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           if (isArcingHere) entry.rig.sparkGroup.rotation.z = elapsed * 24;
         }
 
-        if (isPrologueJumpScare) {
+        if (isPrologueJumpScare || isDeathScare) {
           arcLight.position.set(scareLightX, scareLightY, scareLightZ);
           arcLight.intensity = scareLightIntensity;
           arcLight.distance = 8.5;
