@@ -33,8 +33,12 @@ export const HudHeartbeatVignette = React.memo(function HudHeartbeatVignette({
   const beatFlash = useGameSelector(selectBeatFlash);
   const tension = tensionPercent / 100;
 
-  if (frozen) return null;
-  if (tension < 0.25 && overloadRatio <= 0) return null;
+  // Always keep the layer mounted: first-mount promotion of a full-screen gradient over the
+  // WebGL canvas was a visible hitch on the first ghost encounter. Idle = opacity 0.
+  const active = !frozen && (tension >= 0.25 || overloadRatio > 0);
+  const opacity = active
+    ? Math.min(0.94, (tension - 0.2) * (beatFlash ? 0.95 : 0.45) + overloadRatio * 0.48)
+    : 0;
 
   return (
     <div
@@ -42,10 +46,8 @@ export const HudHeartbeatVignette = React.memo(function HudHeartbeatVignette({
       data-testid="heartbeat-vignette"
       aria-hidden="true"
       style={{
-        opacity: Math.min(
-          0.94,
-          (tension - 0.2) * (beatFlash ? 0.95 : 0.45) + overloadRatio * 0.48
-        ),
+        opacity,
+        willChange: 'opacity',
         background:
           critical || overloadRatio > 0
             ? 'radial-gradient(ellipse at center, transparent 48%, rgba(128, 8, 8, 0.52) 84%, rgba(20, 1, 1, 0.92) 100%)'

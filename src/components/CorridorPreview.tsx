@@ -106,6 +106,7 @@ import {
   type HallucinationEffect,
   type HallucinationEffectId,
 } from '../utils/hallucinationEngine';
+import { getHallucinationNoiseDataUri } from '../utils/noiseTexture';
 import {
   advanceAcuteStress,
   advanceCardiacOverload,
@@ -156,8 +157,7 @@ import {
   type PlayerTelemetryPayload,
 } from './Corridor3DScene';
 
-const HALLUCINATION_NOISE_DATA_URI =
-  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.9'/%3E%3C/svg%3E\")";
+const HALLUCINATION_NOISE_DATA_URI = getHallucinationNoiseDataUri();
 
 /** Highest reachable floor; 7F is the rooftop finale floor (single source: floorTheme). */
 const MAX_FLOOR = FLOOR_THEMES.length;
@@ -2528,7 +2528,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         gameStore={gameStore}
         onFixedStep={handleFixedStep}
         cardiacOverloadRatio={overloadRatio}
-        hallucinationCssFilter={!isSceneFrozen && activeHallucination ? activeHallucination.cssFilter : null}
+        hallucinationGrade={!isSceneFrozen && activeHallucination ? activeHallucination.grade : null}
         batteryPickups={allFloorBatteries}
         collectedPickupIds={collectedPickupIds}
         respawnedPickupIds={respawnedPickups.map((p) => p.id)}
@@ -2566,13 +2566,19 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         label={warmupProgress.label}
       />
 
-      {/* Pure-CSS Slatted 1999 Wooden Wardrobe Peek Overlay (zero backdrop-filter over WebGL) */}
-      {!isSceneFrozen && hidingWardrobe && (
-        <div
-          className="pointer-events-none fixed inset-0 z-[16] flex flex-col justify-between"
-          data-testid="wardrobe-peek-overlay"
-          aria-live="polite"
-        >
+      {/* Pure-CSS Slatted 1999 Wooden Wardrobe Peek Overlay (zero backdrop-filter over WebGL).
+          Permanently mounted at opacity 0 so the first wardrobe hide does not pay a full-screen
+          layer-promotion hitch. */}
+      <div
+        className="pointer-events-none fixed inset-0 z-[16] flex flex-col justify-between"
+        data-testid="wardrobe-peek-overlay"
+        aria-hidden={!(!isSceneFrozen && Boolean(hidingWardrobe))}
+        style={{
+          opacity: !isSceneFrozen && hidingWardrobe ? 1 : 0,
+          transition: 'opacity 120ms linear',
+          willChange: 'opacity',
+        }}
+      >
           {/* Top solid wardrobe lintel */}
           <div className="h-[15vh] w-full border-b-4 border-[#1c120a] bg-[#090604]/97 shadow-[0_8px_24px_rgba(0,0,0,0.92)]" />
 
@@ -2592,52 +2598,57 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
           {/* Bottom solid wardrobe kickplate (HudWardrobeStealth renders cleanly above at z-22) */}
           <div className="h-[186px] w-full border-t-4 border-[#1c120a] bg-[#090604]/97 shadow-[0_-8px_24px_rgba(0,0,0,0.92)]" />
-        </div>
-      )}
+      </div>
 
-      {/* Stomp Light-Surge: full-screen warm flash that pops bright then decays slowly */}
-      {!isSceneFrozen && stompFlash > 0.004 && (
+      {/* Stomp Light-Surge: full-screen warm flash that pops bright then decays slowly.
+          Permanently mounted (opacity 0) to avoid first-use layer promotion. */}
+      <div
+        className="pointer-events-none fixed inset-0 z-[13] transition-none"
+        data-testid="stomp-light-surge-overlay"
+        aria-hidden="true"
+        style={{
+          opacity: !isSceneFrozen ? stompFlash : 0,
+          background:
+            'radial-gradient(ellipse at center, rgba(255, 236, 178, 0.34) 0%, rgba(240, 196, 110, 0.22) 34%, rgba(120, 88, 36, 0.10) 68%, transparent 100%)',
+          mixBlendMode: 'screen',
+          willChange: 'opacity',
+        }}
+      />
+
+      {/* Temporary Visual Noise & Color Wash Overlay during Darkness Hallucinations.
+          Kept permanently mounted at opacity 0 so the browser never has to build a new
+          full-screen compositing layer on the first hallucination (that first-paint layer
+          promotion was a visible hitch right after the torch was switched off). */}
+      <div
+        className="pointer-events-none fixed inset-0 z-[13] overflow-hidden"
+        data-testid="hallucination-noise-overlay"
+        aria-hidden="true"
+        style={{
+          opacity: !isSceneFrozen && activeHallucination ? 1 : 0,
+          transition: 'opacity 180ms linear',
+          willChange: 'opacity',
+        }}
+      >
         <div
-          className="pointer-events-none fixed inset-0 z-[13] transition-none"
-          data-testid="stomp-light-surge-overlay"
-          aria-hidden="true"
+          className="absolute inset-0"
+          style={{ backgroundColor: activeHallucination?.tintColor ?? 'transparent' }}
+        />
+        <div
+          className="absolute inset-0 bg-repeat"
           style={{
-            opacity: stompFlash,
-            background:
-              'radial-gradient(ellipse at center, rgba(255, 236, 178, 0.34) 0%, rgba(240, 196, 110, 0.22) 34%, rgba(120, 88, 36, 0.10) 68%, transparent 100%)',
-            mixBlendMode: 'screen',
+            backgroundImage: HALLUCINATION_NOISE_DATA_URI,
+            backgroundSize: '120px 120px',
+            opacity: activeHallucination?.noiseOpacity ?? 0,
+            mixBlendMode: 'overlay',
           }}
         />
-      )}
-
-      {/* Temporary Visual Noise & Color Wash Overlay during Darkness Hallucinations */}
-      {!isSceneFrozen && activeHallucination && (
         <div
-          className="pointer-events-none fixed inset-0 z-[13] overflow-hidden"
-          data-testid="hallucination-noise-overlay"
-          aria-hidden="true"
-        >
-          <div
-            className="absolute inset-0"
-            style={{ backgroundColor: activeHallucination.tintColor }}
-          />
-          <div
-            className="absolute inset-0 bg-repeat"
-            style={{
-              backgroundImage: HALLUCINATION_NOISE_DATA_URI,
-              backgroundSize: '120px 120px',
-              opacity: activeHallucination.noiseOpacity,
-              mixBlendMode: 'overlay',
-            }}
-          />
-          <div
-            className="absolute inset-x-0 top-[22%] h-[2px] bg-[#d8f0e2]/35"
-            style={{
-              boxShadow: '0 36vh 0 rgba(235, 196, 128, 0.28), 0 54vh 0 rgba(196, 56, 72, 0.32)',
-            }}
-          />
-        </div>
-      )}
+          className="absolute inset-x-0 top-[22%] h-[2px] bg-[#d8f0e2]/35"
+          style={{
+            boxShadow: '0 36vh 0 rgba(235, 196, 128, 0.28), 0 54vh 0 rgba(196, 56, 72, 0.32)',
+          }}
+        />
+      </div>
 
       {/* Peripheral Heartbeat & >=180 BPM Cardiac Overload Crimson Vignette */}
       <HudHeartbeatVignette
@@ -2648,47 +2659,58 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
       {/* Low-Battery (<15%) Dying-Filament Visual Flicker（订阅整数电量 + 脉冲） */}
       <HudLowBatteryOverlay flashlightOn={flashlightOn} />
-      {/* Active Rule 3 (Red-Light Freeze) / Rule 4 (Opera Look-Down) Peripheral Atmosphere Wash */}
-      {!isSceneFrozen && activeTaboo && activeTaboo.phase !== 'await_stomp' && (
-        <div
-          className="pointer-events-none fixed inset-0 z-[14] transition-opacity duration-200"
-          data-testid="rule-taboo-atmosphere-overlay"
-          aria-hidden="true"
-          style={{
-            background:
-              activeTaboo.type === 'red_light_freeze'
+      {/* Active Rule 3 (Red-Light Freeze) / Rule 4 (Opera Look-Down) Peripheral Atmosphere Wash.
+          Permanently mounted (opacity 0) to avoid first-use layer promotion. */}
+      <div
+        className="pointer-events-none fixed inset-0 z-[14] transition-opacity duration-200"
+        data-testid="rule-taboo-atmosphere-overlay"
+        aria-hidden="true"
+        style={{
+          opacity:
+            !isSceneFrozen && activeTaboo && activeTaboo.phase !== 'await_stomp' ? 1 : 0,
+          willChange: 'opacity',
+          background:
+            !isSceneFrozen && activeTaboo && activeTaboo.phase !== 'await_stomp'
+              ? activeTaboo.type === 'red_light_freeze'
                 ? activeTaboo.isViolating
                   ? 'radial-gradient(ellipse at center, rgba(140, 12, 10, 0.22) 22%, rgba(168, 16, 12, 0.56) 76%, rgba(40, 2, 2, 0.88) 100%)'
                   : 'radial-gradient(ellipse at center, rgba(120, 14, 12, 0.14) 28%, rgba(135, 16, 14, 0.42) 78%, rgba(28, 3, 3, 0.78) 100%)'
                 : activeTaboo.isViolating
                   ? 'radial-gradient(ellipse at center, transparent 32%, rgba(108, 28, 56, 0.45) 80%, rgba(18, 4, 12, 0.86) 100%)'
-                  : 'radial-gradient(ellipse at center, transparent 48%, rgba(42, 68, 56, 0.25) 84%, rgba(6, 12, 10, 0.65) 100%)',
+                  : 'radial-gradient(ellipse at center, transparent 48%, rgba(42, 68, 56, 0.25) 84%, rgba(6, 12, 10, 0.65) 100%)'
+              : 'transparent',
+        }}
+      />
+
+      {/* Sudden Horror Visual Flash & Glitch Tear Overlay.
+          Permanently mounted (opacity 0) so the first trigger never pays a layer-promotion hitch. */}
+      <div
+        className="pointer-events-none fixed inset-0 z-[15] overflow-hidden"
+        data-testid="horror-trigger-overlay"
+        aria-hidden="true"
+        style={{
+          opacity: activeTrigger && !isSceneFrozen ? 1 : 0,
+          transition: 'opacity 120ms linear',
+          willChange: 'opacity',
+        }}
+      >
+        <div
+          className="absolute inset-0 transition-opacity duration-150"
+          style={{
+            background:
+              activeTrigger && !isSceneFrozen
+                ? `radial-gradient(ellipse at center, rgba(6, 2, 2, 0.14) 15%, ${activeTrigger.event.flashColor} 78%, rgba(4, 1, 1, 0.72) 100%)`
+                : 'transparent',
           }}
         />
-      )}
-
-      {/* Sudden Horror Visual Flash & Glitch Tear Overlay */}
-      {activeTrigger && !isSceneFrozen && (
         <div
-          className="pointer-events-none fixed inset-0 z-[15] overflow-hidden"
-          data-testid="horror-trigger-overlay"
-          aria-hidden="true"
-        >
-          <div
-            className="absolute inset-0 transition-opacity duration-150"
-            style={{
-              background: `radial-gradient(ellipse at center, rgba(6, 2, 2, 0.14) 15%, ${activeTrigger.event.flashColor} 78%, rgba(4, 1, 1, 0.72) 100%)`,
-            }}
-          />
-          <div
-            className="absolute inset-x-0 top-[34%] h-[3px] bg-[#f4d8c8]/50"
-            style={{
-              boxShadow:
-                '0 18vh 0 rgba(217, 65, 54, 0.48), 0 -14vh 0 rgba(160, 215, 195, 0.28)',
-            }}
-          />
-        </div>
-      )}
+          className="absolute inset-x-0 top-[34%] h-[3px] bg-[#f4d8c8]/50"
+          style={{
+            boxShadow:
+              '0 18vh 0 rgba(217, 65, 54, 0.48), 0 -14vh 0 rgba(160, 215, 195, 0.28)',
+          }}
+        />
+      </div>
 
       {/* World-Matched Playing HUD (zero backdrop-filter over WebGL) */}
       <div className="pointer-events-none fixed inset-0 z-20" data-testid="playing-hud">

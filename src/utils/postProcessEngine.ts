@@ -106,6 +106,15 @@ export const ANALOG_HORROR_FILM_SHADER = {
     uChromaShift: { value: 0.001 },
     uVignetteStrength: { value: 0.26 },
     uLensWarp: { value: 0.0 },
+    // Darkness-hallucination color grade (replaces the old full-screen CSS filter).
+    uHallucMix: { value: 0 },
+    uHallucHue: { value: 0 },
+    uHallucSat: { value: 1 },
+    uHallucContrast: { value: 1 },
+    uHallucBright: { value: 1 },
+    uHallucInvert: { value: 0 },
+    uHallucTint: { value: new THREE.Color(0x000000) },
+    uHallucTintAmount: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -121,12 +130,27 @@ export const ANALOG_HORROR_FILM_SHADER = {
     uniform float uChromaShift;
     uniform float uVignetteStrength;
     uniform float uLensWarp;
+    uniform float uHallucMix;
+    uniform float uHallucHue;
+    uniform float uHallucSat;
+    uniform float uHallucContrast;
+    uniform float uHallucBright;
+    uniform float uHallucInvert;
+    uniform vec3 uHallucTint;
+    uniform float uHallucTintAmount;
     varying vec2 vUv;
 
     float hash12(vec2 p) {
       vec3 p3 = fract(vec3(p.xyx) * 0.1031);
       p3 += dot(p3, p3.yzx + 33.33);
       return fract((p3.x + p3.y) * p3.z);
+    }
+
+    // Rodrigues rotation around the RGB luminance axis: cheap hue rotation.
+    vec3 hueRotate(vec3 c, float angle) {
+      const vec3 k = vec3(0.57735027);
+      float cosA = cos(angle);
+      return c * cosA + cross(k, c) * sin(angle) + k * dot(k, c) * (1.0 - cosA);
     }
 
     void main() {
@@ -157,6 +181,19 @@ export const ANALOG_HORROR_FILM_SHADER = {
       // Subtle cool-shadow film tint + optical edge vignette
       float vig = smoothstep(0.32, 0.92, dist);
       color *= 1.0 - vig * uVignetteStrength;
+
+      // Darkness-hallucination grade (in-shader, zero DOM compositing cost)
+      if (uHallucMix > 0.001) {
+        vec3 h = color;
+        h = mix(h, 1.0 - h, uHallucInvert);
+        h = hueRotate(h, uHallucHue);
+        float hLuma = dot(h, vec3(0.299, 0.587, 0.114));
+        h = mix(vec3(hLuma), h, uHallucSat);
+        h = (h - 0.5) * uHallucContrast + 0.5;
+        h *= uHallucBright;
+        h = mix(h, uHallucTint, uHallucTintAmount);
+        color = mix(color, h, uHallucMix);
+      }
 
       gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
     }

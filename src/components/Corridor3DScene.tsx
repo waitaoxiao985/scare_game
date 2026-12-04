@@ -143,6 +143,7 @@ import {
   type WardrobeStalkAnchorPose,
 } from '../scene/ghostPresentation';
 import { evaluateHorrorEnvelope, type HorrorTriggerEvent } from '../utils/horrorTriggers';
+import type { HallucinationGrade } from '../utils/hallucinationEngine';
 import type { GameStore } from '../utils/gameStore';
 import { createFixedStepAccumulator } from '../utils/fixedStep';
 
@@ -223,7 +224,7 @@ interface Corridor3DSceneProps {
   heartbeatTension?: number;
   cardiacOverloadRatio?: number;
   lastHeartbeatAt?: number;
-  hallucinationCssFilter: string | null;
+  hallucinationGrade?: HallucinationGrade | null;
   /** 未传时从 gameStore 读取（避免高频 props 往返） */
   batteryPercent?: number;
   /** Overrides the floor's static battery layout when provided (dynamic respawn support). */
@@ -351,7 +352,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   heartbeatTension = 0,
   cardiacOverloadRatio = 0,
   lastHeartbeatAt = 0,
-  hallucinationCssFilter,
+  hallucinationGrade = null,
   batteryPercent: batteryPercentProp = 0,
   batteryPickups,
   collectedPickupIds,
@@ -419,6 +420,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     gameStore,
     onFixedStep,
     heartbeatTension,
+    hallucinationGrade,
     cardiacOverloadRatio,
     lastHeartbeatAt,
     batteryPercent: batteryPercentProp,
@@ -517,6 +519,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.gameStore = gameStore;
   propsRef.current.onFixedStep = onFixedStep;
   propsRef.current.heartbeatTension = heartbeatTension;
+  propsRef.current.hallucinationGrade = hallucinationGrade;
   propsRef.current.cardiacOverloadRatio = cardiacOverloadRatio;
   propsRef.current.lastHeartbeatAt = lastHeartbeatAt;
   propsRef.current.batteryPercent = batteryPercentProp;
@@ -1519,6 +1522,14 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       ghostProbe.updateMatrixWorld(true);
       paleGhost.setOpacity(1);
       paleGhost.animate(0.1, 0, 1, 0.4, 0.4, 0);
+      // Build the one-shot scare AnimationAction + sample its skinned pose during warm-up,
+      // otherwise the very first real jumpscare creates the action and uploads bone matrices
+      // on the frame it fires (a visible hitch). Restore the idle clip afterwards.
+      if (paleGhost.glb) {
+        paleGhost.glb.playClip('lunge_jumpscare', 0.01, true);
+        paleGhost.glb.update(0.05);
+        paleGhost.glb.playClip('idle_peek', 0.01);
+      }
       // Keep every ghost child's `castShadow` EXACTLY as it will be at the real encounter
       // (the GLB rig bakes it per mesh). Toggling it here would link depth variants the
       // runtime never uses. Only disable frustum culling for the warm-up frames so the
@@ -3280,6 +3291,58 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             8,
             dt
           );
+
+          // Darkness-hallucination color grade is applied inside this shader pass instead of
+          // a full-screen CSS `filter` on the WebGL canvas. The CSS filter forced Chromium to
+          // rebuild a full-screen compositing layer on first use (the 0.5–2s stall when the
+          // torch was switched off / the first hallucination fired).
+          const hallucGrade = propsRef.current.hallucinationGrade;
+          filmPass.uniforms.uHallucMix.value = THREE.MathUtils.damp(
+            filmPass.uniforms.uHallucMix.value,
+            hallucGrade ? 1 : 0,
+            11,
+            dt
+          );
+          if (hallucGrade) {
+            const g = hallucGrade;
+            filmPass.uniforms.uHallucHue.value = THREE.MathUtils.damp(
+              filmPass.uniforms.uHallucHue.value,
+              g.hue,
+              12,
+              dt
+            );
+            filmPass.uniforms.uHallucSat.value = THREE.MathUtils.damp(
+              filmPass.uniforms.uHallucSat.value,
+              g.saturation,
+              12,
+              dt
+            );
+            filmPass.uniforms.uHallucContrast.value = THREE.MathUtils.damp(
+              filmPass.uniforms.uHallucContrast.value,
+              g.contrast,
+              12,
+              dt
+            );
+            filmPass.uniforms.uHallucBright.value = THREE.MathUtils.damp(
+              filmPass.uniforms.uHallucBright.value,
+              g.brightness,
+              12,
+              dt
+            );
+            filmPass.uniforms.uHallucInvert.value = THREE.MathUtils.damp(
+              filmPass.uniforms.uHallucInvert.value,
+              g.invert,
+              12,
+              dt
+            );
+            filmPass.uniforms.uHallucTintAmount.value = THREE.MathUtils.damp(
+              filmPass.uniforms.uHallucTintAmount.value,
+              g.tintAmount,
+              12,
+              dt
+            );
+            filmPass.uniforms.uHallucTint.value.setRGB(g.tint[0], g.tint[1], g.tint[2]);
+          }
         }
 
         // 7. Animate Interactive Doors, Wardrobes, Keys, Circuit Breaker & Meters
@@ -3945,8 +4008,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   return (
     <div
       ref={mountRef}
-      className="fixed inset-0 z-10 h-screen w-screen overflow-hidden bg-[#010201] transition-[filter] duration-150"
-      style={{ filter: hallucinationCssFilter ?? 'none' }}
+      className="fixed inset-0 z-10 h-screen w-screen overflow-hidden bg-[#010201]"
       data-testid="corridor-3d-canvas"
     />
   );
