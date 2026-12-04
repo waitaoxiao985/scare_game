@@ -20,6 +20,12 @@ import { getStoryNoteForFloor, type ResidentDoorAnchor } from '../data/storyClue
 import { setPlayerPose } from '../utils/playerPoseStore';
 import { type ActiveTabooType, type TabooPhase } from '../utils/ruleEngine';
 import { createCorridorTextures } from '../scene/corridorTextures';
+import {
+  isSharedPropGeometry,
+  isSharedPropMaterial,
+  loadPropModelTemplates,
+  PROP_MODEL_TOTAL_COUNT,
+} from '../scene/propModelsLoader';
 import { loadWallPlasterMaps, loadWallPlasterShell } from '../scene/wallPlasterTextures';
 import { createRainField, type RainFieldRig } from '../scene/floorDressing';
 import { createFloorEnvironmentRig, type FloorEnvironmentRig } from '../scene/folkloreEnvironmentRig';
@@ -769,27 +775,35 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       if (disposed) return;
 
       const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      // Real "墙皮" 3D sculpted peeling-plaster wall shell GLB + seamless photo fallback maps;
-      // on any load failure we silently fall back to boxed walls / procedural canvas bake.
-      const [wallSurface, wallShell] = await Promise.all([
+      // Real "墙皮" 3D sculpted peeling-plaster wall shell GLB + seamless photo fallback maps
+      // + 7 high-detail 1990s GLB architectural props; on any load failure we silently fall back
+      // to procedural geometry / canvas textures.
+      const [wallSurface, wallShell, propModels] = await Promise.all([
         loadWallPlasterMaps(maxAnisotropy),
         loadWallPlasterShell(maxAnisotropy),
+        loadPropModelTemplates(maxAnisotropy),
       ]);
       if (disposed) {
         wallShell?.dispose();
+        propModels?.dispose();
         return;
       }
       if (wallShell) {
         cleanupStack.push(() => wallShell.dispose());
       }
+      if (propModels) {
+        cleanupStack.push(() => propModels.dispose());
+      }
       document.body.dataset.wallShellGlb = wallShell ? '1' : '0';
+      document.body.dataset.propModelsGlb = `${propModels?.loadedCount ?? 0}/${PROP_MODEL_TOTAL_COUNT}`;
       const textures = createCorridorTextures(maxAnisotropy, wallSurface);
       cleanupStack.push(() => textures.dispose());
 
-      // Pre-upload every procedural & 3D wall-shell texture into VRAM in non-blocking batches
+      // Pre-upload every procedural, 3D wall-shell & GLB prop texture into VRAM in non-blocking batches
       const initialVramTextures: THREE.Texture[] = [
         ...textures.allTextures,
         ...(wallShell ? wallShell.textures : []),
+        ...(propModels ? propModels.textures : []),
       ];
       for (let i = 0; i < initialVramTextures.length; i++) {
         if (disposed) return;
@@ -951,13 +965,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       for (const fn of floorDisposers) fn();
       floorDisposers = [];
 
-      // Dispose all geometries and non-shared materials inside floorRootGroup
+      // Dispose all instance-owned geometries and non-shared materials inside floorRootGroup
+      // (preserve shared GLB prop templates across floor swaps until component unmount)
       floorRootGroup.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
-          obj.geometry.dispose();
+          if (obj.geometry && !isSharedPropGeometry(obj.geometry)) {
+            obj.geometry.dispose();
+          }
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           mats.forEach((m) => {
-            if (m && !sharedMats.has(m)) m.dispose();
+            if (m && !sharedMats.has(m) && !isSharedPropMaterial(m)) m.dispose();
           });
         }
       });
@@ -1093,7 +1110,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       // 4. Interactive Hinged Room / Iron / 404 Doors
       for (let i = 0; i < floorData.doors.length; i++) {
         const dSpec = floorData.doors[i];
-        const rig = createInteractiveDoorGroup(dSpec, textures, maxAnisotropy);
+        const rig = createInteractiveDoorGroup(dSpec, textures, maxAnisotropy, propModels);
         enablePropShadows(rig.group);
         floorRootGroup.add(rig.group);
         doorRigs.push({ ...rig, currentAngle: 0 });
@@ -1110,7 +1127,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       // 5. Enterable Slatted Hiding Wardrobes
       for (let i = 0; i < floorData.wardrobes.length; i++) {
         const wSpec = floorData.wardrobes[i];
-        const rig = createWardrobeGroup(wSpec, textures);
+        const rig = createWardrobeGroup(wSpec, textures, propModels);
         enablePropShadows(rig.group);
         floorRootGroup.add(rig.group);
         wardrobeRigs.push({ ...rig, openAmount: 0 });
@@ -1121,7 +1138,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
       // 6. 3D Knife-Switch Circuit Breaker Box
       if (floorData.breaker) {
-        const rig = createCircuitBreakerGroup(floorData.breaker);
+        const rig = createCircuitBreakerGroup(floorData.breaker, propModels);
         enablePropShadows(rig.group);
         floorRootGroup.add(rig.group);
         breakerRig = { ...rig, leverAngle: 0.85 };
@@ -1172,7 +1189,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       // 10. Per-Floor Electric Meter Boxes
       for (let i = 0; i < floorData.meters.length; i++) {
         const mSpec = floorData.meters[i];
-        const rig = createMeterBoxGroup(textures);
+        const rig = createMeterBoxGroup(textures, propModels);
         rig.group.position.set(mSpec.x, mSpec.y, mSpec.z);
         rig.group.rotation.y = mSpec.rotY;
         enablePropShadows(rig.group);
@@ -1190,7 +1207,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
       // 11. Overhead Ceiling Lamps (Visual Bulbs — illuminated by 4-PointLight dynamic pool)
       for (const lSpec of floorData.lamps) {
-        const rig = createCorridorLampGroup();
+        const rig = createCorridorLampGroup(propModels);
         rig.group.position.set(lSpec.x, FLOOR_HEIGHT, lSpec.z);
         rig.bulbMat.emissiveIntensity = 1.6;
         floorRootGroup.add(rig.group);
@@ -1487,23 +1504,39 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
       const ghostProbe = paleGhost.group;
       ghostProbe.visible = true;
-      ghostProbe.position.set(camState.x, 0, camState.z - 2.6);
-      ghostProbe.rotation.y = camState.yaw + Math.PI;
+      // Place the probe on the camera's REAL forward vector instead of a hard-coded -Z
+      // offset. On any spawn that does not face -Z the old fixed position fell outside the
+      // view frustum, so `frustumCulled` skipped the probe and the warm-up frames never
+      // actually drew lin_suqiu.glb — its SkinnedMesh programs then compiled cold on the
+      // first real encounter.
+      camera.updateMatrixWorld(true);
+      _camForward.set(0, 0, -1).applyQuaternion(camera.quaternion);
+      const probeX = camera.position.x + _camForward.x * 2.4;
+      const probeZ = camera.position.z + _camForward.z * 2.4;
+      ghostProbe.position.set(probeX, 0, probeZ);
+      // Matches the runtime orientation (camState.yaw + Math.PI) expressed in world space.
+      ghostProbe.rotation.y = Math.atan2(_camForward.x, _camForward.z);
+      ghostProbe.updateMatrixWorld(true);
       paleGhost.setOpacity(1);
       paleGhost.animate(0.1, 0, 1, 0.4, 0.4, 0);
-      // `compileAsync` links the forward pass only. The GLB's SkinnedMesh also needs its
-      // depth-shadow program, which is a different variant, and it is only created when the
-      // flashlight's shadow map actually draws the ghost. Cast shadow during warm-up so that
-      // program exists before the player can ever see it — otherwise the first reveal blocks
-      // for seconds while the GPU links it.
-      const ghostShadowCasters: THREE.Mesh[] = [];
+      // Keep every ghost child's `castShadow` EXACTLY as it will be at the real encounter
+      // (the GLB rig bakes it per mesh). Toggling it here would link depth variants the
+      // runtime never uses. Only disable frustum culling for the warm-up frames so the
+      // shadow pass really rasterizes the skinned mesh.
+      const prevGhostFrustumCulled: boolean[] = [];
+      const ghostProbeMeshes: THREE.Mesh[] = [];
       paleGhost.group.traverse((child) => {
         const mesh = child as THREE.Mesh;
-        if (!mesh.isMesh || !mesh.visible) return;
-        if (mesh.castShadow) return;
-        ghostShadowCasters.push(mesh);
-        mesh.castShadow = true;
+        if (!mesh.isMesh) return;
+        ghostProbeMeshes.push(mesh);
+        prevGhostFrustumCulled.push(mesh.frustumCulled);
+        mesh.frustumCulled = false;
       });
+      // Snapshot the beam rig so the warm-up can aim it at the probe and restore afterwards.
+      const prevFlashPos = flashlight.position.clone();
+      const prevFlashTargetPos = flashlight.target.position.clone();
+      const prevFlashIntensity = flashlight.intensity;
+      const prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
       volBeamMesh.visible = true;
       volCoreMesh.visible = true;
       dustCloud.points.visible = true;
@@ -1512,12 +1545,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       arcLight.intensity = 1.2;
       if (meterRigs[0]) meterRigs[0].rig.sparkGroup.visible = true;
 
-      // The flashlight's shadow map is the only shadow source in the corridor, and its
-      // `castShadow` is toggled at runtime whenever the beam turns on or off. Every toggle
-      // changes the program cache key for every shadow-casting material, so the depth variants
-      // must exist before the player can trigger one. Warm them up with shadows forced on.
-      const prevFlashShadow = flashlight.castShadow;
-      flashlight.castShadow = true;
+      // The flashlight is the only shadow source in the corridor. Its `castShadow` is NEVER
+      // toggled at runtime: flipping it changes the program cache key for every shadow-casting
+      // material and forces Three.js to recompile the whole floor (the 0.5–2s freeze on the
+      // first torch-off / wardrobe hide). Keep this variant fixed for the entire lifetime and
+      // freeze the shadow map instead (see the render loop's `shadowMap.autoUpdate`).
+      flashlight.castShadow = !isSoftwareGl;
       flashlight.shadow.needsUpdate = true;
 
       // Compile in small chunks. `compileAsync` still runs a synchronous `compile()` pass first
@@ -1631,15 +1664,20 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         emitStage(97, '预热怨灵蒙皮与阴影通道');
         await yieldSlice();
         if (!disposed) {
+          // Aim the beam at the probe so the flashlight's shadow pass really draws the
+          // skinned ghost into its depth map (the forward-only `compileAsync` never does).
+          flashlight.position.copy(camera.position);
+          flashlight.target.position.set(probeX, 1.1, probeZ);
+          flashlight.target.updateMatrixWorld(true);
+          flashlight.intensity = 29;
+          renderer.shadowMap.autoUpdate = true;
           for (let i = 0; i < 6; i++) {
             if (disposed) break;
             ghostProbe.visible = true;
-            ghostProbe.position.set(camState.x, 0, camState.z - 2.6);
-            ghostProbe.rotation.y = camState.yaw + Math.PI;
+            ghostProbe.updateMatrixWorld(true);
             paleGhost.setOpacity(1);
             paleGhost.animate(0.1 + i * 0.05, 0, 1, 0.4, 0.4, 0);
-            for (const mesh of ghostShadowCasters) mesh.castShadow = true;
-            flashlight.castShadow = true;
+            renderer.shadowMap.needsUpdate = true;
             renderFrame();
             (renderer.getContext() as WebGL2RenderingContext).flush();
             await yieldPaint();
@@ -1652,8 +1690,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           m.opacity = prevGhostOpacityMats[i] ?? m.opacity;
         });
         if (prevGhostVisible && !forceGhostOnStart) paleGhost.setOpacity(0);
-        for (const mesh of ghostShadowCasters) mesh.castShadow = false;
-        flashlight.castShadow = prevFlashShadow;
+        for (let i = 0; i < ghostProbeMeshes.length; i++) {
+          ghostProbeMeshes[i].frustumCulled = prevGhostFrustumCulled[i];
+        }
+        ghostProbe.updateMatrixWorld(true);
+        flashlight.position.copy(prevFlashPos);
+        flashlight.target.position.copy(prevFlashTargetPos);
+        flashlight.target.updateMatrixWorld(true);
+        flashlight.intensity = prevFlashIntensity;
+        renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
         volBeamMesh.visible = prevBeamVis;
         volCoreMesh.visible = prevCoreVis;
         dustCloud.points.visible = prevDustVis;
@@ -1882,7 +1927,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let lastLitRangeMult = 1;
     let lastLitConeMult = 1;
     let lastLitWarmthShift = 0;
-    let flashShadowActive = true;
+    let flashShadowActive = !isSoftwareGl;
     let floorSwapInFlight = false;
     // Live collider cache: rebuilt only when a door opens/closes, the hiding wardrobe changes,
     // or the floor is swapped — instead of re-allocating the whole wall list every frame.
@@ -3129,12 +3174,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         flashlight.penumbra = 0.46 + (prefersReducedMotion ? 0 : flashOutput.flickerDip * 0.24);
 
         // While the flashlight is fully off, skip re-rendering its 1024² shadow map every frame:
-        // the dark scene is only lit by ceiling lamps, which cast no shadows.
+        // the dark scene is only lit by ceiling lamps, which cast no shadows. CRITICAL: never
+        // flip `flashlight.castShadow` here — that changes the program cache key for every
+        // shadow-casting material and forces a synchronous whole-floor recompile (the 0.5–2s
+        // freeze on first torch-off / wardrobe auto-extinguish). Freeze the shadow map instead.
         const wantsFlashShadow = !isSoftwareGl && flashlight.intensity > 0.002;
         if (wantsFlashShadow !== flashShadowActive) {
           flashShadowActive = wantsFlashShadow;
-          flashlight.castShadow = wantsFlashShadow;
-          flashlight.shadow.needsUpdate = true;
+          renderer.shadowMap.autoUpdate = wantsFlashShadow;
+          if (wantsFlashShadow) renderer.shadowMap.needsUpdate = true;
         }
 
         const coneScaleXY = prefersReducedMotion ? 1 : 0.92 + beamConeMultiplier * 0.08;
@@ -3448,7 +3496,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           const isOpen = openMeterSet.has(entry.spec.id);
           const isChecked = checkedMeterSet.has(entry.spec.id);
           entry.doorAngle = THREE.MathUtils.lerp(entry.doorAngle, isOpen ? 1.86 : 0, 1 - Math.exp(-8 * dt));
-          entry.rig.doorPivot.rotation.y = entry.doorAngle;
+          entry.rig.doorPivot.rotation.y = entry.doorAngle * (entry.rig.doorOpenSign ?? 1);
 
           const isArcingHere = showArcSparks && m === closestMeterIdx;
           const spinSpeed = isArcingHere ? 28 * dt : 1.35 * dt;

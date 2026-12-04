@@ -1,0 +1,16 @@
+# Blender 源文件（体积大，默认不入 git）
+*.blend
+*.blend1
+*.blend2
+*.blend[0-9]*
+
+# 中间导出（运行时 glb 由脚本导出到 public/models/）
+exports/*.glb
+exports/*.gltf
+exports/*.fbx
+exports/*.bin
+
+# 贴图工程文件
+textures/*.psd
+textures/*.kra
+textures/*.exr

@@ -1,9 +1,9 @@
 # 幸福里 404：夜间抄表守则
 
-> **v2.8.0** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
+> **v2.9.0** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
 > **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`
 > **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（仅提供 Windows 安装程序下载）
-> **最新发布**：[v2.8.0 · 全面切换 Windows 安装程序、公网纯下载页与静默自动升级重启](https://github.com/waitaoxiao985/scare_game/releases/latest)
+> **最新发布**：[v2.9.0 · 七类 90 年代 GLB 道具换装与零卡顿预热](https://github.com/waitaoxiao985/scare_game/releases/latest)
 > **Windows 安装程序**：[下载 Xingfuli404-Setup-latest.exe（独显加速）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员**陈默**（老周带出来的徒弟），手握接触不良的铁壳手电、一册《夜间抄表与巡楼守则》，以及一张已经填好你名字的销户单，必须在凌晨六点前巡完即将拆迁的 **幸福里 4 号楼（1F–7F）**——腰间对讲机里何所长一再叮嘱：照着夹板上写的做，别自己拿主意。
@@ -36,12 +36,13 @@
 
 ## 最新更新
 
-### v2.8.0 · 全面切换 Windows 安装程序、公网纯下载引导页与静默自动重启升级
+### v2.9.0 · 七类 90 年代 GLB 道具换装、共享模板预热与零卡顿红线
 
-- **下线免安装便携版，全面改为 Windows 中文安装程序（`Setup.exe`）**：彻底移除 `Portable.exe`，以后仅分发 NSIS 正式安装程序 `Xingfuli404-Setup-latest.exe`，支持中文安装向导、自选安装目录（C/D 盘）并自动创建桌面与开始菜单快捷方式，内置强制独显 + D3D11 ANGLE WebGL2 硬件加速。
-- **公网网页切换为官方下载引导页**：因 1F–7F 3D 实体墙皮外壳与动态光影已超出普通浏览器承载上限，GitHub Pages 公网页面改为 1999 风格纯下载着陆页，停止浏览器直接运行 3D 游戏（本地 `localhost` 开发环境与 Electron 桌面端保留完整游玩与自测）。
-- **安装版静默覆盖升级与自动重启**：已安装客户端检测到新版本后点击「立即更新 → 重启并安装」，会在主进程退出后静默执行 `Setup.exe /S` 原地升级并自动重新拉起新版游戏；旧便携版（`v2.7.0` / `v2.7.1`）用户首次升级时会自动打开中文安装向导完成迁移。
-- **置顶 Release 自动化**：每次 `git push origin main` 自动重建置顶 `latest` Release（始终稳居 Releases 页第一位），内含最新 `Xingfuli404-Setup-latest.exe` 与 `latest.json` 更新清单，全程无需手动打 Tag。
+- **七类老楼道道具全面换装高精度 GLB**：木门 / 铁门、木衣柜 / 铁柜、电表箱、吊灯、配电闸由 Blender 4.5.17 无头生成并打包 PBR 贴图，替换原程序化几何；404 褪红对联、铁链挂锁、表盘与 LED、搪瓷灯罩等细节随模型一并还原。
+- **共享模板加载器与实例动画隔离**：7 个 GLB 统一异步预载，几何 / 材质 / 贴图共享复用，独立实例材质克隆保证开门、表盘转动、LED 闪烁互不串扰；任一模型加载失败自动回退程序化几何，不影响进层。
+- **预热与 WebGL 零卡顿红线**：道具模板纳入 `EffectComposer` RenderTarget `compileAsync` 预编译，细小零件免投影、高模墙壳走隐形低模遮光代理，严禁运行时切换手电 `castShadow` 触发全场景 Shader 重编。
+- **美术源归档与协作规范**：Blender 脚本与 `.blend` 工程归档 `art-source/`，运行时 GLB 入库 `public/models/`；`AGENTS.md` 补齐 3D 资产红线与「改版本号 + release-notes 推 main 即重建置顶 latest Release」的置顶发布约定。
+- 完整包含 v2.8.0 的 Windows NSIS 安装程序、公网纯下载着陆页与静默覆盖升级自动重启。
 
 ---
 
@@ -73,7 +74,7 @@
 
 | 产物 | 说明 |
 | :--- | :--- |
-| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.8.0`，可自选安装目录、自动建桌面快捷方式、内置静默自动升级） |
+| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.9.0`，可自选安装目录、自动建桌面快捷方式、内置静默自动升级） |
 
 **下载地址**：[下载 Windows 安装程序 Setup.exe（latest）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
 
@@ -501,6 +502,7 @@ A：两者都使用 `localStorage`，但来源不同（`https://...` 与 `app://
 
 | 版本 | 主要内容 |
 | :---: | :--- |
+| **v2.9.0** | 七类 90 年代老楼道道具（门/柜/电表箱/吊灯/配电闸）换装 Blender 高精度 GLB、共享模板异步预载与预热预编译、低模阴影代理与零卡顿红线、美术源归档 `art-source/` 与协作规范补齐 |
 | **v2.8.0** | 下线免安装便携版，全面切换为 Windows NSIS 中文安装程序（`Xingfuli404-Setup-latest.exe`，支持自选安装盘与桌面快捷方式）、公网 GitHub Pages 改为纯下载着陆页停止浏览器直接游玩、客户端支持静默覆盖升级并自动重启游戏 |
 | **v2.7.1** | 玩法稳定性修复：通关结算输入冻结与同步防重护栏、电表弹窗与全局快捷键屏蔽长按 `repeat` 防误过 7F 总表二次确认、序章开局/进正篇清除旧自动存档防跨周目串档；支持从 `v2.7.0` 客户端自动升级 |
 | **v2.7.0** | 桌面客户端自动更新（启动静默检测 `latest.json`、下载校验 SHA-256、退出后自替换 exe 并重启）、更新失败镜像回退与浏览器下载兜底、CI 自动生成并上传更新清单（固定 `releases/download/latest/latest.json`） |

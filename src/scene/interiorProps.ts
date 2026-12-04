@@ -17,6 +17,13 @@ import {
   type CorridorTextureSet,
 } from './corridorTextures';
 import { mergeStaticSubtreeMeshes } from './propBatchUtils';
+import {
+  cloneInstanceStandardMaterial,
+  extractPivotGroup,
+  isSharedPropGeometry,
+  isSharedPropMaterial,
+  type PropModelTemplates,
+} from './propModelsLoader';
 
 function markNoShadowCast(obj: THREE.Object3D): void {
   obj.traverse((child) => {
@@ -27,21 +34,29 @@ function markNoShadowCast(obj: THREE.Object3D): void {
   });
 }
 
+function getMeshMaterialName(mesh: THREE.Mesh): string {
+  const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  return mat?.name ?? '';
+}
+
 /**
- * Helper that safely disposes all unique geometries and materials inside a procedural THREE.Group.
+ * Helper that safely disposes all unique instance-owned geometries and materials inside a THREE.Group.
+ * Shared GLB template geometries and materials are skipped and released centrally by `PropModelTemplates.dispose()`.
  */
 export function disposeObjectTree(root: THREE.Object3D, extraTextures: THREE.Texture[] = []): void {
   const geos = new Set<THREE.BufferGeometry>();
   const mats = new Set<THREE.Material>();
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (mesh.geometry) {
+    if (mesh.geometry && !isSharedPropGeometry(mesh.geometry)) {
       geos.add(mesh.geometry);
     }
     if (mesh.material) {
       if (Array.isArray(mesh.material)) {
-        mesh.material.forEach((m) => mats.add(m));
-      } else {
+        mesh.material.forEach((m) => {
+          if (m && !isSharedPropMaterial(m)) mats.add(m);
+        });
+      } else if (!isSharedPropMaterial(mesh.material)) {
         mats.add(mesh.material);
       }
     }
@@ -59,18 +74,110 @@ export interface InteractiveDoorRig {
   dispose: () => void;
 }
 
+function attachDoorCoupletsAndPadlock(
+  spec: CompiledDoorSpec,
+  textures: CorridorTextureSet,
+  group: THREE.Group,
+  leafPivot: THREE.Group,
+  leafW: number
+): THREE.Group | null {
+  // Iconic Room 404 faded red couplets on corridor side
+  if (spec.isDoor404) {
+    const coupletMat = new THREE.MeshStandardMaterial({
+      map: textures.coupletMap,
+      roughness: 0.9,
+      metalness: 0,
+    });
+    const leftC = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 1.28), coupletMat);
+    leftC.position.set(-DOOR_WIDTH / 2 - 0.16, 1.46, 0.13);
+    const rightC = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 1.28), coupletMat);
+    rightC.position.set(DOOR_WIDTH / 2 + 0.16, 1.46, 0.13);
+    markNoShadowCast(leftC);
+    markNoShadowCast(rightC);
+    group.add(leftC, rightC);
+  }
+
+  // Heavy iron chain & brass padlock shown while locked
+  let padlockGroup: THREE.Group | null = null;
+  if (spec.lockedByKeyId) {
+    padlockGroup = new THREE.Group();
+    const chainMat = new THREE.MeshStandardMaterial({ color: 0x3b3d3a, roughness: 0.52, metalness: 0.8 });
+    const lockMat = new THREE.MeshStandardMaterial({
+      color: 0xb98c38,
+      emissive: 0x2a1b05,
+      emissiveIntensity: 0.45,
+      roughness: 0.36,
+      metalness: 0.85,
+    });
+    const hasp = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.04), chainMat);
+    hasp.position.set(leafW - 0.08, 1.18, 0.055);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.11, 0.045), lockMat);
+    body.position.set(leafW - 0.06, 1.09, 0.078);
+    const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.009, 6, 12, Math.PI), chainMat);
+    shackle.position.set(leafW - 0.06, 1.145, 0.078);
+    padlockGroup.add(hasp, body, shackle);
+    markNoShadowCast(padlockGroup);
+    mergeStaticSubtreeMeshes(padlockGroup);
+    leafPivot.add(padlockGroup);
+  }
+
+  return padlockGroup;
+}
+
 /**
  * Builds a composite 1999 interactive hinged room/iron/404 door with frame jambs,
  * threshold, brass handle, peephole/bars, and removable padlock chain when locked.
+ * Uses high-detail GLB door templates when provided, falling back to procedural geometry.
  */
 export function createInteractiveDoorGroup(
   spec: CompiledDoorSpec,
   textures: CorridorTextureSet,
-  _maxAnisotropy: number
+  _maxAnisotropy: number,
+  templates?: PropModelTemplates | null
 ): InteractiveDoorRig {
   const group = new THREE.Group();
   group.position.set(spec.x, 0, spec.z);
   group.rotation.y = spec.rotY;
+
+  const leafW = DOOR_WIDTH - 0.14;
+  const glbTemplate =
+    spec.isIron || spec.isDoor404 ? templates?.doorIron ?? null : templates?.doorWood ?? null;
+
+  if (glbTemplate) {
+    const modelRoot = glbTemplate.clone(true);
+    const leafPivot = extractPivotGroup(modelRoot, 'DoorLeafPivot', group);
+    if (leafPivot) {
+      group.add(modelRoot);
+
+      // Keep shadow casting limited to primary frame & leaf panels; fine hardware never casts shadows
+      const configureDoorShadows = (root: THREE.Object3D) => {
+        root.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh)) return;
+          obj.receiveShadow = true;
+          const matName = getMeshMaterialName(obj);
+          const isPrimaryPanel =
+            matName === 'MAT_DoorWoodPaint' || matName === 'MAT_DoorIronPaint' || matName === '';
+          if (isPrimaryPanel) {
+            obj.castShadow = true;
+          } else {
+            markNoShadowCast(obj);
+          }
+        });
+      };
+      configureDoorShadows(modelRoot);
+      configureDoorShadows(leafPivot);
+
+      const padlockGroup = attachDoorCoupletsAndPadlock(spec, textures, group, leafPivot, leafW);
+
+      return {
+        spec,
+        group,
+        leafPivot,
+        padlockGroup,
+        dispose: () => disposeObjectTree(group),
+      };
+    }
+  }
 
   const frameMat = new THREE.MeshStandardMaterial({
     color: spec.isDoor404 ? 0x2c1614 : spec.isIron ? 0x1c3125 : 0x3b2619,
@@ -106,7 +213,6 @@ export function createInteractiveDoorGroup(
   group.add(leftJamb, rightJamb, topFrame, threshold);
 
   // Hinged leaf pivot anchored at left jamb inside edge (-leafW/2) so it swings inward (-Z)
-  const leafW = DOOR_WIDTH - 0.14;
   const leafH = DOOR_HEIGHT - 0.09;
   const leafPivot = new THREE.Group();
   leafPivot.position.set(-leafW / 2, 0, -0.02);
@@ -178,45 +284,7 @@ export function createInteractiveDoorGroup(
   markNoShadowCast(knobBack);
   leafPivot.add(handlePlate, knobFront, knobBack);
 
-  // Iconic Room 404 faded red couplets & dark crimson handprint streak on corridor side
-  if (spec.isDoor404) {
-    const coupletMat = new THREE.MeshStandardMaterial({
-      map: textures.coupletMap,
-      roughness: 0.9,
-      metalness: 0,
-    });
-    const leftC = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 1.28), coupletMat);
-    leftC.position.set(-DOOR_WIDTH / 2 - 0.16, 1.46, 0.13);
-    const rightC = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 1.28), coupletMat);
-    rightC.position.set(DOOR_WIDTH / 2 + 0.16, 1.46, 0.13);
-    markNoShadowCast(leftC);
-    markNoShadowCast(rightC);
-    group.add(leftC, rightC);
-  }
-
-  // Heavy iron chain & brass padlock shown while locked
-  let padlockGroup: THREE.Group | null = null;
-  if (spec.lockedByKeyId) {
-    padlockGroup = new THREE.Group();
-    const chainMat = new THREE.MeshStandardMaterial({ color: 0x3b3d3a, roughness: 0.52, metalness: 0.8 });
-    const lockMat = new THREE.MeshStandardMaterial({
-      color: 0xb98c38,
-      emissive: 0x2a1b05,
-      emissiveIntensity: 0.45,
-      roughness: 0.36,
-      metalness: 0.85,
-    });
-    const hasp = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.04), chainMat);
-    hasp.position.set(leafW - 0.08, 1.18, 0.055);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.11, 0.045), lockMat);
-    body.position.set(leafW - 0.06, 1.09, 0.078);
-    const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.009, 6, 12, Math.PI), chainMat);
-    shackle.position.set(leafW - 0.06, 1.145, 0.078);
-    padlockGroup.add(hasp, body, shackle);
-    markNoShadowCast(padlockGroup);
-    mergeStaticSubtreeMeshes(padlockGroup);
-    leafPivot.add(padlockGroup);
-  }
+  const padlockGroup = attachDoorCoupletsAndPadlock(spec, textures, group, leafPivot, leafW);
 
   // Batch static frame & door leaf sub-parts into minimal draw calls
   mergeStaticSubtreeMeshes(group, { skipObjects: new Set([leafPivot]) });
@@ -242,16 +310,63 @@ export interface WardrobeRig {
 }
 
 /**
- * Builds an enterable 1999 vintage Chinese tall wooden louvered wardrobe (bottom-center pivot).
- * Interior cavity is hollow so the camera can safely hide inside and peek through the front slats.
+ * Builds an enterable 1999 vintage Chinese tall wooden louvered wardrobe or corridor iron locker
+ * (bottom-center pivot). Interior cavity is hollow so the camera can safely hide inside and peek
+ * through the front slats. Uses GLB templates when provided, falling back to procedural geometry.
  */
 export function createWardrobeGroup(
   spec: CompiledWardrobeSpec,
-  textures: CorridorTextureSet
+  textures: CorridorTextureSet,
+  templates?: PropModelTemplates | null
 ): WardrobeRig {
   const group = new THREE.Group();
   group.position.set(spec.x, 0, spec.z);
   group.rotation.y = spec.rotY;
+
+  const isIronLocker =
+    spec.roomKey === '' ||
+    spec.id.includes('corridor') ||
+    spec.label.includes('铁柜') ||
+    spec.label.includes('铁皮') ||
+    spec.label.includes('走廊');
+  const glbTemplate = isIronLocker
+    ? templates?.lockerIron ?? templates?.wardrobeWood ?? null
+    : templates?.wardrobeWood ?? null;
+
+  if (glbTemplate) {
+    const modelRoot = glbTemplate.clone(true);
+    const leftLeaf = extractPivotGroup(modelRoot, 'LeftDoorPivot', group);
+    const rightLeaf = extractPivotGroup(modelRoot, 'RightDoorPivot', group);
+    if (leftLeaf && rightLeaf) {
+      group.add(modelRoot);
+
+      const configureWardrobeShadows = (root: THREE.Object3D) => {
+        root.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh)) return;
+          obj.receiveShadow = true;
+          const matName = getMeshMaterialName(obj);
+          const isPrimaryShell =
+            matName === 'M_Wood_Walnut' || matName === 'M_Iron_PaintGreen' || matName === '';
+          if (isPrimaryShell) {
+            obj.castShadow = true;
+          } else {
+            markNoShadowCast(obj);
+          }
+        });
+      };
+      configureWardrobeShadows(modelRoot);
+      configureWardrobeShadows(leftLeaf);
+      configureWardrobeShadows(rightLeaf);
+
+      return {
+        spec,
+        group,
+        leftLeaf,
+        rightLeaf,
+        dispose: () => disposeObjectTree(group),
+      };
+    }
+  }
 
   const w = 1.04;
   const h = 2.08;
@@ -373,11 +488,62 @@ export interface CircuitBreakerRig {
 
 /**
  * Builds a wall-mounted 1999 industrial knife-switch circuit breaker box with throwable red lever & status lamp.
+ * Uses high-detail GLB template when provided, falling back to procedural geometry.
  */
-export function createCircuitBreakerGroup(spec: CompiledBreakerSpec): CircuitBreakerRig {
+export function createCircuitBreakerGroup(
+  spec: CompiledBreakerSpec,
+  templates?: PropModelTemplates | null
+): CircuitBreakerRig {
   const group = new THREE.Group();
   group.position.set(spec.x, spec.y, spec.z);
   group.rotation.y = spec.rotY;
+
+  if (templates?.breaker) {
+    const modelRoot = templates.breaker.clone(true);
+    const leverPivot = extractPivotGroup(modelRoot, 'BreakerLeverPivot', group);
+    const ledNode = modelRoot.getObjectByName('BreakerStatusLed');
+    const statusLightMat = ledNode ? cloneInstanceStandardMaterial(ledNode) : null;
+    if (leverPivot && ledNode && statusLightMat) {
+      group.add(modelRoot);
+
+      // Down (+0.85) = power OFF; Up (-0.78) = power ON
+      leverPivot.rotation.x = 0.85;
+      markNoShadowCast(leverPivot);
+      markNoShadowCast(ledNode);
+
+      statusLightMat.color.setHex(0xff3b2f);
+      statusLightMat.emissive.setHex(0xff281b);
+      statusLightMat.emissiveIntensity = 1.8;
+      statusLightMat.needsUpdate = true;
+
+      // Only the main breaker housing casts shadow; conduits, warning plates, copper & porcelain do not
+      let assignedMainShadow = false;
+      modelRoot.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.receiveShadow = true;
+        if (obj.userData.noShadowCast) return;
+        const matName = getMeshMaterialName(obj).toLowerCase();
+        const isFineDetail =
+          /led|glass|warn|sign|label|copper|brass|porcelain|ceramic|pipe|conduit|handle|bakelite|rivet|bolt/.test(
+            matName
+          );
+        if (!isFineDetail && !assignedMainShadow) {
+          obj.castShadow = true;
+          assignedMainShadow = true;
+        } else {
+          markNoShadowCast(obj);
+        }
+      });
+
+      return {
+        spec,
+        group,
+        leverPivot,
+        statusLightMat,
+        dispose: () => disposeObjectTree(group),
+      };
+    }
+  }
 
   const steelMat = new THREE.MeshStandardMaterial({
     color: 0x26342c,

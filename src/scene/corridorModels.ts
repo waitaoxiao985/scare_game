@@ -6,6 +6,11 @@ import {
   type ExtendedGhostBehaviorMode,
 } from './ghostPresentation';
 import { mergeStaticSubtreeMeshes } from './propBatchUtils';
+import {
+  cloneInstanceStandardMaterial,
+  extractPivotGroup,
+  type PropModelTemplates,
+} from './propModelsLoader';
 
 function markNoShadowCast(obj: THREE.Object3D): void {
   obj.traverse((child) => {
@@ -16,12 +21,40 @@ function markNoShadowCast(obj: THREE.Object3D): void {
   });
 }
 
+function getMeshMaterialName(mesh: THREE.Mesh): string {
+  const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  return mat?.name ?? '';
+}
+
+function createMeterSparkGroup(): THREE.Group {
+  const sparkGroup = new THREE.Group();
+  const sparkMat = new THREE.MeshBasicMaterial({ color: 0x9ce2ff });
+  const sparkGeo = new THREE.BoxGeometry(0.018, 0.018, 0.09);
+  for (let i = 0; i < 8; i++) {
+    const s = new THREE.Mesh(sparkGeo, sparkMat);
+    const angle = (i / 8) * Math.PI * 2;
+    s.position.set(
+      Math.cos(angle) * 0.14,
+      Math.sin(angle) * 0.14,
+      0.06 + (i % 3) * 0.04
+    );
+    s.rotation.set(angle * 0.5, angle, angle * 0.7);
+    markNoShadowCast(s);
+    sparkGroup.add(s);
+  }
+  mergeStaticSubtreeMeshes(sparkGroup);
+  sparkGroup.visible = false;
+  return sparkGroup;
+}
+
 export interface MeterBoxRig {
   group: THREE.Group;
   doorPivot: THREE.Group;
   discs: THREE.Mesh[];
   ledMat: THREE.MeshStandardMaterial;
   sparkGroup: THREE.Group;
+  /** +1 for procedural right-hinged door, -1 for GLB left-hinged door so opening always swings outward (+Z). */
+  doorOpenSign?: 1 | -1;
 }
 
 export interface Door404Rig {
@@ -79,9 +112,71 @@ export interface BatteryPickupRig {
  * Composite 10-part 1999 Centralized Electric Meter Box mounted flush on the corridor wall.
  * Includes steel cabinet, hinged door with hazard plaque, conduit pipes, 4 analog glass-domed
  * meters with spinning aluminum discs, red indicator LED, and hidden electric spark cluster.
+ * Uses high-detail GLB template when provided, falling back to procedural geometry.
  */
-export function createMeterBoxGroup(textures: CorridorTextureSet): MeterBoxRig {
+export function createMeterBoxGroup(
+  textures: CorridorTextureSet,
+  templates?: PropModelTemplates | null
+): MeterBoxRig {
   const group = new THREE.Group();
+
+  if (templates?.meterBox) {
+    const modelRoot = templates.meterBox.clone(true);
+    const doorPivot = extractPivotGroup(modelRoot, 'MeterDoorPivot', group);
+    const ledNode = modelRoot.getObjectByName('MeterLed');
+    const ledMat = ledNode ? cloneInstanceStandardMaterial(ledNode) : null;
+
+    const discs: THREE.Mesh[] = [];
+    for (let i = 0; i < 4; i++) {
+      const discNode = modelRoot.getObjectByName(`MeterDisc_${i}`);
+      if (discNode instanceof THREE.Mesh) {
+        markNoShadowCast(discNode);
+        discs.push(discNode);
+      } else if (discNode) {
+        let firstMesh: THREE.Mesh | null = null;
+        discNode.traverse((child) => {
+          if (!firstMesh && child instanceof THREE.Mesh) firstMesh = child;
+        });
+        if (firstMesh) {
+          markNoShadowCast(discNode);
+          discs.push(firstMesh);
+        }
+      }
+    }
+
+    if (doorPivot && ledNode && ledMat && discs.length === 4) {
+      group.add(modelRoot);
+      markNoShadowCast(ledNode);
+
+      const configureMeterShadows = (root: THREE.Object3D) => {
+        root.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh)) return;
+          const matName = getMeshMaterialName(obj);
+          const isGlass =
+            matName.toLowerCase().includes('glass') || obj.name.toLowerCase().includes('glass');
+          if (isGlass) {
+            obj.renderOrder = 3;
+            markNoShadowCast(obj);
+            return;
+          }
+          obj.receiveShadow = true;
+          if (obj.userData.noShadowCast) return;
+          if (matName === 'Mat_CabinetSteel') {
+            obj.castShadow = true;
+          } else {
+            markNoShadowCast(obj);
+          }
+        });
+      };
+      configureMeterShadows(modelRoot);
+      configureMeterShadows(doorPivot);
+
+      const sparkGroup = createMeterSparkGroup();
+      group.add(sparkGroup);
+
+      return { group, doorPivot, discs, ledMat, sparkGroup, doorOpenSign: -1 };
+    }
+  }
 
   const cabinetMat = new THREE.MeshStandardMaterial({
     color: 0x203a2b,
@@ -209,23 +304,7 @@ export function createMeterBoxGroup(textures: CorridorTextureSet): MeterBoxRig {
   group.add(led);
 
   // 5. Electric arc spark cluster (hidden until meter_arc_jolt trigger — merged into 1 draw call)
-  const sparkGroup = new THREE.Group();
-  const sparkMat = new THREE.MeshBasicMaterial({ color: 0x9ce2ff });
-  const sparkGeo = new THREE.BoxGeometry(0.018, 0.018, 0.09);
-  for (let i = 0; i < 8; i++) {
-    const s = new THREE.Mesh(sparkGeo, sparkMat);
-    const angle = (i / 8) * Math.PI * 2;
-    s.position.set(
-      Math.cos(angle) * 0.14,
-      Math.sin(angle) * 0.14,
-      0.06 + (i % 3) * 0.04
-    );
-    s.rotation.set(angle * 0.5, angle, angle * 0.7);
-    markNoShadowCast(s);
-    sparkGroup.add(s);
-  }
-  mergeStaticSubtreeMeshes(sparkGroup);
-  sparkGroup.visible = false;
+  const sparkGroup = createMeterSparkGroup();
   group.add(sparkGroup);
 
   // 6. Hinged cabinet front door (pivots on far edge so opening swings away from player)
@@ -447,9 +526,21 @@ export function createRedShoesGroup(textures: CorridorTextureSet): RedShoesRig {
 
 /**
  * Composite 5-part overhead 1999 enamel corridor bulb assembly using LatheGeometry shade.
+ * Uses high-detail GLB enamel lamp template when provided, falling back to procedural geometry.
  */
-export function createCorridorLampGroup(): CorridorLampRig {
+export function createCorridorLampGroup(templates?: PropModelTemplates | null): CorridorLampRig {
   const group = new THREE.Group();
+
+  if (templates?.lamp) {
+    const modelRoot = templates.lamp.clone(true);
+    const bulbNode = modelRoot.getObjectByName('LampBulb');
+    const bulbMat = bulbNode ? cloneInstanceStandardMaterial(bulbNode) : null;
+    if (bulbNode && bulbMat) {
+      group.add(modelRoot);
+      markNoShadowCast(group);
+      return { group, bulbMat };
+    }
+  }
 
   const enamelMat = new THREE.MeshStandardMaterial({
     color: 0x1b3426,
