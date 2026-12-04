@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   BookOpen,
   Compass,
@@ -53,6 +54,7 @@ import {
   savePrologueCompleted,
   shouldAutoStartPrologue,
 } from './utils/prologueEngine';
+import { nextMenuFocusIndex } from './utils/titleMenuNav';
 
 type GamePhase = 'title' | 'intro' | 'playing' | 'paused' | 'gameover';
 type RunMode = 'patrol' | 'prologue';
@@ -393,8 +395,14 @@ export default function App() {
 
       if (phase === 'title' && bootComplete && !studioOpen && !clipboardOpen && !archiveOpen && !settingsOpen && !desktopModalOpen) {
         if (e.key === 'Enter' || e.key === ' ') {
+          // 焦点在按钮/链接上时交给原生激活，避免一次回车同时触发「继续」与「新开」。
+          if (target?.closest('button, a, [role="button"], summary')) return;
           e.preventDefault();
-          startPatrol();
+          if (savedCheckpoint) {
+            continueFromCheckpoint(savedCheckpoint);
+          } else {
+            startPatrol();
+          }
         }
       }
     };
@@ -411,7 +419,9 @@ export default function App() {
     desktopModalOpen,
     isDesktopExe,
     webDownloadOnly,
+    savedCheckpoint,
     startPatrol,
+    continueFromCheckpoint,
     toggleFlashlight,
     toggleFullscreen,
   ]);
@@ -422,6 +432,160 @@ export default function App() {
       ambientAudio.stop();
     };
   }, []);
+
+  // 标题页菜单：方向键在「主行动 + 次级入口」之间环绕移动焦点；Tab 顺序仍由浏览器接管。
+  const handleTitleMenuKeyDown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+      return;
+    }
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>('[data-title-focusable="true"]')
+    ).filter((el) => el.offsetParent !== null);
+    if (items.length === 0) return;
+    const active = document.activeElement;
+    const index = active instanceof HTMLElement ? items.indexOf(active) : -1;
+    const next = nextMenuFocusIndex(index >= 0 ? index : null, items.length, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    items[next]?.focus();
+  }, []);
+
+  /**
+   * 首屏唯一一组醒目动作：
+   * - 有存档：「继续巡楼」为主，新开降级为一行小字（仍带 data-start，供既有验证脚本使用）。
+   * - 无存档：「开始巡楼」为主。
+   * 序章 / 守则 / 档案收进同一横排的次级小入口。
+   */
+  const renderTitleMenu = (align: 'left' | 'poster') => {
+    const centered = align === 'poster';
+    return (
+      <nav
+        aria-label="夜间巡楼主菜单"
+        onKeyDown={handleTitleMenuKeyDown}
+        className={`flex flex-col ${centered ? 'items-center' : 'items-start'}`}
+      >
+        {savedCheckpoint ? (
+          <div className={`flex flex-col ${centered ? 'items-center text-center' : 'items-start'}`}>
+            <button
+              type="button"
+              data-testid="continue-checkpoint-btn"
+              data-title-focusable="true"
+              onClick={() => continueFromCheckpoint(savedCheckpoint)}
+              className={`title-rise group flex w-full max-w-[330px] cursor-pointer items-center gap-6 border-2 border-[#6ca879]/70 bg-[#10241a]/88 px-6 py-4 text-left shadow-[0_16px_44px_rgba(0,0,0,0.78)] transition-colors duration-150 hover:border-[#8be09d] hover:bg-[#183826] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857] ${
+                centered ? 'justify-center' : 'justify-between'
+              }`}
+              style={{ animationDelay: '300ms' }}
+            >
+              <span className="flex flex-col gap-1.5">
+                <span className="flex items-center gap-2.5 text-[17px] font-semibold tracking-[0.3em] text-[#eef8ef]">
+                  <Play className="h-4 w-4 shrink-0 text-[#8be09d]" aria-hidden="true" />
+                  继续巡楼
+                </span>
+                <span className="font-mono-meter text-[10px] tracking-[0.16em] text-[#8fb397]/80">
+                  回到上次断电的那一层
+                </span>
+              </span>
+              <span className="flex shrink-0 flex-col items-end gap-0.5">
+                <span className="font-mono-meter text-sm text-[#b5ebc0]">
+                  {savedCheckpoint.floorNumber}F 存档点
+                </span>
+                <span className="font-mono-meter text-[10px] text-[#87a98c]/80">
+                  电量 {savedCheckpoint.batteryPercent}%
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-start="true"
+              data-title-focusable="true"
+              onClick={startPatrol}
+              title={`从 1F 重新开始一夜（会覆盖 ${savedCheckpoint.floorNumber}F 存档）`}
+              className="title-rise mt-4 flex cursor-pointer items-center gap-2 text-[12px] tracking-[0.22em] text-[#a9a790] transition-colors hover:text-[#f3e6c2] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/80"
+              style={{ animationDelay: '380ms' }}
+            >
+              <span aria-hidden="true" className="h-px w-4 bg-current opacity-50" />
+              从 1F 新开巡楼
+              <span className="font-mono-meter text-[10px] tracking-normal text-[#777460]">
+                （覆盖 {savedCheckpoint.floorNumber}F 存档）
+              </span>
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            data-start="true"
+            data-title-focusable="true"
+            onClick={startPatrol}
+            className="title-rise group flex w-full max-w-[330px] cursor-pointer items-center justify-between gap-6 border border-[#d94136] bg-[#9c241e]/88 px-6 py-4 text-left shadow-[0_16px_46px_rgba(0,0,0,0.78)] transition-colors duration-150 hover:border-[#f06458] hover:bg-[#b82c25] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]"
+            style={{ animationDelay: '300ms' }}
+          >
+            <span className="flex flex-col gap-1.5">
+              <span className="flex items-center gap-2.5 text-[17px] font-semibold tracking-[0.3em] text-[#fff5eb]">
+                <Play className="h-4 w-4 shrink-0 text-[#ffd7a8]" aria-hidden="true" />
+                开始巡楼
+              </span>
+              <span className="font-mono-meter text-[10px] tracking-[0.16em] text-[#f5cbbd]/75">
+                自 1F 门厅领取木夹板与手电
+              </span>
+            </span>
+            <span className="font-mono-meter shrink-0 text-xs tracking-normal text-[#f7d4c8]/85 transition-transform duration-150 group-hover:translate-x-1">
+              1F→7F
+            </span>
+          </button>
+        )}
+
+        {!centered && (
+          <div
+            className="title-rise mt-8 flex flex-wrap items-center gap-x-2 gap-y-2"
+            style={{ animationDelay: '560ms' }}
+          >
+            <button
+              type="button"
+              data-testid="start-prologue-btn"
+              data-title-focusable="true"
+              onClick={startPrologueTutorial}
+              title="失联之夜 · 新手序章（老周 · 6F）"
+              className="flex cursor-pointer items-center gap-1.5 px-1 py-1 text-[12px] tracking-[0.2em] text-[#b3ae97] transition-colors hover:text-[#fff6dc] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+            >
+              <Compass className="h-3.5 w-3.5 text-[#e2b857]" aria-hidden="true" />
+              序章 · 失联之夜
+            </button>
+
+            <span aria-hidden="true" className="h-3 w-px bg-[#588060]/40" />
+
+            <button
+              type="button"
+              data-title-focusable="true"
+              onClick={() => {
+                ambientAudio.playPaperFlip();
+                setClipboardOpen(true);
+              }}
+              className="flex cursor-pointer items-center gap-1.5 px-1 py-1 text-[12px] tracking-[0.2em] text-[#b3ae97] transition-colors hover:text-[#f8efd2] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+            >
+              <FileText className="h-3.5 w-3.5 text-[#8fb894]" aria-hidden="true" />
+              抄表守则
+            </button>
+
+            <span aria-hidden="true" className="h-3 w-px bg-[#588060]/40" />
+
+            <button
+              type="button"
+              data-title-focusable="true"
+              onClick={() => {
+                ambientAudio.playPaperFlip();
+                setArchiveOpen(true);
+              }}
+              className="flex cursor-pointer items-center gap-1.5 px-1 py-1 text-[12px] tracking-[0.2em] text-[#b3ae97] transition-colors hover:text-[#f8efd2] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-[#d94136]" aria-hidden="true" />
+              异常档案
+            </button>
+          </div>
+        )}
+      </nav>
+    );
+  };
 
   const isPoster = config.framing === 'poster';
   const isCapsule = config.framing === 'capsule';
@@ -457,106 +621,43 @@ export default function App() {
           className="relative z-10 flex h-full w-full flex-col justify-between"
           data-testid="title-overlay"
         >
-          {/* Compact Top-Right Utility Controls (No website navbar chrome) */}
-          <div className="flex items-center justify-end gap-2 px-5 pt-5 sm:px-8 sm:pt-6">
-            <button
-              type="button"
-              onClick={() => {
-                setFlashlightOn((prev) => {
-                  const next = !prev;
-                  ambientAudio.playFlashlightClick(next);
-                  return next;
-                });
-              }}
-              aria-label={flashlightOn ? '关闭铁壳手电' : '打开铁壳手电'}
-              title="开关铁壳手电 (F)"
-              className={`flex h-10 w-10 cursor-pointer items-center justify-center border transition-colors ${
-                flashlightOn
-                  ? 'border-[#e2b857]/45 bg-[#121e17]/85 text-[#f0dfab] hover:border-[#e2b857]'
-                  : 'border-[#588060]/30 bg-[#080d0a]/80 text-[#7d8d78] hover:text-[#cbd3be]'
-              }`}
-            >
-              <Flashlight className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleAudio}
-              aria-label={audioOn ? '关闭楼道环境音' : '开启楼道环境音'}
-              title="开关 1999 楼道环境底噪"
-              className={`flex h-10 w-10 cursor-pointer items-center justify-center border transition-colors ${
-                audioOn
-                  ? 'border-[#e2b857]/50 bg-[#1a2c20]/88 text-[#f0dfab]'
-                  : 'border-[#588060]/30 bg-[#080d0a]/80 text-[#96a691] hover:border-[#e2b857]/50 hover:text-[#e7e1cb]'
-              }`}
-            >
-              {audioOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-            </button>
-
-            {!webDownloadOnly && (
-              <>
-                <button
-                  type="button"
-                  data-testid="title-settings-btn"
-                  onClick={() => setSettingsOpen(true)}
-                  aria-label="打开系统设置"
-                  title="系统设置（画质、灵敏度、全屏、音量）"
-                  className="flex h-10 w-10 cursor-pointer items-center justify-center border border-[#588060]/35 bg-[#080d0a]/80 text-[#a5b5a0] transition-colors hover:border-[#e2b857]/65 hover:text-[#f2ead0]"
-                >
-                  <Settings className="h-4 w-4" />
-                </button>
-
-                <PWAInstallButton onOpenDesktopGuide={() => setDesktopModalOpen(true)} />
-
-                <button
-                  type="button"
-                  onClick={() => setStudioOpen((v) => !v)}
-                  aria-expanded={studioOpen}
-                  className={`flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap border px-3.5 text-xs font-medium tracking-[0.16em] transition-colors ${
-                    studioOpen
-                      ? 'border-[#d94136] bg-[#3a1614]/90 text-[#ffece6]'
-                      : 'border-[#e2b857]/45 bg-[#0c1510]/85 text-[#ede4c8] hover:border-[#e2b857] hover:bg-[#17281e]'
-                  }`}
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-                  <span>封面工坊</span>
-                </button>
-              </>
-            )}
-          </div>
+          {/* 首屏不保留任何常驻 chrome：手电 / 环境音 / 设置 / 封面工坊 / 桌面端
+              全部收进底部工具条（页脚小字），主视觉只留给标题、标语与一个主行动。 */}
 
           {/* Focal Title Lockup & Menu Actions */}
           {isPoster ? (
-            /* 3:4 Vertical Poster Framing */
-            <div className="pointer-events-none flex flex-1 flex-col items-center justify-between px-6 py-4 sm:py-8">
-              <div className="pointer-events-auto mt-2">
+            /* 3:4 Vertical Poster Framing — 只保留身份、标语与一个主行动 */
+            <div className="flex flex-1 flex-col items-center justify-center px-6 py-6 sm:py-8">
+              <div className="title-rise">
                 <TitleEmblem layout="poster" accentHex={activeMood.accentHex} />
               </div>
 
-              <div className="pointer-events-auto mb-4 flex flex-col items-center gap-3 text-center">
-                {config.showLogline && (
-                  <p className="font-serif-cn max-w-md text-sm tracking-[0.18em] text-[#e7e2cc]/90">
-                    「{GAME_META.logline}」
-                  </p>
-                )}
-                <button
-                  type="button"
-                  data-start="true"
-                  onClick={startPatrol}
-                  className="cursor-pointer whitespace-nowrap border border-[#d94136] bg-[#9c241e]/85 px-9 py-3 text-sm font-semibold tracking-[0.35em] text-[#fff4ea] shadow-[0_8px_28px_rgba(0,0,0,0.75)] transition-colors hover:bg-[#b52a24]"
+              {config.showLogline && (
+                <p
+                  className="title-rise font-serif-cn mt-6 max-w-md text-center text-sm tracking-[0.16em] text-[#e7e2cc]/88"
+                  style={{ animationDelay: '160ms' }}
                 >
-                  开始巡楼
-                </button>
-              </div>
+                  「{GAME_META.logline}」
+                </p>
+              )}
+
+              {!webDownloadOnly && (
+                <div className="mt-8 flex w-full justify-center">{renderTitleMenu('poster')}</div>
+              )}
             </div>
           ) : (
             /* 16:9 Asymmetric Negative-Space Cover Framing (Left Third Lockup / Right Corridor Focal) */
             <div className="flex flex-1 items-center px-6 sm:px-14 lg:px-20">
-              <div className="w-full max-w-[500px]">
-                <TitleEmblem layout="left" accentHex={activeMood.accentHex} />
+              <div className="w-full max-w-[520px]">
+                <div className="title-rise">
+                  <TitleEmblem layout="left" accentHex={activeMood.accentHex} />
+                </div>
 
                 {config.showLogline && (
-                  <p className="font-serif-cn mt-6 max-w-[400px] text-[15px] leading-relaxed tracking-[0.1em] text-[#d9dec9]/88">
+                  <p
+                    className="title-rise font-serif-cn mt-7 max-w-[400px] border-l-2 border-[#b52a24]/45 pl-4 text-[15px] leading-[1.9] tracking-[0.12em] text-[#d5dac4]/85"
+                    style={{ animationDelay: '160ms' }}
+                  >
                     {GAME_META.logline}
                   </p>
                 )}
@@ -619,134 +720,7 @@ export default function App() {
                 )}
 
                 {!isCapsule && !webDownloadOnly && (
-                  <div className="mt-8 flex flex-col items-start gap-3">
-                    {savedCheckpoint && (
-                      <button
-                        type="button"
-                        data-testid="continue-checkpoint-btn"
-                        onClick={() => continueFromCheckpoint(savedCheckpoint)}
-                        className="group flex w-full max-w-[270px] cursor-pointer items-center justify-between whitespace-nowrap border-2 border-[#6ca879] bg-[#142b1c]/90 px-5 py-3.5 text-[15px] font-semibold tracking-[0.24em] text-[#eef8ef] shadow-[0_10px_30px_rgba(0,0,0,0.75)] transition-all duration-150 hover:border-[#8be09d] hover:bg-[#1d3e28]"
-                      >
-                        <span className="flex items-center gap-2">
-                          <Play className="h-4 w-4 shrink-0 text-[#8be09d]" />
-                          <span>继续巡楼</span>
-                        </span>
-                        <span className="font-mono-meter text-xs tracking-normal text-[#b5ebc0]">
-                          {savedCheckpoint.floorNumber}F 存档点
-                        </span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      data-start="true"
-                      onClick={startPatrol}
-                      className={`group flex w-full max-w-[270px] cursor-pointer items-center justify-between whitespace-nowrap border px-6 py-3.5 text-[15px] font-semibold tracking-[0.32em] shadow-[0_10px_30px_rgba(0,0,0,0.72)] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2b857] ${
-                        savedCheckpoint
-                          ? 'border-[#d94136]/75 bg-[#5c1612]/80 py-2.5 text-xs text-[#f6dfd8] hover:border-[#f06458] hover:bg-[#8c201b]'
-                          : 'border-[#d94136] bg-[#9c241e]/82 text-[#fff5eb] hover:border-[#f06458] hover:bg-[#b82c25]'
-                      }`}
-                    >
-                      <span>{savedCheckpoint ? '从 1F 新开巡楼' : '开始巡楼'}</span>
-                      <span className="font-mono-meter text-xs tracking-normal text-[#f5cbbd]/80 transition-transform duration-150 group-hover:translate-x-1">
-                        1F→7F
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      data-testid="start-prologue-btn"
-                      onClick={startPrologueTutorial}
-                      className="flex w-full max-w-[270px] cursor-pointer items-center justify-between whitespace-nowrap border border-[#e2b857]/55 bg-[#18150b]/86 px-4 py-2.5 text-xs font-medium tracking-[0.18em] text-[#f5e7be] transition-colors hover:border-[#e2b857] hover:bg-[#272110] hover:text-[#fff6dc]"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Compass className="h-3.5 w-3.5 shrink-0 text-[#e2b857]" />
-                        <span>失联之夜 · 新手序章</span>
-                      </span>
-                      <span className="font-mono-meter text-[10px] tracking-normal text-[#d8c488]/85">
-                        老周·6F
-                      </span>
-                    </button>
-
-                    <div className="flex w-full max-w-[270px] items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          ambientAudio.playPaperFlip();
-                          setClipboardOpen(true);
-                        }}
-                        className="flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap border border-[#588060]/45 bg-[#0e1a13]/82 px-3 py-2.5 text-xs font-medium tracking-[0.2em] text-[#e2dfca] transition-colors hover:border-[#e2b857]/70 hover:bg-[#182c20] hover:text-[#f8efd2]"
-                      >
-                        <FileText className="h-3.5 w-3.5 shrink-0 text-[#e2b857]" />
-                        <span>抄表守则</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          ambientAudio.playPaperFlip();
-                          setArchiveOpen(true);
-                        }}
-                        className="flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap border border-[#588060]/45 bg-[#0e1a13]/82 px-3 py-2.5 text-xs font-medium tracking-[0.2em] text-[#e2dfca] transition-colors hover:border-[#e2b857]/70 hover:bg-[#182c20] hover:text-[#f8efd2]"
-                      >
-                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#d94136]" />
-                        <span>异常档案</span>
-                      </button>
-                    </div>
-
-                    <div className="flex w-full max-w-[270px] items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => setSettingsOpen(true)}
-                        className="flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap border border-[#588060]/35 bg-[#0a130e]/80 px-3 py-2 text-xs font-medium tracking-[0.2em] text-[#cbd4c0] transition-colors hover:border-[#e2b857]/60 hover:bg-[#15241b] hover:text-[#f4ebd0]"
-                      >
-                        <Settings className="h-3.5 w-3.5 shrink-0 text-[#8fb894]" />
-                        <span>系统设置</span>
-                      </button>
-
-                      {isDesktopExe && (
-                        <button
-                          type="button"
-                          onClick={handleQuitDesktop}
-                          className="flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap border border-[#7c2e2a]/55 bg-[#1b0908]/85 px-3 py-2 text-xs font-medium tracking-[0.2em] text-[#ebbdb7] transition-colors hover:border-[#d94136] hover:bg-[#31100e]"
-                        >
-                          <LogOut className="h-3.5 w-3.5 shrink-0 text-[#d94136]" />
-                          <span>退出游戏</span>
-                        </button>
-                      )}
-                    </div>
-
-                    {!isDesktopExe && (
-                      <div className="flex w-full max-w-[270px] flex-col gap-1">
-                        <a
-                          href={WINDOWS_SETUP_EXE_URL}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title="Windows 中文安装程序 · 启用独显 D3D11 硬件加速并支持自动更新"
-                          className="flex w-full cursor-pointer items-center justify-between whitespace-nowrap border border-[#6ca879]/55 bg-[#0d1f16]/88 px-3.5 py-2 text-xs font-medium tracking-[0.14em] text-[#dff0d8] transition-colors hover:border-[#e2b857] hover:bg-[#163123] hover:text-[#fff6dc]"
-                        >
-                          <span className="flex items-center gap-2">
-                            <Download className="h-3.5 w-3.5 shrink-0 text-[#7ed98b]" />
-                            <span>下载 Windows 安装程序</span>
-                          </span>
-                          <span className="font-mono-meter text-[10px] tracking-normal text-[#9ed6a6]">
-                            Setup.exe
-                          </span>
-                        </a>
-                        <div className="flex items-center justify-between px-0.5 font-mono-meter text-[10px] text-[#8ea48d]/80">
-                          <span>浏览器卡顿建议用客户端</span>
-                          <a
-                            href={WINDOWS_RELEASES_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="underline decoration-[#588060]/60 underline-offset-2 hover:text-[#e2b857]"
-                          >
-                            更新日志
-                          </a>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                  <div className="mt-9">{renderTitleMenu('left')}</div>
                 )}
 
                 {isCapsule && (
@@ -758,51 +732,104 @@ export default function App() {
             </div>
           )}
 
-          {/* Single Flat Borderless Control Hint & Quick Cover Switcher in Bottom Safe Margin */}
-          <div className="flex flex-wrap items-center justify-between gap-4 px-6 pb-5 sm:px-14 lg:px-20">
-            <div className="font-mono-meter text-[11px] tracking-[0.12em] text-[#9aa894]/80">
+          {/* 底部静默工具条：设置只保留这一处；手电 / 环境音 / 封面工坊 / 桌面端
+              全部降级为页脚小字，不再与标题争夺视线。 */}
+          <footer
+            aria-label="系统与工具"
+            className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 px-6 pb-5 pt-2 sm:px-14 lg:px-20"
+          >
+            <p className="font-mono-meter text-[11px] tracking-[0.12em] text-[#8f9c8a]/75">
               {webDownloadOnly
                 ? 'Windows 10 / 11 (x64) · 下载安装后双击桌面图标进入幸福里 4 号楼'
-                : 'Enter 开始巡楼 · Tab 守则夹板 · F 开关手电'}
-            </div>
+                : 'ENTER 进入巡楼 · TAB 抄表守则 · F 开关手电'}
+            </p>
 
-            {/* Quiet inline variant switcher so user can preview all 3 covers right away */}
-            <div
-              className="flex items-center gap-4 text-xs"
-              role="group"
-              aria-label="快速切换封面视觉方案"
-            >
-              {COVER_PRESETS.map((preset, index) => {
-                const active = config.presetId === preset.id;
-                return (
+            <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 font-mono-meter text-[11px] tracking-[0.1em] text-[#8fa08a]">
+              <button
+                type="button"
+                onClick={() => {
+                  setFlashlightOn((prev) => {
+                    const next = !prev;
+                    ambientAudio.playFlashlightClick(next);
+                    return next;
+                  });
+                }}
+                aria-pressed={flashlightOn}
+                aria-label={flashlightOn ? '关闭铁壳手电' : '打开铁壳手电'}
+                title="开关铁壳手电 (F)"
+                className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#e8dfc0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+              >
+                <Flashlight className="h-3 w-3 shrink-0" aria-hidden="true" />
+                手电 {flashlightOn ? '开' : '关'}
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleAudio}
+                aria-pressed={audioOn}
+                aria-label={audioOn ? '关闭楼道环境音' : '开启楼道环境音'}
+                title="开关 1999 楼道环境底噪"
+                className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#e8dfc0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+              >
+                {audioOn ? (
+                  <Volume2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                ) : (
+                  <VolumeX className="h-3 w-3 shrink-0" aria-hidden="true" />
+                )}
+                环境音 {audioOn ? '开' : '关'}
+              </button>
+
+              {!webDownloadOnly && (
+                <>
+                  <span aria-hidden="true" className="h-3 w-px bg-[#588060]/40" />
+
                   <button
-                    key={preset.id}
                     type="button"
-                    onClick={() =>
-                      setConfig((prev) => ({
-                        ...prev,
-                        presetId: preset.id,
-                        moodId: preset.recommendedMood,
-                        framing:
-                          preset.aspect === '3:4'
-                            ? 'poster'
-                            : prev.framing === 'poster'
-                              ? 'title'
-                              : prev.framing,
-                      }))
-                    }
-                    className={`cursor-pointer whitespace-nowrap border-b pb-0.5 tracking-wider transition-colors ${
-                      active
-                        ? 'border-[#d94136] text-[#f4ecd4]'
-                        : 'border-transparent text-[#889882] hover:text-[#d5dcc8]'
-                    }`}
+                    data-testid="title-settings-btn"
+                    onClick={() => setSettingsOpen(true)}
+                    aria-label="打开系统设置"
+                    title="系统设置（画质、灵敏度、全屏、音量）"
+                    className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
                   >
-                    0{index + 1} {preset.shortLabel}
+                    <Settings className="h-3 w-3 shrink-0 text-[#a8b89a]" aria-hidden="true" />
+                    设置
                   </button>
-                );
-              })}
+
+                  <button
+                    type="button"
+                    onClick={() => setStudioOpen((v) => !v)}
+                    aria-expanded={studioOpen}
+                    title="封面工坊（封面方案与导出）"
+                    className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+                  >
+                    <SlidersHorizontal
+                      className="h-3 w-3 shrink-0 text-[#a8b89a]"
+                      aria-hidden="true"
+                    />
+                    封面工坊
+                  </button>
+
+                  <PWAInstallButton compact onOpenDesktopGuide={() => setDesktopModalOpen(true)} />
+
+                  {isDesktopExe && (
+                    <button
+                      type="button"
+                      onClick={handleQuitDesktop}
+                      className="flex cursor-pointer items-center gap-1.5 text-[#a58a86] transition-colors hover:text-[#e8a49c] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+                    >
+                      <LogOut className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      退出
+                    </button>
+                  )}
+
+                  <span aria-hidden="true" className="h-3 w-px bg-[#588060]/40" />
+                  <span className="text-[10px] text-[#66735f]" title="当前版本">
+                    {APP_DISPLAY_VERSION}
+                  </span>
+                </>
+              )}
             </div>
-          </div>
+          </footer>
         </div>
       )}
 

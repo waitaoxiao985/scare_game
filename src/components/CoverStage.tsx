@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { CoverPreset, LightingMood } from '../data/gameData';
 import type { CoverConfig } from '../utils/coverRenderer';
-import { computeLightingState, getBayerThreshold } from '../utils/coverRenderer';
+import {
+  computeLightingState,
+  getBayerThreshold,
+} from '../utils/coverRenderer';
+import { getHallucinationNoiseDataUri } from '../utils/noiseTexture';
 
 interface CoverStageProps {
   preset: CoverPreset;
@@ -71,6 +75,8 @@ export const CoverStage: React.FC<CoverStageProps> = ({
   const [imgFailed, setImgFailed] = useState(false);
 
   const bayerTileUrl = useMemo(() => createBayerTileDataUrl(), []);
+  // 复用已烘焙的 128px 噪点贴图做整屏胶片颗粒；不逐帧重绘，只靠 CSS 位移抖动。
+  const grainTileUrl = useMemo(() => getHallucinationNoiseDataUri(), []);
 
   // Compute lightweight overlay dimness instead of expensive full-screen CSS img filter
   const moodDarknessOverlay = useMemo(() => {
@@ -309,20 +315,22 @@ export const CoverStage: React.FC<CoverStageProps> = ({
       {isPoster ? (
         <div className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(ellipse_at_center,#101913_0%,#050706_72%)] p-6 sm:p-10">
           <div className="relative aspect-[3/4] h-full max-h-[860px] overflow-hidden border border-[#e2b857]/25 bg-[#080d0a] shadow-[0_32px_90px_rgba(0,0,0,0.92)]">
-            {!imgFailed ? (
-              <img
-                ref={bgImgRef}
-                src={preset.imageUrl}
-                alt={preset.alt}
-                referrerPolicy="no-referrer"
-                onError={() => setImgFailed(true)}
-                className={`h-full w-full object-cover ${config.pixelStrength > 55 ? 'pixel-crisp' : ''}`}
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-[#112117] to-[#050706] text-xs tracking-widest text-[#8a9984]">
-                幸福里 404 · 3:4 海报画面
-              </div>
-            )}
+            <div className="cover-breath absolute inset-0">
+              {!imgFailed ? (
+                <img
+                  ref={bgImgRef}
+                  src={preset.imageUrl}
+                  alt={preset.alt}
+                  referrerPolicy="no-referrer"
+                  onError={() => setImgFailed(true)}
+                  className={`h-full w-full object-cover ${config.pixelStrength > 55 ? 'pixel-crisp' : ''}`}
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-[#112117] to-[#050706] text-xs tracking-widest text-[#8a9984]">
+                  幸福里 404 · 3:4 海报画面
+                </div>
+              )}
+            </div>
             <div
               className="absolute inset-0"
               style={{
@@ -341,20 +349,22 @@ export const CoverStage: React.FC<CoverStageProps> = ({
         </div>
       ) : (
         <div className="absolute inset-0">
-          {!imgFailed ? (
-            <img
-              ref={bgImgRef}
-              src={preset.imageUrl}
-              alt={preset.alt}
-              referrerPolicy="no-referrer"
-              onError={() => setImgFailed(true)}
-              className={`h-full w-full object-cover object-right will-change-transform ${
-                config.pixelStrength > 55 ? 'pixel-crisp' : ''
-              }`}
-            />
-          ) : (
-            <div className="h-full w-full bg-gradient-to-r from-[#050706] via-[#132219] to-[#090d0a]" />
-          )}
+          <div className="cover-breath absolute inset-0">
+            {!imgFailed ? (
+              <img
+                ref={bgImgRef}
+                src={preset.imageUrl}
+                alt={preset.alt}
+                referrerPolicy="no-referrer"
+                onError={() => setImgFailed(true)}
+                className={`h-full w-full object-cover object-right will-change-transform ${
+                  config.pixelStrength > 55 ? 'pixel-crisp' : ''
+                }`}
+              />
+            ) : (
+              <div className="h-full w-full bg-gradient-to-r from-[#050706] via-[#132219] to-[#090d0a]" />
+            )}
+          </div>
 
           {/* Mood color grade wash & darkness veil (compositor-friendly, zero CSS filter stalls) */}
           <div
@@ -416,6 +426,18 @@ export const CoverStage: React.FC<CoverStageProps> = ({
             backgroundImage: `url(${bayerTileUrl})`,
             backgroundRepeat: 'repeat',
             opacity: bayerOpacity,
+          }}
+        />
+      )}
+
+      {/* Film grain: one pre-baked 128px noise tile, moved by a compositor-only CSS jitter */}
+      {grainTileUrl && (
+        <div
+          className="cover-grain absolute inset-[-56px] opacity-[0.05] mix-blend-overlay"
+          style={{
+            backgroundImage: grainTileUrl,
+            backgroundRepeat: 'repeat',
+            backgroundSize: '168px 168px',
           }}
         />
       )}

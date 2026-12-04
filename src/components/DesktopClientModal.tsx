@@ -196,13 +196,41 @@ export const DesktopClientModal: React.FC<DesktopClientModalProps> = ({ open, on
  * - Automatically hides when running inside Electron .exe or installed standalone PWA
  * - Triggers native Chromium install prompt when available, or opens the Desktop Client modal
  */
-export const PWAInstallButton: React.FC<{ onOpenDesktopGuide: () => void }> = ({
-  onOpenDesktopGuide,
-}) => {
+export const PWAInstallButton: React.FC<{
+  onOpenDesktopGuide: () => void;
+  /** 标题页页脚使用的静默文字样式（默认保留旧的大按钮，供游戏内使用） */
+  compact?: boolean;
+}> = ({ onOpenDesktopGuide, compact = false }) => {
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
   if (isInstalled) {
     return null;
+  }
+
+  const label = isInstallable ? '安装桌面版' : '桌面版 / .exe';
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        data-testid="desktop-client-btn"
+        onClick={async () => {
+          if (isInstallable) {
+            const installed = await install();
+            if (!installed) {
+              onOpenDesktopGuide();
+            }
+          } else {
+            onOpenDesktopGuide();
+          }
+        }}
+        className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap font-mono-meter text-[11px] tracking-[0.1em] text-[#8fa08a] transition-colors hover:text-[#f2ead0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+        title={isInstallable ? '安装为离线独立桌面软件' : '查看 Windows .exe 打包与桌面安装'}
+      >
+        <Download className="h-3 w-3 shrink-0 text-[#a8b89a]" aria-hidden="true" />
+        <span>{label}</span>
+      </button>
+    );
   }
 
   return (
@@ -223,7 +251,7 @@ export const PWAInstallButton: React.FC<{ onOpenDesktopGuide: () => void }> = ({
       title={isInstallable ? '安装为离线独立桌面软件' : '查看 Windows .exe 打包与桌面安装'}
     >
       <Download className="h-3.5 w-3.5 shrink-0 text-[#e2b857]" />
-      <span>{isInstallable ? '安装桌面版' : '桌面版 / .exe'}</span>
+      <span>{label}</span>
     </button>
   );
 };
