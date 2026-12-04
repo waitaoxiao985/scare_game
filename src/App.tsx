@@ -77,6 +77,12 @@ const DEFAULT_CONFIG: CoverConfig = {
 export default function App() {
   const webDownloadOnly = useMemo(() => isWebDownloadOnlyMode(), []);
 
+  // 标题字内部候选（定稿）：默认「旧门牌红漆 404」；?logo=ink 切换全篇骨白浓墨的备选方案。
+  const titleLogoVariant = useMemo<'ink' | 'ember'>(() => {
+    if (typeof window === 'undefined') return 'ember';
+    return new URLSearchParams(window.location.search).get('logo') === 'ink' ? 'ink' : 'ember';
+  }, []);
+
   const [phase, setPhase] = useState<GamePhase>(() => {
     if (isWebDownloadOnlyMode()) return 'title';
     if (typeof window !== 'undefined') {
@@ -629,7 +635,11 @@ export default function App() {
             /* 3:4 Vertical Poster Framing — 只保留身份、标语与一个主行动 */
             <div className="flex flex-1 flex-col items-center justify-center px-6 py-6 sm:py-8">
               <div className="title-rise">
-                <TitleEmblem layout="poster" accentHex={activeMood.accentHex} />
+                <TitleEmblem
+                  layout="poster"
+                  accentHex={activeMood.accentHex}
+                  variant={titleLogoVariant}
+                />
               </div>
 
               {config.showLogline && (
@@ -650,7 +660,11 @@ export default function App() {
             <div className="flex flex-1 items-center px-6 sm:px-14 lg:px-20">
               <div className="w-full max-w-[520px]">
                 <div className="title-rise">
-                  <TitleEmblem layout="left" accentHex={activeMood.accentHex} />
+                  <TitleEmblem
+                    layout="left"
+                    accentHex={activeMood.accentHex}
+                    variant={titleLogoVariant}
+                  />
                 </div>
 
                 {config.showLogline && (

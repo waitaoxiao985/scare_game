@@ -4,17 +4,88 @@ import { GAME_META } from '../data/gameData';
 interface TitleEmblemProps {
   layout: 'left' | 'poster';
   accentHex: string;
+  /**
+   * 内部候选（定稿为 ember）：
+   * - ember（默认）：404 采用旧门牌红漆处理（暗血红），「幸福里」保持骨白浓墨；
+   * - ink：全篇骨白浓墨的备选方案（?logo=ink 可切换对比）。
+   */
+  variant?: 'ink' | 'ember';
+}
+
+interface BrushChar {
+  ch: string;
+  x: number;
+  y: number;
+  size: number;
+  rotate: number;
+  opacity: number;
+  /** 额外描边加粗：数字更重，像门牌漆字 */
+  weight: number;
 }
 
 /**
- * Bespoke 1999 Chinese enamel residential building-plaque + crimson seal SVG title lockup.
- * Replaces generic centered SimSun text + boxed REC header with an iconic diegetic artifact.
+ * 标题笔序：三字「幸福里」大小错落，数字「404」整体压得更低、更重、更歪，
+ * 每字独立旋转，模拟同一个人但手在抖的一口气写完。
+ * 坐标基于 viewBox 646 × 250（Ma Shan Zheng 汉字 advance = 1em，数字 4≈0.442em / 0≈0.402em）。
  */
-export const TitleEmblem: React.FC<TitleEmblemProps> = ({ layout, accentHex }) => {
+const BRUSH_CHARS: readonly BrushChar[] = [
+  { ch: '幸', x: 6, y: 166, size: 134, rotate: -1.8, opacity: 0.97, weight: 1.3 },
+  { ch: '福', x: 138, y: 161, size: 136, rotate: 1.3, opacity: 1, weight: 1.3 },
+  { ch: '里', x: 274, y: 168, size: 133, rotate: -1.1, opacity: 0.98, weight: 1.3 },
+  { ch: '4', x: 410, y: 176, size: 160, rotate: -7, opacity: 1, weight: 2.4 },
+  { ch: '0', x: 480, y: 171, size: 163, rotate: 2.8, opacity: 0.96, weight: 2.4 },
+  { ch: '4', x: 547, y: 179, size: 160, rotate: -3.6, opacity: 0.94, weight: 2.4 },
+];
+
+const BRUSH_FONT = '"Ma Shan Zheng", "ZCOOL XiaoWei", "Noto Serif SC", serif';
+
+/**
+ * 手作主视觉：不再有矩形招牌 / 角点螺丝 / 装饰绿线。
+ * 整块标题是「直接写在墙上的墨」：渗墨阴影 + 抖边主墨 + 干刷颗粒 + 墙皮血锈渍，
+ * 404 定稿为旧门牌红漆（ember），仅在盯视时可见的极轻呼吸与墨光流动，关闭动效（prefers-reduced-motion）时完全静止。
+ */
+export const TitleEmblem: React.FC<TitleEmblemProps> = ({
+  layout,
+  accentHex,
+  variant = 'ember',
+}) => {
   const isPoster = layout === 'poster';
+  const ember = variant === 'ember';
+  const uid = `title-ink-${layout}-${variant}`;
+
+  const inkFill = `url(#${uid}-ink-grad)`;
+  const digitFill = ember ? `url(#${uid}-ember-grad)` : inkFill;
+
+  const renderChars = (fill: string, digitColor?: string, plainStroke = false) =>
+    BRUSH_CHARS.map((c, index) => {
+      const isDigit = c.ch !== '幸' && c.ch !== '福' && c.ch !== '里';
+      const stroke = plainStroke ? 'none' : digitColor && isDigit ? '#4a140d' : fill;
+      return (
+        <text
+          key={`${c.ch}-${index}`}
+          x={c.x}
+          y={c.y}
+          fontFamily={BRUSH_FONT}
+          fontSize={c.size}
+          fill={digitColor && isDigit ? digitColor : fill}
+          opacity={c.opacity}
+          stroke={stroke}
+          strokeOpacity={plainStroke ? 0 : digitColor && isDigit ? 0.5 : 0.9}
+          strokeWidth={plainStroke ? 0 : digitColor && isDigit ? 1.4 : c.weight}
+          paintOrder="stroke fill"
+          transform={`rotate(${c.rotate} ${c.x} ${c.y})`}
+        >
+          {c.ch}
+        </text>
+      );
+    });
 
   return (
-    <div className={isPoster ? 'flex flex-col items-center text-center' : 'flex flex-col items-start text-left'}>
+    <div
+      className={
+        isPoster ? 'flex flex-col items-center text-center' : 'flex flex-col items-start text-left'
+      }
+    >
       {/* Quiet unboxed lead-print metadata line (zero pill badges) */}
       <div className="font-mono-meter mb-3.5 flex items-center gap-2.5 text-[11px] tracking-[0.2em] text-[#d5c9a1]/80">
         <span>城南供电所</span>
@@ -24,165 +95,211 @@ export const TitleEmblem: React.FC<TitleEmblemProps> = ({ layout, accentHex }) =
         <span>供南字第 044 号</span>
       </div>
 
-      {/* Diegetic 1999 Enamel Building Plaque + Crimson Seal SVG Lockup */}
-      <div className={`relative ${isPoster ? 'w-full max-w-[360px]' : 'w-full max-w-[490px]'}`}>
+      {/* Brush wordmark: ink on the corridor wall, no plaque, no screws, no underline */}
+      <div
+        className={`title-logo-breathe relative ${
+          isPoster ? 'w-full max-w-[360px]' : 'w-full max-w-[520px]'
+        }`}
+      >
         <svg
-          viewBox="0 0 540 164"
+          viewBox="0 0 646 250"
           className="h-auto w-full overflow-visible select-none"
           role="img"
           aria-label={`${GAME_META.title} ${GAME_META.subtitle}`}
         >
           <defs>
-            <linearGradient id="plaqueBg" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#1d392a" stopOpacity="0.94" />
-              <stop offset="55%" stopColor="#13261c" stopOpacity="0.96" />
-              <stop offset="100%" stopColor="#0c1711" stopOpacity="0.97" />
+            <linearGradient
+              id={`${uid}-ink-grad`}
+              gradientUnits="userSpaceOnUse"
+              x1="0"
+              y1="46"
+              x2="0"
+              y2="212"
+            >
+              <stop offset="0%" stopColor="#fbf5e3" />
+              <stop offset="42%" stopColor="#eee3c8" />
+              <stop offset="100%" stopColor="#d2c4a2" />
             </linearGradient>
-            <linearGradient id="rustScratch" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#7a3520" stopOpacity="0.55" />
-              <stop offset="50%" stopColor="#422116" stopOpacity="0.1" />
-              <stop offset="100%" stopColor="#822f22" stopOpacity="0.45" />
+
+            <linearGradient
+              id={`${uid}-ember-grad`}
+              gradientUnits="userSpaceOnUse"
+              x1="0"
+              y1="40"
+              x2="0"
+              y2="208"
+            >
+              <stop offset="0%" stopColor="#ec6450" />
+              <stop offset="46%" stopColor="#b03824" />
+              <stop offset="100%" stopColor="#7a1d10" />
             </linearGradient>
-            <filter id="plaqueShadow" x="-10%" y="-15%" width="125%" height="145%">
-              <feDropShadow dx="0" dy="10" stdDeviation="12" floodColor="#000000" floodOpacity="0.82" />
+
+            <radialGradient id={`${uid}-stain`}>
+              <stop offset="0%" stopColor="#8e2f22" stopOpacity="0.5" />
+              <stop offset="55%" stopColor="#5f231b" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="#000000" stopOpacity="0" />
+            </radialGradient>
+
+            <linearGradient
+              id={`${uid}-sheen`}
+              gradientUnits="userSpaceOnUse"
+              x1="0"
+              y1="0"
+              x2="646"
+              y2="0"
+            >
+              <stop offset="0%" stopColor="#fff8e2" stopOpacity="0" />
+              <stop offset="40%" stopColor="#fff8e2" stopOpacity="0" />
+              <stop offset="52%" stopColor="#fff8e2" stopOpacity="0.55" />
+              <stop offset="64%" stopColor="#fff8e2" stopOpacity="0" />
+              <stop offset="100%" stopColor="#fff8e2" stopOpacity="0" />
+            </linearGradient>
+
+            {/* 渗墨：暗色墨晕，让字像吃进墙皮而不是浮在表面 */}
+            <filter id={`${uid}-bleed`} x="-14%" y="-22%" width="128%" height="144%">
+              <feGaussianBlur stdDeviation="2.6" />
             </filter>
+
+            {/* 墨身：低频湍流把轮廓撕出毛笔毛边，再轻微晕开 */}
+            <filter
+              id={`${uid}-ink`}
+              x="-16%"
+              y="-22%"
+              width="132%"
+              height="146%"
+              colorInterpolationFilters="sRGB"
+            >
+              <feTurbulence
+                type="fractalNoise"
+                baseFrequency="0.017 0.027"
+                numOctaves="4"
+                seed="17"
+                result="warp"
+              />
+              <feDisplacementMap
+                in="SourceGraphic"
+                in2="warp"
+                scale="7"
+                xChannelSelector="R"
+                yChannelSelector="G"
+                result="rough"
+              />
+              <feGaussianBlur in="rough" stdDeviation="0.32" />
+            </filter>
+
+            {/* 干刷颗粒：mask 上的高频噪点，啃出飞白与缺墨 */}
+            <filter id={`${uid}-dry-grain`} x="0%" y="0%" width="100%" height="100%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.52" numOctaves="3" seed="6" />
+              <feColorMatrix
+                type="matrix"
+                values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 3.4 -0.72"
+              />
+            </filter>
+            <mask
+              id={`${uid}-dry-mask`}
+              maskUnits="userSpaceOnUse"
+              x="0"
+              y="0"
+              width="646"
+              height="250"
+            >
+              <rect x="0" y="0" width="646" height="250" fill="#ffffff" filter={`url(#${uid}-dry-grain)`} />
+            </mask>
           </defs>
 
-          {/* Main weathered enamel plate */}
-          <g filter="url(#plaqueShadow)">
-            <rect
-              x="4"
-              y="12"
-              width="454"
-              height="136"
-              rx="2"
-              fill="url(#plaqueBg)"
-              stroke="#d9c084"
-              strokeOpacity="0.55"
-              strokeWidth="2"
+          {/* 墙皮血锈 / 潮渍：极淡，只做底味 */}
+          <g aria-hidden="true">
+            <ellipse
+              cx="520"
+              cy="148"
+              rx="128"
+              ry="54"
+              fill={`url(#${uid}-stain)`}
+              opacity="0.5"
+              transform="rotate(-5 520 148)"
             />
-            {/* Inner recessed enamel hairline */}
-            <rect
-              x="12"
-              y="20"
-              width="438"
-              height="120"
-              rx="1"
-              fill="none"
-              stroke="#d9c084"
-              strokeOpacity="0.24"
-              strokeWidth="1"
-            />
-            {/* Top enamel bevel highlight */}
-            <line x1="14" y1="21" x2="448" y2="21" stroke="#f5ecd0" strokeOpacity="0.22" strokeWidth="1" />
-            {/* Subtle aged rust patches along edges */}
-            <rect x="5" y="13" width="452" height="6" fill="url(#rustScratch)" opacity="0.65" />
-            <rect x="5" y="142" width="180" height="5" fill="#5e2419" opacity="0.45" />
-            <path d="M 432 22 L 456 22 L 456 48 Z" fill="#4f2018" opacity="0.4" />
-
-            {/* Four rusted corner rivets */}
-            {[
-              [22, 30],
-              [440, 30],
-              [22, 130],
-              [440, 130],
-            ].map(([cx, cy], idx) => (
-              <g key={idx}>
-                <circle cx={cx} cy={cy} r="4.2" fill="#09100c" stroke="#c7b079" strokeOpacity="0.52" strokeWidth="1" />
-                <line
-                  x1={cx - 2.4}
-                  y1={cy - 1.2}
-                  x2={cx + 2.4}
-                  y2={cy + 1.2}
-                  stroke="#c7b079"
-                  strokeOpacity="0.45"
-                  strokeWidth="0.9"
-                />
-              </g>
-            ))}
-
-            {/* Divider line between District Name & Unit Number */}
-            <line
-              x1="286"
-              y1="34"
-              x2="286"
-              y2="126"
-              stroke="#d9c084"
-              strokeOpacity="0.24"
-              strokeWidth="1"
-              strokeDasharray="3 3"
-            />
-
-            {/* "幸福里" — archaic high-contrast title lettering */}
-            <text
-              x="150"
-              y="104"
-              textAnchor="middle"
-              fill="#f3ecd5"
-              style={{
-                fontFamily: '"ZCOOL XiaoWei", "Noto Serif SC", serif',
-                fontSize: '78px',
-                fontWeight: 700,
-                letterSpacing: '8px',
-                paintOrder: 'stroke fill',
-              }}
-              stroke="#070c08"
-              strokeWidth="4"
-            >
-              幸福里
-            </text>
-
-            {/* "404" — distressed industrial stencil numerals */}
-            <text
-              x="366"
-              y="101"
-              textAnchor="middle"
-              fill="#f6e7c0"
-              style={{
-                fontFamily: '"IBM Plex Mono", monospace',
-                fontSize: '64px',
-                fontWeight: 600,
-                letterSpacing: '2px',
-                paintOrder: 'stroke fill',
-              }}
-              stroke="#080d09"
-              strokeWidth="4"
-            >
-              404
-            </text>
-
-            {/* Faint crimson blood-rust accent hairline beneath 404 */}
-            <rect x="308" y="114" width="116" height="2.5" fill={accentHex} opacity="0.88" />
+            <ellipse cx="296" cy="208" rx="84" ry="16" fill={`url(#${uid}-stain)`} opacity="0.22" />
           </g>
 
-          {/* Weathered Crimson Official Demolition Seal Stamp (封存待拆) */}
-          <g transform="translate(454, 4) rotate(-9)">
+          {/* 渗墨阴影层 */}
+          <g aria-hidden="true" fill="#0c0b08" opacity="0.72" filter={`url(#${uid}-bleed)`}>
+            {renderChars('#0c0b08')}
+          </g>
+
+          {/* 主墨层：干刷 mask 啃出飞白，保留完整可读性 */}
+          <g
+            aria-hidden="true"
+            filter={`url(#${uid}-ink)`}
+            mask={`url(#${uid}-dry-mask)`}
+          >
+            {renderChars(inkFill, ember ? digitFill : undefined)}
+          </g>
+
+          {/* 墨光：极慢的一次扫过，只在暗处细看才察觉 */}
+          <g
+            aria-hidden="true"
+            className="ink-sheen"
+            fill={`url(#${uid}-sheen)`}
+            opacity="0"
+          >
+            {renderChars(`url(#${uid}-sheen)`, undefined, true)}
+          </g>
+
+          {/* 溅墨与滴痕：404 一带更像旧门牌被反复刷漆 */}
+          <g aria-hidden="true" opacity="0.82">
+            <circle cx="391" cy="126" r="2.3" fill={ember ? '#a53326' : '#d8cdae'} />
+            <circle cx="381" cy="153" r="1.2" fill={ember ? '#a53326' : '#d8cdae'} opacity="0.7" />
+            <circle cx="626" cy="116" r="2.7" fill={ember ? '#a53326' : '#d8cdae'} />
+            <circle cx="612" cy="94" r="1.3" fill={ember ? '#a53326' : '#d8cdae'} opacity="0.75" />
+            <circle cx="590" cy="198" r="1.7" fill={ember ? '#a53326' : '#d8cdae'} opacity="0.6" />
+            <ellipse
+              cx="632"
+              cy="158"
+              rx="4.6"
+              ry="1.9"
+              fill={ember ? '#a53326' : '#d8cdae'}
+              opacity="0.5"
+              transform="rotate(24 632 158)"
+            />
+            <path
+              d="M 303 214 q 3.5 13 -1.5 25 q 7 -10 7.5 -24 z"
+              fill={ember ? '#a53326' : '#cdc2a4'}
+              opacity="0.45"
+            />
+          </g>
+
+          {/* 1999 年封存待拆红章：保留辨识度，压在墨迹右上角 */}
+          <g
+            aria-hidden="true"
+            transform="translate(552, 2) rotate(-9)"
+            stroke="#c7362c"
+            fill="none"
+          >
             <rect
               x="0"
               y="0"
-              width="74"
-              height="74"
+              width="76"
+              height="76"
               rx="2"
               fill="rgba(16, 8, 7, 0.72)"
-              stroke="#c7362c"
               strokeWidth="2.8"
               strokeDasharray="46 3 22 2 55 2 30 3"
             />
             <rect
               x="5"
               y="5"
-              width="64"
-              height="64"
+              width="66"
+              height="66"
               fill="none"
-              stroke="#c7362c"
               strokeOpacity="0.55"
               strokeWidth="1"
             />
             <text
-              x="37"
-              y="32"
+              x="38"
+              y="33"
               textAnchor="middle"
               fill="#d64237"
+              stroke="none"
               style={{
                 fontFamily: '"Noto Serif SC", serif',
                 fontSize: '18px',
@@ -193,10 +310,11 @@ export const TitleEmblem: React.FC<TitleEmblemProps> = ({ layout, accentHex }) =
               封存
             </text>
             <text
-              x="37"
-              y="57"
+              x="38"
+              y="59"
               textAnchor="middle"
               fill="#d64237"
+              stroke="none"
               style={{
                 fontFamily: '"Noto Serif SC", serif',
                 fontSize: '18px',

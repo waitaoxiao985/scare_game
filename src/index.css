@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+/* 标题毛笔字体：本地打包（运行时禁止 CDN），子集仅含标题用字。
+   许可见 src/assets/fonts/OFL-MaShanZheng.txt，说明见 README.md。 */
+@font-face {
+  font-family: 'Ma Shan Zheng';
+  src: url('./assets/fonts/MaShanZheng-title.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 @layer base {
   :root {
     --void: #050706;
@@ -148,6 +158,43 @@
   animation: titleRise 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 
+/* 手作标题的极轻呼吸：整体幅度 <1%，只在停顿注视时察觉 */
+@keyframes titleLogoBreathe {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.008) translate3d(0, -0.35%, 0);
+  }
+}
+
+.title-logo-breathe {
+  animation: titleLogoBreathe 13s ease-in-out infinite alternate;
+  transform-origin: 24% 62%;
+  will-change: transform;
+}
+
+/* 墨光：极慢的一次反光扫过，opacity 上限 0.16 */
+@keyframes inkSheen {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  42% {
+    opacity: 0.035;
+  }
+  56% {
+    opacity: 0.16;
+  }
+  72% {
+    opacity: 0.04;
+  }
+}
+
+.ink-sheen {
+  animation: inkSheen 11s ease-in-out infinite;
+}
+
 @keyframes coverBreath {
   from {
     transform: scale(1.02) translate3d(0, 0, 0);
@@ -191,7 +238,9 @@
 @media (prefers-reduced-motion: reduce) {
   .title-rise,
   .cover-breath,
-  .cover-grain {
+  .cover-grain,
+  .title-logo-breathe,
+  .ink-sheen {
     animation: none;
   }
 }
