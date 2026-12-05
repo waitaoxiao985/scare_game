@@ -81,6 +81,59 @@ test('safeFileName 去掉目录穿越字符', () => {
   assert.equal(safeFileName('幸福里404.exe'), '幸福里404.exe');
 });
 
+test('parseManifest 解析 blockmap 与上一版本回滚信息', () => {
+  const manifest = parseManifest(
+    {
+      version: '2.13.0',
+      previous: {
+        version: '2.12.1',
+        url: 'Xingfuli404-Setup-2.12.1.exe',
+        size: 123,
+        sha256: 'AABB',
+      },
+      platforms: {
+        win32: {
+          url: 'Xingfuli404-Setup-2.13.0.exe',
+          size: 456,
+          sha256: 'CCDD',
+          blockmapUrl: 'Xingfuli404-Setup-2.13.0.exe.blockmap',
+          blockmapMirrors: ['https://mirror.example.com/Xingfuli404-Setup-2.13.0.exe.blockmap'],
+          blockmapSize: 789,
+        },
+      },
+    },
+    { manifestUrl: 'https://cdn.example.com/game/latest.json', platform: 'win32', arch: 'x64' },
+  );
+  assert.ok(manifest);
+  assert.equal(
+    manifest.asset.blockmapUrl,
+    'https://cdn.example.com/game/Xingfuli404-Setup-2.13.0.exe.blockmap',
+  );
+  assert.deepEqual(manifest.asset.blockmapMirrors, [
+    'https://mirror.example.com/Xingfuli404-Setup-2.13.0.exe.blockmap',
+  ]);
+  assert.equal(manifest.asset.blockmapSize, 789);
+  assert.equal(manifest.previous.version, '2.12.1');
+  assert.equal(
+    manifest.previous.url,
+    'https://cdn.example.com/game/Xingfuli404-Setup-2.12.1.exe',
+  );
+  assert.equal(manifest.previous.sha256, 'aabb');
+});
+
+test('parseManifest 忽略缺失或非法的 previous', () => {
+  const base = {
+    version: '2.13.0',
+    platforms: { win32: { url: 'https://a.example.com/b.exe' } },
+  };
+  assert.equal(parseManifest(base, { platform: 'win32' }).previous, null);
+  assert.equal(
+    parseManifest({ ...base, previous: { version: '2.12.1', url: 'file:///bad.exe' } }, { platform: 'win32' })
+      .previous,
+    null,
+  );
+});
+
 test('parseManifest 解析镜像并去重 / 过滤非法协议', () => {
   const manifest = parseManifest(
     {

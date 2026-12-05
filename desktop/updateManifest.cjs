@@ -130,19 +130,14 @@ function parseManifest(raw, options = {}) {
 
   const size = Number(asset.size);
   const mainUrl = resolved.toString();
-  const mirrors = Array.isArray(asset.mirrors)
-    ? asset.mirrors
-        .map((value) => {
-          try {
-            const mirror = new URL(String(value), manifestUrl || mainUrl);
-            if (mirror.protocol !== 'https:' && mirror.protocol !== 'http:') return null;
-            return mirror.toString();
-          } catch {
-            return null;
-          }
-        })
-        .filter((value) => Boolean(value) && value !== mainUrl)
-    : [];
+  const mirrors = resolveUrlList(asset.mirrors, manifestUrl || mainUrl, mainUrl).filter(
+    (value) => value !== mainUrl,
+  );
+  const blockmapRaw = asset.blockmapUrl || asset.blockmap;
+  const blockmapUrl = resolveHttpUrl(blockmapRaw, manifestUrl || mainUrl);
+  const blockmapMirrors = resolveUrlList(asset.blockmapMirrors, manifestUrl || mainUrl, mainUrl).filter(
+    (value) => value !== blockmapUrl,
+  );
 
   return {
     version,
@@ -151,6 +146,7 @@ function parseManifest(raw, options = {}) {
     mandatory: raw.mandatory === true || raw.force === true,
     minVersion: normalizeVersion(raw.minVersion),
     releaseUrl: isHttpUrl(raw.releaseUrl) ? raw.releaseUrl : '',
+    previous: parsePrevious(raw.previous, manifestUrl || mainUrl),
     asset: {
       url: mainUrl,
       mirrors,
@@ -158,7 +154,56 @@ function parseManifest(raw, options = {}) {
       sha256: typeof asset.sha256 === 'string' ? asset.sha256.trim().toLowerCase() : '',
       fileName: safeFileName(asset.fileName || fileNameFromUrl(resolved) || `xingfuli404-${version}.update`),
       kind: asset.kind === 'installer' || asset.kind === 'portable' ? asset.kind : '',
+      blockmapUrl,
+      blockmapMirrors,
+      blockmapSize: positiveNumber(asset.blockmapSize || asset.blockMapSize),
     },
+  };
+}
+
+function positiveNumber(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function resolveHttpUrl(value, base) {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  try {
+    const parsed = new URL(value, base);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
+function resolveUrlList(value, base, mainUrl) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => resolveHttpUrl(String(item), base))
+    .filter((item) => Boolean(item) && item !== mainUrl);
+}
+
+/**
+ * 上一版本信息用于回滚：发布脚本会从上一个 latest.json 摘出版本化安装包地址/sha256。
+ * 老客户端会忽略该字段。
+ */
+function parsePrevious(value, base) {
+  if (!value || typeof value !== 'object') return null;
+  const version = normalizeVersion(value.version);
+  const url = resolveHttpUrl(value.url || value.downloadUrl, base);
+  if (!version || !url) return null;
+  const blockmapUrl = resolveHttpUrl(value.blockmapUrl || value.blockmap, base);
+  return {
+    version,
+    url,
+    mirrors: resolveUrlList(value.mirrors, base, url),
+    size: positiveNumber(value.size),
+    sha256: typeof value.sha256 === 'string' ? value.sha256.trim().toLowerCase() : '',
+    fileName: safeFileName(value.fileName || fileNameFromUrl(new URL(url)) || `xingfuli404-${version}.exe`),
+    blockmapUrl,
+    blockmapMirrors: resolveUrlList(value.blockmapMirrors, base, blockmapUrl || url).filter(
+      (item) => item !== blockmapUrl,
+    ),
   };
 }
 

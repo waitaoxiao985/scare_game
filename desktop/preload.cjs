@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('desktopGame', {
     cancel: () => ipcRenderer.invoke('update:cancel'),
     apply: () => ipcRenderer.invoke('update:apply'),
     dismiss: () => ipcRenderer.invoke('update:dismiss'),
+    rollback: () => ipcRenderer.invoke('update:rollback'),
+    markBootHealthy: () => ipcRenderer.invoke('update:boot-healthy'),
     reveal: () => ipcRenderer.invoke('update:reveal'),
     openLog: () => ipcRenderer.invoke('update:open-log'),
     openRelease: () => ipcRenderer.invoke('update:open-release'),

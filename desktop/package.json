@@ -1,6 +1,6 @@
 {
   "name": "xingfuli-404-desktop",
-  "version": "2.12.1",
+  "version": "2.13.0",
   "description": "幸福里 404：夜间抄表守则 — 独立 PC 单机游戏客户端",
   "author": "幸福里 404 工作室",
   "main": "main.cjs",
@@ -29,6 +29,7 @@
       "preload.cjs",
       "updater.cjs",
       "updateManifest.cjs",
+      "updateDiff.cjs",
       "updateSwapScript.cjs",
       "update-config.json",
       "build/**/*",
@@ -45,6 +46,7 @@
     },
     "nsis": {
       "artifactName": "Xingfuli404-Setup-${version}.exe",
+      "differentialPackage": "store-asar",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,

@@ -1,9 +1,9 @@
 # 幸福里 404：夜间抄表守则
 
-> **v2.12.1** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
+> **v2.13.0** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
 > **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`
 > **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（仅提供 Windows 安装程序下载）
-> **最新发布**：[v2.12.1 · 发布管线硬化：质量门禁、原子发布与签名就绪](https://github.com/waitaoxiao985/scare_game/releases/latest)
+> **最新发布**：[v2.13.0 · 差量更新、版本留存与启动回滚](https://github.com/waitaoxiao985/scare_game/releases/latest)
 > **Windows 安装程序**：[下载 Xingfuli404-Setup-latest.exe（独显加速）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员**陈默**（老周带出来的徒弟），手握接触不良的铁壳手电、一册《夜间抄表与巡楼守则》，以及一张已经填好你名字的销户单，必须在凌晨六点前巡完即将拆迁的 **幸福里 4 号楼（1F–7F）**——腰间对讲机里何所长一再叮嘱：照着夹板上写的做，别自己拿主意。
@@ -35,6 +35,15 @@
 ---
 
 ## 最新更新
+
+### v2.13.0 · 差量更新、版本留存与启动回滚
+
+- **blockmap 差量更新**：发布侧额外生成 `latest.yml` 与 `.blockmap`；客户端用上一次更新保留下来的安装包作为基线，只下载变化的区间并拼装、校验完整 SHA-256。常规升级下载量从整包约 97MB 降到几 MB（首次从旧版迁移没有基线，仍为全量；之后自动差分）。
+- **双轨清单兼容**：`latest.json`（自家客户端）与 `latest.yml`（electron-updater 标准格式）并存，≤2.12.1 老客户端照常按旧清单更新，不做破坏性切换。
+- **启动回滚**：更新后记录「首次启动成功」标记（标题页健康信号）。连续两次启动未到达标题页时，标题页入口与设置面板提供「回滚到上一版本」，用清单里的上一版安装包静默重装，并自动跳过曾启动异常的版本（手动检查仍可强制重试）。
+- **版本留存**：Release 自动保留最近 3 个版本化安装包及对应 blockmap，更旧资产自动清理。
+- **体验不回退**：后台浮条、取消下载、已下载包复用、安装失败回拉、强制更新与设置手动检查全部保留；回滚下载同样支持取消与复用。
+- **质量门禁**：新增 `desktop/updateDiff.test.cjs`（区间规划、拼装校验、Range 不支持回退、哈希不匹配拒绝），CI 生成清单前强制确认 blockmap 已生成。
 
 ### v2.12.1 · 发布管线硬化：质量门禁、原子发布与签名就绪
 
@@ -75,19 +84,19 @@
 
 | 产物 | 说明 |
 | :--- | :--- |
-| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.12.1`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级） |
+| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.13.0`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级与差量更新） |
 
 **下载地址**：[下载 Windows 安装程序 Setup.exe（latest）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
 
-> **自动更新**：安装完成后，客户端每次启动会静默检测 `latest` Release 的更新清单。发现新版本可「立即更新」后台下载（右下角浮条显示进度与速度，游戏不中断），校验 SHA-256 后点「重启并安装」即可静默覆盖升级并自动重新拉起；已下载的安装包会在重启后复用。安装失败会自动回拉旧版并给出重试与手动重装指引。
+> **自动更新**：安装完成后，客户端每次启动会静默检测 `latest` Release 的更新清单。发现新版本可「立即更新」后台下载（右下角浮条显示进度与速度，游戏不中断），支持 `.blockmap` 差量下载（常规升级只需下载变化的几 MB），校验 SHA-256 后点「重启并安装」即可静默覆盖升级并自动重新拉起；已下载的安装包会在重启后复用。安装失败会自动回拉旧版；更新后连续启动异常可在标题页或设置面板一键回滚到上一版本。
 
 **云端自动打包（无需手动打 Tag）**：每次推送 `main` 时，`.github/workflows/build-windows-exe.yml` 会在 `windows-latest` 上自动执行：
 
 1. `npm ci` 安装 Web 与 `desktop/` 依赖（双方锁文件，Electron 版本固定）
-2. 质量门禁：`tsc --noEmit`、清单单测、升级脚本 smoke，任一失败即终止
+2. 质量门禁：`tsc --noEmit`、清单单测、差量更新单测、更新器状态机 smoke、升级脚本 smoke，任一失败即终止
 3. 生成 `.ico` / PWA 图标，构建 Vite 生产包并复制到 `desktop/app/`
 4. 运行 `electron-builder` 构建 Windows NSIS 中文安装程序（可选自动签名）
-5. 生成 `latest.json`，以「版本化安装包 → `latest.exe` → 最后替换清单」的顺序原子刷新置顶 `latest` Release，并标记 Latest
+5. 生成 `latest.json` 与 `latest.yml`（含 `.blockmap` 差分信息与上一版回滚信息），以「版本化安装包 + blockmap → `latest.yml` → `latest.exe` → 最后替换 `latest.json`」的顺序原子刷新置顶 `latest` Release，并标记 Latest，自动保留最近 3 个版本
 
 **本机打包**（Windows + Node.js 22+）：
 
@@ -460,9 +469,9 @@ Vite 使用相对 `base: './'`，封面与开场图通过 `new URL(..., import.m
 推送 `main` 还会触发 `.github/workflows/build-windows-exe.yml`（滚动发行）：
 
 1. `actions/checkout` + Node.js 22（`windows-latest`），按锁文件 `npm ci` 安装 Web 与 `desktop/` 依赖
-2. 质量门禁：`tsc --noEmit`、清单单测、升级脚本 smoke
-3. `npm run dist:win` 构建 Windows NSIS 中文安装程序（存在签名凭据时自动签名并校验）
-4. 自动生成 `latest.json`，按「版本化安装包 → `latest.exe` → 最后替换清单」的顺序刷新置顶 Release（不删除 Release，避免 404 空窗），并标记 Latest
+2. 质量门禁：`tsc --noEmit`、清单单测、差量更新单测、更新器状态机 smoke、升级脚本 smoke
+3. `npm run dist:win` 构建 Windows NSIS 中文安装程序（存在签名凭据时自动签名并校验），同步产出 `.blockmap`
+4. 自动生成 `latest.json` 与 `latest.yml`（含上一版回滚信息），按「版本化安装包 + blockmap → `latest.yml` → `latest.exe` → 最后替换 `latest.json`」的顺序刷新置顶 Release（不删除 Release，避免 404 空窗），并标记 Latest；旧版本化资产只保留最近 3 个
 5. 远端清单版本未变化时自动跳过发布；发布任务串行排队，不中途取消
 
 因此发布新版本只需：更新 `package.json` 版本号与 `docs/release-notes.txt` → 提交 → `git push origin main`（全程无需手动打 Tag，自动更新下载官网、置顶 Release 安装程序与客户端自动更新清单）。
@@ -501,7 +510,7 @@ A：直接下载置顶的 [Xingfuli404-Setup-latest.exe](https://github.com/wait
 A：当前 exe 未做代码签名，SmartScreen 会拦截未知发布者。点击「更多信息」→「仍要运行」即可；介意的话可自行从源码执行 `npm run dist:win` 打包。
 
 **Q：桌面版怎么更新？**  
-A：安装完成后，每次启动会自动静默检测 `latest` Release 的更新清单；回到标题页时若超过 30 分钟也会复查一次。发现新版本可立即后台下载：右下角浮条显示百分比、速度与剩余时间，游戏照常可玩，也可取消（清掉半成品）。下载完成并校验 SHA-256 后点「重启并安装」即可静默覆盖升级并自动重启；已下载的包会在重启后复用。安装失败会自动回拉旧版并显示原因与日志，连续失败会提示从官网手动重新下载。设置面板里也能随时手动检查、查看上次检查结果或再次打开更新说明。
+A：安装完成后，每次启动会自动静默检测 `latest` Release 的更新清单；回到标题页时若超过 30 分钟也会复查一次。发现新版本可立即后台下载：右下角浮条显示百分比、速度与剩余时间，游戏照常可玩，也可取消（清掉半成品）。常规升级走 `.blockmap` 差量下载，通常只需下载变化的几 MB（首次从旧版迁移没有基线时为全量，之后自动差分）；下载完成并校验 SHA-256 后点「重启并安装」即可静默覆盖升级并自动重启；已下载的包会在重启后复用。安装失败会自动回拉旧版并显示原因与日志，连续失败会提示从官网手动重新下载。若更新后连续启动异常，标题页与设置面板会提供「回滚到上一版本」，用上一版安装包静默重装并自动跳过问题版本。设置面板里也能随时手动检查、查看上次检查结果或再次打开更新说明。
 
 **Q：PWA 怎么安装？**  
 A：用 Chrome / Edge 打开在线版，点击地址栏右侧安装图标；安装后为独立窗口，Service Worker 会缓存资源以支持离线启动。
@@ -515,6 +524,7 @@ A：两者都使用 `localStorage`，但来源不同（`https://...` 与 `app://
 
 | 版本 | 主要内容 |
 | :---: | :--- |
+| **v2.13.0** | 差量更新：发布侧生成 `.blockmap` 与 `latest.yml`，客户端复用上次安装包只下载变化区间（常规升级从整包约 97MB 降到几 MB，首次迁移为全量）；`latest.json` / `latest.yml` 双轨清单兼容老客户端；更新后启动健康守护与「回滚到上一版本」（连续启动异常自动提示、回滚后跳过问题版本）；Release 自动保留最近 3 个版本化安装包与 blockmap；新增差量更新单测与 CI blockmap 必检门禁 |
 | **v2.12.1** | 发布管线硬化：CI 质量门禁（tsc + 清单单测 + 升级脚本 smoke）、`desktop/package-lock.json` 与 `npm ci` 锁定 Electron 35.7.5 / electron-builder 26.18.0、原子发布（版本化安装包先传、`latest.json` 最后替换、不再删除 Release、发布任务串行）、可选代码签名（PFX 或 Azure Trusted Signing，自动签名并校验）、远端版本未变跳过发布的防呆守卫 |
 | **v2.12.0** | 更新体验重构：后台下载 + 可取消浮条（进度/速度/剩余时间，游戏不中断）、关闭提示后标题页与设置仍可重入、已下载安装包 `size + SHA-256` 复用、安装失败自动回拉旧版与连续失败手动重装指引、设置面板「客户端更新」与上次检查结果、标题页更新入口与 ≥30 分钟静默复查、`mandatory` / `minVersion` 强制更新与 Esc / 遮罩 / 关闭路径封锁、安装包大小与发布日期展示、升级成功清理缓存 |
 | **v2.11.0** | 下载版启动默认全屏与「显示模式」全屏 / 窗口记忆（F11 / Alt+Enter 切换同样持久化、系统级变化实时同步）；入场加载界面新增「小外套 — 倾力之作」毛笔落款（标题同款字体子集、笔触短横与朱印、渐入微动效） |

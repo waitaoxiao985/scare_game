@@ -56,6 +56,12 @@ jobs:
       - name: "Quality gate: desktop updater unit tests"
         run: node --test desktop/updateManifest.test.cjs
 
+      - name: "Quality gate: differential update unit tests"
+        run: node --test desktop/updateDiff.test.cjs
+
+      - name: "Quality gate: updater state machine smoke test"
+        run: node desktop/updater.smoke.cjs
+
       - name: "Quality gate: update script smoke test"
         run: node desktop/updateSwapScript.smoke.cjs
 
@@ -90,13 +96,19 @@ jobs:
           Copy-Item -Force $exePath "release\Xingfuli404-Setup-latest.exe"
           Write-Host "Prepared release/Xingfuli404-Setup-latest.exe from $(Split-Path -Leaf $exePath)"
 
-      - name: Generate client update manifest (latest.json)
+      - name: Generate client update manifest (latest.json + latest.yml)
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $version = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
-          node scripts/publish-update.mjs --asset "release/Xingfuli404-Setup-$version.exe" --asset-name "Xingfuli404-Setup-$version.exe" --kind installer --notes-file docs/release-notes.txt --base-url "https://github.com/${{ github.repository }}/releases/download/latest/"
+          $blockmap = "release/Xingfuli404-Setup-$version.exe.blockmap"
+          if (-not (Test-Path $blockmap)) { throw "Blockmap was not generated: $blockmap" }
+          node scripts/publish-update.mjs --asset "release/Xingfuli404-Setup-$version.exe" --asset-name "Xingfuli404-Setup-$version.exe" --kind installer --notes-file docs/release-notes.txt --previous-from-feed --require-previous --base-url "https://github.com/${{ github.repository }}/releases/download/latest/"
+          if ($LASTEXITCODE -ne 0) { throw "publish-update.mjs failed" }
           if (-not (Test-Path "release/latest.json")) { throw "latest.json was not generated" }
+          if (-not (Test-Path "release/latest.yml")) { throw "latest.yml was not generated" }
           Get-Content "release/latest.json" -Raw | Write-Host
+          Get-Content "release/latest.yml" -Raw | Write-Host
 
       - name: Upload Windows Setup EXE artifact
         uses: actions/upload-artifact@v4
@@ -104,7 +116,9 @@ jobs:
           name: xingfuli-404-windows-setup
           path: |
             release/Xingfuli404-Setup-*.exe
+            release/Xingfuli404-Setup-*.exe.blockmap
             release/latest.json
+            release/latest.yml
           if-no-files-found: error
 
       # 原子发布：不再删除 Release（旧方案会留下数秒 404 窗口）。
@@ -152,7 +166,9 @@ jobs:
                 Write-Warning "远端 latest.json 解析失败，继续发布：$($_.Exception.Message)"
               }
               $hasVersionedAsset = $existingAssets -contains "Xingfuli404-Setup-$version.exe"
-              if ($remoteVersion -eq $version -and $existingName -like "*v$version*" -and $hasVersionedAsset) {
+              $hasBlockmap = $existingAssets -contains "Xingfuli404-Setup-$version.exe.blockmap"
+              $hasLatestYml = $existingAssets -contains "latest.yml"
+              if ($remoteVersion -eq $version -and $existingName -like "*v$version*" -and $hasVersionedAsset -and $hasBlockmap -and $hasLatestYml) {
                 Write-Host "::notice::远端 $tag 已是完整的 v$version，版本未变化，跳过发布。"
                 exit 0
               }
@@ -173,7 +189,7 @@ jobs:
             "---"
             ""
             "- **Windows 安装程序**：下载 ``Xingfuli404-Setup-latest.exe`` 运行中文安装向导（可自选安装目录、自动创建桌面与开始菜单快捷方式；内置独显强制加速与 D3D11 WebGL2 硬件渲染）"
-            "- **客户端静默自动更新**：安装后每次启动自动检测 ``latest.json``，后台下载并校验 SHA-256，点「重启并安装」即可静默覆盖升级并自动重启游戏"
+            "- **客户端静默自动更新**：安装后每次启动自动检测 ``latest.json``，后台下载并校验 SHA-256；支持 ``.blockmap`` 差量更新（常规升级只需下载变化的几 MB），点「重启并安装」即可静默覆盖升级并自动重启游戏"
             "- **快捷键**：``F11`` / ``Alt + Enter`` 全屏，``F`` 开关手电，``Tab`` 抄表夹板"
             "- **构建提交**：``$shortSha``"
           ) -join "`n"
@@ -182,6 +198,8 @@ jobs:
           if (-not $existing) {
             gh release create $tag `
               "release/Xingfuli404-Setup-$version.exe" `
+              "release/Xingfuli404-Setup-$version.exe.blockmap" `
+              "release/latest.yml" `
               "release/Xingfuli404-Setup-latest.exe" `
               "release/latest.json" `
               --target "${{ github.sha }}" `
@@ -192,35 +210,44 @@ jobs:
             exit 0
           }
 
-          # 1) 先上传版本化安装包（新文件名，不影响线上旧资产）。
+          # 1) 先上传版本化安装包与 blockmap（新文件名，不影响线上旧资产）。
           gh release upload $tag "release/Xingfuli404-Setup-$version.exe" --clobber
           if ($LASTEXITCODE -ne 0) { throw "upload versioned installer failed" }
+          gh release upload $tag "release/Xingfuli404-Setup-$version.exe.blockmap" --clobber
+          if ($LASTEXITCODE -ne 0) { throw "upload versioned blockmap failed" }
 
-          # 2) 刷新人类下载入口 latest.exe；客户端此时仍读旧清单，不受影响。
+          # 2) 上传 latest.yml（标准 electron-updater 客户端读取；自家客户端不依赖）。
+          gh release upload $tag "release/latest.yml" --clobber
+          if ($LASTEXITCODE -ne 0) { throw "upload latest.yml failed" }
+
+          # 3) 刷新人类下载入口 latest.exe；客户端此时仍读旧清单，不受影响。
           gh release upload $tag "release/Xingfuli404-Setup-latest.exe" --clobber
           if ($LASTEXITCODE -ne 0) { throw "upload rolling latest.exe failed" }
 
-          # 3) 最后原子切换 latest.json（小文件，404 窗口最短）。
+          # 4) 最后原子切换 latest.json（小文件，404 窗口最短）。
           gh release upload $tag "release/latest.json" --clobber
           if ($LASTEXITCODE -ne 0) { throw "upload latest.json failed" }
 
-          # 4) 更新标题 / 说明，并显式保证 Latest 标记。
+          # 5) 更新标题 / 说明，并显式保证 Latest 标记。
           gh release edit $tag `
             --title "幸福里 404 v$version（最新 Windows 安装程序）" `
             --notes-file "release/release-body.md" `
             --latest
           if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
 
-          # 5) 清理旧版本化安装包，只保留当前与上一个版本（控制 Release 体积）。
+          # 6) 版本留存：保留最近 3 个版本化安装包及各自 blockmap（回滚需要上一版 URL）。
           try {
             $assets = gh release view $tag --json assets | ConvertFrom-Json
             $versioned = @($assets.assets |
-              Where-Object { $_.name -match '^Xingfuli404-Setup-\d+\.\d+\.\d+\.exe$' } |
-              Sort-Object { [version]($_.name -replace '^Xingfuli404-Setup-', '' -replace '\.exe$', '') } -Descending)
-            $keep = @($versioned | Select-Object -First 2 | ForEach-Object { $_.name })
+              Where-Object { $_.name -match '^Xingfuli404-Setup-\d+\.\d+\.\d+\.exe(\.blockmap)?$' } |
+              Sort-Object { [version]($_.name -replace '^Xingfuli404-Setup-', '' -replace '\.exe(\.blockmap)?$', '') } -Descending)
+            $keepVersions = @($versioned |
+              ForEach-Object { $_.name -replace '^Xingfuli404-Setup-', '' -replace '\.exe(\.blockmap)?$', '' } |
+              Select-Object -Unique | Select-Object -First 3)
             foreach ($asset in $versioned) {
-              if ($keep -notcontains $asset.name) {
-                Write-Host "Pruning old installer asset: $($asset.name)"
+              $assetVersion = $asset.name -replace '^Xingfuli404-Setup-', '' -replace '\.exe(\.blockmap)?$', ''
+              if ($keepVersions -notcontains $assetVersion) {
+                Write-Host "Pruning old update asset: $($asset.name)"
                 gh release delete-asset $tag $asset.name --yes
               }
             }

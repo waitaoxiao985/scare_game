@@ -44,7 +44,7 @@ import {
   type RunCheckpoint,
 } from './utils/archiveStore';
 import type { CoverConfig } from './utils/coverRenderer';
-import { maybeCheckForUpdates } from './utils/desktopUpdater';
+import { markBootHealthy, maybeCheckForUpdates } from './utils/desktopUpdater';
 import {
   getDesktopBridge,
   isWebDownloadOnlyMode,
@@ -190,6 +190,15 @@ export default function App() {
     if (!isDesktopExe) return;
     maybeCheckForUpdates(30 * 60 * 1000);
   }, [phase, isDesktopExe]);
+
+  // 更新后首次启动：标题页加载完成才视为“启动健康”，主进程据此取消回滚提示。
+  const bootHealthyReportedRef = useRef(false);
+  useEffect(() => {
+    if (!isDesktopExe || bootHealthyReportedRef.current) return;
+    if (phase !== 'title' || !bootComplete) return;
+    bootHealthyReportedRef.current = true;
+    markBootHealthy();
+  }, [phase, bootComplete, isDesktopExe]);
 
   // `reuseWarmScene` is true when arriving from the opening cinematic: the 3D floor was already
   // pre-warmed behind the intro, so remounting it (sessionKey bump) would throw that work away and

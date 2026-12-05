@@ -20,8 +20,22 @@ export const TitleUpdateEntry: React.FC = () => {
         data-testid="title-update-progress"
       >
         <RotateCw className="h-3 w-3 shrink-0 animate-spin text-[#e2b857]" aria-hidden="true" />
-        更新 {percent}%
+        {state.rollbackVersion ? `回滚包 ${percent}%` : `更新 ${percent}%`}
       </span>
+    );
+  }
+
+  if (state.stage === 'rollback') {
+    return (
+      <button
+        type="button"
+        onClick={requestUpdatePanel}
+        data-testid="title-update-rollback-entry"
+        className="flex cursor-pointer items-center gap-1.5 text-[#d99a8f] transition-colors hover:text-[#f3c2b5] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+      >
+        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+        启动异常 · 可回滚
+      </button>
     );
   }
 
@@ -48,7 +62,7 @@ export const TitleUpdateEntry: React.FC = () => {
         className="flex cursor-pointer items-center gap-1.5 text-[#e2b857] transition-colors hover:text-[#f5e2a8] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
       >
         <Download className="h-3 w-3 shrink-0" aria-hidden="true" />
-        更新就绪 · 重启安装
+        {state.rollbackVersion ? '回滚就绪 · 重启安装' : '更新就绪 · 重启安装'}
       </button>
     );
   }
@@ -62,7 +76,7 @@ export const TitleUpdateEntry: React.FC = () => {
         className="flex cursor-pointer items-center gap-1.5 text-[#b98f86] transition-colors hover:text-[#e8b4a8] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
       >
         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-        更新失败 · 查看
+        {state.rollbackVersion ? '回滚失败 · 查看' : '更新失败 · 查看'}
       </button>
     );
   }

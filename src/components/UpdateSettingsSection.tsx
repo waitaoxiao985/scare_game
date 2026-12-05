@@ -28,6 +28,7 @@ export const UpdateSettingsSection: React.FC = () => {
   const stage = state?.stage || 'idle';
   const busy = stage === 'checking' || stage === 'downloading' || stage === 'restarting';
   const checkDisabled = busy || stage === 'ready';
+  const rollback = Boolean(state?.rollbackVersion);
   const progress =
     typeof state?.progress === 'number' && Number.isFinite(state.progress)
       ? Math.max(0, Math.min(1, state.progress))
@@ -83,10 +84,15 @@ export const UpdateSettingsSection: React.FC = () => {
               发现新版本 {state?.latestVersion ? `v${state.latestVersion}` : ''}
             </span>
             <span className="font-mono-meter text-[10px] text-[#a89a72]">
-              安装包 {formatMegabytes(state?.totalBytes)}
+              安装包 {formatMegabytes(state?.packageBytes || state?.totalBytes)}
               {formatUpdateDate(state?.pubDate) ? ` · 发布于 ${formatUpdateDate(state?.pubDate)}` : ''}
             </span>
           </div>
+          {state?.message && (
+            <div className="border border-[#d94136]/35 bg-[#1d0b09] px-2.5 py-1.5 text-[11px] leading-5 text-[#e7b6ad]">
+              {state.message}
+            </div>
+          )}
           {state?.notes && (
             <div className="max-h-28 overflow-y-auto whitespace-pre-line border border-[#588060]/20 bg-[#0a0f08] px-2.5 py-1.5 text-[11px] leading-5 text-[#aebba4]">
               {state.notes}
@@ -107,7 +113,13 @@ export const UpdateSettingsSection: React.FC = () => {
         <div className="space-y-2 border border-[#588060]/35 bg-[#0b160e] px-3 py-2.5">
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="text-[#c9d2bf]">
-              {state?.message && state.message.includes('校验') ? '正在校验本机安装包…' : '后台下载中'}
+              {state?.message && state.message.includes('校验')
+                ? '正在校验本机安装包…'
+                : rollback
+                  ? `正在下载回滚包 v${state?.rollbackVersion || ''}`
+                  : state?.differential
+                    ? '差量下载中'
+                    : '后台下载中'}
             </span>
             <span className="font-mono-meter tabular-nums text-[#e2b857]">{percent}%</span>
           </div>
@@ -136,11 +148,48 @@ export const UpdateSettingsSection: React.FC = () => {
         </div>
       )}
 
+      {stage === 'rollback' && (
+        <div className="space-y-2 border border-[#d94136]/40 bg-[#1d0b09] px-3 py-2.5">
+          <div className="flex items-start gap-2 text-[11px] leading-5 text-[#e7b6ad]">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {state?.message ||
+                '更新后连续启动异常，可以回滚到上一个稳定版本；回滚会重新下载上一版安装包。'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void updater.rollback()}
+              data-testid="settings-update-rollback-btn"
+              className="cursor-pointer border border-[#d94136] bg-[#9c241e]/88 px-4 py-1.5 text-[11px] font-semibold tracking-[0.14em] text-[#fff4ea] transition-colors hover:bg-[#b82c25]"
+            >
+              回滚到 {state?.rollbackVersion ? `v${state.rollbackVersion}` : '上一版本'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void updater.dismiss()}
+              data-testid="settings-update-rollback-later-btn"
+              className="cursor-pointer border border-[#588060]/35 px-3 py-1.5 text-[10px] text-[#9fb19b] transition-colors hover:border-[#e2b857]/60 hover:text-[#eee6cc]"
+            >
+              暂不回滚
+            </button>
+          </div>
+        </div>
+      )}
+
       {stage === 'ready' && (
         <div className="space-y-2 border border-[#588060]/40 bg-[#0e1c13] px-3 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm text-[#e8e1c8]">
-              更新已就绪 {state?.latestVersion ? `v${state.latestVersion}` : ''}
+              {rollback ? '回滚包已就绪' : '更新已就绪'}{' '}
+              {rollback
+                ? state?.rollbackVersion
+                  ? `v${state.rollbackVersion}`
+                  : ''
+                : state?.latestVersion
+                  ? `v${state.latestVersion}`
+                  : ''}
             </span>
             {state?.message && (
               <span className="text-[10px] text-[#93a38c]">{state.message}</span>
@@ -157,10 +206,10 @@ export const UpdateSettingsSection: React.FC = () => {
           <button
             type="button"
             onClick={() => void updater.apply()}
-            data-testid="settings-update-apply-btn"
+            data-testid={rollback ? 'settings-update-rollback-apply-btn' : 'settings-update-apply-btn'}
             className="cursor-pointer border border-[#d94136] bg-[#9c241e]/88 px-4 py-1.5 text-[11px] font-semibold tracking-[0.14em] text-[#fff4ea] transition-colors hover:bg-[#b82c25]"
           >
-            重启并安装
+            {rollback ? '重启并回滚' : '重启并安装'}
           </button>
         </div>
       )}
@@ -180,6 +229,17 @@ export const UpdateSettingsSection: React.FC = () => {
             </p>
           ) : null}
           <div className="flex flex-wrap items-center gap-2">
+            {rollback && (
+              <button
+                type="button"
+                onClick={() => void updater.rollback()}
+                data-testid="settings-update-rollback-retry-btn"
+                className="flex cursor-pointer items-center gap-1.5 border border-[#d94136]/55 bg-[#2a0d0a] px-3 py-1.5 text-[10px] text-[#ffb9ad] transition-colors hover:bg-[#3a100d]"
+              >
+                <RotateCw className="h-3 w-3" aria-hidden="true" />
+                重试回滚{state?.rollbackVersion ? `到 v${state.rollbackVersion}` : ''}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void updater.check()}
@@ -225,7 +285,10 @@ export const UpdateSettingsSection: React.FC = () => {
         </p>
       )}
 
-      {stage !== 'available' && stage !== 'ready' && stage !== 'error' && (
+      {stage !== 'available' &&
+        stage !== 'ready' &&
+        stage !== 'error' &&
+        stage !== 'rollback' && (
         <p className="flex items-center gap-1.5 text-[10px] leading-4 text-[#5f7059]">
           <Download className="h-3 w-3 shrink-0" aria-hidden="true" />
           下载在后台进行，不会打断游戏；安装完成后自动重启。

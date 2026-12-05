@@ -68,10 +68,12 @@ export const UpdateProgressBar: React.FC = () => {
   const eta = speed > 1024 && total > downloaded ? (total - downloaded) / speed : 0;
   const mandatory = Boolean(state.mandatory);
   const verifying = Boolean(state.message && state.message.includes('校验'));
+  const rollback = Boolean(state.rollbackVersion);
+  const differential = Boolean(state.differential);
 
   const cancelDownload = () => {
     if (mandatory) return;
-    suppressAvailablePrompt(state.latestVersion);
+    if (!rollback) suppressAvailablePrompt(state.latestVersion);
     void updater.cancel();
   };
 
@@ -85,7 +87,14 @@ export const UpdateProgressBar: React.FC = () => {
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-[#e2b857]">
           <DownloadCloud className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span className="truncate">{verifying ? '正校验更新包' : '更新下载中'}</span>
+          <span className="truncate">
+            {verifying ? '正校验更新包' : rollback ? '回滚包下载中' : '更新下载中'}
+          </span>
+          {differential && !verifying && (
+            <span className="shrink-0 border border-[#e2b857]/60 bg-[#1a1608] px-1.5 py-0.5 text-[9px] tracking-[0.12em] text-[#f0dfae]">
+              差量
+            </span>
+          )}
           {mandatory && (
             <span className="shrink-0 border border-[#d94136]/60 bg-[#3a100d] px-1.5 py-0.5 text-[9px] tracking-[0.12em] text-[#ffb9ad]">
               强制

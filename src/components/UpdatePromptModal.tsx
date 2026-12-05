@@ -29,7 +29,10 @@ export const UpdatePromptModal: React.FC = () => {
   const view = useUpdaterView();
   const state = view.state;
   const stage = state?.stage;
-  const versionKey = state?.latestVersion || '';
+  const versionKey =
+    state?.rollbackVersion && (state.stage === 'ready' || state.stage === 'error')
+      ? state.rollbackVersion
+      : state?.latestVersion || '';
 
   const suppressed =
     (stage === 'available' &&
@@ -46,7 +49,11 @@ export const UpdatePromptModal: React.FC = () => {
     Boolean(updater) &&
     Boolean(state) &&
     !suppressed &&
-    (stage === 'available' || stage === 'ready' || stage === 'restarting' || stage === 'error');
+    (stage === 'available' ||
+      stage === 'ready' ||
+      stage === 'restarting' ||
+      stage === 'rollback' ||
+      stage === 'error');
   const mandatory =
     Boolean(state?.mandatory) && (stage === 'available' || stage === 'ready');
 
@@ -54,9 +61,12 @@ export const UpdatePromptModal: React.FC = () => {
     if (!state || state.stage === 'restarting') return;
     if (state.mandatory && (state.stage === 'available' || state.stage === 'ready')) return;
     if (state.stage === 'available') suppressAvailablePrompt(state.latestVersion);
-    else if (state.stage === 'ready') suppressReadyPrompt(state.latestVersion);
-    else if (state.stage === 'error') suppressErrorPrompt(state.latestVersion);
-  }, [state]);
+    else if (state.stage === 'ready') {
+      suppressReadyPrompt(state.rollbackVersion || state.latestVersion);
+    } else if (state.stage === 'rollback') {
+      void updater?.dismiss();
+    } else if (state.stage === 'error') suppressErrorPrompt(state.rollbackVersion || state.latestVersion);
+  }, [state, updater]);
 
   useEffect(() => {
     if (!visible) return;
@@ -75,16 +85,25 @@ export const UpdatePromptModal: React.FC = () => {
   if (!visible || !state || !updater) return null;
 
   const versionLabel = state.latestVersion ? `v${state.latestVersion}` : '新版本';
-  const sizeLabel = formatMegabytes(state.totalBytes || state.receivedBytes);
+  const sizeLabel = formatMegabytes(state.packageBytes || state.totalBytes || state.receivedBytes);
   const publishedAt = formatUpdateDate(state.pubDate);
+  const rollbackTitle = state.rollbackVersion ? `v${state.rollbackVersion}` : '上一版本';
   const title =
     stage === 'available'
       ? `发现新版本 ${versionLabel}`
       : stage === 'ready'
-        ? '更新已下载完成'
-        : stage === 'error'
-          ? '更新遇到问题'
-          : '正在重启完成更新…';
+        ? state.rollbackVersion
+          ? '回滚包已下载完成'
+          : '更新已下载完成'
+        : stage === 'rollback'
+          ? '新版本启动异常'
+          : stage === 'error'
+            ? state.rollbackVersion
+              ? '回滚遇到问题'
+              : '更新遇到问题'
+            : state.rollbackVersion
+              ? '正在回滚…'
+              : '正在重启完成更新…';
 
   return (
     <div
@@ -141,11 +160,15 @@ export const UpdatePromptModal: React.FC = () => {
         </div>
 
         <div className="space-y-3.5 px-6 py-4">
-          {stage !== 'error' && stage !== 'restarting' && (
+          {stage !== 'error' && stage !== 'restarting' && stage !== 'rollback' && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span className="text-[#c9d2bf]">
                 {state.currentVersion ? `当前 v${state.currentVersion}` : '当前版本'}
-                {state.latestVersion ? ` → 最新 v${state.latestVersion}` : ''}
+                {stage === 'ready' && state.rollbackVersion
+                  ? ` → 回滚包 v${state.rollbackVersion}`
+                  : state.latestVersion
+                    ? ` → 最新 v${state.latestVersion}`
+                    : ''}
               </span>
               <span className="font-mono-meter text-xs text-[#9aa98f]">
                 安装包 {sizeLabel}
@@ -156,6 +179,11 @@ export const UpdatePromptModal: React.FC = () => {
 
           {stage === 'available' && (
             <>
+              {state.message && (
+                <div className="border border-[#d94136]/40 bg-[#1d0b09] px-3 py-2 text-[12px] leading-6 text-[#e7b6ad]">
+                  {state.message}
+                </div>
+              )}
               {state.notes && (
                 <div>
                   <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.18em] text-[#e2b857]">
@@ -169,6 +197,19 @@ export const UpdatePromptModal: React.FC = () => {
               )}
               <p className="text-[11px] leading-5 text-[#8fa08a]">
                 下载会在后台进行，右下角浮条显示进度与速度，游戏可以继续玩。
+              </p>
+            </>
+          )}
+
+          {stage === 'rollback' && (
+            <>
+              <div className="border border-[#d94136]/40 bg-[#1d0b09] px-3 py-2.5 text-[12px] leading-6 text-[#e7b6ad]">
+                {state.message ||
+                  `新版本 v${state.latestVersion || ''} 连续启动失败，可回滚到 ${rollbackTitle}。`}
+              </div>
+              <p className="text-[11px] leading-5 text-[#b79a8f]">
+                回滚会重新安装 {rollbackTitle} 的完整安装包（{sizeLabel}），
+                完成后自动重新打开游戏。回滚后会自动跳过问题版本，等下一版再更新。
               </p>
             </>
           )}
@@ -192,7 +233,9 @@ export const UpdatePromptModal: React.FC = () => {
                 </div>
               )}
               <p className="text-[11px] leading-5 text-[#8fa08a]">
-                重启后会自动安装并重新打开游戏。关掉提示也没关系，标题页与设置面板仍可重新进入。
+                {state.rollbackVersion
+                  ? `点“重启并回滚”会重新安装 ${rollbackTitle}，完成后自动重新打开游戏。`
+                  : '重启后会自动安装并重新打开游戏。关掉提示也没关系，标题页与设置面板仍可重新进入。'}
               </p>
             </>
           )}
@@ -275,6 +318,27 @@ export const UpdatePromptModal: React.FC = () => {
               </>
             )}
 
+            {stage === 'rollback' && (
+              <>
+                <button
+                  type="button"
+                  onClick={closePrompt}
+                  data-testid="update-rollback-later-btn"
+                  className="cursor-pointer border border-[#588060]/35 px-3.5 py-2 text-xs text-[#9fb19b] transition-colors hover:border-[#e2b857]/60 hover:text-[#eee6cc]"
+                >
+                  暂不回滚
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void updater.rollback()}
+                  data-testid="update-rollback-btn"
+                  className="cursor-pointer border border-[#d94136] bg-[#9c241e]/88 px-5 py-2 text-xs font-semibold tracking-[0.18em] text-[#fff4ea] transition-colors hover:bg-[#b82c25]"
+                >
+                  回滚到 {rollbackTitle}
+                </button>
+              </>
+            )}
+
             {stage === 'ready' && (
               <>
                 {!mandatory && (
@@ -290,10 +354,10 @@ export const UpdatePromptModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void updater.apply()}
-                  data-testid="update-apply-btn"
+                  data-testid={state.rollbackVersion ? 'update-rollback-apply-btn' : 'update-apply-btn'}
                   className="cursor-pointer border border-[#d94136] bg-[#9c241e]/88 px-5 py-2 text-xs font-semibold tracking-[0.18em] text-[#fff4ea] transition-colors hover:bg-[#b82c25]"
                 >
-                  重启并安装
+                  {state.rollbackVersion ? '重启并回滚' : '重启并安装'}
                 </button>
               </>
             )}
@@ -307,15 +371,27 @@ export const UpdatePromptModal: React.FC = () => {
                 >
                   关闭
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void updater.check()}
-                  data-testid="update-retry-check-btn"
-                  className="flex cursor-pointer items-center gap-1.5 border border-[#e2b857]/60 bg-[#1a1608] px-4 py-2 text-xs font-semibold tracking-[0.16em] text-[#f0dfae] transition-colors hover:bg-[#26200c]"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                  重新检测
-                </button>
+                {state.rollbackVersion ? (
+                  <button
+                    type="button"
+                    onClick={() => void updater.rollback()}
+                    data-testid="update-rollback-retry-btn"
+                    className="flex cursor-pointer items-center gap-1.5 border border-[#e2b857]/60 bg-[#1a1608] px-4 py-2 text-xs font-semibold tracking-[0.16em] text-[#f0dfae] transition-colors hover:bg-[#26200c]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    重新下载回滚包
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void updater.check()}
+                    data-testid="update-retry-check-btn"
+                    className="flex cursor-pointer items-center gap-1.5 border border-[#e2b857]/60 bg-[#1a1608] px-4 py-2 text-xs font-semibold tracking-[0.16em] text-[#f0dfae] transition-colors hover:bg-[#26200c]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    重新检测
+                  </button>
+                )}
               </>
             )}
           </div>

@@ -15,6 +15,7 @@ export type UpdateStage =
   | 'downloading'
   | 'ready'
   | 'restarting'
+  | 'rollback'
   | 'error'
   | 'up-to-date';
 
@@ -31,6 +32,16 @@ export interface UpdateState {
   progress?: number;
   receivedBytes?: number;
   totalBytes?: number;
+  /** 安装包完整大小（差量下载时 totalBytes 只是本次网络下载量） */
+  packageBytes?: number;
+  /** 本次是否走 blockmap 差量下载 */
+  differential?: boolean;
+  /** 差量下载的网络字节数 */
+  downloadBytes?: number;
+  /** 可回滚的上一版本（更新后启动异常时） */
+  rollbackVersion?: string;
+  /** 更新后连续未到达标题页的启动次数 */
+  bootAttempts?: number;
   message?: string;
   /** 最近一次检查完成时间（ISO），静默失败也会记录 */
   lastCheckAt?: string;
@@ -49,6 +60,8 @@ export interface DesktopUpdaterBridge {
   cancel: () => Promise<UpdateState>;
   apply: () => Promise<UpdateState>;
   dismiss: () => Promise<UpdateState>;
+  rollback: () => Promise<UpdateState>;
+  markBootHealthy: () => Promise<UpdateState>;
   reveal: () => Promise<UpdateState>;
   openLog: () => Promise<UpdateState>;
   openRelease: () => Promise<UpdateState>;
@@ -171,7 +184,14 @@ export function maybeCheckForUpdates(minIntervalMs = 30 * 60 * 1000) {
   const updater = getDesktopUpdater();
   if (!updater || !stateSnapshot) return;
   const stage = stateSnapshot.stage;
-  if (stage === 'checking' || stage === 'downloading' || stage === 'available' || stage === 'ready' || stage === 'restarting') {
+  if (
+    stage === 'checking' ||
+    stage === 'downloading' ||
+    stage === 'available' ||
+    stage === 'ready' ||
+    stage === 'restarting' ||
+    stage === 'rollback'
+  ) {
     return;
   }
   const last = stateSnapshot.lastCheckAt ? Date.parse(stateSnapshot.lastCheckAt) : 0;
@@ -186,8 +206,16 @@ export function isUpdateVisible(state: UpdateState | null): boolean {
     state.stage === 'available' ||
     state.stage === 'ready' ||
     state.stage === 'restarting' ||
+    state.stage === 'rollback' ||
     state.stage === 'error'
   );
+}
+
+/** 标题页加载完成 → 告诉主进程“本次启动健康”，用于更新后启动异常检测/回滚。 */
+export function markBootHealthy(): void {
+  const updater = getDesktopUpdater();
+  if (!updater) return;
+  void updater.markBootHealthy().catch(() => {});
 }
 
 export function formatMegabytes(bytes: number | undefined): string {
