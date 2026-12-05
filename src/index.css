@@ -246,6 +246,103 @@
 }
 
 /* ==========================================================================
+   Warmup signature — 小外套 · 倾力之作
+   --------------------------------------------------------------------------
+   入场加载遮罩（SceneWarmupOverlay）里的作者落款：与标题页同款马善政毛笔字体，
+   落款式排版（姓名 — 笔触横线 — 作品 + 小朱印），与 1999 CRT 绿磷光气质统一。
+   只做一次性墨色渐入与朱印轻微落定，不影响进度条与状态文字；减少动态时关闭。
+   ========================================================================== */
+@keyframes warmupSignatureIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    filter: blur(0);
+  }
+}
+
+@keyframes warmupSealIn {
+  0% {
+    opacity: 0;
+    transform: rotate(-4deg) scale(0.62);
+  }
+  70% {
+    opacity: 1;
+    transform: rotate(-4deg) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(-4deg) scale(1);
+  }
+}
+
+.warmup-signature {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin-top: 1.35rem;
+  font-family: 'Ma Shan Zheng', 'STKaiti', 'KaiTi', serif;
+  font-size: clamp(18px, 2.2vw, 22px);
+  line-height: 1;
+  color: #dbe6d3;
+  text-shadow: 0 0 16px rgba(123, 181, 126, 0.16);
+  animation: warmupSignatureIn 1.15s cubic-bezier(0.22, 0.61, 0.36, 1) 0.4s both;
+}
+
+.warmup-signature-name {
+  letter-spacing: 0.3em;
+  padding-left: 0.3em;
+}
+
+/* 毛笔笔触短横：两端收锋的墨线，替代直白的连字符 */
+.warmup-signature-dash {
+  width: 2.6rem;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    rgba(226, 236, 219, 0) 0%,
+    rgba(226, 236, 219, 0.78) 22%,
+    rgba(226, 236, 219, 0.34) 78%,
+    rgba(226, 236, 219, 0) 100%
+  );
+  transform: rotate(-1.5deg);
+}
+
+.warmup-signature-work {
+  letter-spacing: 0.3em;
+  padding-right: 0.3em;
+}
+
+/* 小朱印：落款印章式点缀，尺寸克制，避免抢标题 */
+.warmup-signature-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-left: 0.1rem;
+  border: 1px solid rgba(217, 65, 54, 0.7);
+  background: rgba(93, 22, 18, 0.32);
+  color: #e0524b;
+  font-size: 0.74rem;
+  line-height: 1;
+  transform: rotate(-4deg);
+  box-shadow: 0 0 10px rgba(217, 65, 54, 0.12);
+  animation: warmupSealIn 0.7s ease-out 1.2s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .warmup-signature,
+  .warmup-signature-seal {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
    Gameplay cursor policy
    --------------------------------------------------------------------------
    The corridor hides the OS cursor during live play (the crosshair anchors aim).

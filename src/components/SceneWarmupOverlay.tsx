@@ -134,6 +134,24 @@ export const SceneWarmupOverlay: React.FC<SceneWarmupOverlayProps> = ({
         <p className="font-serif-cn mt-2.5 text-xs tracking-[0.28em] text-[#a7bda2]">
           正在预热 3D 楼道光影与贴图缓存，请稍候
         </p>
+        {/* 作者落款：与毛笔标题同款字体子集，朱印收尾；仅一次性渐入，不干扰进度信息 */}
+        <div
+          className="warmup-signature"
+          data-testid="warmup-signature"
+          aria-label="小外套 - 倾力之作"
+          title="小外套 - 倾力之作"
+        >
+          <span className="warmup-signature-name" aria-hidden="true">
+            小外套
+          </span>
+          <span className="warmup-signature-dash" aria-hidden="true" />
+          <span className="warmup-signature-work" aria-hidden="true">
+            倾力之作
+          </span>
+          <span className="warmup-signature-seal" aria-hidden="true">
+            作
+          </span>
+        </div>
       </div>
 
       {/* Lower-Center Segmented Phosphor Progress Bar */}
