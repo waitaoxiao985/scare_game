@@ -1,14 +1,17 @@
 'use strict';
 
 /**
- * 《幸福里 404》免安装版自更新器。
+ * 《幸福里 404》桌面客户端自更新器。
  *
- * 流程：启动后静默拉取 latest.json → 版本比对 → 用户点“立即更新” →
- * 下载到 %APPDATA%/<app>/updates/ → 校验 sha256 → 写 PowerShell 替换脚本 →
- * 退出本进程，脚本把新 exe 覆盖到 PORTABLE_EXECUTABLE_FILE 并重新拉起。
+ * 当前安装形态为 NSIS Setup（per-user，静默 /S 覆盖升级）。流程：
+ * 启动后静默拉取 latest.json → 版本比对 → 用户点“立即更新” →
+ * 优先复用 updates/ 中已校验的安装包，否则流式下载并校验 sha256 →
+ * 退出本进程，PowerShell 等待 PID 退出后静默运行安装器并重启游戏。
+ * 安装失败会写入结果文件并自动拉起旧版 exe，避免玩家停在黑屏。
  *
- * 之所以不用 electron-updater：它不支持 electron-builder 的 portable 目标
- * （单文件 exe 运行在临时解压目录里，没有可替换的安装目录）。
+ * 之所以不用 electron-updater：当前发布资产是滚动 latest 标签下的全量 Setup，
+ * 没有 blockmap / 版本化资产；自研状态机便于控制中文路径、镜像与失败回退，
+ * 后续阶段再评估差分更新。
  */
 
 const { app, net, shell, BrowserWindow } = require('electron');
@@ -16,7 +19,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
-const { parseManifest, isNewer, formatBytes } = require('./updateManifest.cjs');
+const {
+  parseManifest,
+  isNewer,
+  compareVersions,
+  requiresMandatoryUpdate,
+  formatBytes,
+} = require('./updateManifest.cjs');
 const { buildSwapScript, buildInstallerUpgradeScript } = require('./updateSwapScript.cjs');
 
 const DEFAULT_CONFIG = {
@@ -29,14 +38,30 @@ const DEFAULT_CONFIG = {
 };
 
 const CHANNEL = 'update:state';
+const APPLY_INTENT_FILE = 'apply-intent.json';
+const APPLY_RESULT_FILE = 'apply-result.txt';
+const APPLY_FAILURES_FILE = 'apply-failures.json';
+/** 安装脚本已拉起但迟迟没有结果时，等这么久再判定失败（脚本可能仍在等旧进程退出/装机）。 */
+const APPLY_RESULT_GRACE_MS = 45_000;
 
 let config = { ...DEFAULT_CONFIG };
-let state = { stage: 'idle', currentVersion: '0.0.0', progress: 0 };
-let pending = null; // { version, notes, mandatory, asset }
+let state = {
+  stage: 'idle',
+  currentVersion: '0.0.0',
+  progress: 0,
+  lastCheckAt: '',
+  lastCheckError: '',
+  failureCount: 0,
+  manualReinstall: false,
+};
+let pending = null; // parseManifest 结果
 let downloadedPath = '';
 let checkPromise = null;
 let downloadPromise = null;
+let downloadController = null;
+let downloadCancelled = false;
 let autoCheckTimer = null;
+let recoveryTimer = null;
 let initialized = false;
 
 function snapshot() {
@@ -108,6 +133,225 @@ function withCacheBuster(url) {
   }
 }
 
+function updatesDir() {
+  const dir = path.join(app.getPath('userData'), 'updates');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function clearUpdatesCache() {
+  const dir = updatesDir();
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const name of entries) {
+    try {
+      fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+    } catch {
+      /* 安装器/日志可能仍被占用，下次启动再清 */
+    }
+  }
+}
+
+function parseApplyResult(text) {
+  const value = String(text || '').replace(/^\uFEFF/, '');
+  const okMatch = value.match(/^ok=([01])/m);
+  const messageMatch = value.match(/^message=(.*)$/m);
+  return {
+    ok: okMatch ? okMatch[1] === '1' : false,
+    message: messageMatch ? messageMatch[1].trim() : '',
+  };
+}
+
+function rememberApplyFailure(version, message) {
+  const dir = updatesDir();
+  const file = path.join(dir, APPLY_FAILURES_FILE);
+  const previous = readJsonFile(file);
+  const count = Math.max(0, Number(previous && previous.count) || 0) + 1;
+  try {
+    fs.writeFileSync(
+      file,
+      JSON.stringify(
+        {
+          count,
+          version: String(version || ''),
+          message: String(message || ''),
+          updatedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+  } catch (error) {
+    console.warn('[update] persist apply failure failed:', error && error.message);
+  }
+  return count;
+}
+
+function writeApplyIntent(info) {
+  try {
+    fs.writeFileSync(
+      path.join(updatesDir(), APPLY_INTENT_FILE),
+      JSON.stringify(
+        {
+          version: String(info.version || ''),
+          releaseUrl: String(info.releaseUrl || ''),
+          notes: String(info.notes || ''),
+          startedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+  } catch (error) {
+    console.warn('[update] write apply intent failed:', error && error.message);
+  }
+}
+
+function finishSuccessfulUpdate(targetVersion) {
+  clearUpdatesCache();
+  pending = null;
+  downloadedPath = '';
+  setState({
+    stage: 'up-to-date',
+    currentVersion: app.getVersion(),
+    latestVersion: targetVersion || app.getVersion(),
+    notes: '',
+    pubDate: '',
+    mandatory: false,
+    releaseUrl: '',
+    progress: 0,
+    receivedBytes: 0,
+    totalBytes: 0,
+    message: `已更新到 v${app.getVersion()}`,
+    lastCheckError: '',
+    failureCount: 0,
+    manualReinstall: false,
+  });
+}
+
+function failApplyOutcome(intent, message) {
+  const count = rememberApplyFailure(intent && intent.version, message);
+  const dir = updatesDir();
+  try {
+    fs.rmSync(path.join(dir, APPLY_INTENT_FILE), { force: true });
+    fs.rmSync(path.join(dir, APPLY_RESULT_FILE), { force: true });
+  } catch {
+    /* ignore */
+  }
+  pending = null;
+  downloadedPath = '';
+  setState({
+    stage: 'error',
+    currentVersion: app.getVersion(),
+    latestVersion: (intent && intent.version) || '',
+    notes: (intent && intent.notes) || '',
+    pubDate: '',
+    mandatory: false,
+    releaseUrl: (intent && intent.releaseUrl) || '',
+    progress: 0,
+    receivedBytes: 0,
+    totalBytes: 0,
+    message: `上次更新安装失败：${message}`,
+    failureCount: count,
+    manualReinstall: count >= 2,
+  });
+}
+
+/**
+ * 上次退出安装后，新启动（或安装失败被旧版拉起）时读取结果：
+ * - 版本已经达到目标版本 → 清理 updates/ 缓存（安装成功）；
+ * - 脚本返回失败 → 写入失败计数并展示摘要，连续失败引导手动重装；
+ * - 结果文件尚未写出 → 宽限 45s 轮询，避免和安装脚本竞态。
+ */
+function recoverApplyOutcome() {
+  const dir = updatesDir();
+  const intentPath = path.join(dir, APPLY_INTENT_FILE);
+  const resultPath = path.join(dir, APPLY_RESULT_FILE);
+  const intent = readJsonFile(intentPath);
+
+  if (!intent) {
+    try {
+      fs.rmSync(resultPath, { force: true });
+    } catch {
+      /* ignore */
+    }
+    // 玩家手动重装成功（版本已追上失败记录里的目标版本）时，清掉旧失败计数。
+    const failures = readJsonFile(path.join(dir, APPLY_FAILURES_FILE));
+    if (
+      failures &&
+      failures.version &&
+      compareVersions(app.getVersion(), failures.version) >= 0
+    ) {
+      clearUpdatesCache();
+    }
+    return;
+  }
+
+  const targetVersion = String(intent.version || '');
+  if (targetVersion && compareVersions(app.getVersion(), targetVersion) >= 0) {
+    finishSuccessfulUpdate(targetVersion);
+    return;
+  }
+
+  let result = null;
+  if (fs.existsSync(resultPath)) {
+    try {
+      result = parseApplyResult(fs.readFileSync(resultPath, 'utf8'));
+    } catch {
+      result = null;
+    }
+  }
+
+  if (!result) {
+    const startedAt = Date.parse(intent.startedAt || '');
+    const age = Number.isFinite(startedAt) ? Date.now() - startedAt : Number.POSITIVE_INFINITY;
+    if (age < APPLY_RESULT_GRACE_MS) {
+      if (!recoveryTimer) {
+        recoveryTimer = setTimeout(() => {
+          recoveryTimer = null;
+          recoverApplyOutcome();
+        }, 2000);
+      }
+      return;
+    }
+    failApplyOutcome(intent, '更新脚本未返回安装结果（可能被安全软件拦截）。');
+    return;
+  }
+
+  if (result.ok) {
+    failApplyOutcome(
+      intent,
+      `安装程序报告成功，但当前版本仍为 v${app.getVersion()}，请手动重新安装。`,
+    );
+    return;
+  }
+  failApplyOutcome(intent, result.message || '安装程序未能完成升级。');
+}
+
+function deriveReleasePage() {
+  if (!config.feedUrl) return '';
+  try {
+    const parsed = new URL(config.feedUrl);
+    const match = parsed.pathname.match(/^\/([^/]+)\/([^/]+)\/releases\//);
+    if (match) return `${parsed.origin}/${match[1]}/${match[2]}/releases/latest`;
+  } catch {
+    /* ignore */
+  }
+  return '';
+}
+
+function currentReleaseUrl() {
+  if (pending && pending.releaseUrl) return pending.releaseUrl;
+  if (state.releaseUrl) return state.releaseUrl;
+  return deriveReleasePage();
+}
+
 async function fetchJson(url) {
   const response = await net.fetch(url, {
     cache: 'no-store',
@@ -140,16 +384,22 @@ async function checkUpdate(options = {}) {
       });
       if (!manifest) throw new Error('更新清单格式不正确（缺少 version 或下载地址）。');
 
+      const checkedAt = new Date().toISOString();
       if (!isNewer(manifest.version, app.getVersion())) {
         pending = null;
         return setState({
           stage: 'up-to-date',
           latestVersion: manifest.version,
           notes: '',
+          pubDate: '',
+          mandatory: false,
+          releaseUrl: '',
           progress: 0,
           receivedBytes: 0,
           totalBytes: 0,
           message: '',
+          lastCheckAt: checkedAt,
+          lastCheckError: '',
         });
       }
 
@@ -160,20 +410,38 @@ async function checkUpdate(options = {}) {
         latestVersion: manifest.version,
         notes: manifest.notes,
         pubDate: manifest.pubDate,
-        mandatory: manifest.mandatory,
+        mandatory: requiresMandatoryUpdate(manifest, app.getVersion()),
         releaseUrl: manifest.releaseUrl || '',
         progress: 0,
         receivedBytes: 0,
         totalBytes: manifest.asset.size,
         message: '',
+        lastCheckAt: checkedAt,
+        lastCheckError: '',
       });
       if (config.autoDownload) void downloadUpdate();
       return available;
     } catch (error) {
       pending = null;
-      // 启动时的静默检测失败不打扰玩家（离线、被墙、服务器 502 都算常见）。
-      if (silent) return setState({ stage: 'idle', message: '' });
-      return setState({ stage: 'error', message: describeError(error), progress: 0 });
+      const message = describeError(error);
+      const checkedAt = new Date().toISOString();
+      // 启动时的静默检测失败不弹窗打扰玩家，但结果会记录在设置面板里。
+      if (silent) {
+        return setState({
+          stage: 'idle',
+          message: '',
+          progress: 0,
+          lastCheckAt: checkedAt,
+          lastCheckError: message,
+        });
+      }
+      return setState({
+        stage: 'error',
+        message,
+        progress: 0,
+        lastCheckAt: checkedAt,
+        lastCheckError: message,
+      });
     } finally {
       checkPromise = null;
     }
@@ -182,14 +450,33 @@ async function checkUpdate(options = {}) {
   return checkPromise;
 }
 
-function updatesDir() {
-  const dir = path.join(app.getPath('userData'), 'updates');
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
+async function hashFile(file) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(file);
+    stream.on('error', reject);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
 }
 
-async function fetchToFile(url, asset, temp, onBytes) {
-  const controller = new AbortController();
+/** 已下载但尚未安装的安装包：size + sha256 与清单一致才复用。 */
+async function findReusableInstaller(asset, target) {
+  try {
+    const stat = fs.statSync(target);
+    if (!stat.isFile() || stat.size <= 0) return '';
+    if (asset.size > 0 && stat.size !== asset.size) return '';
+    if (asset.sha256) {
+      const digest = await hashFile(target);
+      if (digest !== asset.sha256) return '';
+    }
+    return target;
+  } catch {
+    return '';
+  }
+}
+
+async function fetchToFile(url, asset, temp, onBytes, controller) {
   // 总时长不设限（安装包可能几百 MB），改为 30 秒无数据即判超时。
   let idleTimer = setTimeout(() => controller.abort(), 30000);
   let stream = null;
@@ -241,8 +528,18 @@ async function fetchToFile(url, asset, temp, onBytes) {
   }
 }
 
-async function downloadUpdate() {
-  if (downloadPromise) return downloadPromise;
+function cancelledDownloadState(asset) {
+  downloadedPath = '';
+  return setState({
+    stage: 'available',
+    progress: 0,
+    receivedBytes: 0,
+    totalBytes: asset.size,
+    message: '下载已取消，可稍后重新下载。',
+  });
+}
+
+async function startDownload() {
   if (!pending) {
     await checkUpdate();
     if (!pending) return snapshot();
@@ -254,32 +551,75 @@ async function downloadUpdate() {
   // 主地址失败时依次尝试镜像（大陆访问 GitHub 经常超时）。
   const candidates = [asset.url, ...(Array.isArray(asset.mirrors) ? asset.mirrors : [])];
 
+  downloadCancelled = false;
+  downloadController = null;
   setState({
     stage: 'downloading',
     progress: 0,
     receivedBytes: 0,
     totalBytes: asset.size,
-    message: '',
+    message: '正在校验本机安装包缓存…',
   });
 
-  downloadPromise = (async () => {
+  const run = (async () => {
+    try {
+      const reusable = await findReusableInstaller(asset, target);
+      if (downloadCancelled) return cancelledDownloadState(asset);
+      if (reusable) {
+        downloadedPath = reusable;
+        const size = fs.statSync(reusable).size;
+        return setState({
+          stage: 'ready',
+          progress: 1,
+          receivedBytes: size,
+          totalBytes: size,
+          message: '已找到校验通过的本机安装包，无需重新下载。',
+        });
+      }
+    } catch {
+      /* 校验失败按未缓存处理 */
+    }
+
+    try {
+      fs.rmSync(temp, { force: true });
+    } catch {
+      /* ignore */
+    }
+    setState({ message: '' });
     let lastError = null;
 
     for (let index = 0; index < candidates.length; index += 1) {
+      if (downloadCancelled) break;
       const url = candidates[index];
+      const controller = new AbortController();
+      downloadController = controller;
       let lastEmit = 0;
       try {
-        const { received, digest } = await fetchToFile(url, asset, temp, (bytes, total) => {
-          const now = Date.now();
-          if (now - lastEmit < 180 && (total <= 0 || bytes < total)) return;
-          lastEmit = now;
-          setState({
-            progress: total > 0 ? Math.min(1, bytes / total) : 0,
-            receivedBytes: bytes,
-            totalBytes: total,
-          });
-        });
+        const { received, digest } = await fetchToFile(
+          url,
+          asset,
+          temp,
+          (bytes, total) => {
+            const now = Date.now();
+            if (now - lastEmit < 180 && (total <= 0 || bytes < total)) return;
+            lastEmit = now;
+            setState({
+              progress: total > 0 ? Math.min(1, bytes / total) : 0,
+              receivedBytes: bytes,
+              totalBytes: total,
+            });
+          },
+          controller,
+        );
 
+        if (downloadCancelled) {
+          try {
+            fs.rmSync(temp, { force: true });
+          } catch {
+            /* ignore */
+          }
+          break;
+        }
         if (asset.sha256 && digest !== asset.sha256) {
           throw new Error('安装包校验失败，文件可能已损坏，请重试。');
         }
@@ -302,19 +642,46 @@ async function downloadUpdate() {
         } catch {
           /* ignore */
         }
+        if (downloadCancelled) break;
         if (index < candidates.length - 1) {
           setState({ progress: 0, receivedBytes: 0 });
         }
+      } finally {
+        if (downloadController === controller) downloadController = null;
       }
     }
 
+    if (downloadCancelled) return cancelledDownloadState(asset);
     downloadedPath = '';
-    return setState({ stage: 'error', message: describeError(lastError) });
-  })().finally(() => {
+    return setState({ stage: 'error', message: describeError(lastError), progress: 0 });
+  })();
+
+  downloadPromise = run.finally(() => {
     downloadPromise = null;
+    downloadController = null;
   });
 
   return downloadPromise;
+}
+
+async function downloadUpdate() {
+  if (downloadPromise) {
+    await downloadPromise.catch(() => {});
+    if (!downloadCancelled) return snapshot();
+    return startDownload();
+  }
+  return startDownload();
+}
+
+function cancelDownload() {
+  if (state.stage !== 'downloading') return snapshot();
+  downloadCancelled = true;
+  try {
+    if (downloadController) downloadController.abort();
+  } catch {
+    /* ignore */
+  }
+  return snapshot();
 }
 
 /**
@@ -339,10 +706,24 @@ function relaunchViaScript(targetExe, newExe) {
   child.unref();
 }
 
+/** 开发态重启需要带上 app 目录与调试参数；安装版直接重启 exe 本身。 */
+function computeRelaunchArgs() {
+  if (!app.isPackaged) {
+    return [app.getAppPath(), ...process.argv.slice(2)];
+  }
+  return process.argv.slice(1);
+}
+
 function runInstallerSilentAndRelaunch(installerExe, targetExe) {
   const dir = path.dirname(installerExe);
   const scriptPath = path.join(dir, 'apply-installer-update.ps1');
   const logPath = path.join(dir, 'update.log');
+  const resultPath = path.join(dir, APPLY_RESULT_FILE);
+  try {
+    fs.rmSync(resultPath, { force: true });
+  } catch {
+    /* ignore */
+  }
   fs.writeFileSync(
     scriptPath,
     buildInstallerUpgradeScript({
@@ -351,6 +732,8 @@ function runInstallerSilentAndRelaunch(installerExe, targetExe) {
       logPath,
       waitPid: process.pid,
       relaunch: true,
+      resultPath,
+      relaunchArgs: computeRelaunchArgs(),
     }),
     'utf8',
   );
@@ -387,6 +770,11 @@ function applyUpdate() {
         spawn(downloadedPath, [], { detached: true, stdio: 'ignore' }).unref();
       } else {
         // 已安装桌面客户端：静默执行 NSIS /S 覆盖升级，完成后自动拉起新版游戏。
+        writeApplyIntent({
+          version: pending && pending.version,
+          releaseUrl: pending && pending.releaseUrl,
+          notes: pending && pending.notes,
+        });
         runInstallerSilentAndRelaunch(downloadedPath, process.execPath);
       }
       finishQuit();
@@ -416,7 +804,7 @@ function applyUpdate() {
 }
 
 function dismiss() {
-  setState({ stage: 'idle', message: '' });
+  setState({ stage: 'idle', message: '', progress: 0, receivedBytes: 0 });
   return snapshot();
 }
 
@@ -425,16 +813,23 @@ function registerIpc() {
   ipcMain.handle('update:get-state', () => snapshot());
   ipcMain.handle('update:check', () => checkUpdate());
   ipcMain.handle('update:download', () => downloadUpdate());
+  ipcMain.handle('update:cancel', () => cancelDownload());
   ipcMain.handle('update:apply', () => applyUpdate());
   ipcMain.handle('update:dismiss', () => dismiss());
   ipcMain.handle('update:reveal', () => {
     if (downloadedPath && fs.existsSync(downloadedPath)) shell.showItemInFolder(downloadedPath);
     return snapshot();
   });
+  ipcMain.handle('update:open-log', () => {
+    const dir = updatesDir();
+    const logPath = path.join(dir, 'update.log');
+    if (fs.existsSync(logPath)) void shell.openPath(logPath);
+    else void shell.openPath(dir);
+    return snapshot();
+  });
   ipcMain.handle('update:open-release', () => {
-    const target = (pending && pending.releaseUrl) || '';
+    const target = currentReleaseUrl();
     if (/^https?:\/\//i.test(target)) void shell.openExternal(target);
-    else if (/^https?:\/\//i.test(config.feedUrl)) void shell.openExternal(config.feedUrl);
     return snapshot();
   });
 }
@@ -449,6 +844,9 @@ function initUpdater() {
 
   // IPC 始终注册，方便设置面板手动点“检查更新”和本地联调。
   registerIpc();
+
+  // 先处理上次安装的结果（失败回拉旧版 / 成功后清缓存），再考虑自动检查。
+  recoverApplyOutcome();
 
   // 开发态默认不自动联网，避免每次热更新都打远端清单。
   if (!app.isPackaged && process.env.XINGFULI_UPDATE_DEV !== '1') return;

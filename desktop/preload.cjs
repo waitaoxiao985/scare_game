@@ -37,9 +37,11 @@ contextBridge.exposeInMainWorld('desktopGame', {
     getState: () => ipcRenderer.invoke('update:get-state'),
     check: () => ipcRenderer.invoke('update:check'),
     download: () => ipcRenderer.invoke('update:download'),
+    cancel: () => ipcRenderer.invoke('update:cancel'),
     apply: () => ipcRenderer.invoke('update:apply'),
     dismiss: () => ipcRenderer.invoke('update:dismiss'),
     reveal: () => ipcRenderer.invoke('update:reveal'),
+    openLog: () => ipcRenderer.invoke('update:open-log'),
     openRelease: () => ipcRenderer.invoke('update:open-release'),
     onState: (callback) => {
       const handler = (_event, nextState) => {

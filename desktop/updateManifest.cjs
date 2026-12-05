@@ -44,6 +44,18 @@ function isNewer(candidate, current) {
   return compareVersions(candidate, current) > 0;
 }
 
+/**
+ * 是否必须更新：清单显式 mandatory，或当前版本低于清单要求的最低版本。
+ * 强制态下渲染层会禁用 Esc / 点遮罩 / 右上角关闭等所有退出路径。
+ */
+function requiresMandatoryUpdate(manifest, currentVersion) {
+  if (!manifest || typeof manifest !== 'object') return false;
+  if (manifest.mandatory === true) return true;
+  const minVersion = normalizeVersion(manifest.minVersion);
+  if (!minVersion) return false;
+  return compareVersions(currentVersion, minVersion) < 0;
+}
+
 function safeFileName(value) {
   const text = String(value || '').split(/[\\/]/).pop() || '';
   return text.replace(/[^\w.\-\u4e00-\u9fa5]/g, '_').slice(0, 120);
@@ -161,6 +173,7 @@ module.exports = {
   normalizeVersion,
   compareVersions,
   isNewer,
+  requiresMandatoryUpdate,
   parseManifest,
   formatBytes,
   safeFileName,

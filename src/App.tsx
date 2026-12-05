@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   BookOpen,
@@ -31,7 +31,9 @@ import {
 } from './components/DesktopClientModal';
 import { OpeningIntroOverlay } from './components/OpeningIntroOverlay';
 import { SettingsModal } from './components/SettingsModal';
+import { TitleUpdateEntry } from './components/TitleUpdateEntry';
 import { UpdatePromptModal } from './components/UpdatePromptModal';
+import { UpdateProgressBar } from './components/UpdateProgressBar';
 import { TitleBootLoader } from './components/TitleBootLoader';
 import { TitleEmblem } from './components/TitleEmblem';
 import { COVER_PRESETS, GAME_META, LIGHTING_MOODS } from './data/gameData';
@@ -42,6 +44,7 @@ import {
   type RunCheckpoint,
 } from './utils/archiveStore';
 import type { CoverConfig } from './utils/coverRenderer';
+import { maybeCheckForUpdates } from './utils/desktopUpdater';
 import {
   getDesktopBridge,
   isWebDownloadOnlyMode,
@@ -177,6 +180,16 @@ export default function App() {
     document.body.dataset.state = phase;
     document.body.dataset.mode = phase === 'title' ? 'title' : runMode;
   }, [phase, runMode]);
+
+  // 回到标题页时按 ≥30 分钟节流复查一次更新；离开/进入巡楼不会反复打接口。
+  const previousPhaseRef = useRef<GamePhase | null>(null);
+  useEffect(() => {
+    const previous = previousPhaseRef.current;
+    previousPhaseRef.current = phase;
+    if (previous === null || previous === 'title' || phase !== 'title') return;
+    if (!isDesktopExe) return;
+    maybeCheckForUpdates(30 * 60 * 1000);
+  }, [phase, isDesktopExe]);
 
   // `reuseWarmScene` is true when arriving from the opening cinematic: the 3D floor was already
   // pre-warmed behind the intro, so remounting it (sessionKey bump) would throw that work away and
@@ -796,6 +809,8 @@ export default function App() {
 
               {!webDownloadOnly && (
                 <>
+                  {isDesktopExe && <TitleUpdateEntry />}
+
                   <span aria-hidden="true" className="h-3 w-px bg-[#588060]/40" />
 
                   <button
@@ -932,6 +947,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
       />
       <DesktopClientModal open={desktopModalOpen} onClose={() => setDesktopModalOpen(false)} />
+      <UpdateProgressBar />
       <UpdatePromptModal />
       <OfflineIndicator />
     </main>

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   compareVersions,
   isNewer,
+  requiresMandatoryUpdate,
   parseManifest,
   safeFileName,
 } = require('./updateManifest.cjs');
@@ -16,6 +17,15 @@ test('compareVersions 处理补零、v 前缀与多位小版本', () => {
   assert.equal(compareVersions('2.6', '2.6.0'), 0);
   assert.equal(compareVersions('2.5.9', '2.6.0'), -1);
   assert.equal(isNewer('2.6.0', '2.6.0'), false);
+});
+
+test('requiresMandatoryUpdate 兼容 mandatory 与 minVersion', () => {
+  assert.equal(requiresMandatoryUpdate({ mandatory: true }, '2.0.0'), true);
+  assert.equal(requiresMandatoryUpdate({ mandatory: false, minVersion: '2.12.0' }, '2.11.0'), true);
+  assert.equal(requiresMandatoryUpdate({ mandatory: false, minVersion: '2.12.0' }, '2.12.0'), false);
+  assert.equal(requiresMandatoryUpdate({ mandatory: false, minVersion: 'v2.12.0' }, '2.13.0'), false);
+  assert.equal(requiresMandatoryUpdate({ mandatory: false, minVersion: '' }, '1.0.0'), false);
+  assert.equal(requiresMandatoryUpdate(null, '1.0.0'), false);
 });
 
 test('parseManifest 解析扁平清单并用清单地址解析相对路径', () => {

@@ -24,6 +24,7 @@ import {
   createLookDynamicsState,
 } from '../utils/cameraLookEngine';
 import { CrosshairGlyph } from './hud/HudCrosshair';
+import { UpdateSettingsSection } from './UpdateSettingsSection';
 
 interface SettingsModalProps {
   open: boolean;
@@ -777,6 +778,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             </div>
           </section>
+
+          {/* 4. Desktop client update */}
+          <UpdateSettingsSection />
         </div>
 
         {/* Footer Actions */}

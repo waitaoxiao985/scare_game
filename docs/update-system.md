@@ -1,94 +1,102 @@
-# 客户端自动更新（桌面版）
+# 客户端自动更新（Windows 桌面版）
 
-> 适用对象：`desktop/` 打包出的 Windows 免安装 exe / 安装版、macOS dmg、Linux AppImage。
-> 主进程实现：`desktop/updater.cjs`（状态机）+ `desktop/updateManifest.cjs`（纯解析）。
-> 渲染层：`src/components/UpdatePromptModal.tsx` + `src/utils/desktopUpdater.ts`。
+> 适用对象：`desktop/` 打包出的 Windows NSIS 安装版（Setup.exe）。
+> 主进程：`desktop/updater.cjs`（状态机 / 下载 / 安装 / 恢复）+ `desktop/updateManifest.cjs`（清单解析）。
+> 执行脚本：`desktop/updateSwapScript.cjs`（生成 PowerShell 静默升级脚本）。
+> 渲染层：`src/utils/desktopUpdater.ts` + `UpdatePromptModal` / `UpdateProgressBar` / `UpdateSettingsSection` / `TitleUpdateEntry`。
 
-## 1. 为什么不用 electron-updater
+当前实现是自研更新链路，**没有**使用 electron-updater，也**没有**差分下载 / blockmap。
+每次发版都是全量 `Setup.exe`，由 NSIS 静默覆盖安装（`/S`），完成后自动重新拉起游戏。
 
-本作 Windows 主发包是 **portable（单文件 exe）**。electron-builder 的 portable 目标运行时会把程序解压到临时目录再启动，
-磁盘上并不存在“安装目录”，因此 `electron-updater` 无法替换任何文件（官方明确不支持 portable）。
-所以这里走一条更朴素但完全可控的链路：
-
-```
-启动 3 秒后 → GET latest.json → 比对版本 → 弹窗
-     → 点击“立即更新” → 下载到 %APPDATA%/<应用>/updates/ → 校验 sha256
-     → 写 PowerShell 替换脚本 → 退出进程 → 覆盖原 exe → 重新启动
-```
-
-安装版（NSIS Setup.exe）走另一条分支：下载后静默执行安装包（`/S`），由安装器自己完成升级。
-
-## 2. 服务端只需要两个东西
-
-任意静态 HTTPS 托管（对象存储 / 自建 nginx / GitHub Releases 直链 / CDN 都行），
-同一个目录下放：
+## 1. 整体链路
 
 ```
-https://cdn.example.com/xingfuli404/
-├── latest.json
-├── Xingfuli404-Portable-2.7.0.exe
-└── Xingfuli404-Setup-2.7.0.exe     （可选）
+push main
+  → GitHub Actions 构建 NSIS Setup.exe
+  → 生成 latest.json（版本 / 大小 / sha256 / notes）
+  → 删除并重建 tag 为 latest 的置顶 Release（Setup.exe + latest.json，标记 Latest）
+  → 客户端启动 3 秒后 GET latest.json
+  → 版本比对 → available 弹窗（可“稍后再说”）
+  → 立即更新 → 后台流式下载到 %APPDATA%\xingfuli-404-desktop\updates\
+  → 下载中显示右下角浮条（百分比 / 速度 / 剩余时间 / 取消），游戏照常可玩
+  → 完成校验 → ready 弹窗「重启并安装」，标题页与设置面板保留入口
+  → 退出游戏 → PowerShell 等待旧进程退出 → Start-Process Setup.exe /S
+  → 安装结果写 apply-result.txt → 自动重新拉起游戏（失败则回拉旧版）
+  → 新进程启动读取结果：成功清缓存 / 失败累计次数并给出重试与手动重装指引
 ```
 
-`latest.json`：
+## 2. 发布端：CI 与清单
 
-```json
-{
-  "version": "2.7.0",
-  "pubDate": "2026-12-10T12:00:00.000Z",
-  "notes": "1. 修复七楼总表跳闸后卡死\n2. 降低走廊灯闪烁的频率\n3. 优化低画质下的显存占用",
-  "mandatory": false,
-  "minVersion": "",
-  "platforms": {
-    "win32":  { "url": "Xingfuli404-Portable-2.7.0.exe", "size": 268435456, "sha256": "…", "kind": "portable" },
-    "darwin": { "url": "Xingfuli404-2.7.0.dmg",           "size": 0,         "sha256": "",  "kind": "installer" },
-    "linux":  { "url": "Xingfuli404-2.7.0.AppImage",      "size": 0,         "sha256": "",  "kind": "portable" }
-  }
-}
-```
+仓库：`waitaoxiao985/scare_game`。`.github/workflows/build-windows-exe.yml` 在 `main` 推送时：
 
-- `url` 可以是相对路径（相对 `latest.json` 自己的地址），也可以是绝对 `https://`。
-- `sha256` 建议必填：下载完会校验，不匹配直接报错并删除半包。
-- **生产环境必须用 HTTPS**：清单和安装包同源，走 http 时校验值也可被中间人替换。
-- `mandatory: true` 时弹窗没有「稍后再说」，只能更新或关闭游戏。
-- `kind: "portable"` 走自替换；`kind: "installer"` 走静默安装。
-- 只发布 Windows 时，用扁平写法也行：`{ "version": "...", "url": "...", "sha256": "..." }`。
+1. `npm run dist:win` 生成 `release/Xingfuli404-Setup-<version>.exe`；
+2. 复制成固定资产名 `Xingfuli404-Setup-latest.exe`；
+3. 用 `scripts/publish-update.mjs` 生成 `latest.json`（含 `size` / `sha256` / `notes` / `platforms.win32`）；
+4. 删除并重建 `latest` Release，把 `Setup-latest.exe` 与 `latest.json` 一起上传，并标记为 Latest。
 
-### 用 GitHub Releases 托管（本仓库已配置好）
-
-仓库：`waitaoxiao985/scare_game`。现有 CI（`.github/workflows/build-windows-exe.yml`）在 `main` 推送时会把
-`Xingfuli404-Portable-latest.exe` 传到 tag 为 `latest` 的滚动 Release，并**同时生成上传 `latest.json`**。
-
-客户端读取的固定地址（已写进 `desktop/update-config.json`）：
+客户端固定读取：
 
 ```
 https://github.com/waitaoxiao985/scare_game/releases/download/latest/latest.json
 ```
 
-用固定 tag 而不是 `/releases/latest/`，是因为 `v2.x` 正式版 Release 会把「latest」抢走，导致清单 404。
+固定 tag 而不是 `/releases/latest/`，避免正式版 `v2.x` Release 抢走 latest 导致清单 404。
 
-**唯一要记住的纪律：要下发给玩家就必须 bump `package.json` 的 version。**
-滚动 exe 每次 main 构建都会更新，但客户端只认版本号，不 bump 就不会提示更新。
+**发版纪律**：必须 bump 根 `package.json`（以及 `desktop/package.json`）的版本号，否则客户端不会认为有新版本。
 
-大陆玩家直连 GitHub 经常超时，建议再加一个对象存储镜像（清单里 `mirrors` 字段，客户端主地址失败会自动改走镜像）：
-
-```bash
-node scripts/publish-update.mjs \
-  --asset release/Xingfuli404-Portable-latest.exe \
-  --asset-name Xingfuli404-Portable-latest.exe \
-  --base-url https://github.com/waitaoxiao985/scare_game/releases/download/latest/ \
-  --mirror https://cdn.example.com/xingfuli404/Xingfuli404-Portable-latest.exe
-```
-
-## 3. 客户端配置 feedUrl（三选一，优先级从高到低）
-
-1. 环境变量：`XINGFULI_UPDATE_FEED=https://cdn.example.com/xingfuli404/latest.json`
-2. exe 同级目录的 `update-config.json`（免安装版就放在 exe 旁边，**改地址不用重新打包**）
-3. 打进 asar 的 `desktop/update-config.json`
+## 3. latest.json 格式
 
 ```json
 {
-  "feedUrl": "https://cdn.example.com/xingfuli404/latest.json",
+  "version": "2.12.0",
+  "pubDate": "2026-12-05T06:00:00.000Z",
+  "notes": "1. 后台下载不阻塞游戏\n2. 安装失败自动回拉旧版",
+  "mandatory": false,
+  "minVersion": "",
+  "platforms": {
+    "win32": {
+      "url": "Xingfuli404-Setup-latest.exe",
+      "size": 101187584,
+      "sha256": "…",
+      "kind": "installer",
+      "fileName": "Xingfuli404-Setup-latest.exe",
+      "mirrors": ["https://cdn.example.com/xingfuli404/Xingfuli404-Setup-latest.exe"]
+    }
+  }
+}
+```
+
+- `url` 可为相对清单地址的相对路径，也支持绝对 `https://`；镜像地址仅允许 http(s)。
+- `sha256` 参与下载校验，也是“复用本机安装包”的判断依据；建议始终填写。
+- `notes` 会显示在 available / ready / error 弹窗以及设置面板的「查看更新说明」中。
+- `mandatory: true` 或 `currentVersion < minVersion` 时视为强制更新。
+- 只发布 Windows 时，扁平写法也可：`{ "version": "...", "url": "...", "sha256": "..." }`。
+
+`publish-update.mjs` 常用参数：
+
+```bash
+node scripts/publish-update.mjs \
+  --asset release/Xingfuli404-Setup-latest.exe \
+  --asset-name Xingfuli404-Setup-latest.exe \
+  --kind installer \
+  --base-url https://github.com/waitaoxiao985/scare_game/releases/download/latest/ \
+  --notes-file docs/release-notes.txt \
+  --github
+```
+
+`--mandatory` / `--min-version x.y.z` 控制强制更新；`--mirror` 可附加镜像。
+
+## 4. 客户端配置
+
+读取优先级从高到低：
+
+1. 环境变量 `XINGFULI_UPDATE_CONFIG` 指向的 JSON 文件（本地联调 / 运维覆盖）；
+2. `PORTABLE_EXECUTABLE_DIR` 或安装目录下的 `update-config.json`；
+3. 打进 asar 的 `desktop/update-config.json`。
+
+```json
+{
+  "feedUrl": "https://github.com/waitaoxiao985/scare_game/releases/download/latest/latest.json",
   "autoCheckOnLaunch": true,
   "checkDelayMs": 3000,
   "autoDownload": false,
@@ -97,89 +105,108 @@ node scripts/publish-update.mjs \
 }
 ```
 
-- `feedUrl` 为空 = 更新功能整体静默停用（不会发任何请求）。
-- `autoDownload: true` = 检测到新版本立即后台下载，玩家只需重启。
-- `applyMode`：`auto`（按清单 `kind` 自动判断）/ `replace`（强制自替换）/ `installer`（强制跑安装包）/ `open`（只打开下载目录）。
-- 调试：`XINGFULI_UPDATE_DISABLE=1` 完全关闭；`XINGFULI_UPDATE_DEV=1` 允许开发态（`npm run dev` + `electron .`）联网检测。
+- `feedUrl` 为空 = 更新功能静默停用（不发起请求）。
+- `autoDownload: true` = 检测到新版本立即开始后台下载。
+- `applyMode`：`auto`（按清单 `kind`）/ `installer`（强制跑安装包）/ `replace`（旧版便携包自替换兼容分支）/ `open`（只打开下载目录）。
+- 开发调试：`XINGFULI_UPDATE_DISABLE=1` 完全关闭（连 IPC 都不注册）；`XINGFULI_UPDATE_DEV=1` 允许开发态联网检测；`XINGFULI_UPDATE_FEED` 可临时覆盖清单地址。
 
-## 4. 发布一次新版本的完整流程
+## 5. 渲染层体验
 
-### 走 CI（推荐，本仓库默认）
+### 5.1 检查时机
 
-```bash
-# 1) 只改一处：根 package.json 的 version（2.6.0 -> 2.7.0）
-# 2) 提交并 push 到 main
-git push origin main
+- 正式安装版启动后 `checkDelayMs` 自动静默检查一次；
+- 从巡楼 / 片头回到标题页时，若距上次检查超过 **30 分钟**，再静默复查一次（下载中、available、ready、restarting 等状态不打扰）；
+- 设置面板「客户端更新」可随时手动「立即检查」，并展示当前版本、上次检查时间与成功/失败结果；
+- 静默检查失败不弹窗，错误摘要保留在设置面板。
+
+### 5.2 available / ready / error 弹窗
+
+- available：版本号、安装包大小、发布时间、更新说明，按钮「立即更新 / 稍后再说」；
+- ready：下载完成大小、更新说明、按钮「重启并安装 / 稍后」；
+- error：失败摘要、连续失败次数、查看更新日志、浏览器下载、重新检测；
+- 关闭 available / ready / error 只是隐藏本次提示；标题页底部状态入口与设置面板仍可重新打开。
+- 强制更新时（`mandatory` 或低于 `minVersion`），禁用右上角关闭、点击遮罩、Esc 与「稍后再说」；available 阶段只能立即更新。
+
+### 5.3 后台下载
+
+- 下载阶段不显示阻塞弹窗，右下角浮条显示百分比、速度、剩余时间与取消；
+- 游戏与标题页均可继续操作；
+- 「取消」会中断请求并清掉 `.part`，状态回到 available，可通过标题页 / 设置面板重新下载；
+- 强制更新时不提供取消。
+
+### 5.4 复用已下载安装包
+
+点击下载前会检查 `updates/` 下同名安装包：
+
+- 文件大小与清单 `size` 一致；
+- 文件 sha256 与清单 `sha256` 一致；
+- 命中则直接进入 ready，并提示「已找到校验通过的本机安装包，无需重新下载。」不发起网络请求。
+
+## 6. 安装、重启与失败恢复
+
+### 6.1 静默升级
+
+`applyUpdate` 在已安装的 Windows 客户端上：
+
+1. 写入 `updates/apply-intent.json`（目标版本、说明、releaseUrl、开始时间）；
+2. 生成 `updates/apply-installer-update.ps1`：
+   - 等待当前游戏进程退出；
+   - `Start-Process Setup.exe -ArgumentList @('/S') -Wait -PassThru`；
+   - 把结果写入 `apply-result.txt`（`ok=1/0` 与 `message`）；
+   - 成功或失败都重新拉起目标 exe（失败时回拉旧版，避免玩家停在“游戏已退出”的黑屏）。
+3. 主进程进入 `restarting` 并退出。
+
+> 旧版便携包首次迁移到安装版时，仍会打开中文安装向导让玩家选择目录；自替换分支仅作为兼容路径保留。
+
+### 6.2 新进程恢复
+
+启动时 `recoverApplyOutcome()`：
+
+- 当前版本 ≥ 目标版本：判定成功，清空 `updates/` 缓存，状态显示「已更新到 vX」；
+- 读到 `apply-result.txt` 失败：累计 `apply-failures.json` 次数，弹出「上次更新安装失败：…」，保留安装包以便复用；
+- 结果文件暂未写出：45 秒内每 2 秒重试读取，避免与安装脚本竞态；
+- 连续失败 ≥ 2 次：`manualReinstall=true`，提示关闭游戏后从官网重新下载安装包覆盖安装。
+
+日志与状态文件都在 `%APPDATA%\xingfuli-404-desktop\updates\`：
+
+```
+Xingfuli404-Setup-latest.exe   下载/复用中的安装包
+apply-intent.json              本次安装意图
+apply-result.txt               PowerShell 写回的安装结果
+apply-installer-update.ps1     静默升级脚本（失败时保留便于排查）
+apply-failures.json            连续失败计数
+update.log                     安装器失败摘要
 ```
 
-CI 会自动：打 portable exe → 生成 `latest.json` → 覆盖 `latest` Release 的两个附件。
-玩家下次启动就会收到更新。想写更新说明，在 workflow 的 manifest 步骤后面补 `--notes-file`（或直接用 Release 描述）。
+更新成功后整个 `updates/` 目录会被清理；失败时保留安装包和日志。
 
-### 本地手动发布（CI 不通 / 需要特殊说明时）
+## 7. 已知限制
 
-```bash
-npm run dist:win
+1. **无差分更新**：每次都是全量 Setup.exe（当前约 100 MB 量级），网络差时下载时间较长；镜像 / 重试 / 续传属于后续网络优化阶段。
+2. **未做代码签名**：Windows SmartScreen 可能提示“未知发布者”；企业安全软件也可能拦截静默安装，此时会走失败恢复与手动重装指引。
+3. **依赖 PowerShell 5.1**：脚本带 UTF-8 BOM 以正确读取中文路径；极少数被安全软件禁止运行 PowerShell 的环境会写入“更新脚本未返回安装结果”，并提示手动安装。
+4. **仅 Windows 走静默升级**：macOS / Linux 打包目标保留，但自安装流程只针对 Windows NSIS；其他平台走打开下载目录的手动路径。
 
-# 生成并直接传上去（需要 gh auth login，且 main 已有 latest Release）
-npm run publish:update -- --github ^
-  --asset release/Xingfuli404-Portable-latest.exe ^
-  --asset-name Xingfuli404-Portable-latest.exe ^
-  --base-url https://github.com/waitaoxiao985/scare_game/releases/download/latest/ ^
-  --notes-file release/notes-2.7.0.txt
-```
-
-强制更新则追加 `--mandatory`；要求最低版本则加 `--min-version 2.5.0`。
-
-### 发版后自检（30 秒）
+## 8. 验证
 
 ```bash
-# 清单能下载、版本号是新的、sha256 有值
-curl -L https://github.com/waitaoxiao985/scare_game/releases/download/latest/latest.json
-```
-
-再用旧版客户端启动一次，应当弹出更新窗；下载失败时弹窗里会多一个「浏览器下载」按钮（跳 `releaseUrl`）。
-
-## 5. 玩家侧时序
-
-| 时机 | 行为 |
-| --- | --- |
-| 启动后 `checkDelayMs` | 静默请求清单；失败不打扰玩家（只记在状态里） |
-| 有新版本 | 封面/游戏内弹出「发现新版本」，列出更新说明 |
-| 点「立即更新」 | 显示百分比与已下载 MB，可继续游戏 |
-| 下载完成 | 按钮变成「重启并安装」 |
-| 点「重启并安装」 | 退出 → PowerShell 等旧进程释放文件 → 覆盖 exe → 重新拉起 |
-| 点「稍后再说」 | 本次会话不再弹；下次启动会再检测 |
-
-失败分两种：**启动时的静默检测**失败（离线 / 服务器 502 / 超时）不弹窗、不打扰玩家；
-**点击下载后**失败才弹窗说明原因（超时 / 网络 / 校验失败）并给出「重新检测」。
-
-替换成功后 exe 的文件名保持不变（仍是旧版本号的名字），这样桌面快捷方式无需重建，属于预期行为。
-
-## 6. 必须知道的两个坑
-
-1. **杀毒 / SmartScreen**：自替换 exe 的行为会被个别安全软件拦。务必给 exe 做代码签名（`win.certificateFile` + `certificatePassword`），
-   否则玩家第一次运行仍会看到「未知发布者」。更新包是直接替换文件、不经过系统安装器，签名的收益比平时更大。
-2. **安装路径可写**：自替换要求原 exe 所在目录可写。放在 `C:\Program Files\` 或只读 U 盘时替换会失败，
-   PowerShell 会把原因写到 `%APPDATA%/<应用>/updates/update.log`，客户端则退化为「打开文件夹手动替换」。
-   安装版请用 `applyMode: "installer"`，让安装器处理权限。
-
-## 7. 本地联调（不起服务也能测）
-
-```bash
-# 终端 A：起一个静态服务器，目录里放 release/latest.json + 新的 exe
-npx serve release -l 5055
-
-# 终端 B：开发态启动，强制走更新检查
-set XINGFULI_UPDATE_DEV=1
-set XINGFULI_UPDATE_FEED=http://127.0.0.1:5055/latest.json
-npx electron desktop
-```
-
-把 `latest.json` 的 `version` 写成比当前 `desktop/package.json` 更高的值，就能看到完整弹窗流程。
-注意：开发态没有 `PORTABLE_EXECUTABLE_FILE`，点「重启并安装」会走 `installer` 分支或退化为打开文件夹，属于预期行为。
-
-单测：
-
-```bash
+# 清单解析 / 版本比较 / 强制更新判定
 node --test desktop/updateManifest.test.cjs
+
+# PowerShell 替换与静默安装脚本（成功、失败、回拉旧版）
+node desktop/updateSwapScript.smoke.cjs
+
+# 类型检查
+npx tsc --noEmit
 ```
+
+本地联调可在 `build/update-stageA/` 用 mock HTTP 服务 + 假安装器跑完整链路，截图覆盖检查、强制更新、取消下载、边玩边下、复用、安装失败回拉与连续失败引导。
+
+## 9. 发布检查清单
+
+1. 根 `package.json` 与 `desktop/package.json` 版本一致且递增；
+2. `docs/release-notes.txt` 写本轮更新说明（CI 会写进 latest.json 与 Release 正文）；
+3. README 的版本号 / 最新发布链接 / 版本记录同步；
+4. push `main`，等 Build Windows EXE 与 Pages 成功；
+5. 打开 `releases/tag/latest` 确认 Setup.exe、latest.json、标题版本与 Latest 标记；
+6. 用上一版客户端启动一次，确认能检测到新版本并完成静默升级。
