@@ -62,7 +62,8 @@ type RunMode = 'patrol' | 'prologue';
 const WINDOWS_SETUP_EXE_URL =
   'https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe';
 const WINDOWS_RELEASES_URL = 'https://github.com/waitaoxiao985/scare_game/releases/latest';
-const APP_DISPLAY_VERSION = 'v2.8.0';
+/** 版本徽章与 package.json 单一来源，随发版自动同步，避免再次漂移。 */
+const APP_DISPLAY_VERSION = `v${__APP_VERSION__}`;
 
 const DEFAULT_CONFIG: CoverConfig = {
   presetId: 'corridor',
