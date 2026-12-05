@@ -121,14 +121,15 @@ jobs:
           $tag = "latest"
 
           $existing = $false
-          $existingTitle = ""
+          $existingName = ""
           $existingAssets = @()
-          $releaseJson = gh release view $tag --json title,assets 2>$null
+          # 注意：gh release view 的 JSON 字段用 name 表示 Release 标题，没有 title 字段。
+          $releaseJson = gh release view $tag --json name,assets 2>$null
           if ($LASTEXITCODE -eq 0 -and $releaseJson) {
             $existing = $true
             try {
               $releaseInfo = $releaseJson | ConvertFrom-Json
-              $existingTitle = [string]$releaseInfo.title
+              $existingName = [string]$releaseInfo.name
               $existingAssets = @($releaseInfo.assets | ForEach-Object { $_.name })
             } catch {
               Write-Warning "远端 Release 信息解析失败：$($_.Exception.Message)"
@@ -151,7 +152,7 @@ jobs:
                 Write-Warning "远端 latest.json 解析失败，继续发布：$($_.Exception.Message)"
               }
               $hasVersionedAsset = $existingAssets -contains "Xingfuli404-Setup-$version.exe"
-              if ($remoteVersion -eq $version -and $existingTitle -like "*v$version*" -and $hasVersionedAsset) {
+              if ($remoteVersion -eq $version -and $existingName -like "*v$version*" -and $hasVersionedAsset) {
                 Write-Host "::notice::远端 $tag 已是完整的 v$version，版本未变化，跳过发布。"
                 exit 0
               }
