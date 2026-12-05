@@ -46,6 +46,53 @@ if (!gotSingleInstanceLock) {
 
 let mainWindow = null;
 
+// ---------- 显示模式（全屏 / 窗口）偏好：默认全屏，选择持久化到 userData ----------
+const displayPreferenceFile = () =>
+  path.join(app.getPath('userData'), 'display-mode.json');
+
+function readDisplayModePreference() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(displayPreferenceFile(), 'utf-8'));
+    // 默认全屏：只有明确记录过 window 才以窗口启动。
+    return raw?.mode !== 'window';
+  } catch {
+    return true;
+  }
+}
+
+function persistDisplayMode(fullscreen) {
+  try {
+    const file = displayPreferenceFile();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify(
+        { mode: fullscreen ? 'fullscreen' : 'window', updatedAt: new Date().toISOString() },
+        null,
+        2
+      )
+    );
+  } catch (error) {
+    console.warn('[display] persist display mode failed:', error?.message ?? error);
+  }
+}
+
+function broadcastFullscreenState() {
+  if (!mainWindow) return;
+  mainWindow.webContents.send('game:fullscreen-changed', mainWindow.isFullScreen());
+}
+
+/** 应用全屏状态并持久化偏好（UI 切换、F11、系统级变化统一走这里）。 */
+function applyFullscreen(flag) {
+  if (!mainWindow) return false;
+  const next = Boolean(flag);
+  if (mainWindow.isFullScreen() !== next) {
+    mainWindow.setFullScreen(next);
+  }
+  persistDisplayMode(next);
+  return next;
+}
+
 function resolveAssetPath(requestUrl) {
   const parsed = new URL(requestUrl);
   let pathname = decodeURIComponent(parsed.pathname);
@@ -80,6 +127,8 @@ function createGameWindow() {
     backgroundColor: '#050706',
     show: false,
     autoHideMenuBar: true,
+    // 玩家未选择过时默认全屏启动；选择过窗口则保持窗口。
+    fullscreen: readDisplayModePreference(),
     icon: fs.existsSync(iconCandidate) ? iconCandidate : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -97,13 +146,21 @@ function createGameWindow() {
     if (input.type !== 'keyDown') return;
     if (input.key === 'F11' || (input.alt && input.key === 'Enter')) {
       event.preventDefault();
-      if (mainWindow) {
-        mainWindow.setFullScreen(!mainWindow.isFullScreen());
-      }
+      applyFullscreen(!mainWindow.isFullScreen());
     }
     if (process.argv.includes('--debug') && input.key === 'F12') {
       mainWindow?.webContents.toggleDevTools();
     }
+  });
+
+  // 系统级全屏变化（Win+Up / 显示器事件等）同样写回偏好并同步渲染层。
+  mainWindow.on('enter-full-screen', () => {
+    persistDisplayMode(true);
+    broadcastFullscreenState();
+  });
+  mainWindow.on('leave-full-screen', () => {
+    persistDisplayMode(false);
+    broadcastFullscreenState();
   });
 
   // Block untrusted external popups inside the standalone game client
@@ -144,16 +201,12 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('game:set-fullscreen', (_event, flag) => {
-    if (!mainWindow) return false;
-    const next = Boolean(flag);
-    mainWindow.setFullScreen(next);
-    return mainWindow.isFullScreen();
+    return applyFullscreen(flag);
   });
 
   ipcMain.handle('game:toggle-fullscreen', () => {
     if (!mainWindow) return false;
-    mainWindow.setFullScreen(!mainWindow.isFullScreen());
-    return mainWindow.isFullScreen();
+    return applyFullscreen(!mainWindow.isFullScreen());
   });
 
   ipcMain.on('game:quit', () => {

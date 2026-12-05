@@ -96,10 +96,17 @@ export function useFullscreenState() {
     if (typeof window === 'undefined') return;
     let active = true;
     const bridge = getDesktopBridge();
+    let unsubscribe: (() => void) | null = null;
     if (bridge) {
       void bridge.isFullscreen().then((val) => {
         if (active) setIsFullscreen(Boolean(val));
       });
+      // F11 / 系统级全屏切换由主进程推送，保证设置界面与真实窗口状态一致。
+      if (typeof bridge.onFullscreenChanged === 'function') {
+        unsubscribe = bridge.onFullscreenChanged((val) => {
+          if (active) setIsFullscreen(Boolean(val));
+        });
+      }
     } else {
       setIsFullscreen(Boolean(document.fullscreenElement));
     }
@@ -112,9 +119,36 @@ export function useFullscreenState() {
     document.addEventListener('fullscreenchange', syncBrowserFs);
     return () => {
       active = false;
+      unsubscribe?.();
       document.removeEventListener('fullscreenchange', syncBrowserFs);
     };
   }, []);
+
+  /** 显式设置全屏 / 窗口（桌面版持久化由主进程负责；Web 仅当前会话生效）。 */
+  const setFullscreen = useCallback(
+    async (flag: boolean) => {
+      const next = Boolean(flag);
+      const bridge = getDesktopBridge();
+      if (bridge) {
+        const result = await bridge.setFullscreen(next);
+        setIsFullscreen(Boolean(result));
+        return Boolean(result);
+      }
+      try {
+        if (next && !document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+        } else if (!next && document.fullscreenElement) {
+          await document.exitFullscreen();
+        }
+        const result = Boolean(document.fullscreenElement);
+        setIsFullscreen(result);
+        return result;
+      } catch {
+        return isFullscreen;
+      }
+    },
+    [isFullscreen]
+  );
 
   const toggleFullscreen = useCallback(async () => {
     const bridge = getDesktopBridge();
@@ -137,5 +171,5 @@ export function useFullscreenState() {
     }
   }, [isFullscreen]);
 
-  return { isFullscreen, toggleFullscreen };
+  return { isFullscreen, toggleFullscreen, setFullscreen };
 }

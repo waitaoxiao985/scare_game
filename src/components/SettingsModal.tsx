@@ -32,7 +32,7 @@ interface SettingsModalProps {
   muted: boolean;
   isDesktopExe: boolean;
   onChangeSettings: React.Dispatch<React.SetStateAction<GameSettings>>;
-  onToggleFullscreen: () => void;
+  onSetFullscreen: (fullscreen: boolean) => void;
   onToggleMute: () => void;
   onClose: () => void;
 }
@@ -192,7 +192,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   muted,
   isDesktopExe,
   onChangeSettings,
-  onToggleFullscreen,
+  onSetFullscreen,
   onToggleMute,
   onClose,
 }) => {
@@ -258,32 +258,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span>画面与显示</span>
             </div>
 
-            {/* Fullscreen Toggle */}
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <div className="text-sm font-medium text-[#ede6ce]">窗口显示模式</div>
-                <div className="font-mono-meter text-[11px] text-[#8ea28a]">
-                  快捷键 F11 随时切换全屏 / 窗口化
-                </div>
+            {/* Display Mode Segmented Control（默认全屏，选择持久化） */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-sm">
+                <span className="font-medium text-[#ede6ce]">显示模式</span>
+                <span className="font-mono-meter text-xs text-[#e2b857]" data-testid="display-mode-value">
+                  {isFullscreen ? '全屏' : '窗口'}
+                </span>
               </div>
-              <button
-                type="button"
-                data-testid="toggle-fullscreen-btn"
-                onClick={onToggleFullscreen}
-                className="flex cursor-pointer items-center gap-2 whitespace-nowrap border border-[#588060]/45 bg-[#122218] px-3.5 py-1.5 text-xs font-medium tracking-[0.14em] text-[#f0e8cc] transition-colors hover:border-[#e2b857]/75 hover:bg-[#1a3022]"
-              >
-                {isFullscreen ? (
-                  <>
-                    <Minimize2 className="h-3.5 w-3.5 text-[#e2b857]" />
-                    <span>切回窗口</span>
-                  </>
-                ) : (
-                  <>
-                    <Maximize2 className="h-3.5 w-3.5 text-[#e2b857]" />
-                    <span>切换全屏</span>
-                  </>
-                )}
-              </button>
+              <div className="grid grid-cols-2 gap-2" role="group" aria-label="显示模式">
+                <button
+                  type="button"
+                  data-testid="display-mode-fullscreen"
+                  aria-pressed={isFullscreen}
+                  onClick={() => onSetFullscreen(true)}
+                  className={`flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap border px-3 py-1.5 text-xs font-medium tracking-[0.16em] transition-colors ${
+                    isFullscreen
+                      ? 'border-[#d94136] bg-[#5a1915]/85 text-[#fff4ea]'
+                      : 'border-[#588060]/35 bg-[#0e1912] text-[#b4c2ae] hover:border-[#e2b857]/60 hover:text-[#f2ead0]'
+                  }`}
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span>全屏</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="display-mode-window"
+                  aria-pressed={!isFullscreen}
+                  onClick={() => onSetFullscreen(false)}
+                  className={`flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap border px-3 py-1.5 text-xs font-medium tracking-[0.16em] transition-colors ${
+                    !isFullscreen
+                      ? 'border-[#d94136] bg-[#5a1915]/85 text-[#fff4ea]'
+                      : 'border-[#588060]/35 bg-[#0e1912] text-[#b4c2ae] hover:border-[#e2b857]/60 hover:text-[#f2ead0]'
+                  }`}
+                >
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  <span>窗口</span>
+                </button>
+              </div>
+              <p className="mt-1 text-xs text-[#8fa18a]">
+                {isDesktopExe
+                  ? '下载版默认全屏启动，选择会自动记住；快捷键 F11 可随时切换。'
+                  : '网页版全屏需由浏览器手势授权，仅本次会话生效；快捷键 F11 可随时切换。'}
+              </p>
             </div>
 
             {/* Graphics Quality Segmented Control */}

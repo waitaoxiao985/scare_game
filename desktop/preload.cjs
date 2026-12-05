@@ -20,6 +20,17 @@ contextBridge.exposeInMainWorld('desktopGame', {
   isFullscreen: () => ipcRenderer.invoke('game:is-fullscreen'),
   setFullscreen: (fullscreen) => ipcRenderer.invoke('game:set-fullscreen', Boolean(fullscreen)),
   toggleFullscreen: () => ipcRenderer.invoke('game:toggle-fullscreen'),
+  onFullscreenChanged: (callback) => {
+    const handler = (_event, val) => {
+      try {
+        callback(Boolean(val));
+      } catch {
+        /* 渲染层回调异常不影响主进程 */
+      }
+    };
+    ipcRenderer.on('game:fullscreen-changed', handler);
+    return () => ipcRenderer.removeListener('game:fullscreen-changed', handler);
+  },
   quit: () => ipcRenderer.send('game:quit'),
   // 自更新：主进程负责联网与替换 exe，渲染层只做展示与点击
   updater: {

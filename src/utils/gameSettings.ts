@@ -73,6 +73,8 @@ export interface DesktopGameBridge {
   isFullscreen: () => Promise<boolean>;
   toggleFullscreen: () => Promise<boolean>;
   setFullscreen: (fullscreen: boolean) => Promise<boolean>;
+  /** 主进程全屏状态推送（F11 / 系统级切换后同步 UI），返回取消订阅函数 */
+  onFullscreenChanged?: (callback: (fullscreen: boolean) => void) => () => void;
   quit: () => void;
   /** 桌面客户端自更新桥（仅 Electron 打包版存在） */
   updater?: DesktopUpdaterBridge;

@@ -143,7 +143,7 @@ export default function App() {
 
   const desktopBridge = useMemo(() => getDesktopBridge(), []);
   const isDesktopExe = desktopBridge !== null;
-  const { isFullscreen, toggleFullscreen } = useFullscreenState();
+  const { isFullscreen, toggleFullscreen, setFullscreen } = useFullscreenState();
 
   // Keep Web Audio master volume & localStorage in sync with PC client settings
   useEffect(() => {
@@ -927,7 +927,7 @@ export default function App() {
         muted={muted}
         isDesktopExe={isDesktopExe}
         onChangeSettings={setGameSettings}
-        onToggleFullscreen={() => void toggleFullscreen()}
+        onSetFullscreen={(flag) => void setFullscreen(flag)}
         onToggleMute={handleToggleMute}
         onClose={() => setSettingsOpen(false)}
       />
