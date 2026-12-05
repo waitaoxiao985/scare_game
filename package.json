@@ -1,7 +1,7 @@
 {
   "name": "xingfuli-404",
   "private": true,
-  "version": "2.10.0",
+  "version": "2.11.0",
   "description": "幸福里 404：夜间抄表守则 — React + TypeScript + Three.js 复古 3D 像素风中式民俗规则怪谈恐怖游戏",
   "type": "module",
   "scripts": {
