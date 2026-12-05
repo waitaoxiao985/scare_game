@@ -129,6 +129,31 @@ check(
   `marker=${relaunchMarker} 未生成`,
 );
 
+// 安装成功：无论成功/失败都应自动把游戏拉起来（玩家不用手动双击图标）。
+const successRelaunchPath = path.join(dir, 'apply-installer-success-relaunch.ps1');
+const successRelaunchResult = path.join(dir, 'apply-result-success-relaunch.txt');
+const successRelaunchMarker = path.join(dir, 'relaunch-success.txt');
+fs.rmSync(successRelaunchMarker, { force: true });
+fs.writeFileSync(
+  successRelaunchPath,
+  buildInstallerUpgradeScript({
+    installerExe: 'cmd.exe',
+    targetExe: process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe',
+    logPath,
+    relaunch: true,
+    installerArgs: ['/c', 'exit', '0'],
+    resultPath: successRelaunchResult,
+    relaunchArgs: ['/c', 'copy', 'NUL', successRelaunchMarker],
+  }),
+  'utf8',
+);
+const successRelaunchRun = runPowerShell(successRelaunchPath);
+check(
+  '安装成功自动拉起游戏（无需玩家手动启动）',
+  successRelaunchRun.status === 0 && waitForFile(successRelaunchMarker),
+  `exit=${successRelaunchRun.status} marker=${successRelaunchMarker}`,
+);
+
 if (failures.length > 0) {
   console.error(`[smoke] 失败 ${failures.length} 项：${failures.join(' / ')}`);
   process.exitCode = 1;

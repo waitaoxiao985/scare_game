@@ -64,6 +64,8 @@ ${failureRelaunchBlock}exit 1
  *   installerArgs?: string[],
  *   resultPath?: string,
  *   relaunchArgs?: string[],
+ *   residualExePath?: string,
+ *   maxAttempts?: number,
  * }} options
  * @returns {string} 带 UTF-8 BOM 的 ps1 文本
  */
@@ -76,30 +78,34 @@ function buildInstallerUpgradeScript({
   installerArgs = ['/S'],
   resultPath = '',
   relaunchArgs = [],
+  residualExePath = '',
+  maxAttempts = 3,
 }) {
   const safePid = Number.isInteger(waitPid) && waitPid > 0 ? waitPid : 0;
+  const safeAttempts = Number.isInteger(maxAttempts) && maxAttempts > 0 ? Math.min(maxAttempts, 5) : 3;
   const argLiteral = installerArgs.map(escapePowerShell).join(', ');
   const safeRelaunchArgs = Array.isArray(relaunchArgs)
     ? relaunchArgs.filter((value) => typeof value === 'string' && value.length > 0)
     : [];
-  const relaunchArgsLiteral = safeRelaunchArgs.length
-    ? ` -ArgumentList @(${safeRelaunchArgs.map(escapePowerShell).join(', ')})`
-    : '';
+  const relaunchArgsLiteral = `@(${safeRelaunchArgs.map(escapePowerShell).join(', ')})`;
   const resultLiteral = resultPath ? escapePowerShell(resultPath) : "''";
-  const startOldBlock = (indent) =>
-    relaunch
-      ? `${indent}if (Test-Path -LiteralPath $target) {
-${indent}  try { Start-Process -FilePath $target${relaunchArgsLiteral} } catch { }
-${indent}  Start-Sleep -Milliseconds 800
-${indent}}
-`
-      : '';
-  const successRelaunchBlock = relaunch
-    ? `  Start-Sleep -Milliseconds 400
-  if (Test-Path -LiteralPath $target) {
-    try { Start-Process -FilePath $target${relaunchArgsLiteral} } catch { }
-    Start-Sleep -Milliseconds 800
+  const residualLiteral = residualExePath ? escapePowerShell(residualExePath) : "''";
+  const relaunchBlock = relaunch
+    ? `if ($target -and (Test-Path -LiteralPath $target)) {
+  for ($i = 0; $i -lt 8; $i++) {
+    try {
+      Start-Process -FilePath $target -ArgumentList ${relaunchArgsLiteral} -ErrorAction Stop
+      Write-Log "已发出游戏自启动命令：$target"
+      Start-Sleep -Milliseconds 800
+      break
+    } catch {
+      Write-Log "自启动失败：$($_.Exception.Message)"
+      Start-Sleep -Milliseconds 500
+    }
   }
+} else {
+  Write-Log "自启动未执行：目标 exe 不存在 $target"
+}
 `
     : '';
   return `\uFEFF$ErrorActionPreference = 'Stop'
@@ -108,12 +114,32 @@ $target = ${escapePowerShell(targetExe)}
 $log = ${escapePowerShell(logPath)}
 $result = ${resultLiteral}
 $waitPid = ${safePid}
+$residualExe = ${residualLiteral}
+$maxAttempts = ${safeAttempts}
+$lastError = ''
+function Write-Log([string]$msg) {
+  try { Add-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $msg) -Encoding UTF8 } catch { }
+}
 function Write-Result([string]$ok, [string]$message) {
   if ($result -ne '') {
-    "ok=$ok" | Set-Content -LiteralPath $result -Encoding UTF8
-    "message=$message" | Add-Content -LiteralPath $result -Encoding UTF8
+    try {
+      "ok=$ok" | Set-Content -LiteralPath $result -Encoding UTF8
+      "message=$message" | Add-Content -LiteralPath $result -Encoding UTF8
+    } catch { }
   }
 }
+function Get-ResidualProcesses {
+  if ($residualExe -eq '') { return @() }
+  return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -ieq $residualExe) })
+}
+function Stop-ResidualProcesses {
+  if ($residualExe -eq '') { return }
+  foreach ($p in (Get-ResidualProcesses)) {
+    Write-Log "结束残留进程 PID=$($p.Id)"
+    try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch { }
+  }
+}
+Write-Log '=== 升级脚本启动 ==='
 if ($waitPid -gt 0) {
   for ($i = 0; $i -lt 60; $i++) {
     if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }
@@ -122,25 +148,49 @@ if ($waitPid -gt 0) {
 } else {
   Start-Sleep -Milliseconds 600
 }
-try {
-  $proc = Start-Process -FilePath $installer -ArgumentList @(${argLiteral}) -Wait -PassThru
-  if ($proc.ExitCode -ne 0) {
-    $message = "安装程序退出码：$($proc.ExitCode)"
-    $message | Set-Content -LiteralPath $log -Encoding UTF8
-    Write-Result '0' $message
-    Start-Sleep -Milliseconds 400
-${startOldBlock('    ')}    exit $proc.ExitCode
-  }
-  Write-Result '1' ''
-${successRelaunchBlock}  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
-  exit 0
-} catch {
-  $message = "静默升级失败：$($_.Exception.Message)"
-  $message | Set-Content -LiteralPath $log -Encoding UTF8
-  Write-Result '0' $message
-  Start-Sleep -Milliseconds 400
-${startOldBlock('  ')}  exit 1
+# 主进程退出后渲染/GPU 子进程可能仍锁住 exe；先全部结束再安装。
+for ($i = 0; $i -lt 20; $i++) {
+  $remaining = @(Get-ResidualProcesses)
+  if ($remaining.Count -eq 0) { break }
+  Stop-ResidualProcesses
+  Start-Sleep -Milliseconds 250
 }
+$exitCode = -1
+$attempt = 0
+while ($attempt -lt $maxAttempts) {
+  $attempt++
+  Stop-ResidualProcesses
+  Start-Sleep -Milliseconds 400
+  try {
+    $proc = Start-Process -FilePath $installer -ArgumentList @(${argLiteral}) -Wait -PassThru -ErrorAction Stop
+    $exitCode = $proc.ExitCode
+    Write-Log "第 $attempt 次安装退出码：$exitCode"
+    if ($exitCode -eq 0) { break }
+    if ($exitCode -ne 5) { break }
+    $lastError = ''
+  } catch {
+    $lastError = $_.Exception.Message
+    $exitCode = -1
+    Write-Log "第 $attempt 次安装异常：$lastError"
+  }
+  Start-Sleep -Milliseconds 800
+}
+if ($exitCode -eq 0) {
+  Write-Result '1' ''
+  Write-Log '安装成功，准备自启动新版。'
+} else {
+  if ($lastError -ne '') {
+    $message = "静默升级失败：$lastError"
+  } else {
+    $message = "安装程序退出码：$exitCode"
+  }
+  Write-Log $message
+  try { Set-Content -LiteralPath $log -Value $message -Encoding UTF8 } catch { }
+  Write-Result '0' $message
+  Write-Log '安装失败，准备自启动旧版。'
+}
+${relaunchBlock}Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+exit $exitCode
 `;
 }
 

@@ -527,8 +527,22 @@ function failApplyOutcome(intent, message) {
   const rollback = Boolean(intent && intent.direction === 'rollback');
   removeFileSafe(path.join(dir, APPLY_INTENT_FILE));
   removeFileSafe(path.join(dir, APPLY_RESULT_FILE));
+  // 安装失败不删已下载的安装包：下次点“重新安装”可直接复用，不用再下一遍。
+  const cachedInstaller = intent && intent.asset && intent.asset.fileName
+    ? path.join(dir, path.basename(intent.asset.fileName))
+    : '';
+  if (cachedInstaller && fs.existsSync(cachedInstaller)) {
+    const expectedSize = Number(intent.asset.size) || 0;
+    const stat = fs.statSync(cachedInstaller);
+    if (stat.isFile() && stat.size > 0 && (!expectedSize || stat.size === expectedSize)) {
+      downloadedPath = cachedInstaller;
+    } else {
+      downloadedPath = '';
+    }
+  } else {
+    downloadedPath = '';
+  }
   pending = null;
-  downloadedPath = '';
   setState({
     stage: 'error',
     currentVersion: app.getVersion(),
@@ -537,7 +551,7 @@ function failApplyOutcome(intent, message) {
     pubDate: '',
     mandatory: false,
     releaseUrl: (intent && intent.releaseUrl) || '',
-    progress: 0,
+    progress: downloadedPath ? 1 : 0,
     receivedBytes: 0,
     totalBytes: 0,
     packageBytes: 0,
@@ -1525,6 +1539,8 @@ function runInstallerSilentAndRelaunch(installerExe, targetExe) {
       relaunch: true,
       resultPath,
       relaunchArgs: computeRelaunchArgs(),
+      residualExePath: targetExe,
+      maxAttempts: 3,
     }),
     'utf8',
   );
