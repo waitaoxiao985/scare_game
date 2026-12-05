@@ -3,9 +3,10 @@
  * 生成客户端更新清单 latest.json（含每个安装包的大小 / sha256）。
  *
  * 用法一：配合 GitHub Actions / 滚动 latest Release（推荐，游戏默认走这条）
+ *   客户端清单建议指向版本化资产，latest.exe 仅作为人类下载入口：
  *   node scripts/publish-update.mjs \
- *     --asset release/Xingfuli404-Portable-latest.exe \
- *     --asset-name Xingfuli404-Portable-latest.exe \
+ *     --asset release/Xingfuli404-Setup-2.12.1.exe \
+ *     --asset-name Xingfuli404-Setup-2.12.1.exe \
  *     --base-url https://github.com/waitaoxiao985/scare_game/releases/download/latest/
  *
  * 用法二：本地打完之后顺手传上去（需要已 `gh auth login`）
@@ -22,7 +23,7 @@
  *   --kind portable|installer  更新方式，默认 portable
  *   --mandatory           强制更新（客户端不显示「稍后再说」）
  *   --min-version <x.y.z> 低于此版本的客户端视为必须更新
- *   --github              生成后用 gh 上传到 Release（默认 tag: latest）
+ *   --github              生成后用 gh --clobber 上传到 Release（默认 tag: latest，不删除 Release）
  *   --tag <name>          --github 的目标 tag，默认 latest
  *   --repo <owner/name>   --github 的仓库，默认 waitaoxiao985/scare_game
  *   --mirror <url,url>    可选镜像地址（客户端主地址失败时自动改走镜像）

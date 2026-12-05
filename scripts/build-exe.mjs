@@ -70,8 +70,10 @@ if (stageOnly) {
 }
 
 // 4. Install Electron & electron-builder inside desktop/ if not yet installed
+//    有锁文件时用 npm ci，保证本地打包与 CI 使用完全相同的依赖版本。
 if (!fs.existsSync(path.join(DESKTOP_DIR, 'node_modules', 'electron-builder'))) {
-  run('npm install', DESKTOP_DIR);
+  const hasLock = fs.existsSync(path.join(DESKTOP_DIR, 'package-lock.json'));
+  run(hasLock ? 'npm ci' : 'npm install', DESKTOP_DIR);
 }
 
 // 5. Run electron-builder for target platform (Windows builds official NSIS Setup.exe installer)

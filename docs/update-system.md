@@ -12,9 +12,10 @@
 
 ```
 push main
-  → GitHub Actions 构建 NSIS Setup.exe
-  → 生成 latest.json（版本 / 大小 / sha256 / notes）
-  → 删除并重建 tag 为 latest 的置顶 Release（Setup.exe + latest.json，标记 Latest）
+  → GitHub Actions 质量门禁（tsc / 清单单测 / 升级脚本 smoke）
+  → 构建 NSIS Setup.exe（可选自动签名）
+  → 生成 latest.json（版本 / 大小 / sha256 / notes，指向版本化安装包）
+  → 原子刷新置顶 latest Release（不删除 Release；版本化 Setup.exe → latest.exe → 最后替换 latest.json，标记 Latest）
   → 客户端启动 3 秒后 GET latest.json
   → 版本比对 → available 弹窗（可“稍后再说”）
   → 立即更新 → 后台流式下载到 %APPDATA%\xingfuli-404-desktop\updates\
@@ -29,10 +30,18 @@ push main
 
 仓库：`waitaoxiao985/scare_game`。`.github/workflows/build-windows-exe.yml` 在 `main` 推送时：
 
-1. `npm run dist:win` 生成 `release/Xingfuli404-Setup-<version>.exe`；
-2. 复制成固定资产名 `Xingfuli404-Setup-latest.exe`；
-3. 用 `scripts/publish-update.mjs` 生成 `latest.json`（含 `size` / `sha256` / `notes` / `platforms.win32`）；
-4. 删除并重建 `latest` Release，把 `Setup-latest.exe` 与 `latest.json` 一起上传，并标记为 Latest。
+1. 按锁文件 `npm ci` 安装 Web 与 `desktop/` 依赖（Electron / electron-builder 版本固定，不漂移）；
+2. 质量门禁：`npx tsc --noEmit`、`node --test desktop/updateManifest.test.cjs`、`node desktop/updateSwapScript.smoke.cjs`，任一失败即终止，不构建、不发布；
+3. `npm run dist:win` 生成 `release/Xingfuli404-Setup-<version>.exe`（配置签名凭据时自动签名并由 CI 校验）；
+4. 复制成固定资产名 `Xingfuli404-Setup-latest.exe`，并用 `scripts/publish-update.mjs` 生成 `latest.json`（含 `size` / `sha256` / `notes` / `platforms.win32`，`url` 指向版本化文件名）；
+5. **原子刷新** `latest` Release（不再删除 Release，避免数秒 404 窗口）：
+   - 先上传版本化安装包 `Setup-<version>.exe`（新文件名，不触碰线上旧资产）；
+   - 再 `--clobber` 刷新人类下载入口 `Setup-latest.exe`（客户端此时仍读旧清单，不受影响）；
+   - 最后 `--clobber` 替换 `latest.json`（小文件，客户端指针切换窗口最短）；
+   - `gh release edit --latest` 更新标题 / 说明并确保 Latest 标记；
+   - 清理旧的版本化安装包，只保留当前与上一个版本。
+
+发布任务使用 `concurrency: cancel-in-progress: false` 串行排队：上传中途取消会留下半成品资产。若远端 `latest.json` 版本与本次构建相同，发布步骤会直接跳过（防止同版本重复覆盖的防呆守卫）。
 
 客户端固定读取：
 
@@ -55,18 +64,19 @@ https://github.com/waitaoxiao985/scare_game/releases/download/latest/latest.json
   "minVersion": "",
   "platforms": {
     "win32": {
-      "url": "Xingfuli404-Setup-latest.exe",
+      "url": "Xingfuli404-Setup-2.12.1.exe",
       "size": 101187584,
       "sha256": "…",
       "kind": "installer",
-      "fileName": "Xingfuli404-Setup-latest.exe",
-      "mirrors": ["https://cdn.example.com/xingfuli404/Xingfuli404-Setup-latest.exe"]
+      "fileName": "Xingfuli404-Setup-2.12.1.exe",
+      "mirrors": ["https://cdn.example.com/xingfuli404/Xingfuli404-Setup-2.12.1.exe"]
     }
   }
 }
 ```
 
 - `url` 可为相对清单地址的相对路径，也支持绝对 `https://`；镜像地址仅允许 http(s)。
+- 客户端下载的是清单里的**版本化安装包**；`Xingfuli404-Setup-latest.exe` 只是给人类下载的滚动入口，清单不引用它，因此它被 `--clobber` 替换时不会影响自动更新。
 - `sha256` 参与下载校验，也是“复用本机安装包”的判断依据；建议始终填写。
 - `notes` 会显示在 available / ready / error 弹窗以及设置面板的「查看更新说明」中。
 - `mandatory: true` 或 `currentVersion < minVersion` 时视为强制更新。
@@ -76,8 +86,8 @@ https://github.com/waitaoxiao985/scare_game/releases/download/latest/latest.json
 
 ```bash
 node scripts/publish-update.mjs \
-  --asset release/Xingfuli404-Setup-latest.exe \
-  --asset-name Xingfuli404-Setup-latest.exe \
+  --asset release/Xingfuli404-Setup-2.12.1.exe \
+  --asset-name Xingfuli404-Setup-2.12.1.exe \
   --kind installer \
   --base-url https://github.com/waitaoxiao985/scare_game/releases/download/latest/ \
   --notes-file docs/release-notes.txt \
@@ -170,7 +180,7 @@ node scripts/publish-update.mjs \
 日志与状态文件都在 `%APPDATA%\xingfuli-404-desktop\updates\`：
 
 ```
-Xingfuli404-Setup-latest.exe   下载/复用中的安装包
+Xingfuli404-Setup-<version>.exe 下载/复用中的安装包（文件名来自清单 fileName）
 apply-intent.json              本次安装意图
 apply-result.txt               PowerShell 写回的安装结果
 apply-installer-update.ps1     静默升级脚本（失败时保留便于排查）
@@ -183,11 +193,13 @@ update.log                     安装器失败摘要
 ## 7. 已知限制
 
 1. **无差分更新**：每次都是全量 Setup.exe（当前约 100 MB 量级），网络差时下载时间较长；镜像 / 重试 / 续传属于后续网络优化阶段。
-2. **未做代码签名**：Windows SmartScreen 可能提示“未知发布者”；企业安全软件也可能拦截静默安装，此时会走失败恢复与手动重装指引。
+2. **默认未签名**：未配置证书时 Windows SmartScreen 可能提示“未知发布者”，企业安全软件也可能拦截静默安装，此时会走失败恢复与手动重装指引。仓库已支持可选签名（见第 10 节），配置后由 CI 自动签名并校验。
 3. **依赖 PowerShell 5.1**：脚本带 UTF-8 BOM 以正确读取中文路径；极少数被安全软件禁止运行 PowerShell 的环境会写入“更新脚本未返回安装结果”，并提示手动安装。
 4. **仅 Windows 走静默升级**：macOS / Linux 打包目标保留，但自安装流程只针对 Windows NSIS；其他平台走打开下载目录的手动路径。
 
 ## 8. 验证
+
+以下三条命令也是 CI 的质量门禁，任一失败不会构建或发布：
 
 ```bash
 # 清单解析 / 版本比较 / 强制更新判定
@@ -198,15 +210,63 @@ node desktop/updateSwapScript.smoke.cjs
 
 # 类型检查
 npx tsc --noEmit
+
+# workflow 语法与表达式（本地装有 actionlint 时）
+actionlint .github/workflows/*.yml
 ```
 
-本地联调可在 `build/update-stageA/` 用 mock HTTP 服务 + 假安装器跑完整链路，截图覆盖检查、强制更新、取消下载、边玩边下、复用、安装失败回拉与连续失败引导。
+发布链路还可本地 dry-run：`cd desktop && npx electron-builder --win --dir --config electron-builder.config.cjs`（只产出未打包目录，不上传）。本地联调可在 `build/update-stageA/` 用 mock HTTP 服务 + 假安装器跑完整链路，截图覆盖检查、强制更新、取消下载、边玩边下、复用、安装失败回拉与连续失败引导。
 
 ## 9. 发布检查清单
 
 1. 根 `package.json` 与 `desktop/package.json` 版本一致且递增；
 2. `docs/release-notes.txt` 写本轮更新说明（CI 会写进 latest.json 与 Release 正文）；
 3. README 的版本号 / 最新发布链接 / 版本记录同步；
-4. push `main`，等 Build Windows EXE 与 Pages 成功；
-5. 打开 `releases/tag/latest` 确认 Setup.exe、latest.json、标题版本与 Latest 标记；
-6. 用上一版客户端启动一次，确认能检测到新版本并完成静默升级。
+4. push `main`，等 Build Windows EXE（质量门禁 → 构建 → 原子发布）与 Pages 成功；
+5. 打开 `releases/tag/latest` 确认版本化 `Setup-<version>.exe`、`latest.exe`、`latest.json`、标题版本与 Latest 标记；
+6. 若启用了签名，确认 CI 的 `Verify code signature (signed builds only)` 步骤通过；
+7. 用上一版客户端启动一次，确认能检测到新版本并完成静默升级。
+
+## 10. 代码签名（可选）
+
+默认构建不签名，SmartScreen 会提示“未知发布者”。仓库支持两条自动签名路径；**未配置任何凭据时构建行为完全不变**。`desktop/electron-builder.config.cjs` 会根据环境变量条件注入签名配置，CI 在构建后用 `Get-AuthenticodeSignature` 校验安装包为 `Valid`。
+
+### 10.1 OV / EV 证书（PFX）
+
+最短路径：
+
+1. 向 DigiCert / Sectigo / SSL.com 等 CA 购买 **OV** 或 **EV** 代码签名证书。注意 2023 年后 CA/B 规范要求私钥存放在硬件令牌或云 HSM，需确认 CA 能提供可用于 CI 的 PFX（或改用第 10.2 节的 Azure Trusted Signing）。
+2. 在本地把证书导出为 `.pfx`，转成 base64：
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("cert.pfx")) | Set-Clipboard
+   ```
+
+3. 在 GitHub 仓库 `Settings → Secrets and variables → Actions` 添加：
+   - `CSC_LINK`：PFX 的 base64（electron-builder 也接受 https URL）
+   - `CSC_KEY_PASSWORD`：PFX 密码
+
+electron-builder 会对 app 可执行文件与 `Setup.exe` 签名（SHA-256 + RFC3161 时间戳）。OV 证书更便宜但 SmartScreen 信誉需要下载量积累；EV 信誉更快，但通常需要硬件令牌 / 云签名服务，CI 接入成本更高。
+
+### 10.2 Azure Trusted Signing
+
+最短路径：
+
+1. Azure 订阅中注册 `Microsoft.CodeSigning` 资源提供程序，创建 **Trusted Signing** 账户（Basic 档按 Azure 现价计费），记下区域 Endpoint（形如 `https://<region>.codesigning.azure.net/`）。
+2. 在账户里完成 **Identity validation**（个人证件或企业营业执照），创建 **Public Trust** 证书配置文件（Certificate Profile）。
+3. 在 Entra ID 注册应用并创建 client secret；在证书配置文件范围授予该服务主体 **Trusted Signing Certificate Profile Signer** 角色（新文档中亦称 Artifact Signing Certificate Profile Signer）。
+4. 添加 GitHub Actions secrets：
+
+   | Secret | 值 |
+   | :--- | :--- |
+   | `AZURE_TENANT_ID` | Entra 租户 ID |
+   | `AZURE_CLIENT_ID` | 应用（服务主体）客户端 ID |
+   | `AZURE_CLIENT_SECRET` | 应用密钥 |
+   | `AZURE_SIGN_ENDPOINT` | `https://<region>.codesigning.azure.net/` |
+   | `AZURE_SIGN_ACCOUNT` | Trusted Signing 账户名 |
+   | `AZURE_SIGN_PROFILE` | 证书配置文件（Certificate Profile）名 |
+   | `AZURE_SIGN_PUBLISHER` | 证书主题中的法定名称（Publisher Name） |
+
+配置齐全后 `electron-builder.config.cjs` 自动注入 `win.azureSignOptions`，electron-builder 26.x 会通过 `Invoke-TrustedSigning` 完成签名；CI 同样执行签名校验。首次接入建议手动触发一次 `workflow_dispatch` 验证签名步骤，再依赖自动发布。
+
+> 签名不能替代 SmartScreen 信誉：新证书仍可能需要一段时间的下载量积累；企业安全软件对静默安装的拦截也仍会走失败恢复与手动重装指引。

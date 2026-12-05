@@ -9,13 +9,26 @@ on:
 permissions:
   contents: write
 
+# 发布必须串行：取消正在上传资产的任务会留下半成品 Release。
+# cancel-in-progress: false 会让新推送排队，GitHub 只保留最新的待执行任务。
 concurrency:
-  group: build-windows-exe-main
-  cancel-in-progress: true
+  group: build-windows-exe-release
+  cancel-in-progress: false
 
 jobs:
   build-windows-exe:
     runs-on: windows-latest
+    env:
+      # 代码签名（可选）：未配置时全部为空，构建行为与未接入签名时一致。
+      CSC_LINK: ${{ secrets.CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_SIGN_ENDPOINT: ${{ secrets.AZURE_SIGN_ENDPOINT }}
+      AZURE_SIGN_ACCOUNT: ${{ secrets.AZURE_SIGN_ACCOUNT }}
+      AZURE_SIGN_PROFILE: ${{ secrets.AZURE_SIGN_PROFILE }}
+      AZURE_SIGN_PUBLISHER: ${{ secrets.AZURE_SIGN_PUBLISHER }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,29 +38,63 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
 
       - name: Install web dependencies
         run: npm ci
 
       - name: Install desktop Electron dependencies
         working-directory: desktop
-        run: npm install
+        run: npm ci
+
+      # ---- 质量门禁：任一失败即终止，不进入构建与发布 ----
+      - name: "Quality gate: TypeScript type check"
+        run: npx tsc --noEmit
+
+      - name: "Quality gate: desktop updater unit tests"
+        run: node --test desktop/updateManifest.test.cjs
+
+      - name: "Quality gate: update script smoke test"
+        run: node desktop/updateSwapScript.smoke.cjs
 
       - name: Build Windows NSIS Setup.exe installer
         run: npm run dist:win
 
-      - name: Prepare rolling latest Setup.exe
+      - name: Verify code signature (signed builds only)
+        if: ${{ env.CSC_LINK != '' || (env.AZURE_SIGN_ENDPOINT != '' && env.AZURE_SIGN_ACCOUNT != '' && env.AZURE_SIGN_PROFILE != '' && env.AZURE_SIGN_PUBLISHER != '' && env.AZURE_CLIENT_SECRET != '') }}
         shell: pwsh
         run: |
-          $exe = Get-ChildItem "release\Xingfuli404-Setup-*.exe" | Where-Object { $_.Name -ne "Xingfuli404-Setup-latest.exe" } | Select-Object -First 1
-          if (-not $exe) { throw "Setup .exe not found in release/" }
-          Copy-Item -Force $exe.FullName "release\Xingfuli404-Setup-latest.exe"
-          Write-Host "Prepared release/Xingfuli404-Setup-latest.exe from $($exe.Name)"
+          $version = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
+          $exe = Join-Path "release" "Xingfuli404-Setup-$version.exe"
+          if (-not (Test-Path $exe)) { throw "Setup exe not found: $exe" }
+          $sig = Get-AuthenticodeSignature -FilePath $exe
+          if ($sig.Status -ne "Valid") {
+            throw "Code signature verification failed: $($sig.Status) - $($sig.StatusMessage)"
+          }
+          Write-Host "Code signature verified: $($sig.SignerCertificate.Subject)"
+
+      - name: Prepare rolling latest Setup copy
+        shell: pwsh
+        run: |
+          $version = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
+          $exePath = Join-Path "release" "Xingfuli404-Setup-$version.exe"
+          if (-not (Test-Path $exePath)) {
+            $fallback = Get-ChildItem "release\Xingfuli404-Setup-*.exe" |
+              Where-Object { $_.Name -ne "Xingfuli404-Setup-latest.exe" } |
+              Select-Object -First 1
+            if ($fallback) { $exePath = $fallback.FullName }
+          }
+          if (-not (Test-Path $exePath)) { throw "Setup .exe not found in release/" }
+          Copy-Item -Force $exePath "release\Xingfuli404-Setup-latest.exe"
+          Write-Host "Prepared release/Xingfuli404-Setup-latest.exe from $(Split-Path -Leaf $exePath)"
 
       - name: Generate client update manifest (latest.json)
         shell: pwsh
         run: |
-          node scripts/publish-update.mjs --asset release/Xingfuli404-Setup-latest.exe --asset-name Xingfuli404-Setup-latest.exe --kind installer --notes-file docs/release-notes.txt --base-url "https://github.com/${{ github.repository }}/releases/download/latest/"
+          $version = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
+          node scripts/publish-update.mjs --asset "release/Xingfuli404-Setup-$version.exe" --asset-name "Xingfuli404-Setup-$version.exe" --kind installer --notes-file docs/release-notes.txt --base-url "https://github.com/${{ github.repository }}/releases/download/latest/"
           if (-not (Test-Path "release/latest.json")) { throw "latest.json was not generated" }
           Get-Content "release/latest.json" -Raw | Write-Host
 
@@ -60,14 +107,57 @@ jobs:
             release/latest.json
           if-no-files-found: error
 
-      - name: Publish pinned top Release (recreate latest so it always ranks #1)
+      # 原子发布：不再删除 Release（旧方案会留下数秒 404 窗口）。
+      # 顺序：版本化安装包 → latest.exe 人类下载入口 → 最后替换 latest.json（客户端指针）。
+      # 客户端始终通过清单里的版本化 URL 下载，大文件上传期间不受影响。
+      - name: Publish pinned latest Release atomically
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
-          $version = $pkg.version
+          $ErrorActionPreference = "Stop"
+          $version = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
           $shortSha = "${{ github.sha }}".Substring(0, 7)
+          $tag = "latest"
+
+          $existing = $false
+          $existingTitle = ""
+          $existingAssets = @()
+          $releaseJson = gh release view $tag --json title,assets 2>$null
+          if ($LASTEXITCODE -eq 0 -and $releaseJson) {
+            $existing = $true
+            try {
+              $releaseInfo = $releaseJson | ConvertFrom-Json
+              $existingTitle = [string]$releaseInfo.title
+              $existingAssets = @($releaseInfo.assets | ForEach-Object { $_.name })
+            } catch {
+              Write-Warning "远端 Release 信息解析失败：$($_.Exception.Message)"
+            }
+          }
+
+          # 兜底守卫：只有远端清单版本、标题与版本化资产都已是本次构建时才跳过，
+          # 避免发布中途失败后重跑被误判为“已完成”。
+          if ($existing) {
+            $checkDir = Join-Path $env:RUNNER_TEMP "xfl-latest-check"
+            Remove-Item -Recurse -Force $checkDir -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Path $checkDir | Out-Null
+            gh release download $tag --pattern latest.json --dir $checkDir --clobber 2>$null
+            $remoteManifest = Join-Path $checkDir "latest.json"
+            if (Test-Path $remoteManifest) {
+              $remoteVersion = ""
+              try {
+                $remoteVersion = (Get-Content $remoteManifest -Raw | ConvertFrom-Json).version
+              } catch {
+                Write-Warning "远端 latest.json 解析失败，继续发布：$($_.Exception.Message)"
+              }
+              $hasVersionedAsset = $existingAssets -contains "Xingfuli404-Setup-$version.exe"
+              if ($remoteVersion -eq $version -and $existingTitle -like "*v$version*" -and $hasVersionedAsset) {
+                Write-Host "::notice::远端 $tag 已是完整的 v$version，版本未变化，跳过发布。"
+                exit 0
+              }
+            }
+          }
+
           $notes = if (Test-Path "docs/release-notes.txt") {
             (Get-Content "docs/release-notes.txt" -Raw -Encoding UTF8).Trim()
           } else {
@@ -82,21 +172,57 @@ jobs:
             "---"
             ""
             "- **Windows 安装程序**：下载 ``Xingfuli404-Setup-latest.exe`` 运行中文安装向导（可自选安装目录、自动创建桌面与开始菜单快捷方式；内置独显强制加速与 D3D11 WebGL2 硬件渲染）"
-            "- **客户端静默自动更新**：安装后每次启动自动检测 ``latest.json``，点「立即更新 → 重启并安装」即可静默覆盖升级并自动重启游戏"
+            "- **客户端静默自动更新**：安装后每次启动自动检测 ``latest.json``，后台下载并校验 SHA-256，点「重启并安装」即可静默覆盖升级并自动重启游戏"
             "- **快捷键**：``F11`` / ``Alt + Enter`` 全屏，``F`` 开关手电，``Tab`` 抄表夹板"
             "- **构建提交**：``$shortSha``"
           ) -join "`n"
           Set-Content -Path "release/release-body.md" -Value $body -Encoding UTF8
 
-          # Recreate the `latest` release so its `published_at` timestamp refreshes to NOW,
-          # keeping it permanently pinned at #1 on the GitHub Releases page & repo sidebar.
-          gh release delete latest --yes --cleanup-tag 2>$null
-          $global:LASTEXITCODE = 0
+          if (-not $existing) {
+            gh release create $tag `
+              "release/Xingfuli404-Setup-$version.exe" `
+              "release/Xingfuli404-Setup-latest.exe" `
+              "release/latest.json" `
+              --target "${{ github.sha }}" `
+              --title "幸福里 404 v$version（最新 Windows 安装程序）" `
+              --notes-file "release/release-body.md" `
+              --latest
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+            exit 0
+          }
 
-          gh release create latest `
-            "release/Xingfuli404-Setup-latest.exe" `
-            "release/latest.json" `
-            --target "${{ github.sha }}" `
+          # 1) 先上传版本化安装包（新文件名，不影响线上旧资产）。
+          gh release upload $tag "release/Xingfuli404-Setup-$version.exe" --clobber
+          if ($LASTEXITCODE -ne 0) { throw "upload versioned installer failed" }
+
+          # 2) 刷新人类下载入口 latest.exe；客户端此时仍读旧清单，不受影响。
+          gh release upload $tag "release/Xingfuli404-Setup-latest.exe" --clobber
+          if ($LASTEXITCODE -ne 0) { throw "upload rolling latest.exe failed" }
+
+          # 3) 最后原子切换 latest.json（小文件，404 窗口最短）。
+          gh release upload $tag "release/latest.json" --clobber
+          if ($LASTEXITCODE -ne 0) { throw "upload latest.json failed" }
+
+          # 4) 更新标题 / 说明，并显式保证 Latest 标记。
+          gh release edit $tag `
             --title "幸福里 404 v$version（最新 Windows 安装程序）" `
             --notes-file "release/release-body.md" `
             --latest
+          if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
+
+          # 5) 清理旧版本化安装包，只保留当前与上一个版本（控制 Release 体积）。
+          try {
+            $assets = gh release view $tag --json assets | ConvertFrom-Json
+            $versioned = @($assets.assets |
+              Where-Object { $_.name -match '^Xingfuli404-Setup-\d+\.\d+\.\d+\.exe$' } |
+              Sort-Object { [version]($_.name -replace '^Xingfuli404-Setup-', '' -replace '\.exe$', '') } -Descending)
+            $keep = @($versioned | Select-Object -First 2 | ForEach-Object { $_.name })
+            foreach ($asset in $versioned) {
+              if ($keep -notcontains $asset.name) {
+                Write-Host "Pruning old installer asset: $($asset.name)"
+                gh release delete-asset $tag $asset.name --yes
+              }
+            }
+          } catch {
+            Write-Warning "Prune old assets skipped: $($_.Exception.Message)"
+          }

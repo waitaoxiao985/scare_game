@@ -1,9 +1,9 @@
 # 幸福里 404：夜间抄表守则
 
-> **v2.12.0** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
+> **v2.12.1** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
 > **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`
 > **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（仅提供 Windows 安装程序下载）
-> **最新发布**：[v2.12.0 · 更新体验重构：后台下载、断点复用与失败回拉](https://github.com/waitaoxiao985/scare_game/releases/latest)
+> **最新发布**：[v2.12.1 · 发布管线硬化：质量门禁、原子发布与签名就绪](https://github.com/waitaoxiao985/scare_game/releases/latest)
 > **Windows 安装程序**：[下载 Xingfuli404-Setup-latest.exe（独显加速）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员**陈默**（老周带出来的徒弟），手握接触不良的铁壳手电、一册《夜间抄表与巡楼守则》，以及一张已经填好你名字的销户单，必须在凌晨六点前巡完即将拆迁的 **幸福里 4 号楼（1F–7F）**——腰间对讲机里何所长一再叮嘱：照着夹板上写的做，别自己拿主意。
@@ -36,14 +36,14 @@
 
 ## 最新更新
 
-### v2.12.0 · 更新体验重构：后台下载、断点复用与失败回拉
+### v2.12.1 · 发布管线硬化：质量门禁、原子发布与签名就绪
 
-- **后台下载不阻塞**：下载阶段不再弹出遮罩，右下角浮条实时显示百分比、速度与剩余时间，可随时取消并清掉半成品；关闭提示后标题页底部入口与设置面板仍能重新进入「重启并安装」，更新说明可再次查看。游戏全程照常可玩。
-- **已下载包复用**：点下载前先校验 `updates/` 内同名安装包的 `size + SHA-256`，与清单一致就直接进入「更新已下载完成」，重启客户端也不用重新下载。
-- **安装失败回拉旧版**：静默安装的结果由 PowerShell 写回，失败时自动重新拉起旧版游戏并弹出失败摘要与更新日志；连续失败 2 次会提示从官网手动重新下载安装包。升级成功后自动清理 `updates/` 缓存。
-- **手动检查与静默复查**：设置面板新增「客户端更新」，显示当前版本、上次检查时间与成功/失败结果，可手动「立即检查」；回到标题页时距上次检查 ≥30 分钟会自动复查一次，标题页也新增了更新状态入口。
-- **强制更新修复**：`mandatory` 或当前版本低于 `minVersion` 时强制更新，禁用 Esc、点击遮罩、右上角关闭与取消下载；弹窗补充安装包大小与发布日期。
-- 完整包含 v2.11.0 的下载版启动默认全屏与显示模式记忆、加载界面「小外套 — 倾力之作」毛笔落款等全部内容。
+- **CI 质量门禁**：推送 `main` 后先跑 `npx tsc --noEmit`、`desktop/updateManifest.test.cjs` 单测与升级脚本 smoke，任一失败立即终止，不再产出 Release。
+- **依赖可复现**：提交 `desktop/package-lock.json`，CI 改用 `npm ci`；Electron 固定 `35.7.5`、electron-builder 固定 `26.18.0`，构建不再随 `^` 范围漂移。
+- **原子发布**：不再删除重建 `latest` Release。先上传版本化安装包（如 `Xingfuli404-Setup-2.12.1.exe`）与 `latest.exe`，最后替换 `latest.json` 并标记 Latest；客户端清单指向版本化资产，大文件上传期间更新链路不受影响。发布任务改为串行排队（`cancel-in-progress: false`），避免中途取消留下半成品。
+- **代码签名就绪**：配置 `CSC_LINK` / `CSC_KEY_PASSWORD`（PFX）或 Azure Trusted Signing 凭据后，electron-builder 自动签名，CI 用 `Get-AuthenticodeSignature` 校验；未配置证书时构建行为不变。申请与 secret 配置见 [docs/update-system.md](docs/update-system.md#10-代码签名可选)。
+- **发布防呆**：远端清单版本与本次构建一致时跳过发布，避免同版本重复覆盖。
+- 完整包含 v2.12.0 的更新体验重构（后台下载、安装包复用、失败回拉、强制更新）等全部内容。
 
 ---
 
@@ -75,7 +75,7 @@
 
 | 产物 | 说明 |
 | :--- | :--- |
-| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.12.0`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级） |
+| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.12.1`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级） |
 
 **下载地址**：[下载 Windows 安装程序 Setup.exe（latest）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
 
@@ -83,11 +83,11 @@
 
 **云端自动打包（无需手动打 Tag）**：每次推送 `main` 时，`.github/workflows/build-windows-exe.yml` 会在 `windows-latest` 上自动执行：
 
-1. 安装 Web 依赖与 `desktop/` 下的 Electron 依赖
-2. 生成 `.ico` / PWA 图标
-3. 构建 Vite 生产包并复制到 `desktop/app/`
-4. 运行 `electron-builder` 构建 Windows NSIS 中文安装程序 `Setup.exe`
-5. 生成 `latest.json` 更新清单并自动重建置顶 Release（始终排在 Releases 页第一位，附带 `Xingfuli404-Setup-latest.exe` + `latest.json`）
+1. `npm ci` 安装 Web 与 `desktop/` 依赖（双方锁文件，Electron 版本固定）
+2. 质量门禁：`tsc --noEmit`、清单单测、升级脚本 smoke，任一失败即终止
+3. 生成 `.ico` / PWA 图标，构建 Vite 生产包并复制到 `desktop/app/`
+4. 运行 `electron-builder` 构建 Windows NSIS 中文安装程序（可选自动签名）
+5. 生成 `latest.json`，以「版本化安装包 → `latest.exe` → 最后替换清单」的顺序原子刷新置顶 `latest` Release，并标记 Latest
 
 **本机打包**（Windows + Node.js 22+）：
 
@@ -98,7 +98,7 @@ npm run dist:win            # 产出 Windows 中文安装程序 Xingfuli404-Setu
 
 产物输出到 `release/`。桌面版使用自定义 `app://` 安全协议加载离线资源，首次启动默认全屏并记住「全屏 / 窗口」选择（系统设置内切换，`F11 / Alt+Enter` 随时切换且同样记忆），支持单实例运行与本地存档。
 
-> Windows 可能对未签名 exe 显示 SmartScreen 提示：点击「更多信息」→「仍要运行」即可。
+> Windows 可能对未签名 exe 显示 SmartScreen 提示：点击「更多信息」→「仍要运行」即可。仓库已支持可选代码签名：配置 `CSC_LINK` / `CSC_KEY_PASSWORD` 或 Azure Trusted Signing 凭据后，CI 会自动签名并校验（申请路径与 secret 配置见 [docs/update-system.md](docs/update-system.md#10-代码签名可选)）。
 
 ### PWA 离线安装
 
@@ -307,11 +307,10 @@ npx tsx --test "src/**/*.test.ts"
 Windows 桌面版打包（Electron）：
 
 ```bash
-npm run dist:win            # 绿色免安装版 + Setup.exe，输出到 release/
-npm run dist:win:portable   # 只生成绿色免安装版
+npm run dist:win            # Windows NSIS 中文安装程序，输出到 release/
 ```
 
-> 首次打包会自动在 `desktop/` 内安装 Electron 与 electron-builder；云端打包由 `.github/workflows/build-windows-exe.yml` 在推送 `main` 后自动执行。
+> 首次打包会自动在 `desktop/` 内执行 `npm ci` 安装锁定版本的 Electron 与 electron-builder；云端打包由 `.github/workflows/build-windows-exe.yml` 在推送 `main` 后自动执行。
 
 ---
 
@@ -324,8 +323,7 @@ npm run dist:win:portable   # 只生成绿色免安装版
 | `npm run build` | 生产构建到 `dist/` |
 | `npm run preview` | 预览生产构建 |
 | `npm run icons:generate` | 生成 PWA 图标与 Windows `.ico` |
-| `npm run dist:win` | 打包 Windows 绿色版 `.exe` + `Setup.exe` |
-| `npm run dist:win:portable` | 只打包 Windows 绿色免安装版 |
+| `npm run dist:win` | 打包 Windows NSIS 中文安装程序 |
 | `npx tsx --test "src/**/*.test.ts"` | 运行全部 Node 单元测试 |
 | `node scripts/shot.mjs "<url>" "<out.png>" [waitMs] [w] [h] [evalJs]` | 通过 Chrome DevTools 协议无头截图 |
 
@@ -441,7 +439,7 @@ scare_game/
 - **首次进入**：需要完成 6 阶段场景预热；在软件 WebGL / 低端核显上可能耗时更久，预热幕会显示真实进度。
 - **降级策略**：检测到软件 WebGL 时会关闭阴影、降低部分后处理与粒子开销；设置中也可手动选择「流畅」画质。
 - **渲染优化**：静态楼层合批（≤11 draw call）、女鬼与材质预热、按楼层重建外壳、实例化粒子。
-- **桌面版**：Electron 客户端使用本地 `desktop/app/` 离线资源，不依赖网络；可作为绿色单文件或安装版运行。
+- **桌面版**：Electron 客户端使用本地 `desktop/app/` 离线资源，不依赖网络；以 Windows NSIS 安装程序分发（`Xingfuli404-Setup-latest.exe`），支持静默自动更新。
 - **PWA**：Service Worker 预缓存应用与字体资源，首次安装并加载后可离线启动。
 - **存档**：异常/笔记/结局写入 `localStorage`；清理浏览器站点数据会重置档案。
 - **指针锁定**：若浏览器拒绝 pointer lock，可按住左键拖拽转向；`Esc` 解锁，双击退出。
@@ -461,11 +459,11 @@ Vite 使用相对 `base: './'`，封面与开场图通过 `new URL(..., import.m
 
 推送 `main` 还会触发 `.github/workflows/build-windows-exe.yml`（滚动发行）：
 
-1. `actions/checkout` + Node.js 22（`windows-latest`）
-2. 安装 Web 依赖与 `desktop/` 下的 Electron 依赖
-3. 生成 `.ico` / PWA 图标
-4. `npm run dist:win` 构建 Windows NSIS 中文安装程序 `Setup.exe`
-5. 自动生成 `latest.json` 并重建置顶 Release（刷新发布时间，始终排在 Releases 页第一位，附带 `Xingfuli404-Setup-latest.exe` + `latest.json`）
+1. `actions/checkout` + Node.js 22（`windows-latest`），按锁文件 `npm ci` 安装 Web 与 `desktop/` 依赖
+2. 质量门禁：`tsc --noEmit`、清单单测、升级脚本 smoke
+3. `npm run dist:win` 构建 Windows NSIS 中文安装程序（存在签名凭据时自动签名并校验）
+4. 自动生成 `latest.json`，按「版本化安装包 → `latest.exe` → 最后替换清单」的顺序刷新置顶 Release（不删除 Release，避免 404 空窗），并标记 Latest
+5. 远端清单版本未变化时自动跳过发布；发布任务串行排队，不中途取消
 
 因此发布新版本只需：更新 `package.json` 版本号与 `docs/release-notes.txt` → 提交 → `git push origin main`（全程无需手动打 Tag，自动更新下载官网、置顶 Release 安装程序与客户端自动更新清单）。
 
@@ -517,6 +515,7 @@ A：两者都使用 `localStorage`，但来源不同（`https://...` 与 `app://
 
 | 版本 | 主要内容 |
 | :---: | :--- |
+| **v2.12.1** | 发布管线硬化：CI 质量门禁（tsc + 清单单测 + 升级脚本 smoke）、`desktop/package-lock.json` 与 `npm ci` 锁定 Electron 35.7.5 / electron-builder 26.18.0、原子发布（版本化安装包先传、`latest.json` 最后替换、不再删除 Release、发布任务串行）、可选代码签名（PFX 或 Azure Trusted Signing，自动签名并校验）、远端版本未变跳过发布的防呆守卫 |
 | **v2.12.0** | 更新体验重构：后台下载 + 可取消浮条（进度/速度/剩余时间，游戏不中断）、关闭提示后标题页与设置仍可重入、已下载安装包 `size + SHA-256` 复用、安装失败自动回拉旧版与连续失败手动重装指引、设置面板「客户端更新」与上次检查结果、标题页更新入口与 ≥30 分钟静默复查、`mandatory` / `minVersion` 强制更新与 Esc / 遮罩 / 关闭路径封锁、安装包大小与发布日期展示、升级成功清理缓存 |
 | **v2.11.0** | 下载版启动默认全屏与「显示模式」全屏 / 窗口记忆（F11 / Alt+Enter 切换同样持久化、系统级变化实时同步）；入场加载界面新增「小外套 — 倾力之作」毛笔落款（标题同款字体子集、笔触短横与朱印、渐入微动效） |
 | v2.10.0 | 真实楼梯间与常闭防火门常驻、真实门前换层动线（落点精确提交、回头可见真门）、2F+ 读档入场锚定楼梯间门；签错表直接判死与统一死亡突脸演出；标题页重构与毛笔浓墨主视觉；系统光标隐藏、可配置准星与鼠标死区/平滑/加速度 |
