@@ -15,6 +15,26 @@ export const GRID_COLS = 11;
 export const GRID_ROWS = 11;
 export const DOOR_WIDTH = 1.24;
 export const DOOR_HEIGHT = 2.38;
+/** Stairwell fire-door aperture height — matches the persistent rig's 2.18m outer frame. */
+export const STAIR_DOOR_HEIGHT = 2.18;
+/** Clear inner width of the stair annex bay (matches the stair assembly's side fade planes). */
+export const STAIR_BAY_WIDTH = 3.1;
+/** Depth of the annex bay behind the stairwell fire door. */
+export const STAIR_BAY_DEPTH = 6.0;
+/** Stair-foot barricade band, measured from the door plane into the bay (+ direction). */
+export const STAIR_BARRIER_NEAR = 1.3;
+export const STAIR_BARRIER_FAR = 1.46;
+/** Player stand depth inside the bay (facing the closed fire door). */
+export const STAIR_INSIDE_DEPTH = 0.86;
+/** Player stand depth outside the bay after pushing the door open. */
+export const STAIR_OUTSIDE_DEPTH = -0.92;
+
+const ANNEX_VECTORS: Record<CardinalDir, [number, number]> = {
+  N: [0, -1],
+  S: [0, 1],
+  E: [1, 0],
+  W: [-1, 0],
+};
 
 export type SlabMaterialKind =
   | 'corridor_terrazzo'
@@ -152,6 +172,75 @@ export interface CompiledLampSpec {
   isStairwell: boolean;
 }
 
+/**
+ * A real, walk-in stairwell annex attached to the floor's 'X' cell. The fire door at the
+ * annex mouth is a persistent scene prop (constant-closed); the bay behind it holds the
+ * concrete stair flight. All pose fields are precomputed so the transition cinematic can
+ * terminate exactly at the door instead of teleporting to the generic spawn point.
+ */
+export interface CompiledStairwellSpec {
+  col: number;
+  row: number;
+  /** Unit vector from the stairwell cell into the annex bay (cardinal axis). */
+  dirX: number;
+  dirZ: number;
+  /** Assembly/door-rig yaw: local +Z faces the stairwell cell, local −Z runs into the bay. */
+  rotY: number;
+  /** Center of the doorway plane on the cell edge. */
+  doorX: number;
+  doorZ: number;
+  /** Collider of the constant-closed leaf (removed while the leaf is open). */
+  doorCollider: Aabb2D;
+  /** Camera/player stand point inside the bay, facing the closed door. */
+  insideX: number;
+  insideZ: number;
+  /** Player stand point outside the doorway after stepping through. */
+  outsideX: number;
+  outsideZ: number;
+  /** Camera yaw looking at the door from inside the bay. */
+  faceYaw: number;
+  /** Camera yaw after exiting into the corridor on this floor. */
+  exitYaw: number;
+  /** Axis-aligned footprint of the bay (for clamps / validation). */
+  bayCenterX: number;
+  bayCenterZ: number;
+  bayWidth: number;
+  bayDepth: number;
+  label: string;
+}
+
+export interface CompiledEntranceDoorSpec {
+  x: number;
+  z: number;
+  /** Front (+Z) faces the foyer interior. */
+  rotY: number;
+  doorCollider: Aabb2D;
+}
+
+/** Local-frame pose of a world point relative to a stairwell doorway. */
+export function stairwellLocal(
+  sw: CompiledStairwellSpec,
+  x: number,
+  z: number
+): { depth: number; lateral: number } {
+  const dx = x - sw.doorX;
+  const dz = z - sw.doorZ;
+  return {
+    depth: dx * sw.dirX + dz * sw.dirZ,
+    lateral: dx * -sw.dirZ + dz * sw.dirX,
+  };
+}
+
+/** True while the player stands inside the annex bay near the stair foot. */
+export function isInsideStairwellBay(
+  sw: CompiledStairwellSpec,
+  x: number,
+  z: number
+): boolean {
+  const { depth, lateral } = stairwellLocal(sw, x, z);
+  return depth > 0.42 && depth < 1.15 && Math.abs(lateral) < 1.45;
+}
+
 export interface CompiledRoomInfo {
   key: string;
   code: string;
@@ -179,6 +268,10 @@ export interface CompiledFloorData {
     label: string;
     rotY: number;
   };
+  /** Real stairwell annex behind the constant-closed fire door (built for every floor). */
+  stairwell: CompiledStairwellSpec;
+  /** Diegetic unit entrance door behind the 1F foyer spawn (null on upper floors). */
+  entranceDoor: CompiledEntranceDoorSpec | null;
   rooms: readonly CompiledRoomInfo[];
   slabs: readonly CompiledSlabSpec[];
   walls: readonly CompiledWallSpec[];
@@ -274,6 +367,12 @@ interface FloorBlueprint {
   grid: readonly string[];
   spawnYaw: number;
   stairRotY: number;
+  /** Which side of the 'X' cell opens into the real stairwell annex bay. */
+  stairAnnex: CardinalDir;
+  /** Camera yaw once the player has stepped out of the stair door into the corridor. */
+  stairExitYaw: number;
+  /** Cuts a real unit entrance doorway into the foyer spawn cell's south wall (1F only). */
+  entranceDoor?: boolean;
   rooms: Record<string, RoomBlueprint>;
   doors: readonly DoorBlueprint[];
   keys: readonly KeyBlueprint[];
@@ -369,6 +468,9 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     topologySubtitle: '东西双环贯通门厅，四间一楼用房与工具房铁门',
     spawnYaw: 0,
     stairRotY: Math.PI / 2,
+    stairAnnex: 'E',
+    stairExitYaw: 0,
+    entranceDoor: true,
     grid: [
       '###########',
       '#CC...DD.##',
@@ -538,6 +640,8 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     topologySubtitle: '超长外环廊包围潮湿中庭墙体，厨房偷电表与配电间拉闸',
     spawnYaw: Math.PI / 2,
     stairRotY: Math.PI,
+    stairAnnex: 'E',
+    stairExitYaw: Math.PI / 2,
     grid: [
       '###########',
       '#.........#',
@@ -715,6 +819,8 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     topologySubtitle: '中空漏雨黑天井四周回廊，全层断电需寻钥匙进总配电房拉闸',
     spawnYaw: 0,
     stairRotY: -Math.PI / 2,
+    stairAnnex: 'N',
+    stairExitYaw: -Math.PI / 2,
     grid: [
       '###########',
       '#BB.....CC#',
@@ -890,6 +996,8 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     topologySubtitle: '三段折返长廊与密集死角，多处衣柜可紧急避开怨灵',
     spawnYaw: 0,
     stairRotY: Math.PI,
+    stairAnnex: 'W',
+    stairExitYaw: -Math.PI / 2,
     grid: [
       '###########',
       '#X..#DD..C#',
@@ -1065,6 +1173,8 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     topologySubtitle: '白布灵堂居中，东西对称回廊暗藏戏服库与水泵房',
     spawnYaw: 0,
     stairRotY: 0,
+    stairAnnex: 'N',
+    stairExitYaw: Math.PI,
     grid: [
       '###########',
       '#....X....#',
@@ -1231,7 +1341,7 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     signs: [
       { id: 'sign-5f-entry', kind: 'floor_stencil', text: '5F 白事层 · 中轴灵堂', subtext: '切勿轻信黑章补充通知', col: 5, row: 9, wall: 'S' },
       { id: 'sign-5f-mid', kind: 'directional', text: '← 西翼 502 偏房', subtext: '东翼消防泵房 →', col: 4, row: 7, wall: 'N' },
-      { id: 'sign-5f-exit', kind: 'exit_lightbox', text: '安全出口 · 6F 404回廊', subtext: '需泵房拉闸', col: 5, row: 1, wall: 'N' },
+      { id: 'sign-5f-exit', kind: 'exit_lightbox', text: '安全出口 · 6F 404回廊', subtext: '需泵房拉闸', col: 3, row: 1, wall: 'N' },
     ],
     corridorNames: (c, r) => {
       if (r <= 1) return '5F 北翼楼梯间';
@@ -1249,6 +1359,8 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     topologySubtitle: '五间可进房间与终极 404 室内部，寻焦黑铜钥匙推开 404 铁门',
     spawnYaw: Math.PI / 2,
     stairRotY: -Math.PI / 2,
+    stairAnnex: 'N',
+    stairExitYaw: Math.PI,
     grid: [
       '###########',
       '#...EEE..X#',
@@ -1445,6 +1557,8 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     openSky: true,
     spawnYaw: 0,
     stairRotY: 0,
+    stairAnnex: 'N',
+    stairExitYaw: Math.PI,
     grid: [
       '###########',
       '#.CCC..X..#',
@@ -1581,7 +1695,7 @@ const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     residentDoors: [{ unitSuffix: '404', col: 7, row: 1 }],
     signs: [
       { id: 'sign-7f-entry', kind: 'floor_stencil', text: '7F 顶层露天屋面', subtext: '水箱房寻钥匙 · 全楼总闸在总配电室', col: 5, row: 9, wall: 'S' },
-      { id: 'sign-7f-exit', kind: 'exit_lightbox', text: '天台总表核结出口', subtext: 'FINISH PATROL', col: 7, row: 1, wall: 'N' },
+      { id: 'sign-7f-exit', kind: 'exit_lightbox', text: '天台总表核结出口', subtext: 'FINISH PATROL', col: 9, row: 1, wall: 'N' },
     ],
     corridorNames: (c, r) => {
       if (r <= 2 && c >= 6) return '7F 天台出口屋面';
@@ -1736,6 +1850,38 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
   const emittedEdges = new Set<string>();
   const half = CELL_SIZE / 2;
 
+  /** Cuts a plain doorway (2 jambs + lintel) into one cell edge — used by the stairwell fire door and the 1F entrance. */
+  const cutDoorway = (
+    idPrefix: string,
+    isHorizontal: boolean,
+    x1: number,
+    x2: number,
+    z1: number,
+    z2: number,
+    doorHeight: number,
+    theme: CompiledWallSpec['wallTheme']
+  ): { walls: CompiledWallSpec[]; colliders: Aabb2D[] } => {
+    const jambLen = (CELL_SIZE - DOOR_WIDTH) / 2;
+    const outWalls: CompiledWallSpec[] = [];
+    const outColliders: Aabb2D[] = [];
+    if (isHorizontal) {
+      const midZ = (z1 + z2) / 2;
+      const left = makeEdgeWall(`${idPrefix}-l`, x1, midZ, x1 + jambLen, midZ, FLOOR_HEIGHT, 0, false, true, false, theme);
+      const right = makeEdgeWall(`${idPrefix}-r`, x2 - jambLen, midZ, x2, midZ, FLOOR_HEIGHT, 0, false, true, false, theme);
+      const lintel = makeEdgeWall(`${idPrefix}-lintel`, x1 + jambLen, midZ, x2 - jambLen, midZ, FLOOR_HEIGHT - doorHeight, doorHeight, false, true, true, theme);
+      outWalls.push(left, right, lintel);
+      outColliders.push(wallSpecToAabb(left), wallSpecToAabb(right));
+    } else {
+      const midX = (x1 + x2) / 2;
+      const top = makeEdgeWall(`${idPrefix}-t`, midX, z1, midX, z1 + jambLen, FLOOR_HEIGHT, 0, false, true, false, theme);
+      const bot = makeEdgeWall(`${idPrefix}-b`, midX, z2 - jambLen, midX, z2, FLOOR_HEIGHT, 0, false, true, false, theme);
+      const lintel = makeEdgeWall(`${idPrefix}-lintel`, midX, z1 + jambLen, midX, z2 - jambLen, FLOOR_HEIGHT - doorHeight, doorHeight, false, true, true, theme);
+      outWalls.push(top, bot, lintel);
+      outColliders.push(wallSpecToAabb(top), wallSpecToAabb(bot));
+    }
+    return { walls: outWalls, colliders: outColliders };
+  };
+
   const processEdge = (c1: number, r1: number, c2: number, r2: number) => {
     const key = doorKey(c1, r1, c2, r2);
     if (emittedEdges.has(key)) return;
@@ -1761,6 +1907,63 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     const x2 = isHorizontal ? edgeMidX + half : edgeMidX;
     const z1 = isHorizontal ? edgeMidZ : edgeMidZ - half;
     const z2 = isHorizontal ? edgeMidZ : edgeMidZ + half;
+
+    // Real stairwell annex: the 'X' cell's annex edge gets a fire-door aperture instead of a
+    // solid wall. The bay itself (slab / side walls / barricade) is built after this loop.
+    const stairDoorEdge = (() => {
+      if (ch1 !== 'X' && ch2 !== 'X') return false;
+      const sc = ch1 === 'X' ? c1 : c2;
+      const sr = ch1 === 'X' ? r1 : r2;
+      if (sc !== stairCell.col || sr !== stairCell.row) return false;
+      const [ax, az] = ANNEX_VECTORS[bp.stairAnnex];
+      const oc = ch1 === 'X' ? c2 : c1;
+      const or = ch1 === 'X' ? r2 : r1;
+      return oc === sc + ax && or === sr + az;
+    })();
+    if (stairDoorEdge) {
+      const parts = cutDoorway(
+        `wall-f${clamped}-stair`,
+        isHorizontal,
+        x1,
+        x2,
+        z1,
+        z2,
+        STAIR_DOOR_HEIGHT,
+        'concrete'
+      );
+      walls.push(...parts.walls);
+      staticWallColliders.push(...parts.colliders);
+      return;
+    }
+
+    // 1F unit entrance: cut a real doorway into the foyer spawn cell's exterior wall.
+    const entranceEdge =
+      Boolean(bp.entranceDoor) &&
+      ((ch1 === 'S' &&
+        c1 === spawnCell.col &&
+        r1 === spawnCell.row &&
+        c2 === spawnCell.col &&
+        r2 === spawnCell.row + 1) ||
+        (ch2 === 'S' &&
+          c2 === spawnCell.col &&
+          r2 === spawnCell.row &&
+          c1 === spawnCell.col &&
+          r1 === spawnCell.row + 1));
+    if (entranceEdge) {
+      const parts = cutDoorway(
+        `wall-f${clamped}-entrance`,
+        isHorizontal,
+        x1,
+        x2,
+        z1,
+        z2,
+        STAIR_DOOR_HEIGHT,
+        'corridor'
+      );
+      walls.push(...parts.walls);
+      staticWallColliders.push(...parts.colliders);
+      return;
+    }
 
     const touchesVoid = ch1 === 'V' || ch2 === 'V';
     const isRoomWall = Boolean(room1 || room2);
@@ -1937,6 +2140,91 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
       processEdge(c, r, c - 1, r);
       processEdge(c, r, c + 1, r);
     }
+  }
+
+  // 2b. Real stairwell annex bay behind the fire door: walkable concrete slab, enclosing
+  // side/end walls, and an invisible stair-foot barricade (the flight itself is blocked).
+  const stairWorld = cellToWorld(stairCell.col, stairCell.row);
+  const [annexX, annexZ] = ANNEX_VECTORS[bp.stairAnnex];
+  const stairRotY = Math.atan2(-annexX, -annexZ);
+  const stairDoorX = Number((stairWorld.x + annexX * half).toFixed(3));
+  const stairDoorZ = Number((stairWorld.z + annexZ * half).toFixed(3));
+  const latX = -annexZ;
+  const latZ = annexX;
+  const halfBay = STAIR_BAY_WIDTH / 2;
+  const bayCenterX = Number((stairDoorX + annexX * (STAIR_BAY_DEPTH / 2)).toFixed(3));
+  const bayCenterZ = Number((stairDoorZ + annexZ * (STAIR_BAY_DEPTH / 2)).toFixed(3));
+
+  slabs.push({
+    id: `slab-f${clamped}-stair-bay`,
+    col: stairCell.col,
+    row: stairCell.row,
+    centerX: bayCenterX,
+    centerZ: bayCenterZ,
+    width: annexX !== 0 ? STAIR_BAY_DEPTH : STAIR_BAY_WIDTH,
+    depth: annexX !== 0 ? STAIR_BAY_WIDTH : STAIR_BAY_DEPTH,
+    material: 'room_concrete',
+    isRoom: false,
+    roomKey: null,
+    hasCeiling: true,
+  });
+
+  for (const side of [1, -1] as const) {
+    const sideX = stairDoorX + latX * halfBay * side;
+    const sideZ = stairDoorZ + latZ * halfBay * side;
+    const sideWall = makeEdgeWall(
+      `wall-f${clamped}-stair-side-${side > 0 ? 'p' : 'n'}`,
+      sideX,
+      sideZ,
+      sideX + annexX * STAIR_BAY_DEPTH,
+      sideZ + annexZ * STAIR_BAY_DEPTH,
+      FLOOR_HEIGHT,
+      0,
+      false,
+      true,
+      false,
+      'concrete'
+    );
+    walls.push(sideWall);
+    staticWallColliders.push(wallSpecToAabb(sideWall));
+  }
+  {
+    const endAX = stairDoorX + latX * halfBay + annexX * STAIR_BAY_DEPTH;
+    const endAZ = stairDoorZ + latZ * halfBay + annexZ * STAIR_BAY_DEPTH;
+    const endBX = stairDoorX - latX * halfBay + annexX * STAIR_BAY_DEPTH;
+    const endBZ = stairDoorZ - latZ * halfBay + annexZ * STAIR_BAY_DEPTH;
+    const endWall = makeEdgeWall(
+      `wall-f${clamped}-stair-end`,
+      endAX,
+      endAZ,
+      endBX,
+      endBZ,
+      FLOOR_HEIGHT,
+      0,
+      false,
+      true,
+      false,
+      'concrete'
+    );
+    walls.push(endWall);
+    staticWallColliders.push(wallSpecToAabb(endWall));
+  }
+  {
+    // The painted caution bar sits at ~1.40m; the collider stops the player just shy of it
+    // while still leaving the doorway pocket deep enough to trigger the ascent prompt.
+    const b1x = stairDoorX + annexX * STAIR_BARRIER_NEAR;
+    const b1z = stairDoorZ + annexZ * STAIR_BARRIER_NEAR;
+    const b2x = stairDoorX + annexX * STAIR_BARRIER_FAR;
+    const b2z = stairDoorZ + annexZ * STAIR_BARRIER_FAR;
+    const exX = annexX !== 0 ? 0.06 : halfBay + 0.12;
+    const exZ = annexZ !== 0 ? 0.06 : halfBay + 0.12;
+    staticWallColliders.push({
+      id: `stair-barrier-f${clamped}`,
+      minX: Number((Math.min(b1x, b2x) - exX).toFixed(3)),
+      maxX: Number((Math.max(b1x, b2x) + exX).toFixed(3)),
+      minZ: Number((Math.min(b1z, b2z) - exZ).toFixed(3)),
+      maxZ: Number((Math.max(b1z, b2z) + exZ).toFixed(3)),
+    });
   }
 
   // 3. Compile Rooms Summary
@@ -2138,7 +2426,65 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
   }
 
   const spawnWorld = cellToWorld(spawnCell.col, spawnCell.row);
-  const stairWorld = cellToWorld(stairCell.col, stairCell.row);
+
+  const stairLabel = clamped >= 7 ? '天台总表核结出口' : `${clamped + 1}F 楼梯间`;
+  const faceYaw = Math.atan2(annexX, annexZ);
+  const doorHalfThin = 0.1;
+  const stairwell: CompiledStairwellSpec = {
+    col: stairCell.col,
+    row: stairCell.row,
+    dirX: annexX,
+    dirZ: annexZ,
+    rotY: stairRotY,
+    doorX: stairDoorX,
+    doorZ: stairDoorZ,
+    doorCollider:
+      annexX !== 0
+        ? {
+            id: `door-col-stair-f${clamped}`,
+            minX: Number((stairDoorX - doorHalfThin).toFixed(3)),
+            maxX: Number((stairDoorX + doorHalfThin).toFixed(3)),
+            minZ: Number((stairDoorZ - DOOR_WIDTH / 2).toFixed(3)),
+            maxZ: Number((stairDoorZ + DOOR_WIDTH / 2).toFixed(3)),
+          }
+        : {
+            id: `door-col-stair-f${clamped}`,
+            minX: Number((stairDoorX - DOOR_WIDTH / 2).toFixed(3)),
+            maxX: Number((stairDoorX + DOOR_WIDTH / 2).toFixed(3)),
+            minZ: Number((stairDoorZ - doorHalfThin).toFixed(3)),
+            maxZ: Number((stairDoorZ + doorHalfThin).toFixed(3)),
+          },
+    insideX: Number((stairDoorX + annexX * STAIR_INSIDE_DEPTH).toFixed(3)),
+    insideZ: Number((stairDoorZ + annexZ * STAIR_INSIDE_DEPTH).toFixed(3)),
+    outsideX: Number((stairDoorX + annexX * STAIR_OUTSIDE_DEPTH).toFixed(3)),
+    outsideZ: Number((stairDoorZ + annexZ * STAIR_OUTSIDE_DEPTH).toFixed(3)),
+    faceYaw,
+    exitYaw: bp.stairExitYaw,
+    bayCenterX,
+    bayCenterZ,
+    bayWidth: annexX !== 0 ? STAIR_BAY_DEPTH : STAIR_BAY_WIDTH,
+    bayDepth: annexX !== 0 ? STAIR_BAY_WIDTH : STAIR_BAY_DEPTH,
+    label: stairLabel,
+  };
+
+  const entranceDoor: CompiledEntranceDoorSpec | null = bp.entranceDoor
+    ? (() => {
+        const ex = spawnWorld.x;
+        const ez = Number((spawnWorld.z + half).toFixed(3));
+        return {
+          x: ex,
+          z: ez,
+          rotY: Math.PI,
+          doorCollider: {
+            id: `door-col-entrance-f${clamped}`,
+            minX: Number((ex - DOOR_WIDTH / 2).toFixed(3)),
+            maxX: Number((ex + DOOR_WIDTH / 2).toFixed(3)),
+            minZ: Number((ez - doorHalfThin).toFixed(3)),
+            maxZ: Number((ez + doorHalfThin).toFixed(3)),
+          },
+        };
+      })()
+    : null;
 
   const compiled: CompiledFloorData = {
     floorNumber: clamped,
@@ -2153,13 +2499,17 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
       pitch: -0.04,
     },
     stairExit: {
-      x: stairWorld.x,
-      z: stairWorld.z,
+      // 上楼触发已改为“真实楼梯间门口”：导航箭头与提示都锚在门外走廊侧，
+      // 不再指向常闭防火门之后的格心（那里玩家看都看不见）。
+      x: stairwell.outsideX,
+      z: stairwell.outsideZ,
       col: stairCell.col,
       row: stairCell.row,
-      label: clamped >= 7 ? '天台总表核结出口' : `${clamped + 1}F 楼梯间`,
+      label: stairLabel,
       rotY: bp.stairRotY,
     },
+    stairwell,
+    entranceDoor,
     rooms,
     slabs,
     walls,
@@ -2197,22 +2547,25 @@ export function detectFloorLocationName(
   const key = `${col},${row}`;
   const label = floor.cellNames[key] ?? `${floor.floorNumber}F 走廊`;
   const roomKey = isRoomChar(ch) ? ch : null;
-  const distToStair = Math.hypot(x - floor.stairExit.x, z - floor.stairExit.z);
   return {
     label,
     roomKey,
-    isAtStairwell: ch === 'X' || distToStair <= 2.35,
+    // Only standing inside the real annex bay (past the fire door, at the stair foot)
+    // counts as "at the stairwell" now — the painted trigger plane is gone.
+    isAtStairwell: isInsideStairwellBay(floor.stairwell, x, z),
   };
 }
 
 /**
  * Builds the live collider array for a floor given which doors are currently open and whether
- * the player is hiding inside a wardrobe.
+ * the player is hiding inside a wardrobe. The stairwell fire door and the 1F entrance door
+ * contribute their own colliders while closed.
  */
 export function buildActiveFloorColliders(
   floor: CompiledFloorData,
   openDoorIds: ReadonlySet<string>,
-  hidingWardrobeId: string | null = null
+  hidingWardrobeId: string | null = null,
+  stairDoorOpen = false
 ): Aabb2D[] {
   const result: Aabb2D[] = [...floor.staticWallColliders];
   for (let i = 0; i < floor.doors.length; i++) {
@@ -2227,6 +2580,8 @@ export function buildActiveFloorColliders(
       result.push(w.collider);
     }
   }
+  if (!stairDoorOpen) result.push(floor.stairwell.doorCollider);
+  if (floor.entranceDoor) result.push(floor.entranceDoor.doorCollider);
   return result;
 }
 

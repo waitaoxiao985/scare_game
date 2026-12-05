@@ -239,6 +239,16 @@ function parseInitialTabooFromUrl(): ActiveRuleTaboo | null {
 }
 
 /**
+ * ?debugmeters=1 — 自动化验收用：开局把当前楼层电表全部标记为已核验，
+ * 让 CDP 脚本不必先跑完整巡表流程即可测「上楼 → 换层演出」动线。
+ * 只影响电表勾选集合的初始值，真实玩法不传该参数时行为不变。
+ */
+function parseDebugAllMetersFromUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('debugmeters') === '1';
+}
+
+/**
  * ?notriggers=1 — 关闭随机恐怖事件调度（性能验收 / 截图用）。
  * 只影响"随机触发"，不影响玩家主动交互，默认行为不变。
  */
@@ -394,7 +404,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   );
   const activeFloor = useMemo(() => compileFloorLayout(floorNumber), [floorNumber]);
   const [openMeterIds, setOpenMeterIds] = useState<string[]>([]);
-  const [checkedMeterIds, setCheckedMeterIds] = useState<string[]>([]);
+  const [checkedMeterIds, setCheckedMeterIds] = useState<string[]>(() => {
+    if (isPrologue || !parseDebugAllMetersFromUrl()) return [];
+    const startF = initialCheckpoint ? initialCheckpoint.floorNumber : parseInitialFloorFromUrl();
+    return compileFloorLayout(startF).meters.map((m) => m.id);
+  });
   const [nearbyMeterId, setNearbyMeterId] = useState<string | null>(null);
   const [openDoorIds, setOpenDoorIds] = useState<string[]>(() =>
     isPrologue ? [...PROLOGUE_INITIAL_OPEN_DOORS] : []
@@ -532,6 +546,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const entryDoorTransitionDoneRef = useRef(false);
   const doorTransitionDisabledRef = useRef(isDoorTransitionDisabledFromUrl());
   const doorTransitionForcedCauseRef = useRef(parseDoorTransitionForcedCauseFromUrl());
+  // 常闭式楼梯间防火门：低频 React 状态（邻近提示 + E 开关刻度），门扇动画全在引擎里。
+  const [nearbyStairDoor, setNearbyStairDoor] = useState<boolean>(false);
+  const [stairDoorToggleTick, setStairDoorToggleTick] = useState(0);
   const [fpsSample, setFpsSample] = useState<{ fps: number; frameMs: number } | null>(null);
   const [warmupProgress, setWarmupProgress] = useState<{ percent: number; label: string }>(() => ({
     percent: 6,
@@ -1154,6 +1171,18 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     () => (isPrologue ? PROLOGUE_SPAWN : null),
     [isPrologue]
   );
+  // 继续存档落在 2F 以上时，开机镜头同样锚在新楼层真实楼梯间门内侧，
+  // 让"推门进场"演出从门上起步（1F 由门厅入口负责，见 prologueSpawnOverride）。
+  const bootFloorRef = useRef<number | null>(null);
+  if (bootFloorRef.current === null) bootFloorRef.current = floorNumber;
+  const bootStairSpawnOverride = useMemo(() => {
+    if (isPrologue) return null;
+    const bootFloor = bootFloorRef.current ?? 1;
+    if (bootFloor < 2) return null;
+    const sw = compileFloorLayout(bootFloor).stairwell;
+    return { x: sw.insideX, z: sw.insideZ, yaw: sw.faceYaw };
+  }, [isPrologue]);
+  const sceneSpawnOverride = isPrologue ? prologueSpawnOverride : bootStairSpawnOverride;
   const prologuePursuitSpawn = useMemo(
     () =>
       isPrologue && scriptedPursuitTick > 0
@@ -1943,6 +1972,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       setNearbyKeyId(null);
       setNearbyBreaker(false);
       setNearbyWardrobeId(null);
+      setNearbyStairDoor(false);
       setBlackoutVerified(false);
       setInspectingMeterId(null);
       setNearbyMeterId(null);
@@ -1998,6 +2028,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     if (interactNearbyMeter()) return;
     if (interactNearbyDoor()) return;
     if (toggleHideInWardrobe()) return;
+    if (nearbyStairDoor) {
+      // 真实防火门：引擎把门扇推开（3.4s 后自动回弹），走进楼梯间后再按 E 上楼。
+      setStairDoorToggleTick((tick) => tick + 1);
+      return;
+    }
     if (locationInfo.isAtStairwell) {
       if (ascendGate.allowed) {
         ascendFloor();
@@ -2030,6 +2065,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     throwNearbyBreaker,
     interactNearbyMeter,
     interactNearbyDoor,
+    nearbyStairDoor,
     locationInfo.isAtStairwell,
     ascendGate.allowed,
     ascendGate.reason,
@@ -2775,6 +2811,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     if (nearbyMeter) return `[E] 打开并查验 ${nearbyMeter.label}`;
     if (nearbyDoorActionLabel) return nearbyDoorActionLabel;
     if (nearbyWardrobe) return `[E] 藏入木柜避险 · ${nearbyWardrobe.label}`;
+    if (nearbyStairDoor) return `[E] 推开防火门 · ${activeFloor.stairwell.label}`;
     if (locationInfo.isAtStairwell) {
       if (ascendGate.allowed) {
         return floorNumber >= MAX_FLOOR
@@ -2796,6 +2833,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     nearbyMeter,
     nearbyDoorActionLabel,
     nearbyWardrobe,
+    nearbyStairDoor,
+    activeFloor.stairwell.label,
     locationInfo.isAtStairwell,
     ascendGate.allowed,
     floorNumber,
@@ -2817,7 +2856,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
                 ? 'interact-door-prompt'
                 : nearbyWardrobe
                   ? 'hide-wardrobe-prompt'
-                  : 'ascend-stair-prompt';
+                  : nearbyStairDoor
+                    ? 'stair-fire-door-prompt'
+                    : 'ascend-stair-prompt';
 
   return (
     <>
@@ -2826,7 +2867,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         paused={isSceneFrozen}
         suspendLoop={introCovering}
         floorNumber={floorNumber}
-        spawnOverride={prologueSpawnOverride}
+        spawnOverride={sceneSpawnOverride}
         suppressRandomGhost={isPrologue}
         pauseAmbientGhost={!isPrologue && isWalkieSpeaking}
         prologueJumpScareActive={prologueJumpScarePlaying}
@@ -2836,6 +2877,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         doorTransitionMode={doorTransition?.mode ?? 'full'}
         doorTransitionAbortTick={doorTransitionAbortTick}
         onDoorTransitionComplete={handleDoorTransitionComplete}
+        stairDoorToggleTick={stairDoorToggleTick}
+        onNearbyStairDoorChange={(side) => setNearbyStairDoor(side === 'out')}
         scriptedPursuitSpawn={prologuePursuitSpawn}
         flashlightOn={flashlightOn}
         openMeterIds={openMeterIds}

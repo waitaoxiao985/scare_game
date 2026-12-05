@@ -31,8 +31,9 @@ import { createRainField, type RainFieldRig } from '../scene/floorDressing';
 import {
   createFireDoorTransitionRig,
   FIRE_DOOR_SWING_RADIANS,
-  scanFreeDistanceAhead,
+  type FireDoorTransitionRig,
 } from '../scene/fireDoorTransition';
+import { createStairwellAssemblyGroup } from '../scene/floorProps';
 import { createFloorEnvironmentRig, type FloorEnvironmentRig } from '../scene/folkloreEnvironmentRig';
 import { computeThemeFogScale, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
 import {
@@ -233,6 +234,13 @@ interface Corridor3DSceneProps {
   doorTransitionAbortTick?: number;
   /** 演出自然走完（非跳过）时触发一次，父层据此恢复 HUD 与输入。 */
   onDoorTransitionComplete?: () => void;
+  /**
+   * 常闭式楼梯间防火门：父层每次 +1 = 玩家在门前按 E 推门。
+   * 由引擎在帧循环里驱动门扇开合动画（含自动回弹），不触发 React 逐帧渲染。
+   */
+  stairDoorToggleTick?: number;
+  /** 玩家站到了某扇关闭的楼梯门/单元门前（'out'），或离开（null）。 */
+  onNearbyStairDoorChange?: (side: 'out' | null) => void;
   /** Triggers a scripted pursuing ghost spawn whenever `tick` increments */
   scriptedPursuitSpawn?: { tick: number; x: number; z: number } | null;
   collectedNoteIds?: readonly string[];
@@ -380,6 +388,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   doorTransitionMode = 'full',
   doorTransitionAbortTick = 0,
   onDoorTransitionComplete,
+  stairDoorToggleTick = 0,
+  onNearbyStairDoorChange,
   scriptedPursuitSpawn = null,
   collectedNoteIds = [],
   activeTaboo = null,
@@ -456,6 +466,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     doorTransitionMode,
     doorTransitionAbortTick,
     onDoorTransitionComplete,
+    stairDoorToggleTick,
+    onNearbyStairDoorChange,
     scriptedPursuitSpawn,
     collectedNoteSet: new Set(collectedNoteIds),
     activeTaboo,
@@ -562,6 +574,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.doorTransitionMode = doorTransitionMode;
   propsRef.current.doorTransitionAbortTick = doorTransitionAbortTick;
   propsRef.current.onDoorTransitionComplete = onDoorTransitionComplete;
+  propsRef.current.stairDoorToggleTick = stairDoorToggleTick;
+  propsRef.current.onNearbyStairDoorChange = onNearbyStairDoorChange;
   propsRef.current.scriptedPursuitSpawn = scriptedPursuitSpawn;
   propsRef.current.activeTaboo = activeTaboo;
   propsRef.current.stompTimestamp = stompTimestamp;
@@ -1011,6 +1025,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let batteryPickups: { spec: BatteryPickupSpec; rig: ReturnType<typeof createBatteryPickupGroup>; hoverScale: number }[] = [];
     let batteryHitboxes: THREE.Mesh[] = [];
     let floorDisposers: (() => void)[] = [];
+    // Real, persistent stairwell fire door (constant-closed prop) + 1F unit entrance door
+    // + the cold stairwell window light. All floor-bound; reset on every swap.
+    let stairDoorRig: FireDoorTransitionRig | null = null;
+    let entranceDoorRig: FireDoorTransitionRig | null = null;
+    let stairColdLight: THREE.PointLight | null = null;
 
     const storyNoteRig = createStoryNotePickupGroup(textures);
     storyNoteRig.group.visible = false;
@@ -1044,6 +1063,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       lampRigs = [];
       batteryPickups = [];
       batteryHitboxes = [];
+      stairDoorRig = null;
+      entranceDoorRig = null;
+      stairColdLight = null;
 
       if (batchedArch) {
         scene.remove(batchedArch.group);
@@ -1280,19 +1302,79 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         batteryHitboxes.push(rig.hitboxMesh);
       }
 
-      // 13. Stairwell Ascent Platform Accent Marker (diegetic painted threshold strip)
-      const stairMarker = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.9, 1.9),
-        new THREE.MeshStandardMaterial({
-          color: floorData.floorNumber >= 7 ? 0x264d36 : 0x243b2c,
-          emissive: 0x0f2418,
-          emissiveIntensity: 0.45,
-          roughness: 0.72,
-        })
-      );
-      stairMarker.rotation.x = -Math.PI / 2;
-      stairMarker.position.set(floorData.stairExit.x, 0.012, floorData.stairExit.z);
-      floorRootGroup.add(stairMarker);
+      // 13. Real stairwell annex behind a constant-closed fire door.
+      // The '楼梯间' is a true space now: concrete bay cut behind the 'X' cell edge,
+      // the 14-part stair assembly (9 risers + landing + barred window) standing at the
+      // threshold, a cold cyan spill from the stair window, and a persistent prop-style
+      // fire door whose leaf can be pushed open (E) and self-closes — the floor-change
+      // cinematic plays against THIS door, so the player always walks out of a real
+      // doorway onto the next floor instead of materialising mid-corridor.
+      emit(77, '砌筑楼梯间、安装常闭防火门与冷光');
+      const swSpec = floorData.stairwell;
+      {
+        const stairDoor = createFireDoorTransitionRig({
+          propStyle: true,
+          bandSide: 1,
+          bandOpacityScale: 1.1,
+        });
+        stairDoor.group.position.set(swSpec.doorX, 0, swSpec.doorZ);
+        stairDoor.group.rotation.y = swSpec.rotY;
+        stairDoor.group.visible = true;
+        stairDoor.setDoorAngle(0);
+        stairDoor.update({ reveal: 1, openProgress: 0, timeSec: 0 });
+        floorRootGroup.add(stairDoor.group);
+        stairDoorRig = stairDoor;
+        const doorRigRef = stairDoor;
+        floorDisposers.push(() => doorRigRef.dispose());
+
+        const stairAssembly = createStairwellAssemblyGroup(textures);
+        stairAssembly.position.set(
+          swSpec.doorX + swSpec.dirX * 1.45,
+          0,
+          swSpec.doorZ + swSpec.dirZ * 1.45
+        );
+        stairAssembly.rotation.y = swSpec.rotY;
+        floorRootGroup.add(stairAssembly);
+
+        // Cold stairwell light: the barred window at bay-local (1.05, 2.08, -1.75)
+        // spills pale moonlight-blue across the concrete treads.
+        const coldLight = new THREE.PointLight(0x9fd8ff, 7.2, 5.8, 2);
+        {
+          // Local→world using the same frame as stairwellLocal(): +Z(local) faces the corridor.
+          const lx = 1.02;
+          const lz = -1.7;
+          const c = Math.cos(swSpec.rotY);
+          const s = Math.sin(swSpec.rotY);
+          coldLight.position.set(
+            swSpec.doorX + swSpec.dirX * 1.45 + lx * c + lz * s,
+            2.15,
+            swSpec.doorZ + swSpec.dirZ * 1.45 - lx * s + lz * c
+          );
+        }
+        floorRootGroup.add(coldLight);
+        stairColdLight = coldLight;
+      }
+
+      // 1F only: the apartment block's unit entrance door sits right behind the foyer
+      // spawn, so a new run also starts from a real doorway instead of open corridor.
+      if (floorData.entranceDoor) {
+        const entDoor = createFireDoorTransitionRig({
+          showExitSign: false,
+          plateLines: ['幸福里 4 号楼', '单元门 · 请随手关闭'],
+          propStyle: true,
+          bandSide: 1,
+          bandOpacityScale: 0.5,
+        });
+        entDoor.group.position.set(floorData.entranceDoor.x, 0, floorData.entranceDoor.z);
+        entDoor.group.rotation.y = floorData.entranceDoor.rotY;
+        entDoor.group.visible = true;
+        entDoor.setDoorAngle(0);
+        entDoor.update({ reveal: 1, openProgress: 0, timeSec: 0 });
+        floorRootGroup.add(entDoor.group);
+        entranceDoorRig = entDoor;
+        const entRigRef = entDoor;
+        floorDisposers.push(() => entRigRef.dispose());
+      }
 
       // 14. Story Note Placement
       if (floorData.storyNotePos) {
@@ -2057,6 +2139,38 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let doorFxStep2Played = false;
     let doorFxLatchPlayed = false;
     let doorFxClickPlayed = false;
+    // 本次演出是否锚定真实楼梯间门（门/楼梯间已是常驻实体）；缓存走位方向与出口朝向，
+    // 因为黑幕里相机会原地转向，不能再用 camState.yaw 反推移动方向。
+    let doorFxUseRealDoor = false;
+    let doorFxMoveDirX = -Math.sin(camState.yaw);
+    let doorFxMoveDirZ = -Math.cos(camState.yaw);
+    let doorFxExitYaw = camState.yaw;
+    let doorFxCommitDone = false;
+
+    // 常闭式防火门（真实楼梯间门）的手动开合状态：帧循环内驱动，不经过 React 状态
+    let stairDoorAmount = 0; // 0 关闭 .. 1 全开
+    let stairDoorTarget = 0; // E 推开 = 1；自动回弹 = 0
+    let stairDoorAutoCloseAt = 0; // 秒（performance 时钟），到点后若人不在门洞内则回弹
+    let stairDoorToggleKey = propsRef.current.stairDoorToggleTick ?? 0;
+    let stairDoorNearReported = false;
+    let stairDoorBlockedFlag = true; // 碰撞体是否生效（门扇开度 < 0.35 时封门）
+
+    /** 演出收尾：把玩家提交到真实门外的走廊落点（仅当演出锚定真实门）。 */
+    const commitDoorFxPose = () => {
+      if (!doorFxUseRealDoor) return;
+      const swCommit = activeFloor.stairwell;
+      camState.x = swCommit.outsideX;
+      camState.z = swCommit.outsideZ;
+      camState.yaw = swCommit.exitYaw;
+      camState.targetYaw = swCommit.exitYaw;
+      camState.pitch = -0.02;
+      camState.targetPitch = -0.02;
+      stairDoorAmount = 0;
+      stairDoorTarget = 0;
+      stairDoorAutoCloseAt = 0;
+      stairDoorBlockedFlag = true;
+      stairDoorRig?.setDoorAngle(0);
+    };
 
     let isDragging = false;
     let activePointerId: number | null = null;
@@ -2106,17 +2220,25 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let cachedColliderFloor: CompiledFloorData | null = null;
     let cachedColliderDoorSet: ReadonlySet<string> | null = null;
     let cachedColliderHideId: string | null = null;
+    let cachedColliderStairBlocked = true;
     let cachedColliders: ReturnType<typeof buildActiveFloorColliders> = [];
     const getLiveColliders = (
       floor: CompiledFloorData,
       doorSet: ReadonlySet<string>,
-      hideId: string | null
+      hideId: string | null,
+      stairBlocked: boolean
     ): ReturnType<typeof buildActiveFloorColliders> => {
-      if (floor !== cachedColliderFloor || doorSet !== cachedColliderDoorSet || hideId !== cachedColliderHideId) {
+      if (
+        floor !== cachedColliderFloor ||
+        doorSet !== cachedColliderDoorSet ||
+        hideId !== cachedColliderHideId ||
+        stairBlocked !== cachedColliderStairBlocked
+      ) {
         cachedColliderFloor = floor;
         cachedColliderDoorSet = doorSet;
         cachedColliderHideId = hideId;
-        cachedColliders = buildActiveFloorColliders(floor, doorSet, hideId);
+        cachedColliderStairBlocked = stairBlocked;
+        cachedColliders = buildActiveFloorColliders(floor, doorSet, hideId, !stairBlocked);
       }
       return cachedColliders;
     };
@@ -2531,6 +2653,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       if (incomingDoorAbort !== doorFxAbortKey) {
         doorFxAbortKey = incomingDoorAbort;
         if (doorFxActive) {
+          // 跳过也必须落在真实门外：把相机提交到楼梯门口的走廊落点，门扇随手合上。
+          commitDoorFxPose();
           doorFxActive = false;
           doorVeil.visible = false;
           doorVeilMat.opacity = 0;
@@ -2575,14 +2699,24 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             hemiLight.color.setHex(nextTheme.hemiColor);
             applyThemeLightColors(nextTheme);
             dustCloud.points.visible = !nextFloorData.openSky;
-            camState.x = nextFloorData.spawn.x;
-            camState.z = nextFloorData.spawn.z;
-            camState.yaw = nextFloorData.spawn.yaw;
-            camState.targetYaw = nextFloorData.spawn.yaw;
-            camState.pitch = nextFloorData.spawn.pitch;
-            camState.targetPitch = nextFloorData.spawn.pitch;
+            // 换层落点 = 新楼层真实楼梯间门内侧、面朝门：只有让门的演出从这里起步，
+            // 玩家才会看到自己从这扇门里推出来，而不是凭空站在走廊中央。
+            const swNext = nextFloorData.stairwell;
+            camState.x = swNext.insideX;
+            camState.z = swNext.insideZ;
+            camState.yaw = swNext.faceYaw;
+            camState.targetYaw = swNext.faceYaw;
+            camState.pitch = -0.02;
+            camState.targetPitch = -0.02;
             camState.walkPhase = 0;
             camState.stepPhase = FOOTSTEP_CADENCE_RAD * 0.65;
+            // 新楼层的防火门从关闭状态开始（演出会在黑幕里把它推开）。
+            stairDoorAmount = 0;
+            stairDoorTarget = 0;
+            stairDoorAutoCloseAt = 0;
+            stairDoorBlockedFlag = true;
+            stairDoorRig = null; // 旧楼层的 rig 已随 disposeCurrentFloor 销毁，构建时重装
+            stairDoorNearReported = false;
             savedPreHidePos = null;
             lastHidingWardrobeId = null;
             wardrobeStalkWeight = 0;
@@ -2651,7 +2785,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
         // Live active colliders (opened doors & active hiding wardrobe removed cleanly).
         // Cached across frames — rebuilding the ~60-collider list every tick was a steady CPU cost.
-        const liveColliders = getLiveColliders(activeFloor, openDoorSet, activeHideId);
+        const liveColliders = getLiveColliders(activeFloor, openDoorSet, activeHideId, stairDoorBlockedFlag);
 
         // Handle entering / exiting a slatted hiding wardrobe (and honor external auto-light-off)
         if (activeHideId !== lastHidingWardrobeId) {
@@ -2699,8 +2833,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         }
 
         // ===== 楼层过渡「推开防火门」：tick 自增即开演 =====
-        // 门景固定摆在玩家前方 0.95–2.15m（向前探测碰撞体，避免把门摆进墙里），
-        // 黑幕 → 微光显门 → 推门透光 → 迈步穿门 → 黑场收拢 → 手电亮起。
+        // 演出锚定真实：每层楼梯间门口都有常驻的防火门 + 混凝土楼梯间，换层落点
+        // 就在门内侧标准位。黑幕 → 门扇在黑里被推开 → 迈步穿过真实门洞 →
+        // 黑场收拢 → 相机提交到门外走廊；回头就是刚穿过的那扇门。不再自适应摆门。
         const incomingDoorTick = propsRef.current.doorTransitionTick ?? 0;
         if (incomingDoorTick !== doorFxTickKey) {
           doorFxTickKey = incomingDoorTick;
@@ -2718,41 +2853,127 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             doorFxStep2Played = false;
             doorFxLatchPlayed = false;
             doorFxClickPlayed = false;
+            doorFxCommitDone = false;
             keys.clear();
             cancelActiveDrag();
             paleGhost.group.visible = false;
 
-            // 向前探一条净空射线，把门景拉近到墙前，保证穿门镜头不会戳进墙体。
-            const fwdDoorX = -Math.sin(camState.yaw);
-            const fwdDoorZ = -Math.cos(camState.yaw);
-            const freeDist = scanFreeDistanceAhead(
-              getLiveColliders(activeFloor, openDoorSet, activeHideId),
-              camState.x,
-              camState.z,
-              fwdDoorX,
-              fwdDoorZ,
-              doorFxReduced ? 2.4 : 3.6
-            );
-            doorFxDoorDist = Math.min(2.15, Math.max(0.95, freeDist - 0.55));
-            doorFxTravelEnd =
-              doorFxDoorDist + Math.min(0.56, Math.max(0.3, freeDist - doorFxDoorDist - 0.12));
-            const doorGroupX = camState.x + fwdDoorX * doorFxDoorDist;
-            const doorGroupZ = camState.z + fwdDoorZ * doorFxDoorDist;
-            fireDoorRig.group.position.set(doorGroupX, 0, doorGroupZ);
-            // 门组正面 +Z 朝向玩家（与门牌/推杠同面）
-            fireDoorRig.group.rotation.y = Math.atan2(
-              camState.x - doorGroupX,
-              camState.z - doorGroupZ
-            );
-            fireDoorRig.setDoorAngle(0);
-            fireDoorRig.update({ reveal: 0, openProgress: 0, timeSec: 0 });
-            fireDoorRig.group.visible = !doorFxReduced;
+            // 演出是否发生在真实楼梯间门口（门洞两侧 ±2.6m 且横向 < 1m）？
+            const swAct = activeFloor.stairwell;
+            const actDx = camState.x - swAct.doorX;
+            const actDz = camState.z - swAct.doorZ;
+            const actDepth = actDx * swAct.dirX + actDz * swAct.dirZ;
+            const actLateral = actDx * -swAct.dirZ + actDz * swAct.dirX;
+            doorFxUseRealDoor =
+              actDepth > -2.6 && actDepth < 2.6 && Math.abs(actLateral) < 1.0;
+
+            if (doorFxUseRealDoor) {
+              // 幂等对齐到门内侧标准位：换层落点已在此处；读档/?pos= 的偏差也收敛到门前。
+              // 镜头正对门牌，门扇 0.86m 在前，门洞外 0.92m 就是走廊落点。
+              camState.x = swAct.insideX;
+              camState.z = swAct.insideZ;
+              camState.yaw = swAct.faceYaw;
+              camState.targetYaw = swAct.faceYaw;
+              camState.pitch = -0.02;
+              camState.targetPitch = -0.02;
+              doorFxDoorDist = 0.86; // 门内侧深度 STAIR_INSIDE_DEPTH
+              doorFxTravelEnd = 1.78; // 0.86 内侧 → 0.92 门外
+              doorFxMoveDirX = -swAct.dirX;
+              doorFxMoveDirZ = -swAct.dirZ;
+              doorFxExitYaw = swAct.exitYaw;
+              stairDoorAmount = 0;
+              stairDoorTarget = 0;
+              stairDoorBlockedFlag = true;
+              stairDoorRig?.setDoorAngle(0);
+              stairDoorRig?.update({ reveal: 0, openProgress: 0, timeSec: 0 });
+            } else {
+              // 兜底（定向测试 / 任意位置读档）：原地放一段黑幕，不再凭空摆门。
+              doorFxDoorDist = 0;
+              doorFxTravelEnd = 0;
+              doorFxMoveDirX = -Math.sin(camState.yaw);
+              doorFxMoveDirZ = -Math.cos(camState.yaw);
+              doorFxExitYaw = camState.yaw;
+            }
+            // 场景级自适应门景只保留给预热块，这里确保它绝不抢镜。
+            fireDoorRig.group.visible = false;
 
             doorVeil.visible = true;
             doorVeilMat.opacity = 1;
 
             ambientAudio.playDoorTransitionBed(doorFxReduced ? 0.62 : 2.32);
             document.body.dataset.doorTransitionPhase = 'started';
+            document.body.dataset.doorTransitionAnchor = doorFxUseRealDoor
+              ? 'stair-door'
+              : 'veil-only';
+          }
+        }
+
+        // ===== 常闭式防火门：E 推开 / 自动回弹 / 邻近上报（演出期间由脚本驱动） =====
+        if (!doorFxActive) {
+          const swIdle = activeFloor.stairwell;
+          const relX = camState.x - swIdle.doorX;
+          const relZ = camState.z - swIdle.doorZ;
+          const pDepth = relX * swIdle.dirX + relZ * swIdle.dirZ;
+          const pLateral = relX * -swIdle.dirZ + relZ * swIdle.dirX;
+
+          const toggleTick = propsRef.current.stairDoorToggleTick ?? 0;
+          if (toggleTick !== stairDoorToggleKey) {
+            stairDoorToggleKey = toggleTick;
+            if (
+              !isPaused &&
+              !activeHideId &&
+              stairDoorAmount < 0.25 &&
+              pDepth > -2.15 &&
+              pDepth < 1.2 &&
+              Math.abs(pLateral) < 1.0
+            ) {
+              stairDoorTarget = 1;
+              stairDoorAutoCloseAt = now / 1000 + 3.4;
+              ambientAudio.playFireDoorHinge(0.72);
+              document.body.dataset.stairDoorPhase = 'opening';
+            }
+          }
+
+          if (!isPaused) {
+            const wasAmount = stairDoorAmount;
+            if (stairDoorTarget > 0.5 && now / 1000 >= stairDoorAutoCloseAt) {
+              // 人还站在门洞里（正在进出）就先不弹回，等离开再合门。
+              const inDoorway = Math.abs(pLateral) < 1.05 && pDepth > -0.95 && pDepth < 1.3;
+              if (!inDoorway) {
+                stairDoorTarget = 0;
+                document.body.dataset.stairDoorPhase = 'closing';
+              }
+            }
+            stairDoorAmount = THREE.MathUtils.damp(stairDoorAmount, stairDoorTarget, 5.5, dt);
+            if (stairDoorAmount > 0.995) stairDoorAmount = 1;
+            if (stairDoorAmount < 0.004) stairDoorAmount = 0;
+            if (stairDoorTarget === 0 && wasAmount > 0.55 && stairDoorAmount <= 0.55) {
+              ambientAudio.playDoorLatchClunk();
+              document.body.dataset.stairDoorPhase = 'closed';
+            }
+            stairDoorBlockedFlag = stairDoorAmount < 0.35;
+            if (stairDoorRig) {
+              stairDoorRig.setDoorAngle(stairDoorAmount * FIRE_DOOR_SWING_RADIANS);
+              stairDoorRig.update({
+                reveal: 0.9,
+                openProgress: stairDoorAmount,
+                timeSec: now / 1000,
+              });
+            }
+          }
+          if (entranceDoorRig) {
+            entranceDoorRig.update({ reveal: 0.9, openProgress: 0, timeSec: now / 1000 });
+          }
+
+          const nearClosedDoor =
+            !activeHideId &&
+            stairDoorAmount < 0.25 &&
+            pDepth > -2.15 &&
+            pDepth < 0.6 &&
+            Math.abs(pLateral) < 1.0;
+          if (nearClosedDoor !== stairDoorNearReported) {
+            stairDoorNearReported = nearClosedDoor;
+            propsRef.current.onNearbyStairDoorChange?.(nearClosedDoor ? 'out' : null);
           }
         }
 
@@ -3333,21 +3554,51 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           }
         } else if (doorFxActive) {
           // ===== 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 =====
+          // 真实门模式下门扇就是场景里那扇常驻防火门；黑场收拢时相机原地转向楼梯出口，
+          // 并把玩家提交到门外走廊（回头可见刚穿过的门）。
           doorFxElapsed += dt;
           const t = doorFxElapsed;
 
           if (doorFxReduced) {
-            // prefers-reduced-motion 简化版：0.6s 短黑场淡入淡出，不搭门景、不推镜头、不摇黄。
+            // prefers-reduced-motion 简化版：0.6s 短黑场淡入淡出，不推镜头、不摇黄。
+            // 门扇不开合，但黑幕最浓时把落点提交到门外，避免减动效下也被瞬移感冒犯。
             fireDoorRig.group.visible = false;
             const fadeIn = Math.min(1, t / 0.1);
             const fadeOut = Math.min(1, Math.max(0, (t - 0.34) / 0.2));
             doorVeilMat.opacity = Math.max(0, Math.min(1, fadeIn - fadeOut));
             doorVeil.visible = true;
+            if (!doorFxCommitDone && t >= 0.34) {
+              doorFxCommitDone = true;
+              commitDoorFxPose();
+            }
             if (!doorFxClickPlayed && t >= 0.24) {
               doorFxClickPlayed = true;
               if (isFlashOn) ambientAudio.playFlashlightClick(true);
             }
             if (t >= 0.6) {
+              doorFxActive = false;
+              doorVeil.visible = false;
+              doorVeilMat.opacity = 0;
+              document.body.dataset.doorTransitionPhase = 'complete';
+              propsRef.current.onDoorTransitionComplete?.();
+            }
+          } else if (!doorFxUseRealDoor) {
+            // 兜底（1F 门厅读档 / 任意位置）：0.9s 黑场 + 身后的门舌声，交代“刚从门里进来”，
+            // 不搭门景也不推镜头。
+            const veilIn = Math.min(1, t / 0.12);
+            const veilOut = Math.min(1, Math.max(0, (t - 0.3) / 0.32));
+            doorVeilMat.opacity = Math.max(0, Math.min(1, veilIn - veilOut));
+            doorVeil.visible = true;
+            fireDoorRig.group.visible = false;
+            if (!doorFxHingePlayed && t >= 0.04) {
+              doorFxHingePlayed = true;
+              ambientAudio.playDoorLatchClunk();
+            }
+            if (!doorFxClickPlayed && t >= 0.32) {
+              doorFxClickPlayed = true;
+              if (isFlashOn) ambientAudio.playFlashlightClick(true);
+            }
+            if (t >= 0.9) {
               doorFxActive = false;
               doorVeil.visible = false;
               doorVeilMat.opacity = 0;
@@ -3376,9 +3627,23 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
               const closeP = Math.min(1, (t - T_WALK_END) / 0.32);
               doorAngle *= 1 - closeP * closeP;
             }
-            fireDoorRig.setDoorAngle(doorAngle);
-            fireDoorRig.group.visible = true;
-            fireDoorRig.update({ reveal: revealEase, openProgress: openEase, timeSec: t });
+            // 真实防火门：门扇角度、透光带与安全出口灯都由常驻 rig 呈现。
+            stairDoorAmount = doorAngle / FIRE_DOOR_SWING_RADIANS;
+            if (stairDoorRig) {
+              stairDoorRig.setDoorAngle(doorAngle);
+              stairDoorRig.update({ reveal: revealEase, openProgress: openEase, timeSec: t });
+            }
+            fireDoorRig.group.visible = false;
+
+            // 黑场收拢时相机原地转向楼梯出口（被黑幕完全遮住），玩家不会察觉转场。
+            if (t > T_VEIL_FULL) {
+              const swTurn = activeFloor.stairwell;
+              const p = Math.min(1, (t - T_VEIL_FULL) / 0.26);
+              const e = p * p * (3 - 2 * p);
+              const deltaYaw = wrapAngleDelta(swTurn.exitYaw - swTurn.faceYaw);
+              camState.yaw = swTurn.faceYaw + deltaYaw * e;
+              camState.targetYaw = camState.yaw;
+            }
 
             // 第一人称步态：先小幅前压看门 → 推门时再压半步 → 迈步穿过门框后立定
             let fwd: number;
@@ -3457,9 +3722,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             }
 
             if (t >= T_END) {
+              // 收尾提交：相机已在门外 0.92m、朝向楼梯出口；门扇合上、碰撞重新封门。
+              commitDoorFxPose();
               doorFxActive = false;
               fireDoorRig.group.visible = false;
               fireDoorRig.setDoorAngle(0);
+              stairDoorRig?.setDoorAngle(0);
               doorVeil.visible = false;
               doorVeilMat.opacity = 0;
               document.body.dataset.doorTransitionPhase = 'complete';
@@ -3565,8 +3833,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const dirZ = -Math.cos(effYaw) * cosPitch;
 
         // 推门演出期间镜头沿门轴方向平移（黑幕期间也保持对准门景），其余时间钉在玩家身上。
-        const camPoseX = camState.x + (doorCamActive ? -Math.sin(camState.yaw) * doorFxCamForward : 0);
-        const camPoseZ = camState.z + (doorCamActive ? -Math.cos(camState.yaw) * doorFxCamForward : 0);
+        // 演出期间相机沿缓存的门轴方向前进（黑幕里 yaw 会原地转向出口，不能再用 yaw 反推）。
+        const camPoseX = camState.x + (doorCamActive ? doorFxMoveDirX * doorFxCamForward : 0);
+        const camPoseZ = camState.z + (doorCamActive ? doorFxMoveDirZ * doorFxCamForward : 0);
         camera.position.set(camPoseX, eyeY, camPoseZ);
         _targetLook.set(camPoseX + dirX * 5.0, eyeY + dirY * 5.0, camPoseZ + dirZ * 5.0);
         camera.lookAt(_targetLook);

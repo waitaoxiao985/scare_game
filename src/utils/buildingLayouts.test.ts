@@ -9,6 +9,9 @@ import {
   detectFloorLocationName,
   GRID_COLS,
   GRID_ROWS,
+  isInsideStairwellBay,
+  STAIR_BARRIER_NEAR,
+  stairwellLocal,
   worldToCell,
   type CompiledFloorData,
 } from './buildingLayouts';
@@ -303,8 +306,126 @@ test('detectFloorLocationName and clampToCompiledFloor resolve accurate room nam
 
   const clamped = clampToCompiledFloor(f6, 999, -999);
   const cell = worldToCell(clamped.x, clamped.z);
-  assert.equal(isWalkable(f6.grid[cell.row][cell.col]), true);
-  assert.ok(Math.hypot(clamped.x - cellToWorld(cell.col, cell.row).x, clamped.z - cellToWorld(cell.col, cell.row).z) <= CELL_SIZE);
+  const sw = f6.stairwell;
+  const onBaySlab =
+    Math.abs(clamped.x - sw.bayCenterX) <= sw.bayWidth / 2 &&
+    Math.abs(clamped.z - sw.bayCenterZ) <= sw.bayDepth / 2;
+  const onGridSlab = isWalkable(f6.grid[cell.row]?.[cell.col]);
+  assert.ok(onBaySlab || onGridSlab, 'clamp must land on a real walkable slab');
+  if (!onBaySlab) {
+    assert.ok(
+      Math.hypot(
+        clamped.x - cellToWorld(cell.col, cell.row).x,
+        clamped.z - cellToWorld(cell.col, cell.row).z
+      ) <= CELL_SIZE
+    );
+  }
+});
+
+test('every floor has a real stairwell annex behind a constant-closed fire door with correct anchors', () => {
+  for (let f = 1; f <= 7; f++) {
+    const floor = compileFloorLayout(f);
+    const sw = floor.stairwell;
+    assert.equal(floor.grid[sw.row][sw.col], 'X');
+
+    // Door plane sits exactly on the 'X' cell's annex edge
+    const cellC = cellToWorld(sw.col, sw.row);
+    assert.ok(Math.abs(sw.doorX - (cellC.x + sw.dirX * CELL_SIZE * 0.5)) < 0.01);
+    assert.ok(Math.abs(sw.doorZ - (cellC.z + sw.dirZ * CELL_SIZE * 0.5)) < 0.01);
+
+    // Yaw conventions: faceYaw looks from inside toward the door; rig +Z faces the cell
+    assert.ok(Math.abs(-Math.sin(sw.faceYaw) + sw.dirX) < 1e-6, `F${f} faceYaw X`);
+    assert.ok(Math.abs(-Math.cos(sw.faceYaw) + sw.dirZ) < 1e-6, `F${f} faceYaw Z`);
+    assert.ok(Math.abs(Math.sin(sw.rotY) + sw.dirX) < 1e-6, `F${f} rotY X`);
+    assert.ok(Math.abs(Math.cos(sw.rotY) + sw.dirZ) < 1e-6, `F${f} rotY Z`);
+
+    // Inside / outside anchor points are collision-free against the live collider set
+    const allOpen = new Set(floor.doors.map((d) => d.id));
+    const closed = buildActiveFloorColliders(floor, allOpen, null);
+    const open = buildActiveFloorColliders(floor, allOpen, null, true);
+    const insideRes = resolveCircleWallCollision(sw.insideX, sw.insideZ, 0, 0, 0.34, open);
+    assert.equal(insideRes.collided, false, `F${f} inside anchor overlaps colliders`);
+    const outsideRes = resolveCircleWallCollision(sw.outsideX, sw.outsideZ, 0, 0, 0.3, closed);
+    assert.equal(outsideRes.collided, false, `F${f} outside anchor overlaps colliders`);
+
+    // Constant-closed door must physically stop the player from entering the bay
+    const blocked = resolveCircleWallCollision(
+      sw.outsideX,
+      sw.outsideZ,
+      sw.dirX * 1.4,
+      sw.dirZ * 1.4,
+      0.34,
+      closed
+    );
+    assert.equal(blocked.collided, true, `F${f} closed stair door should block passage`);
+    assert.ok(
+      stairwellLocal(sw, blocked.x, blocked.z).depth < 0.06,
+      `F${f} closed stair door must keep the player outside the bay`
+    );
+
+    // Opened door must allow the player through into the ascend pocket
+    const through = resolveCircleWallCollision(
+      sw.outsideX,
+      sw.outsideZ,
+      sw.dirX * 1.4,
+      sw.dirZ * 1.4,
+      0.34,
+      open
+    );
+    assert.equal(
+      isInsideStairwellBay(sw, through.x, through.z),
+      true,
+      `F${f} open stair door must reach the stair-foot pocket`
+    );
+
+    // The stair-foot barricade prevents climbing the visible flight
+    const climb = resolveCircleWallCollision(
+      sw.insideX,
+      sw.insideZ,
+      sw.dirX * 2.0,
+      sw.dirZ * 2.0,
+      0.34,
+      open
+    );
+    assert.ok(
+      stairwellLocal(sw, climb.x, climb.z).depth < STAIR_BARRIER_NEAR,
+      `F${f} stair-foot barricade should stop the player before the flight`
+    );
+
+    // The bay slab exists and the inside anchor clamps onto it
+    assert.equal(
+      floor.slabs.some((s) => s.id === `slab-f${f}-stair-bay`),
+      true,
+      `F${f} missing stair bay slab`
+    );
+    const clamped = clampToCompiledFloor(floor, sw.insideX, sw.insideZ);
+    assert.ok(
+      Math.hypot(clamped.x - sw.insideX, clamped.z - sw.insideZ) < 0.05,
+      `F${f} inside anchor should clamp onto the bay slab`
+    );
+
+    // Ascend prompt semantics: only inside the bay counts as "at the stairwell"
+    assert.equal(detectFloorLocationName(floor, sw.insideX, sw.insideZ).isAtStairwell, true);
+    assert.equal(
+      detectFloorLocationName(
+        floor,
+        sw.doorX - sw.dirX * 1.6,
+        sw.doorZ - sw.dirZ * 1.6
+      ).isAtStairwell,
+      false,
+      `F${f} corridor in front of the closed door must not count as stairwell`
+    );
+
+    // 1F entrance doorway exists; upper floors do not
+    if (f === 1) {
+      assert.ok(floor.entranceDoor, '1F should have a real unit entrance door');
+      const ent = floor.entranceDoor!;
+      const entRes = resolveCircleWallCollision(ent.x, ent.z, 0, -1.6, 0.3, closed);
+      assert.equal(entRes.collided, true, '1F entrance door should block passage');
+    } else {
+      assert.equal(floor.entranceDoor, null);
+    }
+  }
 });
 
 test('all wall-mounted meters, breakers, wardrobes, and signs sit flush against real solid walls (never floating)', () => {

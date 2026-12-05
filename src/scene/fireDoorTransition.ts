@@ -62,7 +62,7 @@ function makeExitSignTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function makeDoorPlateTexture(): THREE.CanvasTexture {
+function makeDoorPlateTexture(lines: [string, string]): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 320;
   canvas.height = 200;
@@ -77,14 +77,33 @@ function makeDoorPlateTexture(): THREE.CanvasTexture {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#3b3427';
     ctx.font = 'bold 44px "Microsoft YaHei", "PingFang SC", sans-serif';
-    ctx.fillText('常闭式防火门', canvas.width / 2, 74);
+    ctx.fillText(lines[0], canvas.width / 2, 74);
     ctx.font = '600 30px "Microsoft YaHei", "PingFang SC", sans-serif';
-    ctx.fillText('请随手关闭', canvas.width / 2, 136);
+    ctx.fillText(lines[1], canvas.width / 2, 136);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
+}
+
+/**
+ * Persistent-prop configuration: the same fire-door build is reused as the constant-closed
+ * stairwell door on every floor (and the 1F unit entrance). Persistent doors keep the sign
+ * phosphor but never own the cinematic's warm front/band lights, and their light band sits
+ * on the corridor side so the leak reads from inside the stairwell.
+ */
+export interface FireDoorRigOptions {
+  /** Draws the 安全出口 lightbox above the frame (default true). */
+  showExitSign?: boolean;
+  /** Two-line enamel instruction plate (default 常闭式防火门 / 请随手关闭). */
+  plateLines?: [string, string];
+  /** Local Z side of the warm light band (+1 = front/corridor side, default −1). */
+  bandSide?: 1 | -1;
+  /** Persistent props leave the cinematic's front/band point lights dark. */
+  propStyle?: boolean;
+  /** Scales the warm band opacity (default 1). */
+  bandOpacityScale?: number;
 }
 
 /** Warm radial glow used for the light band behind the door + floor spill. */
@@ -108,7 +127,15 @@ function makeLightBandTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-export function createFireDoorTransitionRig(): FireDoorTransitionRig {
+export function createFireDoorTransitionRig(
+  options: FireDoorRigOptions = {}
+): FireDoorTransitionRig {
+  const showExitSign = options.showExitSign !== false;
+  const plateLines = options.plateLines ?? (['常闭式防火门', '请随手关闭'] as [string, string]);
+  const bandSide = options.bandSide ?? -1;
+  const propStyle = Boolean(options.propStyle);
+  const bandOpacityScale = options.bandOpacityScale ?? 1;
+
   const group = new THREE.Group();
   group.name = 'fire-door-transition-rig';
   group.visible = false;
@@ -182,7 +209,7 @@ export function createFireDoorTransitionRig(): FireDoorTransitionRig {
   addBox(0.46, 0.04, 0.04, 0.5, 1.95, 0.06, darkSteelMat, leafPivot);
 
   // Enamel instruction plate
-  const plateTex = track(makeDoorPlateTexture());
+  const plateTex = track(makeDoorPlateTexture(plateLines));
   const plateMat = track(
     new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.58, metalness: 0.08 })
   );
@@ -190,15 +217,18 @@ export function createFireDoorTransitionRig(): FireDoorTransitionRig {
   plate.position.set(0.5, 1.36, 0.0315);
   leafPivot.add(plate);
 
-  // ---- 安全出口 sign above the frame ----
-  addBox(0.66, 0.24, 0.07, 0, 2.42, 0.015, darkSteelMat);
-  const signTex = track(makeExitSignTexture());
-  const signMat = track(
-    new THREE.MeshBasicMaterial({ map: signTex, toneMapped: false, fog: false })
-  );
-  const signPlane = new THREE.Mesh(track(new THREE.PlaneGeometry(0.58, 0.204)), signMat);
-  signPlane.position.set(0, 2.42, 0.053);
-  group.add(signPlane);
+  // ---- 安全出口 sign above the frame (optional for the 1F unit entrance) ----
+  let signMat: THREE.MeshBasicMaterial | null = null;
+  if (showExitSign) {
+    addBox(0.66, 0.24, 0.07, 0, 2.42, 0.015, darkSteelMat);
+    const signTex = track(makeExitSignTexture());
+    signMat = track(
+      new THREE.MeshBasicMaterial({ map: signTex, toneMapped: false, fog: false })
+    );
+    const signPlane = new THREE.Mesh(track(new THREE.PlaneGeometry(0.58, 0.204)), signMat);
+    signPlane.position.set(0, 2.42, 0.053);
+    group.add(signPlane);
+  }
 
   // ---- Warm corridor light band visible through the opened aperture ----
   const bandTex = track(makeLightBandTexture());
@@ -213,7 +243,7 @@ export function createFireDoorTransitionRig(): FireDoorTransitionRig {
     })
   );
   const band = new THREE.Mesh(track(new THREE.PlaneGeometry(2.8, 2.8)), bandMat);
-  band.position.set(0, 1.3, -1.35);
+  band.position.set(0, 1.3, bandSide * 1.35);
   band.renderOrder = 2;
   group.add(band);
 
@@ -230,7 +260,7 @@ export function createFireDoorTransitionRig(): FireDoorTransitionRig {
   const stripGeo = track(new THREE.PlaneGeometry(1.7, 0.72));
   const strip = new THREE.Mesh(stripGeo, stripMat);
   strip.rotation.x = -Math.PI / 2;
-  strip.position.set(0, 0.015, -0.72);
+  strip.position.set(0, 0.015, bandSide * 0.72);
   strip.renderOrder = 2;
   group.add(strip);
 
@@ -242,7 +272,7 @@ export function createFireDoorTransitionRig(): FireDoorTransitionRig {
   signLight.position.set(0, 2.34, 0.42);
   group.add(signLight);
   const bandLight = new THREE.PointLight(0xffdfae, 0, 6.4, 2);
-  bandLight.position.set(0, 1.35, -1.05);
+  bandLight.position.set(0, 1.35, bandSide * 1.05);
   group.add(bandLight);
 
   const setDoorAngle = (angleRad: number) => {
@@ -256,13 +286,29 @@ export function createFireDoorTransitionRig(): FireDoorTransitionRig {
     const signFlicker = Math.sin(timeSec * 33.7) > 0.9 ? 0.35 : 1;
     const bandFlicker = Math.sin(timeSec * 51.3) > 0.86 ? 0.6 : 1;
 
+    if (propStyle) {
+      // Persistent stair/entrance doors: only the phosphor sign glows; the cinematic's
+      // warm front/band lights stay dark so idling doors never wash the corridor.
+      frontLight.intensity = 0;
+      bandLight.intensity = 0;
+      if (signMat) {
+        signLight.intensity = 0.95 * signFlicker + 0.15;
+        signMat.color.setScalar(0.4 + 0.6 * signFlicker);
+      } else {
+        signLight.intensity = 0;
+      }
+      bandMat.opacity = open * 0.4 * bandOpacityScale * bandFlicker;
+      stripMat.opacity = open * 0.22 * bandOpacityScale * bandFlicker;
+      return;
+    }
+
     frontLight.intensity = rv * (2.35 + 0.2 * Math.sin(timeSec * 17.3));
     signLight.intensity = rv * (1.05 * signFlicker + 0.15);
-    signMat.color.setScalar(0.35 + 0.65 * rv * signFlicker);
+    if (signMat) signMat.color.setScalar(0.35 + 0.65 * rv * signFlicker);
 
-    bandMat.opacity = open * 0.78 * bandFlicker;
+    bandMat.opacity = open * 0.78 * bandOpacityScale * bandFlicker;
     bandLight.intensity = open * 3.6 * bandFlicker;
-    stripMat.opacity = open * 0.5 * bandFlicker;
+    stripMat.opacity = open * 0.5 * bandOpacityScale * bandFlicker;
   };
 
   const dispose = () => {
