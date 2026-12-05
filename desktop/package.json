@@ -1,6 +1,6 @@
 {
   "name": "xingfuli-404-desktop",
-  "version": "2.13.0",
+  "version": "2.13.1",
   "description": "幸福里 404：夜间抄表守则 — 独立 PC 单机游戏客户端",
   "author": "幸福里 404 工作室",
   "main": "main.cjs",
@@ -26,6 +26,7 @@
     },
     "files": [
       "main.cjs",
+      "displayMode.cjs",
       "preload.cjs",
       "updater.cjs",
       "updateManifest.cjs",
@@ -54,7 +55,8 @@
       "createStartMenuShortcut": true,
       "shortcutName": "幸福里 404",
       "installerLanguages": ["zh_CN"],
-      "language": "2052"
+      "language": "2052",
+      "include": "installer.nsh"
     },
     "mac": {
       "icon": "build/icon.png",

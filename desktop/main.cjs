@@ -3,6 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { initUpdater } = require('./updater.cjs');
+const {
+  resolveStartupDisplayMode,
+  writeDisplayModePreference,
+} = require('./displayMode.cjs');
 
 const APP_SCHEME = 'app';
 const APP_HOST = 'xingfuli404';
@@ -45,35 +49,17 @@ if (!gotSingleInstanceLock) {
 }
 
 let mainWindow = null;
+let displayModeReady = false;
+let startupFullscreenPending = false;
 
 // ---------- 显示模式（全屏 / 窗口）偏好：默认全屏，选择持久化到 userData ----------
-const displayPreferenceFile = () =>
-  path.join(app.getPath('userData'), 'display-mode.json');
-
-function readDisplayModePreference() {
-  try {
-    const raw = JSON.parse(fs.readFileSync(displayPreferenceFile(), 'utf-8'));
-    // 默认全屏：只有明确记录过 window 才以窗口启动。
-    return raw?.mode !== 'window';
-  } catch {
-    return true;
-  }
-}
-
 function persistDisplayMode(fullscreen) {
-  try {
-    const file = displayPreferenceFile();
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(
-      file,
-      JSON.stringify(
-        { mode: fullscreen ? 'fullscreen' : 'window', updatedAt: new Date().toISOString() },
-        null,
-        2
-      )
-    );
-  } catch (error) {
-    console.warn('[display] persist display mode failed:', error?.message ?? error);
+  const saved = writeDisplayModePreference(
+    app.getPath('userData'),
+    fullscreen ? 'fullscreen' : 'window'
+  );
+  if (!saved) {
+    console.warn('[display] persist display mode failed');
   }
 }
 
@@ -86,6 +72,7 @@ function broadcastFullscreenState() {
 function applyFullscreen(flag) {
   if (!mainWindow) return false;
   const next = Boolean(flag);
+  if (!displayModeReady) startupFullscreenPending = false;
   if (mainWindow.isFullScreen() !== next) {
     mainWindow.setFullScreen(next);
   }
@@ -112,6 +99,12 @@ function resolveAssetPath(requestUrl) {
 
 function createGameWindow() {
   Menu.setApplicationMenu(null);
+  const startupDisplay = resolveStartupDisplayMode(
+    app.getPath('userData'),
+    app.getVersion()
+  );
+  startupFullscreenPending = startupDisplay.fullscreen;
+  displayModeReady = false;
 
   const iconCandidate =
     process.platform === 'win32'
@@ -127,8 +120,8 @@ function createGameWindow() {
     backgroundColor: '#050706',
     show: false,
     autoHideMenuBar: true,
-    // 玩家未选择过时默认全屏启动；选择过窗口则保持窗口。
-    fullscreen: readDisplayModePreference(),
+    // 玩家未选择过时默认全屏启动；安装/升级后的首启由一次性标记强制全屏。
+    fullscreen: startupFullscreenPending,
     icon: fs.existsSync(iconCandidate) ? iconCandidate : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -155,10 +148,12 @@ function createGameWindow() {
 
   // 系统级全屏变化（Win+Up / 显示器事件等）同样写回偏好并同步渲染层。
   mainWindow.on('enter-full-screen', () => {
+    if (!displayModeReady) return;
     persistDisplayMode(true);
     broadcastFullscreenState();
   });
   mainWindow.on('leave-full-screen', () => {
+    if (!displayModeReady) return;
     persistDisplayMode(false);
     broadcastFullscreenState();
   });
@@ -167,8 +162,19 @@ function createGameWindow() {
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   mainWindow.once('ready-to-show', () => {
+    if (startupFullscreenPending && !mainWindow?.isFullScreen()) {
+      mainWindow?.setFullScreen(true);
+    }
     mainWindow?.show();
     mainWindow?.focus();
+    if (startupFullscreenPending && !mainWindow?.isFullScreen()) {
+      mainWindow?.setFullScreen(true);
+    }
+    if (startupFullscreenPending) {
+      persistDisplayMode(true);
+    }
+    displayModeReady = true;
+    broadcastFullscreenState();
   });
 
   mainWindow.on('closed', () => {

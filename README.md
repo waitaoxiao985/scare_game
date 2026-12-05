@@ -1,9 +1,9 @@
 # 幸福里 404：夜间抄表守则
 
-> **v2.13.0** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
+> **v2.13.1** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
 > **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`
 > **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（仅提供 Windows 安装程序下载）
-> **最新发布**：[v2.13.0 · 差量更新、版本留存与启动回滚](https://github.com/waitaoxiao985/scare_game/releases/latest)
+> **最新发布**：[v2.13.1 · 下载版首启全屏修复](https://github.com/waitaoxiao985/scare_game/releases/latest)
 > **Windows 安装程序**：[下载 Xingfuli404-Setup-latest.exe（独显加速）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员**陈默**（老周带出来的徒弟），手握接触不良的铁壳手电、一册《夜间抄表与巡楼守则》，以及一张已经填好你名字的销户单，必须在凌晨六点前巡完即将拆迁的 **幸福里 4 号楼（1F–7F）**——腰间对讲机里何所长一再叮嘱：照着夹板上写的做，别自己拿主意。
@@ -35,6 +35,13 @@
 ---
 
 ## 最新更新
+
+### v2.13.1 · 下载版首启全屏修复
+
+- **首启强制全屏**：安装、覆盖升级或版本变化后的第一次启动必定全屏；同一版本内正常重启仍尊重玩家在设置中选择的「全屏 / 窗口」。
+- **升级兼容**：旧版 `display-mode.json` 中记录的窗口模式不再被升级继承；缺省、损坏或旧字段配置一律回落到全屏。
+- **启动兜底**：窗口显示前后重新校准全屏，避免启动阶段被系统全屏事件或窗口状态反向覆盖。
+- **回归保障**：新增 `desktop/displayMode.test.cjs` 单测与 CI 门禁；`F11 / Alt+Enter`、指针锁定、`Esc` 暂停与准星逻辑保持不变，网页版不会自动全屏。
 
 ### v2.13.0 · 差量更新、版本留存与启动回滚
 
@@ -84,7 +91,7 @@
 
 | 产物 | 说明 |
 | :--- | :--- |
-| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.13.0`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级与差量更新） |
+| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.13.1`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级与差量更新） |
 
 **下载地址**：[下载 Windows 安装程序 Setup.exe（latest）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
 
@@ -524,6 +531,7 @@ A：两者都使用 `localStorage`，但来源不同（`https://...` 与 `app://
 
 | 版本 | 主要内容 |
 | :---: | :--- |
+| **v2.13.1** | 下载版首启全屏修复：安装 / 覆盖升级 / 版本变化后首次启动强制全屏，同版本重启仍尊重窗口选择；旧版 `display-mode.json` 的窗口记录不再被继承，缺省 / 损坏 / 旧字段回落到全屏；启动增加 `ready-to-show` 全屏兜底；新增显示模式单测与 CI 门禁，网页版行为不变 |
 | **v2.13.0** | 差量更新：发布侧生成 `.blockmap` 与 `latest.yml`，客户端复用上次安装包只下载变化区间（常规升级从整包约 97MB 降到几 MB，首次迁移为全量）；`latest.json` / `latest.yml` 双轨清单兼容老客户端；更新后启动健康守护与「回滚到上一版本」（连续启动异常自动提示、回滚后跳过问题版本）；Release 自动保留最近 3 个版本化安装包与 blockmap；新增差量更新单测与 CI blockmap 必检门禁 |
 | **v2.12.1** | 发布管线硬化：CI 质量门禁（tsc + 清单单测 + 升级脚本 smoke）、`desktop/package-lock.json` 与 `npm ci` 锁定 Electron 35.7.5 / electron-builder 26.18.0、原子发布（版本化安装包先传、`latest.json` 最后替换、不再删除 Release、发布任务串行）、可选代码签名（PFX 或 Azure Trusted Signing，自动签名并校验）、远端版本未变跳过发布的防呆守卫 |
 | **v2.12.0** | 更新体验重构：后台下载 + 可取消浮条（进度/速度/剩余时间，游戏不中断）、关闭提示后标题页与设置仍可重入、已下载安装包 `size + SHA-256` 复用、安装失败自动回拉旧版与连续失败手动重装指引、设置面板「客户端更新」与上次检查结果、标题页更新入口与 ≥30 分钟静默复查、`mandatory` / `minVersion` 强制更新与 Esc / 遮罩 / 关闭路径封锁、安装包大小与发布日期展示、升级成功清理缓存 |

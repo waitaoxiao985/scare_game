@@ -56,6 +56,9 @@ jobs:
       - name: "Quality gate: desktop updater unit tests"
         run: node --test desktop/updateManifest.test.cjs
 
+      - name: "Quality gate: desktop display mode unit tests"
+        run: node --test desktop/displayMode.test.cjs
+
       - name: "Quality gate: differential update unit tests"
         run: node --test desktop/updateDiff.test.cjs
 
