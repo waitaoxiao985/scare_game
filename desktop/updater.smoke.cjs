@@ -161,7 +161,7 @@ async function main() {
     exports: electronMock,
   };
 
-  // 只替换 spawn（安装脚本不真正执行），其余 child_process 能力保持不变。
+  // 只替换 spawn（更新助手不真正执行），其余 child_process 能力保持不变。
   const childProcess = require('node:child_process');
   const realSpawn = childProcess.spawn;
   childProcess.spawn = (...args) => {
@@ -287,7 +287,22 @@ async function main() {
       const intentB = JSON.parse(fs.readFileSync(path.join(updates, 'apply-intent.json'), 'utf8'));
       check('B: 写入升级意图', intentB.direction === 'upgrade' && intentB.version === '2.13.1');
       check('B: 意图带上一版本回滚信息', intentB.previous && intentB.previous.version === '2.13.0');
-      check('B: 已拉起安装脚本（mock）', spawnCalls.length >= 1);
+      check('B: 已拉起安装助手（mock）', spawnCalls.length >= 1);
+      check(
+        'B: 安装助手不依赖 PowerShell',
+        /cmd\.exe$/i.test(String(spawnCalls[0] && spawnCalls[0][0])) &&
+          Array.isArray(spawnCalls[0] && spawnCalls[0][1]) &&
+          spawnCalls[0][1].includes('apply-installer-update.cmd'),
+        JSON.stringify(spawnCalls[0] || null),
+      );
+      check(
+        'B: 静默升级沿用原安装目录',
+        spawnCalls[0] &&
+          spawnCalls[0][2] &&
+          spawnCalls[0][2].env &&
+          spawnCalls[0][2].env.XINGFULI_INSTALL_DIR === path.dirname(process.execPath),
+        JSON.stringify(spawnCalls[0] && spawnCalls[0][2] && spawnCalls[0][2].env),
+      );
 
       appVersion = '2.13.1';
       internals.recoverApplyOutcome();
@@ -383,6 +398,29 @@ async function main() {
       );
       await ipcHandlers.get('update:boot-healthy')();
     }
+
+    // ---- D. cmd 助手失败结果 → 读取退出码并恢复旧版界面 ----
+    fs.writeFileSync(
+      path.join(updates, 'apply-intent.json'),
+      JSON.stringify({
+        version: '2.13.1',
+        direction: 'upgrade',
+        startedAt: new Date().toISOString(),
+        releaseUrl: '',
+        notes: '',
+        previous: null,
+        asset: null,
+      }),
+    );
+    fs.writeFileSync(path.join(updates, 'apply-result.txt'), 'ok=0\ncode=5\n', 'utf8');
+    appVersion = '2.13.0';
+    internals.recoverApplyOutcome();
+    const stateD = updater.getUpdaterState();
+    check(
+      'D: 读取安装器退出码并展示失败原因',
+      stateD.stage === 'error' && /安装程序退出码：5/.test(stateD.message || ''),
+      `${stateD.stage} ${stateD.message || ''}`,
+    );
   } finally {
     childProcess.spawn = realSpawn;
     await new Promise((resolve) => server.close(resolve));

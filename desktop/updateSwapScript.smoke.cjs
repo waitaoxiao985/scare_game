@@ -15,7 +15,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { buildSwapScript, buildInstallerUpgradeScript } = require('./updateSwapScript.cjs');
+const {
+  buildSwapScript,
+  buildInstallerUpgradeScript,
+  buildInstallerCmdScript,
+} = require('./updateSwapScript.cjs');
 
 if (process.platform !== 'win32') {
   console.log('[smoke] 仅 Windows 可用，跳过。');
@@ -27,6 +31,20 @@ function runPowerShell(scriptPath, timeout = 30000) {
     'powershell.exe',
     ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
     { encoding: 'utf8', timeout },
+  );
+}
+
+function runCmdScript(scriptPath, env = {}, timeout = 30000) {
+  return spawnSync(
+    process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe',
+    ['/d', '/c', scriptPath],
+    {
+      cwd: path.dirname(scriptPath),
+      env: { ...process.env, ...env },
+      encoding: 'utf8',
+      timeout,
+      windowsHide: true,
+    },
   );
 }
 
@@ -152,6 +170,87 @@ check(
   '安装成功自动拉起游戏（无需玩家手动启动）',
   successRelaunchRun.status === 0 && waitForFile(successRelaunchMarker),
   `exit=${successRelaunchRun.status} marker=${successRelaunchMarker}`,
+);
+
+// 新版 cmd 助手：不依赖 PowerShell，成功走 NSIS 自身 --force-run 拉起新版。
+const cmdSuccessScriptPath = path.join(dir, 'apply-installer-cmd-success.cmd');
+const cmdSuccessResultPath = path.join(dir, 'apply-result-cmd-success.txt');
+const cmdSuccessLogPath = path.join(dir, 'update-cmd-success.log');
+const whereExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'where.exe');
+check(
+  'cmd 助手默认启用 NSIS 静默升级与自动拉起',
+  buildInstallerCmdScript().includes('set "XFL_ARGS=/S --updated --force-run"'),
+);
+fs.writeFileSync(
+  cmdSuccessScriptPath,
+  buildInstallerCmdScript({ installerArgs: ['cmd.exe'], relaunch: true }),
+  'ascii',
+);
+const cmdSuccessRun = runCmdScript(cmdSuccessScriptPath, {
+  XFL_PARENT_PID: '',
+  XFL_INSTALLER: whereExe,
+  XFL_TARGET: oldExe,
+  XFL_LOG: cmdSuccessLogPath,
+  XFL_RESULT: cmdSuccessResultPath,
+  XFL_RELAUNCH: '1',
+});
+const cmdSuccessLog = fs.existsSync(cmdSuccessLogPath)
+  ? fs.readFileSync(cmdSuccessLogPath, 'utf8')
+  : '<missing>';
+check(
+  'cmd 助手成功执行静默安装并记录完成',
+  cmdSuccessRun.status === 0 && /installer completed/.test(cmdSuccessLog),
+  `exit=${cmdSuccessRun.status} log=${cmdSuccessLog.replace(/\s+/g, ' ')}`,
+);
+
+// 新版 cmd 助手：安装失败写退出码并自动拉起旧版。
+const cmdFailureScriptPath = path.join(dir, 'apply-installer-cmd-failure.cmd');
+const cmdFailureResultPath = path.join(dir, 'apply-result-cmd-failure.txt');
+const cmdFailureLogPath = path.join(dir, 'update-cmd-failure.log');
+const cmdFailureRelaunch = path.join(dir, 'fake-relaunch.cmd');
+const cmdFailureMarker = path.join(dir, 'cmd-relaunched.txt');
+fs.writeFileSync(
+  cmdFailureRelaunch,
+  '@echo off\r\n> "%XFL_MARKER%" echo relaunched\r\nexit\r\n',
+  'ascii',
+);
+fs.rmSync(cmdFailureMarker, { force: true });
+fs.writeFileSync(
+  cmdFailureScriptPath,
+  buildInstallerCmdScript({ installerArgs: ['definitely-not-exist-xfl'], relaunch: true }),
+  'ascii',
+);
+const cmdFailureRun = runCmdScript(cmdFailureScriptPath, {
+  XFL_PARENT_PID: '',
+  XFL_INSTALLER: whereExe,
+  XFL_TARGET: cmdFailureRelaunch,
+  XFL_LOG: cmdFailureLogPath,
+  XFL_RESULT: cmdFailureResultPath,
+  XFL_RELAUNCH: '1',
+  XFL_MARKER: cmdFailureMarker,
+});
+const cmdFailureResult = fs.existsSync(cmdFailureResultPath)
+  ? fs.readFileSync(cmdFailureResultPath, 'utf8').replace(/^\uFEFF/, '')
+  : '<missing>';
+const cmdFailureLog = fs.existsSync(cmdFailureLogPath)
+  ? fs.readFileSync(cmdFailureLogPath, 'utf8')
+  : '<missing>';
+check(
+  'cmd 助手失败时写入退出码',
+  cmdFailureRun.status === 1 &&
+    /^ok=0\b/m.test(cmdFailureResult) &&
+    /^code=1$/m.test(cmdFailureResult),
+  `exit=${cmdFailureRun.status} result=${cmdFailureResult.replace(/\s+/g, ' ')}`,
+);
+check(
+  'cmd 助手失败时重新拉起旧版',
+  waitForFile(cmdFailureMarker),
+  `marker=${cmdFailureMarker} 未生成`,
+);
+check(
+  'cmd 助手失败日志可读',
+  /installer exit code 1/.test(cmdFailureLog),
+  cmdFailureLog.replace(/\s+/g, ' '),
 );
 
 if (failures.length > 0) {

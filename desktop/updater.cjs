@@ -6,7 +6,7 @@
  * 当前安装形态为 NSIS Setup（per-user，静默 /S 覆盖升级）。流程：
  * 启动后静默拉取 latest.json → 版本比对 → 用户点“立即更新” →
  * 优先复用 updates/ 中已校验的安装包，否则流式下载并校验 sha256 →
- * 退出本进程，PowerShell 等待 PID 退出后静默运行安装器并重启游戏。
+ * 退出本进程，cmd 助手等待 PID 退出后静默运行安装器并重启游戏。
  * 安装失败会写入结果文件并自动拉起旧版 exe，避免玩家停在黑屏。
  *
  * 阶段 C 起支持 blockmap 差量更新：
@@ -29,7 +29,7 @@ const {
   requiresMandatoryUpdate,
   formatBytes,
 } = require('./updateManifest.cjs');
-const { buildSwapScript, buildInstallerUpgradeScript } = require('./updateSwapScript.cjs');
+const { buildSwapScript, buildInstallerCmdScript } = require('./updateSwapScript.cjs');
 const {
   parseBlockmapBuffer,
   downloadDifferential,
@@ -340,9 +340,11 @@ function parseApplyResult(text) {
   const value = String(text || '').replace(/^\uFEFF/, '');
   const okMatch = value.match(/^ok=([01])/m);
   const messageMatch = value.match(/^message=(.*)$/m);
+  const codeMatch = value.match(/^code=(-?\d+)$/m);
   return {
     ok: okMatch ? okMatch[1] === '1' : false,
     message: messageMatch ? messageMatch[1].trim() : '',
+    code: codeMatch ? Number(codeMatch[1]) : null,
   };
 }
 
@@ -623,7 +625,7 @@ function recoverApplyOutcome() {
       }
       return;
     }
-    failApplyOutcome(intent, '更新脚本未返回安装结果（可能被安全软件拦截）。');
+    failApplyOutcome(intent, '更新安装器未返回结果（可能被安全软件拦截或安装被取消）。');
     return;
   }
 
@@ -634,7 +636,13 @@ function recoverApplyOutcome() {
     );
     return;
   }
-  failApplyOutcome(intent, result.message || '安装程序未能完成升级。');
+  failApplyOutcome(
+    intent,
+    result.message ||
+      (Number.isFinite(result.code)
+        ? `安装程序退出码：${result.code}`
+        : '安装程序未能完成升级。'),
+  );
 }
 
 /**
@@ -1511,17 +1519,10 @@ function relaunchViaScript(targetExe, newExe) {
   child.unref();
 }
 
-/** 开发态重启需要带上 app 目录与调试参数；安装版直接重启 exe 本身。 */
-function computeRelaunchArgs() {
-  if (!app.isPackaged) {
-    return [app.getAppPath(), ...process.argv.slice(2)];
-  }
-  return process.argv.slice(1);
-}
-
 function runInstallerSilentAndRelaunch(installerExe, targetExe) {
   const dir = path.dirname(installerExe);
-  const scriptPath = path.join(dir, 'apply-installer-update.ps1');
+  const scriptName = 'apply-installer-update.cmd';
+  const scriptPath = path.join(dir, scriptName);
   const logPath = path.join(dir, 'update.log');
   const resultPath = path.join(dir, APPLY_RESULT_FILE);
   try {
@@ -1529,27 +1530,35 @@ function runInstallerSilentAndRelaunch(installerExe, targetExe) {
   } catch {
     /* ignore */
   }
-  fs.writeFileSync(
-    scriptPath,
-    buildInstallerUpgradeScript({
-      installerExe,
-      targetExe,
-      logPath,
-      waitPid: process.pid,
-      relaunch: true,
-      resultPath,
-      relaunchArgs: computeRelaunchArgs(),
-      residualExePath: targetExe,
-      maxAttempts: 3,
-    }),
-    'utf8',
-  );
-  const child = spawn(
-    'powershell.exe',
-    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
-    { detached: true, stdio: 'ignore', windowsHide: true },
-  );
-  child.unref();
+  removeFileSafe(path.join(dir, 'apply-installer-update.ps1'));
+  try {
+    fs.writeFileSync(scriptPath, buildInstallerCmdScript(), 'ascii');
+    const child = spawn(
+      process.env.ComSpec || 'cmd.exe',
+      ['/d', '/c', scriptName],
+      {
+        cwd: dir,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+        env: {
+          ...process.env,
+          XFL_PARENT_PID: String(process.pid),
+          XFL_INSTALLER: installerExe,
+          XFL_TARGET: targetExe,
+          XFL_LOG: logPath,
+          XFL_RESULT: resultPath,
+          XFL_RELAUNCH: '1',
+          XINGFULI_INSTALL_DIR: path.dirname(targetExe),
+        },
+      },
+    );
+    child.unref();
+    return true;
+  } catch (error) {
+    console.warn('[update] failed to launch installer helper:', error && error.message);
+    return false;
+  }
 }
 
 function finishQuit(message = '正在重启游戏完成更新…') {
@@ -1585,7 +1594,13 @@ function applyRollback() {
       sha256: previous.sha256 || '',
     },
   });
-  runInstallerSilentAndRelaunch(downloadedPath, process.execPath);
+  if (!runInstallerSilentAndRelaunch(downloadedPath, process.execPath)) {
+    removeFileSafe(path.join(updatesDir(), APPLY_INTENT_FILE));
+    return setState({
+      stage: 'error',
+      message: '无法启动回滚安装器，请检查安全软件后重试，或从官网手动安装上一版本。',
+    });
+  }
   finishQuit(`正在回滚到 v${previous.version}，完成后会自动重新打开…`);
   return snapshot();
 }
@@ -1624,7 +1639,13 @@ function applyUpdate() {
             sha256: (pending && pending.asset && pending.asset.sha256) || '',
           },
         });
-        runInstallerSilentAndRelaunch(downloadedPath, process.execPath);
+        if (!runInstallerSilentAndRelaunch(downloadedPath, process.execPath)) {
+          removeFileSafe(path.join(updatesDir(), APPLY_INTENT_FILE));
+          return setState({
+            stage: 'error',
+            message: '无法启动更新安装器，请检查安全软件后重试，或从官网下载安装包手动安装。',
+          });
+        }
       }
       finishQuit();
       return snapshot();

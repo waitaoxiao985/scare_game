@@ -194,4 +194,65 @@ exit $exitCode
 `;
 }
 
-module.exports = { escapePowerShell, buildSwapScript, buildInstallerUpgradeScript };
+/**
+ * 生成不依赖 PowerShell 的安装升级助手。
+ *
+ * 主进程退出后由 cmd.exe 运行 NSIS 安装器：
+ * - 先等待 Electron 主进程退出，避免 installer 被正在运行的 exe 锁住；
+ * - `/S --updated --force-run` 是 electron-builder assisted NSIS 的静默升级协议，
+ *   `--force-run` 缺失时安装器不会在成功后自动拉起新版；
+ * - 安装失败时写入退出码并重新拉起旧版，避免玩家停在“游戏已关闭”状态。
+ *
+ * 脚本本身保持纯 ASCII，路径通过环境变量传入，兼容中文用户名与安装目录。
+ *
+ * @param {{
+ *   installerArgs?: string[],
+ *   relaunch?: boolean,
+ * }} options
+ * @returns {string}
+ */
+function buildInstallerCmdScript({
+  installerArgs = ['/S', '--updated', '--force-run'],
+  relaunch = true,
+} = {}) {
+  const safeArgs = (Array.isArray(installerArgs) ? installerArgs : [])
+    .filter((value) => typeof value === 'string' && value.length > 0)
+    .join(' ');
+  return `@echo off
+setlocal EnableExtensions DisableDelayedExpansion
+set "XFL_ARGS=${safeArgs}"
+if "%XFL_PARENT_PID%"=="" goto after_wait
+set /a XFL_WAIT=0
+:wait_parent
+tasklist /FI "PID eq %XFL_PARENT_PID%" /NH 2>nul | findstr /C:"%XFL_PARENT_PID%" >nul
+if errorlevel 1 goto after_wait
+set /a XFL_WAIT+=1
+if %XFL_WAIT% GEQ 120 goto after_wait
+ping -n 2 127.0.0.1 >nul
+goto wait_parent
+:after_wait
+if not "%XFL_LOG%"=="" >>"%XFL_LOG%" echo [update] installer start
+start "" /wait "%XFL_INSTALLER%" %XFL_ARGS%
+set "XFL_CODE=%ERRORLEVEL%"
+if "%XFL_CODE%"=="0" goto success
+if not "%XFL_RESULT%"=="" (
+  >"%XFL_RESULT%" echo ok=0
+  >>"%XFL_RESULT%" echo code=%XFL_CODE%
+)
+if not "%XFL_LOG%"=="" >>"%XFL_LOG%" echo [update] installer exit code %XFL_CODE%
+if "${relaunch ? '1' : '0'}"=="0" goto cleanup
+if not "%XFL_TARGET%"=="" if exist "%XFL_TARGET%" start "" "%XFL_TARGET%"
+goto cleanup
+:success
+if not "%XFL_LOG%"=="" >>"%XFL_LOG%" echo [update] installer completed
+:cleanup
+exit /b %XFL_CODE%
+`;
+}
+
+module.exports = {
+  escapePowerShell,
+  buildSwapScript,
+  buildInstallerUpgradeScript,
+  buildInstallerCmdScript,
+};
