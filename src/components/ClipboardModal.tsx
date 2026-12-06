@@ -1,23 +1,54 @@
+/**
+ * @module ClipboardModal
+ * Tactile 1999 wooden clipboard holding the live floor patrol register (when in-game)
+ * and the authentic lead-printed night meter-reading rules.
+ */
+
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { GAME_META, RULES } from '../data/gameData';
 import { loadArchiveState } from '../utils/archiveStore';
+
+export interface ClipboardPatrolSummary {
+  floorNumber: number;
+  maxFloor: number;
+  clockString: string;
+  locationLabel: string;
+  topologyTitle: string;
+  checkedMeters: number;
+  totalMeters: number;
+  flaggedAnomalies: number;
+  collectedKeys: number;
+  totalKeys: number;
+  heldKeyLabels: readonly string[];
+  breakerLabel: string | null;
+  powerRestored: boolean;
+  hasFloorNote: boolean;
+  floorNoteCollected: boolean;
+  floorNoteRoomLabel: string | null;
+  blackoutTargetLabel: string | null;
+  blackoutVerified: boolean;
+  hasForgedNotice: boolean;
+  totalNotesCollected: number;
+  totalNotes: number;
+  unlockedAnomalies: number;
+  ascendAllowed: boolean;
+}
 
 export interface ClipboardModalProps {
   open: boolean;
   onClose: () => void;
   /** 序章（老周视角）下隐藏红字批注与二周目彩蛋，仅留小蒋蓝字 */
   isPrologue?: boolean;
+  /** 游戏内按 Tab 抬起夹板时传入当班本层实时进度，使夹板成为唯一详细任务本 */
+  patrolSummary?: ClipboardPatrolSummary | null;
 }
 
-/**
- * Tactile wooden clipboard holding the authentic 1999 lead-printed night meter-reading rules
- * from waitaoxiao985/scare_game.
- */
 export const ClipboardModal: React.FC<ClipboardModalProps> = ({
   open,
   onClose,
   isPrologue = false,
+  patrolSummary = null,
 }) => {
   const [hasHiddenEnding, setHasHiddenEnding] = useState(false);
 
@@ -63,6 +94,109 @@ export const ClipboardModal: React.FC<ClipboardModalProps> = ({
           >
             <X className="h-4 w-4" />
           </button>
+
+          {/* Live in-world patrol register when opened during gameplay */}
+          {patrolSummary && (
+            <section
+              data-testid="clipboard-patrol-sheet"
+              className="mb-6 border-2 border-[#3c321e]/55 bg-[#d9cda6]/70 px-4 py-3.5"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#3c321e]/35 pb-2">
+                <div className="font-serif-cn text-base font-bold tracking-[0.2em] text-[#221a0f]">
+                  当班抄表登记单 · {patrolSummary.floorNumber}F / {patrolSummary.maxFloor}F
+                </div>
+                <div className="font-mono-meter text-xs tracking-wider text-[#54472e]">
+                  {patrolSummary.clockString} · {patrolSummary.locationLabel}
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1.5 text-[13px] sm:grid-cols-2">
+                <div className="flex items-center justify-between border-b border-dashed border-[#5c4e32]/25 pb-1">
+                  <span>
+                    {patrolSummary.checkedMeters >= patrolSummary.totalMeters ? '✓' : '□'} 本层电表
+                  </span>
+                  <strong className="font-mono-meter tabular-nums">
+                    {patrolSummary.checkedMeters}/{patrolSummary.totalMeters}
+                    {patrolSummary.flaggedAnomalies > 0 && `（异常 ${patrolSummary.flaggedAnomalies}）`}
+                  </strong>
+                </div>
+
+                {patrolSummary.totalKeys > 0 && (
+                  <div className="flex items-center justify-between border-b border-dashed border-[#5c4e32]/25 pb-1">
+                    <span>
+                      {patrolSummary.collectedKeys >= patrolSummary.totalKeys ? '✓' : '□'} 本层钥匙
+                    </span>
+                    <strong className="font-mono-meter tabular-nums">
+                      {patrolSummary.heldKeyLabels.length > 0
+                        ? patrolSummary.heldKeyLabels.join('、')
+                        : `${patrolSummary.collectedKeys}/${patrolSummary.totalKeys}`}
+                    </strong>
+                  </div>
+                )}
+
+                {patrolSummary.breakerLabel && (
+                  <div className="flex items-center justify-between border-b border-dashed border-[#5c4e32]/25 pb-1">
+                    <span>{patrolSummary.powerRestored ? '✓' : '□'} {patrolSummary.breakerLabel}</span>
+                    <strong
+                      className={
+                        patrolSummary.powerRestored ? 'text-[#2b6238]' : 'text-[#a8271f]'
+                      }
+                    >
+                      {patrolSummary.powerRestored ? '已合闸' : '待拉闸'}
+                    </strong>
+                  </div>
+                )}
+
+                {patrolSummary.hasFloorNote && (
+                  <div className="flex items-center justify-between border-b border-dashed border-[#5c4e32]/25 pb-1">
+                    <span>{patrolSummary.floorNoteCollected ? '✓' : '□'} 老周笔记</span>
+                    <span className="text-xs text-[#54472e]">
+                      {patrolSummary.floorNoteCollected
+                        ? '已收录'
+                        : patrolSummary.floorNoteRoomLabel ?? '本层屋内'}
+                    </span>
+                  </div>
+                )}
+
+                {patrolSummary.blackoutTargetLabel && (
+                  <div className="flex items-center justify-between border-b border-dashed border-[#5c4e32]/25 pb-1">
+                    <span>{patrolSummary.blackoutVerified ? '✓' : '□'} 停电户敲门 [R]</span>
+                    <strong
+                      className={
+                        patrolSummary.blackoutVerified ? 'text-[#2b6238]' : 'text-[#a8271f]'
+                      }
+                    >
+                      {patrolSummary.blackoutVerified
+                        ? `${patrolSummary.blackoutTargetLabel} 已应声`
+                        : '待核验'}
+                    </strong>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between border-b border-dashed border-[#5c4e32]/25 pb-1">
+                  <span>累计线索 / 异常档案</span>
+                  <span className="font-mono-meter tabular-nums text-xs text-[#54472e]">
+                    笔记 {patrolSummary.totalNotesCollected}/{patrolSummary.totalNotes} · 档案{' '}
+                    {patrolSummary.unlockedAnomalies}/12
+                  </span>
+                </div>
+              </div>
+
+              {patrolSummary.hasForgedNotice && (
+                <p className="mt-2 text-xs font-semibold text-[#a8271f]">
+                  注：本层疑有黑章伪造通知，切勿轻信。
+                </p>
+              )}
+              {patrolSummary.ascendAllowed && (
+                <p className="mt-2 text-xs font-semibold text-[#2b6238]">
+                  ✓ 本层已清：循绿色出口灯箱推防火门
+                  {patrolSummary.floorNumber >= patrolSummary.maxFloor
+                    ? '完成巡楼。'
+                    : `登 ${patrolSummary.floorNumber + 1}F。`}
+                </p>
+              )}
+            </section>
+          )}
 
           <div className="border-b-2 border-[#3c321e]/45 pb-4 text-center">
             <h2

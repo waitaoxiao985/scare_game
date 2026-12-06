@@ -75,7 +75,8 @@ test('5-step prologue state machine advances sequentially with one-shot pursuit 
   const g1 = getPrologueGuidance(state, floor6, PROLOGUE_INITIAL_OPEN_DOORS);
   assert.equal(g1.stepIndex, 1);
   assert.equal(g1.totalSteps, 8);
-  assert.match(g1.body, /请玩家多注意UI提示/);
+  assert.ok(g1.body.length > 0 && g1.body.length <= 36);
+  assert.doesNotMatch(g1.body, /请玩家多注意UI提示/);
 
   // Step 1 -> 2: needs movedOrToggledFlashlight AND clipboardSeen
   state = advancePrologueState(state, { movedOrToggledFlashlight: true, clipboardSeen: false });

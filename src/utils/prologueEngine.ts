@@ -352,8 +352,8 @@ export function getPrologueGuidance(
       stepIndex: 1,
       totalSteps: 8,
       speaker,
-      title: '请玩家多注意UI提示 · 基础操作',
-      body: '请玩家多注意UI提示。大字横幅与第一张卡片都会盯住你：[W A S D] 移动、按住 [Shift] 疾走、鼠标环顾；[F] 开关手电，盯住电量；中心准星可在「系统设置」里改样式、大小与颜色。再按 [Tab] 翻一遍铅印守则。',
+      title: '按 Tab 看守则',
+      body: 'WASD 移动 · [F] 手电 · 按 [Tab] 翻一遍手头守则',
       waypoint: null,
     };
   }
@@ -368,8 +368,8 @@ export function getPrologueGuidance(
         stepIndex: 2,
         totalSteps: 8,
         speaker,
-        title: 'E 推门与开门扫掠区',
-        body: '走到东边水表控制室铁门前按 [E] 推门。门扇会往一侧扫开，别贴着门板站；若站在扫掠区，UI 会先把你推开或拒绝开门。防火门也一样，约 3.4 秒自动回弹，别停门缝。',
+        title: '去水表控制室',
+        body: '东边是水表控制室，对准铁门按 [E] 推开',
         waypoint: {
           x: waterDoor.interactX,
           y: 1.45,
@@ -384,8 +384,8 @@ export function getPrologueGuidance(
         stepIndex: 3,
         totalSteps: 8,
         speaker,
-        title: 'E 开表箱 · 读铝盘与读数',
-        body: '走近表箱按 [E] 打开，先看铝盘是否稳稳正转、读数是否合理。正常表在弹窗里按 [E] 签字画勾；异常表按 [Q] 标记异常拒签。序章这块是正常表。',
+        title: '查水表房电表',
+        body: '按 [E] 开表箱，这块稳稳正转，按 [E] 签字',
         waypoint: {
           x: waterMeter.interactX,
           y: waterMeter.y,
@@ -400,8 +400,8 @@ export function getPrologueGuidance(
       stepIndex: 4,
       totalSteps: 8,
       speaker,
-      title: 'E 配电闸 · 正常签字规则',
-      body: '表核完，转身按 [E] 拉合总配电闸。记住：给异常表签字＝当场判死；稍后在 603 会做一次不计存档的假死亡演练，正篇没有重试。',
+      title: '拉总配电闸',
+      body: '转身按 [E] 拉合总配电闸，把走廊灯合上',
       waypoint: breaker
         ? {
             x: breaker.interactX,
@@ -424,8 +424,8 @@ export function getPrologueGuidance(
         stepIndex: 5,
         totalSteps: 8,
         speaker,
-        title: 'Q 标记异常 · 假死亡演练',
-        body: '推开 603 厨房门后，走到冒火星的狂转表前按 [E] 查验。这次先做「故意落笔」演练：黑屏鬼脸后会退回，不写死亡存档；重来后必须按 [Q] 标记异常。正篇里签错/查错会真的死。',
+        title: '去 603 查电表',
+        body: '推开 603 厨房门，里头那块表一直在冒火星',
         waypoint: {
           x: fireDoor.interactX,
           y: 1.45,
@@ -441,8 +441,8 @@ export function getPrologueGuidance(
         stepIndex: 5,
         totalSteps: 8,
         speaker,
-        title: '按 Q 标记 603 异常狂转电表',
-        body: '这箱子直冒电弧，千万别签字！按 [E] 查验后按 [Q] 标记异常拒签；刚才的假死亡演练说明正篇没有第二次机会。',
+        title: '按 Q 拒签 603 表',
+        body: '这表直冒电弧，千万别签字！按 [Q] 标记异常',
         waypoint: {
           x: fireMeter.interactX,
           y: fireMeter.y,
@@ -457,8 +457,8 @@ export function getPrologueGuidance(
       stepIndex: 6,
       totalSteps: 8,
       speaker,
-      title: '拾取焦黑 404 铜钥匙',
-      body: '线槽底下压着一把烧黑的铜钥匙——按 [E] 拿上，404 的铁门得靠它开。钥匙、纸条、柜门都用 [E]；住户门核验用 [R] 敲门三下。',
+      title: '拿 404 铜钥匙',
+      body: '线槽底下压着 404 的焦黑铜钥匙，按 [E] 拿上',
       waypoint: key404
         ? {
             x: key404.x,
@@ -481,8 +481,8 @@ export function getPrologueGuidance(
         stepIndex: 7,
         totalSteps: 8,
         speaker,
-        title: '开锁推开 404 防盗铁门',
-        body: '钥匙到手了，去北廊正中按 [E] 拧开 404 铁门——当心点，走廊西头总觉得有东西跟着。楼梯/防火门也是 [E] 推开，别站门缝。',
+        title: '开 404 铁门',
+        body: '去北廊按 [E] 拧开 404 铁门，西头好像有动静',
         waypoint: {
           x: door404.interactX,
           y: 1.45,
@@ -498,10 +498,10 @@ export function getPrologueGuidance(
         stepIndex: 7,
         totalSteps: 8,
         speaker,
-        title: state.hidingInCorridorWardrobe ? '屏住呼吸，等她走远！' : '快躲进走廊储物铁柜！',
+        title: state.hidingInCorridorWardrobe ? '按住 Space 屏息' : '快躲进走廊铁柜',
         body: state.hidingInCorridorWardrobe
-          ? '别出声！她在百叶缝外嗅探，死死按住 [Space] 屏息，撑到她退走再出来！头顶灯若转暗红，按 [F] 关手电、站定不动，红光退去再按 [Space] 跺脚。'
-          : '西廊有东西冲过来了！别回头，立刻冲进 404 门旁储物铁柜按 [E] 藏身；若头顶灯转暗红，先 [F] 关手电站定，红光退去 [Space] 跺脚，再按 [E] 入柜、[Space] 屏息！',
+          ? '别出声！死死按住 [Space] 屏息，等她走远'
+          : '别回头！快按 [E] 躲进 404 门旁的储物铁柜',
         waypoint: corridorWardrobe
           ? {
               x: corridorWardrobe.interactX,
@@ -519,8 +519,8 @@ export function getPrologueGuidance(
       stepIndex: 7,
       totalSteps: 8,
       speaker,
-      title: '外头静了，推门出柜',
-      body: '脚步声退远了……按 [E] 推开柜门出来，进 404 室查完最后这块表。防火门推开后约 3.4 秒回弹，别夹在门缝；上楼同样按 [E]。',
+      title: '推门出柜',
+      body: '脚步声退远了，按 [E] 推开柜门出来',
       waypoint: corridorWardrobe
         ? {
             x: corridorWardrobe.interactX,
@@ -541,8 +541,8 @@ export function getPrologueGuidance(
         stepIndex: 8,
         totalSteps: 8,
         speaker,
-        title: '进入 404 室内部',
-        body: '按 [E] 推开 404 室铁门，里头北墙挂着总电表箱。之后若见绿色「安全出口」灯箱，先 [E] 推防火门、走进楼梯间再 [E] 上楼。',
+        title: '进 404 室',
+        body: '按 [E] 推开 404 铁门，查完最后那块表',
         waypoint: {
           x: door404.interactX,
           y: 1.45,
@@ -556,8 +556,8 @@ export function getPrologueGuidance(
       stepIndex: 8,
       totalSteps: 8,
       speaker,
-      title: '查验 404 室内部总电表箱',
-      body: '北墙那块焦黑表箱一直在倒转……走近按 [E] 拉开箱门，看看里头到底写了什么。本层左上「查表」只算可达的 3 块，601 锁门不算。',
+      title: '查 404 总电表',
+      body: '北墙那块焦黑表箱一直在倒转，按 [E] 拉开看看',
       waypoint: meter404
         ? {
             x: meter404.interactX,
@@ -574,8 +574,8 @@ export function getPrologueGuidance(
     stepIndex: 8,
     totalSteps: 8,
     speaker,
-    title: '箱门内侧全是我的名字',
-    body: '箱门里密密麻麻写着「老周」……这栋楼是认纸的。天亮前我得把记事撕开藏进楼里，提醒下一个接班的年轻人。',
+    title: '箱门里全是我的名字',
+    body: '箱门里写满了「老周」……这栋楼是认纸的。',
     waypoint: null,
   };
 }

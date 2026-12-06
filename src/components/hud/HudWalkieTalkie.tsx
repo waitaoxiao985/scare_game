@@ -1,13 +1,7 @@
 /**
- * HUD · 所长对讲机
- * ------------------------------------------------------------------
- * 订阅 store 的 walkieView 切片：只在「开始一句 / 弹出选项 / 收线」这类
- * 离散事件时重渲染，20Hz 的引擎步进不会打扰它。
- *
- * 逐字效果用组件内部的 60ms 计时器实现——中文字幕会折行，
- * CSS 宽度动画会在折行处露馅。
- *
- * 不阻塞操作：玩家照常走动、查表；选项按 1/2/3 回应，不应声也算一种回应。
+ * @module HudWalkieTalkie
+ * Cinema-style borderless walkie-talkie subtitles for Director He.
+ * Subscribes only to discrete `walkieView` updates (zero 20Hz re-renders).
  */
 
 import React, { useEffect, useState } from 'react';
@@ -22,7 +16,7 @@ export interface HudWalkieTalkieProps {
   onChoose: (key: string) => void;
 }
 
-const TYPE_TICK_MS = 60;
+const TYPE_TICK_MS = 55;
 
 export const HudWalkieTalkie = React.memo(function HudWalkieTalkie({
   hidden,
@@ -32,7 +26,6 @@ export const HudWalkieTalkie = React.memo(function HudWalkieTalkie({
   const total = view ? computeWalkieTextLength(view.text) : 0;
   const [revealed, setRevealed] = useState(0);
 
-  // 每换一句（新的 view 对象）从头打字；等待回应与答复整句直接显示
   useEffect(() => {
     if (!view || !view.animate) return;
     setRevealed(0);
@@ -56,37 +49,27 @@ export const HudWalkieTalkie = React.memo(function HudWalkieTalkie({
 
   return (
     <div
-      className="pointer-events-auto fixed bottom-[116px] left-1/2 z-[21] w-[min(640px,92vw)] -translate-x-1/2"
+      className="pointer-events-none fixed bottom-9 left-1/2 z-[21] w-[min(680px,90vw)] -translate-x-1/2 text-center"
       data-testid="walkie-talkie"
       role="status"
       aria-live="polite"
     >
-      <div
-        className={`border px-4 py-3 shadow-[0_12px_36px_rgba(0,0,0,0.92)] ${
-          view.isResponse
-            ? 'border-[#e2b857]/45 bg-[#0d0b05]/92'
-            : 'border-[#7ea386]/35 bg-[#040705]/92'
-        }`}
-      >
-        <div className="font-mono-meter flex items-center gap-2 text-[11px] tracking-[0.2em] text-[#9fd9b0]">
-          <Radio className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>对讲 · 何所长</span>
-          <span className="text-[#6f8f7a]">CH-04</span>
-          <span
-            className="ml-auto inline-block h-1.5 w-1.5 animate-pulse bg-[#84c490]"
-            aria-hidden="true"
-          />
-        </div>
+      <div className="inline-block max-w-full rounded-sm bg-black/50 px-4 py-2 shadow-[0_8px_28px_rgba(0,0,0,0.8)]">
         <p
-          className="mt-1.5 font-serif-cn text-[15px] leading-relaxed tracking-[0.06em] text-[#eef2e4] [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]"
+          className="font-serif-cn text-[15px] leading-relaxed tracking-[0.06em] text-[#f2f0e4] [text-shadow:0_2px_8px_rgba(0,0,0,0.98)]"
           data-testid="walkie-talkie-text"
         >
+          <span className="mr-2 inline-flex items-center gap-1 align-baseline font-mono-meter text-[11px] tracking-[0.16em] text-[#9fd9b0]">
+            <Radio className="inline h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>何所长</span>
+          </span>
           {shown}
           {typing && <span className="animate-pulse text-[#9fd9b0]">▌</span>}
         </p>
+
         {view.choices && (
           <div
-            className="mt-2.5 flex flex-wrap items-center gap-1.5"
+            className="pointer-events-auto mt-2 flex flex-wrap items-center justify-center gap-2"
             data-testid="walkie-talkie-choices"
           >
             {view.choices.map((c) => (
@@ -98,14 +81,12 @@ export const HudWalkieTalkie = React.memo(function HudWalkieTalkie({
                   e.currentTarget.blur();
                   onChoose(c.key);
                 }}
-                className="cursor-pointer border border-[#7ea386]/45 bg-[#0a140e]/85 px-3 py-1.5 text-xs tracking-wider text-[#e5eee0] transition-colors hover:border-[#e2b857] hover:bg-[#182a1e] hover:text-[#fcf0cb]"
+                className="cursor-pointer border border-[#e2b857]/40 bg-black/65 px-3 py-1 text-xs tracking-wider text-[#efeae0] transition-colors hover:border-[#e2b857] hover:bg-[#1a1609]/85 hover:text-[#fff6d6]"
               >
-                <span className="font-mono-meter text-[#e2b857]">[{c.key}]</span> {c.label}
+                <span className="font-mono-meter mr-1 text-[#e2b857]">[{c.key}]</span>
+                {c.label}
               </button>
             ))}
-            <span className="font-mono-meter text-[10px] tracking-wider text-[#7f8f7a]">
-              按数字键回应 · 不应声也行
-            </span>
           </div>
         )}
       </div>

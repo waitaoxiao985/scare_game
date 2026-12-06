@@ -1,9 +1,9 @@
 # 幸福里 404：夜间抄表守则
 
-> **v2.13.6** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
+> **v2.13.7** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
 > **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`
 > **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（仅提供 Windows 安装程序下载）
-> **最新发布**：[v2.13.6 · 修复 Windows 11 重启更新卡死](https://github.com/waitaoxiao985/scare_game/releases/latest)
+> **最新发布**：[v2.13.7 · 极简电影化恐怖 UI 重构](https://github.com/waitaoxiao985/scare_game/releases/latest)
 > **Windows 安装程序**：[下载 Xingfuli404-Setup-latest.exe（独显加速）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员**陈默**（老周带出来的徒弟），手握接触不良的铁壳手电、一册《夜间抄表与巡楼守则》，以及一张已经填好你名字的销户单，必须在凌晨六点前巡完即将拆迁的 **幸福里 4 号楼（1F–7F）**——腰间对讲机里何所长一再叮嘱：照着夹板上写的做，别自己拿主意。
@@ -35,6 +35,14 @@
 ---
 
 ## 最新更新
+
+### v2.13.7 · 极简电影化恐怖 UI 重构
+
+- **画面留白 90%**：移除左上 10 行状态黑框、左下 6 行重复要点框、右上 4 按钮、底部 940px 常驻键位栏与进场破壁横幅，聚焦黑暗探索与恐怖压迫感。
+- **单行无框主目标**：左上角仅留楼层位置与 1 行动态推进的 ≤10 字动词目标（`查电表` → `找钥匙` → `拉配电闸` → `上楼`）；仅序章与 1F 保留 3D 路标。
+- **动态显隐纯图标**：手电电量（开关/捡电池淡入 3.2s，≤25% 常驻纯 5 格图标）、心率（≥130 BPM 才显脉动红心与数字）、体力（奔跑时露 2px 细线）、暗处仅视幻触发时极淡浮现。
+- **准星旁 3 字提示与无框字幕**：交互动词紧贴中心准星正下方（`[E] 推门` / `查表` / `拿钥匙` / `[R] 敲门`）；对讲机与序章/1F 教学改为底部无框短字幕，红灯/戏腔/心率过载压成 1 秒看懂的居中短指令。
+- **实体巡楼夹板与暂停收口**：`Tab` 夹板顶部新增 1999 铅印风「当班抄表登记单」承载本层完整进度与钥匙/线索；声音开关、1F 重播教学与键位速查统一收进 `Esc` 暂停页。
 
 ### v2.13.6 · 修复 Windows 11 重启更新卡死（纯 GUI 更新助手）
 
@@ -142,7 +150,7 @@
 
 | 产物 | 说明 |
 | :--- | :--- |
-| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.13.6`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级与差量更新） |
+| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.13.7`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级与差量更新） |
 
 **下载地址**：[下载 Windows 安装程序 Setup.exe（latest）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
 

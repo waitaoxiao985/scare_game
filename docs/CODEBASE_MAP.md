@@ -1,14 +1,14 @@
 # 代码仓地图与大文件行号索引（CODEBASE MAP）
 
 > 由 `npm run codemap`（`scripts/generate-code-map.mjs`）自动扫描生成。重大结构改动后请重新运行一次以同步精确行号。
-> 当前统计：业务源码 **99** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **20** 份 · 自动化测试 **40** 份。
+> 当前统计：业务源码 **100** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **20** 份 · 自动化测试 **41** 份。
 
 ## 入口与总控层 (`src/App.tsx`, `CorridorPreview`)
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/App.tsx` | 0-总控 | 965 | — | `App` |
-| `src/components/CorridorPreview.tsx` | 0-总控 | 4434 | — | Main gameplay coordinator (Dept 0 — Lead & Integration exclusive). |
+| `src/App.tsx` | 0-总控 | 969 | — | `App` |
+| `src/components/CorridorPreview.tsx` | 0-总控 | 4276 | — | Main gameplay coordinator (Dept 0 — Lead & Integration exclusive). |
 | `src/components/corridorPreviewTypes.ts` | 0-总控 | 50 | — | Shared state, transition, and death-summary interfaces for `CorridorPreview`. |
 | `src/main.tsx` | 0-通用 | 6 | — | — |
 
@@ -48,6 +48,7 @@
 | `src/utils/hallucinationEngine.ts` | 2-核心引擎 | 216 | ✅ | `HallucinationEffectId`, `HallucinationGrade`, `HallucinationEffect`, `HALLUCINATION_CONFIG`, `HALLUCINATION_EFFECTS`, `advanceDarknessExposure` |
 | `src/utils/heartbeatEngine.ts` | 2-核心引擎 | 288 | ✅ | `HeartbeatTensionLevel`, `HeartbeatInputs`, `HeartbeatState`, `AcuteStressStepInput`, `CardiacOverloadStepResult`, `HEARTBEAT_CONFIG` |
 | `src/utils/horrorTriggers.ts` | 2-核心引擎 | 187 | ✅ | `HorrorTriggerType`, `HorrorTriggerEvent`, `HORROR_TRIGGER_EVENTS`, `DEFAULT_TRIGGER_INTERVAL`, `computeNextTriggerDelay`, `pickNextHorrorEvent` |
+| `src/utils/hudObjective.ts` | 2-核心引擎 | 159 | ✅ | Pure-function minimalist horror HUD objective & crosshair-prompt generator. |
 | `src/utils/interactionFocus.ts` | 2-核心引擎 | 156 | ✅ | Shared crosshair-adjacent interaction focus. |
 | `src/utils/introSequenceEngine.ts` | 2-核心引擎 | 255 | ✅ | `BootMilestone`, `CRT_BOOT_MILESTONES`, `CRT_BOOT_MIN_DURATION_MS`, `BootProgressSnapshot`, `evaluateBootProgress`, `IntroAudioCue` |
 | `src/utils/noiseTexture.ts` | 3-3D场景 | 46 | — | Boot-time baked grain tile for the darkness-hallucination overlay. |
@@ -90,7 +91,7 @@
 | :--- | :---: | ---: | :---: | :--- |
 | `src/components/ArchiveModal.tsx` | 4-UI音频 | 273 | — | `ArchiveModal` |
 | `src/components/CircularRadarMinimap.tsx` | 4-UI音频 | 481 | — | `CircularRadarMinimap` |
-| `src/components/ClipboardModal.tsx` | 4-UI音频 | 130 | — | `ClipboardModalProps`, `ClipboardModal` |
+| `src/components/ClipboardModal.tsx` | 4-UI音频 | 264 | — | Tactile 1999 wooden clipboard holding the live floor patrol register (when ... |
 | `src/components/CoverStage.tsx` | 4-UI音频 | 459 | — | `createBayerTileDataUrl`, `CoverStage` |
 | `src/components/CoverStudioDrawer.tsx` | 4-UI音频 | 472 | — | `CoverStudioDrawer` |
 | `src/components/DesktopClientModal.tsx` | 4-UI音频 | 275 | — | `DesktopClientModal`, `PWAInstallButton`, `OfflineIndicator` |
@@ -110,17 +111,17 @@
 | `src/components/UpdateSettingsSection.tsx` | 4-UI音频 | 300 | — | `UpdateSettingsSection` |
 | `src/components/hud/HudAlertBanners.tsx` | 4-UI音频 | 179 | — | HUD · 警告横幅（心率过载倒计时 + 第三条/第四条禁忌） |
 | `src/components/hud/HudAtmosphereOverlays.tsx` | 4-UI音频 | 181 | — | HUD · 全屏氛围遮罩组 |
-| `src/components/hud/HudBatteryGauge.tsx` | 4-UI音频 | 116 | — | HUD · 手电电量条 |
+| `src/components/hud/HudBatteryGauge.tsx` | 4-UI音频 | 137 | — | Minimalist dynamic-fade 5-cell flashlight battery icon. |
 | `src/components/hud/HudCrosshair.tsx` | 4-UI音频 | 122 | — | `CrosshairGlyphProps`, `CrosshairGlyph`, `HudCrosshairProps`, `HudCrosshair` |
-| `src/components/hud/HudDarknessStatus.tsx` | 4-UI音频 | 46 | — | HUD · 暗处滞留 / 视幻提示 |
+| `src/components/hud/HudDarknessStatus.tsx` | 4-UI音频 | 30 | — | Minimalist darkness hallucination whisper. |
 | `src/components/hud/HudFloorClock.tsx` | 4-UI音频 | 106 | — | HUD · 楼层 / 时钟 / 区域栏 |
-| `src/components/hud/HudHeartbeatMeter.tsx` | 4-UI音频 | 99 | — | HUD · 心率条 |
+| `src/components/hud/HudHeartbeatMeter.tsx` | 4-UI音频 | 56 | — | Minimalist high-stress heartbeat indicator. |
 | `src/components/hud/HudHeartbeatVignette.tsx` | 4-UI音频 | 59 | — | HUD · 心率暗角 |
 | `src/components/hud/HudInteractionDock.tsx` | 4-UI音频 | 145 | — | HUD · 交互提示 dock（底部 [E]/[R] 提示 + 可折叠指令条） |
 | `src/components/hud/HudLowBatteryOverlay.tsx` | 4-UI音频 | 49 | — | HUD · 低电灯丝闪烁遮罩 |
 | `src/components/hud/HudObjectivesStrip.tsx` | 4-UI音频 | 103 | — | HUD · 目标条（左下角「本层巡楼要点」） |
 | `src/components/hud/HudTutorialCard.tsx` | 4-UI音频 | 74 | — | HUD · 新手教程卡 |
-| `src/components/hud/HudWalkieTalkie.tsx` | 4-UI音频 | 115 | — | HUD · 所长对讲机 |
+| `src/components/hud/HudWalkieTalkie.tsx` | 4-UI音频 | 96 | — | Cinema-style borderless walkie-talkie subtitles for Director He. |
 | `src/components/hud/HudWardrobeStealth.tsx` | 4-UI音频 | 216 | — | HUD · 衣柜硬核避险状态条 |
 | `src/components/hud/HudWaypointBeacon.tsx` | 4-UI音频 | 193 | — | HUD · 3D 屏幕动态路标（Waypoint Beacon） |
 | `src/components/hud/index.ts` | 4-UI音频 | 42 | — | HUD 组件桶（barrel） |
@@ -196,21 +197,21 @@
 | L5166 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
 | L5182 | STAGE 5: PAINT REAL FIRST PLAYER FRAME & UNVEIL |
 
-### `src/components/CorridorPreview.tsx` (4434 行 · 0-总控)
+### `src/components/CorridorPreview.tsx` (4276 行 · 0-总控)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L728 | 死亡演出（突脸）调度：演出期间仍保持 phase='playing'，播完才 onCardiacArrest |
-| L929 | 所长对讲机 |
-| L1050 | Tutorial progression: derive next step from live floor state |
-| L1171 | Stomp full-screen warm flash: bright snap then slow fade |
-| L1248 | Dynamic battery layer: static floor layout + low-battery emergency respawns |
-| L1258 | First-patrol tutorial hint & 3D Waypoint Beacon |
-| L1886 | 交互决策：电表签字 / 拒签 / 敲门 / 主交互 E |
-| L2399 | 固定步长游戏逻辑（1/20s，由 <Corridor3DScene> 的帧循环驱动） |
-| L2517 | 每秒一次：走廊滞留 / 电量消耗 / 暗处累积 / 应急电池补给 |
-| L2568 | Low-battery emergency battery replenish (anti-softlock) |
-| L3051 | JSX 渲染树：3D 场景、常驻氛围覆盖层、HUD 与各类弹窗 |
+| L733 | 死亡演出（突脸）调度：演出期间仍保持 phase='playing'，播完才 onCardiacArrest |
+| L934 | 所长对讲机 |
+| L1055 | Tutorial progression: derive next step from live floor state |
+| L1172 | Stomp full-screen warm flash: bright snap then slow fade |
+| L1249 | Dynamic battery layer: static floor layout + low-battery emergency respawns |
+| L1259 | First-patrol tutorial hint & 3D Waypoint Beacon |
+| L1887 | 交互决策：电表签字 / 拒签 / 敲门 / 主交互 E |
+| L2400 | 固定步长游戏逻辑（1/20s，由 <Corridor3DScene> 的帧循环驱动） |
+| L2518 | 每秒一次：走廊滞留 / 电量消耗 / 暗处累积 / 应急电池补给 |
+| L2569 | Low-battery emergency battery replenish (anti-softlock) |
+| L3143 | JSX 渲染树：3D 场景、常驻氛围覆盖层、HUD 与各类弹窗 |
 
 ### `src/scene/corridorModels.ts` (2024 行 · 3-3D场景)
 

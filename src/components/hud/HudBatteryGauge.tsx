@@ -1,92 +1,100 @@
 /**
- * HUD · 手电电量条
- * ------------------------------------------------------------------
- * 电量以 1.85%/s 连续下降，但 HUD 只显示整数百分比，因此这里订阅
- * `selectBatteryPercentRounded`：只有跨过整数百分比时才重渲染
- * （约每 0.54s 一次，而不是每个 50ms 逻辑步一次）。
+ * @module HudBatteryGauge
+ * Minimalist dynamic-fade 5-cell flashlight battery icon.
+ * Hidden during calm exploration; fades in for 3.2s on toggle or battery pickup,
+ * and stays visible when battery drops to <= 25% (or empty).
  */
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Flashlight } from 'lucide-react';
 import { useGameSelector } from '../../hooks/useGameStore';
 import { selectBatteryPercentRounded } from '../../utils/gameStore';
-import {
-  BATTERY_CONFIG,
-  computeLowBatteryWarningState,
-  estimateBatteryRemainingSec,
-} from '../../utils/batteryEngine';
+import { BATTERY_CONFIG, computeLowBatteryWarningState } from '../../utils/batteryEngine';
 
 export interface HudBatteryGaugeProps {
   flashlightOn: boolean;
-  /** 本层可用电池总数（静态 + 应急补给） */
-  totalBatteries: number;
-  /** 尚未拾取的电池数 */
-  remainingPickups: number;
+  /** 本层可用电池总数（静态 + 应急补给，保留兼容签名） */
+  totalBatteries?: number;
+  /** 尚未拾取的电池数（保留兼容签名） */
+  remainingPickups?: number;
 }
 
-/** 低电闪烁脉冲：单独订阅，避免它影响电量数字的重渲染频率。 */
 const selectLowBatPulse = (s: { lowBatFlickerPulse: boolean }): boolean =>
   s.lowBatFlickerPulse;
 
+const LOW_STAY_THRESHOLD = 25;
+const REVEAL_HOLD_MS = 3200;
+
 export const HudBatteryGauge = React.memo(function HudBatteryGauge({
   flashlightOn,
-  totalBatteries,
-  remainingPickups,
 }: HudBatteryGaugeProps) {
   const batteryPercent = useGameSelector(selectBatteryPercentRounded);
   const lowBatFlickerPulse = useGameSelector(selectLowBatPulse);
 
-  // 整数电量即可决定告警等级与剩余秒数，无需订阅原始小数
+  const [recentlyRevealed, setRecentlyRevealed] = useState(false);
+  const prevFlashlightRef = useRef<boolean | null>(null);
+  const prevBatteryRef = useRef<number | null>(null);
+  const hideTimerRef = useRef<number | null>(null);
+
+  const triggerReveal = () => {
+    setRecentlyRevealed(true);
+    if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = window.setTimeout(() => {
+      setRecentlyRevealed(false);
+      hideTimerRef.current = null;
+    }, REVEAL_HOLD_MS);
+  };
+
+  useEffect(() => {
+    if (prevFlashlightRef.current !== null && prevFlashlightRef.current !== flashlightOn) {
+      triggerReveal();
+    }
+    prevFlashlightRef.current = flashlightOn;
+  }, [flashlightOn]);
+
+  useEffect(() => {
+    if (prevBatteryRef.current !== null && batteryPercent > prevBatteryRef.current) {
+      triggerReveal();
+    }
+    prevBatteryRef.current = batteryPercent;
+  }, [batteryPercent]);
+
+  useEffect(() => {
+    return () => {
+      if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
+    };
+  }, []);
+
   const lowBatteryWarning = useMemo(
     () => computeLowBatteryWarningState(batteryPercent, flashlightOn, 0),
     [batteryPercent, flashlightOn]
   );
-  const lowBatteryWarningActive = lowBatteryWarning.isWarningActive;
-  const remainingFlashlightSec = useMemo(
-    () => estimateBatteryRemainingSec(batteryPercent),
-    [batteryPercent]
-  );
+
+  const isLow = batteryPercent <= LOW_STAY_THRESHOLD;
+  const visible = isLow || recentlyRevealed;
 
   return (
     <div
       data-testid="hud-battery-gauge"
-      className={`mt-2 border-t pt-1.5 transition-colors duration-150 ${
-        lowBatteryWarningActive && lowBatFlickerPulse
-          ? 'border-[#ef5a4f]'
-          : lowBatteryWarningActive
-            ? 'border-[#d94136]/65'
-            : 'border-[#588060]/30'
+      data-visible={visible ? 'true' : 'false'}
+      aria-hidden={!visible}
+      className={`pointer-events-none flex items-center gap-2 transition-opacity duration-500 ${
+        visible ? 'opacity-90' : 'opacity-0'
       }`}
     >
-      <div className="font-mono-meter flex items-center justify-between gap-3 text-[11px] tabular-nums">
-        <span className="text-[#9aa894]">
-          手电电量{' '}
-          <strong
-            data-testid="hud-battery-value"
-            className={
-              batteryPercent < BATTERY_CONFIG.criticalThreshold
-                ? 'font-semibold text-[#ef5a4f]'
-                : batteryPercent <= BATTERY_CONFIG.lowThreshold
-                  ? 'font-semibold text-[#e29b4b]'
-                  : 'font-semibold text-[#d7e6c8]'
-            }
-          >
-            {batteryPercent}%
-          </strong>
-        </span>
-        <span
-          className={
-            lowBatteryWarningActive ? 'font-medium text-[#ef6b5c]' : 'text-[#899a84]'
-          }
-        >
-          {lowBatteryWarningActive
-            ? `电量告急 · 约 ${remainingFlashlightSec}s`
-            : flashlightOn && batteryPercent > 0
-              ? `约 ${remainingFlashlightSec}s · 余 ${remainingPickups}/${totalBatteries}`
-              : `已关灯 · 余 ${remainingPickups}/${totalBatteries}`}
-        </span>
-      </div>
-
-      <div className="mt-1 grid grid-cols-5 gap-1" aria-hidden="true">
+      <Flashlight
+        className={`h-3.5 w-3.5 shrink-0 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] ${
+          lowBatteryWarning.isWarningActive && lowBatFlickerPulse
+            ? 'text-[#ff5e52]'
+            : isLow
+              ? 'text-[#e29b4b]'
+              : flashlightOn
+                ? 'text-[#e8dfc4]'
+                : 'text-[#899a84]'
+        }`}
+        aria-hidden="true"
+      />
+      <div className="flex items-center gap-[3px]" aria-hidden="true">
         {[0, 1, 2, 3, 4].map((cellIdx) => {
           const cellFill = Math.max(0, Math.min(1, (batteryPercent - cellIdx * 20) / 20));
           const barColor =
@@ -94,11 +102,16 @@ export const HudBatteryGauge = React.memo(function HudBatteryGauge({
               ? lowBatFlickerPulse
                 ? '#ff7a6b'
                 : '#d9382e'
-              : batteryPercent <= BATTERY_CONFIG.lowThreshold
+              : batteryPercent <= LOW_STAY_THRESHOLD
                 ? '#d98836'
-                : '#7bb57e';
+                : flashlightOn
+                  ? '#dcd4b6'
+                  : '#7a8a78';
           return (
-            <div key={cellIdx} className="h-[4px] overflow-hidden bg-[#1a261e]">
+            <div
+              key={cellIdx}
+              className="h-[7px] w-[10px] overflow-hidden bg-black/55 ring-1 ring-white/15"
+            >
               <div
                 className="h-full transition-[width,background-color] duration-150"
                 style={{
@@ -110,6 +123,14 @@ export const HudBatteryGauge = React.memo(function HudBatteryGauge({
           );
         })}
       </div>
+      <span
+        data-testid="hud-battery-value"
+        className={`font-mono-meter text-[11px] tabular-nums [text-shadow:0_1px_4px_rgba(0,0,0,0.95)] ${
+          isLow ? 'text-[#ef7b68]' : 'sr-only'
+        }`}
+      >
+        {batteryPercent}%
+      </span>
     </div>
   );
 });

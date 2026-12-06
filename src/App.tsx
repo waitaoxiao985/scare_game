@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { ambientAudio } from './audio/ambientAudio';
 import { ArchiveModal } from './components/ArchiveModal';
-import { ClipboardModal } from './components/ClipboardModal';
+import { ClipboardModal, type ClipboardPatrolSummary } from './components/ClipboardModal';
 import { CorridorPreview } from './components/CorridorPreview';
 import { CoverStage } from './components/CoverStage';
 import { CoverStudioDrawer } from './components/CoverStudioDrawer';
@@ -135,6 +135,7 @@ export default function App() {
   const [config, setConfig] = useState<CoverConfig>(DEFAULT_CONFIG);
   const [studioOpen, setStudioOpen] = useState(false);
   const [clipboardOpen, setClipboardOpen] = useState(false);
+  const [patrolSummary, setPatrolSummary] = useState<ClipboardPatrolSummary | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [desktopModalOpen, setDesktopModalOpen] = useState(false);
@@ -915,6 +916,7 @@ export default function App() {
           }
           onRetryCheckpoint={() => continueFromCheckpoint(loadRunCheckpoint())}
           onCheckpointChange={setSavedCheckpoint}
+          onPatrolSummaryChange={setPatrolSummary}
           onCompletePrologue={finishPrologueIntoMainIntro}
           onSkipPrologue={finishPrologueIntoMainIntro}
           onReturnTitle={() => {
@@ -922,6 +924,7 @@ export default function App() {
             setArchiveOpen(false);
             setSettingsOpen(false);
             setSavedCheckpoint(loadRunCheckpoint());
+            setPatrolSummary(null);
             setPhase('title');
           }}
         />
@@ -942,6 +945,7 @@ export default function App() {
         open={clipboardOpen}
         onClose={() => setClipboardOpen(false)}
         isPrologue={runMode === 'prologue' && phase !== 'title'}
+        patrolSummary={phase !== 'title' ? patrolSummary : null}
       />
       <ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
       <SettingsModal
