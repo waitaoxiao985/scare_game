@@ -4,6 +4,13 @@ export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export type CrosshairStyle = 'dot' | 'ring' | 'cross';
 export type CrosshairColorId = 'bone' | 'ash' | 'crimson' | 'amber';
+export type HudTextSize = 'small' | 'standard' | 'large';
+
+export const HUD_TEXT_SIZES: readonly { id: HudTextSize; label: string; hint: string }[] = [
+  { id: 'small', label: '小', hint: '紧凑排布 · 适合高分辨率' },
+  { id: 'standard', label: '标准', hint: '默认偏大 · 推荐 1280×720' },
+  { id: 'large', label: '大', hint: '最大字号 · 适合低分辨率 / 远距离' },
+];
 
 export const CROSSHAIR_STYLES: readonly { id: CrosshairStyle; label: string; hint: string }[] = [
   { id: 'dot', label: '圆点', hint: '最小侵入 · 恐怖调性默认' },
@@ -44,6 +51,8 @@ export interface GameSettings {
   mouseSmoothing: number;
   /** Speed-dependent mouse acceleration gain (0..1), 0 = off */
   mouseAcceleration: number;
+  /** Scales gameplay HUD typography for readability. */
+  hudTextSize: HudTextSize;
 }
 
 export interface GraphicsQualityPreset {
@@ -95,17 +104,18 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   invertY: false,
   masterVolume: 75,
   showFps: false,
-  // Horror-appropriate default: a 3px bone-white dot at 45% opacity. Barely there,
+  // Horror-appropriate default: a 4px bone-white dot at 60% opacity. Barely there,
   // but enough to anchor the view — fully optional.
   crosshairEnabled: true,
   crosshairStyle: 'dot',
-  crosshairSize: 3,
+  crosshairSize: 4,
   crosshairColor: 'bone',
-  crosshairOpacity: 0.45,
+  crosshairOpacity: 0.6,
   // Advanced mouse feel is opt-in; defaults keep the historical linear response.
   mouseDeadzone: 0,
   mouseSmoothing: 0,
   mouseAcceleration: 0,
+  hudTextSize: 'standard',
 };
 
 export const GRAPHICS_QUALITY_PRESETS: Record<GraphicsQuality, GraphicsQualityPreset> = {
@@ -171,6 +181,12 @@ function sanitizeCrosshairColor(value: unknown): CrosshairColorId {
     : DEFAULT_GAME_SETTINGS.crosshairColor;
 }
 
+function sanitizeHudTextSize(value: unknown): HudTextSize {
+  return HUD_TEXT_SIZES.some((entry) => entry.id === value)
+    ? (value as HudTextSize)
+    : DEFAULT_GAME_SETTINGS.hudTextSize;
+}
+
 export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefined): GameSettings {
   if (!raw || typeof raw !== 'object') {
     return { ...DEFAULT_GAME_SETTINGS };
@@ -219,7 +235,18 @@ export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefin
       Math.round(
         clampNumber(raw.mouseAcceleration, 0, 1, DEFAULT_GAME_SETTINGS.mouseAcceleration) * 100
       ) / 100,
+    hudTextSize: sanitizeHudTextSize(raw.hudTextSize),
   };
+}
+
+export function getHudTextScale(size: HudTextSize): number {
+  if (size === 'small') return 0.94;
+  if (size === 'large') return 1.18;
+  return 1.06;
+}
+
+export function getHudFontStyle(size: HudTextSize): Record<string, string> {
+  return { '--xfl-hud-font-scale': String(getHudTextScale(size)) };
 }
 
 export function getGraphicsQualityPreset(quality: GraphicsQuality): GraphicsQualityPreset {

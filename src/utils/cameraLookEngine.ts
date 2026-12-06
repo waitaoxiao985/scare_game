@@ -25,8 +25,10 @@ export const CAMERA_LOOK_CONFIG: CameraLookConfig = {
   pointerLockSensitivityPitch: 0.002,
   dragSensitivityYaw: 0.0044,
   dragSensitivityPitch: 0.0034,
-  minPitch: -0.38,
-  maxPitch: 0.34,
+  // Normal first-person head range. The old ±20° clamp made floor pickups and
+  // wall-mounted meters impossible to centre under the crosshair at close range.
+  minPitch: -1.05,
+  maxPitch: 0.95,
   maxRawPixelJumpPointerLock: 180,
   maxRawPixelJumpDrag: 220,
   relativeSpikeMinPx: 95,

@@ -48,13 +48,13 @@ export const HudObjectivesStrip = React.memo(function HudObjectivesStrip({
 
   return (
     <div
-      className="pointer-events-none absolute bottom-[84px] left-5 hidden max-w-[278px] border border-[#588060]/28 bg-[#050906]/72 px-3.5 py-2.5 shadow-[0_10px_24px_rgba(0,0,0,0.75)] lg:block"
+      className="xfl-hud-text pointer-events-none absolute bottom-[84px] left-5 block max-w-[min(320px,42vw)] border border-[#588060]/28 bg-[#050906]/82 px-3.5 py-2.5 shadow-[0_10px_24px_rgba(0,0,0,0.75)]"
       data-testid="floor-objectives-strip"
     >
-      <div className="font-mono-meter text-[10px] tracking-[0.18em] text-[#8fa08a]">
+      <div className="font-mono-meter text-[0.8em] tracking-[0.18em] text-[#8fa08a]">
         {floorNumber}F 巡楼要点 · 凭门牌与路牌寻路
       </div>
-      <ul className="mt-1.5 space-y-1 text-[11px] text-[#c7d3be]">
+      <ul className="mt-1.5 space-y-1 text-[0.88em] text-[#c7d3be]">
         <li className={allMetersChecked ? 'text-[#84c490]' : 'text-[#e8dfc4]'}>
           {allMetersChecked ? '✓' : '·'} 查验并甄别电表：{checkedMeters}/{totalMeters}
           {flaggedCount > 0 && `（识破异常 ${flaggedCount}）`}

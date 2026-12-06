@@ -754,12 +754,12 @@ export function createDiegeticSignGroup(
     const tex = createDynamicPlaqueTexture(spec.text, maxAnisotropy, is404);
     extraTextures.push(tex);
     const plate = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.19, 0.022),
+      new THREE.BoxGeometry(0.56, 0.24, 0.026),
       new THREE.MeshStandardMaterial({
         map: tex,
         emissive: is404 ? 0xff7060 : 0xdcebd8,
         emissiveMap: tex,
-        emissiveIntensity: is404 ? 0.58 : 0.28,
+        emissiveIntensity: is404 ? 0.78 : 0.46,
         roughness: 0.42,
         metalness: 0.22,
       })
@@ -774,18 +774,18 @@ export function createDiegeticSignGroup(
     extraTextures.push(litTex, dimTex);
 
     const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(0.92, 0.34, 0.08),
+      new THREE.BoxGeometry(1.04, 0.4, 0.08),
       new THREE.MeshStandardMaterial({ color: 0x222925, roughness: 0.5, metalness: 0.65 })
     );
     const faceMat = new THREE.MeshStandardMaterial({
       map: initialLit ? litTex : dimTex,
       emissive: initialLit ? 0x2fd67b : 0x101c15,
       emissiveMap: initialLit ? litTex : dimTex,
-      emissiveIntensity: initialLit ? 1.25 : 0.2,
+      emissiveIntensity: initialLit ? 1.4 : 0.35,
       roughness: 0.3,
       metalness: 0.05,
     });
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.28), faceMat);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.34), faceMat);
     face.position.z = 0.043;
     group.add(frame, face);
 
@@ -796,7 +796,7 @@ export function createDiegeticSignGroup(
         faceMat.map = lit ? litTex : dimTex;
         faceMat.emissiveMap = lit ? litTex : dimTex;
         faceMat.emissive.setHex(lit ? 0x2fd67b : 0x101c15);
-        faceMat.emissiveIntensity = lit ? 1.25 : 0.2;
+        faceMat.emissiveIntensity = lit ? 1.4 : 0.35;
         faceMat.needsUpdate = true;
       },
       dispose: () => disposeObjectTree(group, extraTextures),
@@ -810,12 +810,12 @@ export function createDiegeticSignGroup(
   extraTextures.push(tex);
 
   const board = new THREE.Mesh(
-    new THREE.BoxGeometry(1.18, 0.38, 0.026),
+    new THREE.BoxGeometry(1.32, 0.46, 0.03),
     new THREE.MeshStandardMaterial({
       map: tex,
       emissive: 0xded9c6,
       emissiveMap: tex,
-      emissiveIntensity: 0.26,
+      emissiveIntensity: 0.45,
       roughness: 0.58,
       metalness: 0.14,
     })

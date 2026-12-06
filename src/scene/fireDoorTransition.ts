@@ -48,12 +48,12 @@ function makeExitSignTexture(): THREE.CanvasTexture {
     ctx.shadowColor = '#5cff8a';
     ctx.shadowBlur = 26;
     ctx.fillStyle = '#a8ffbc';
-    ctx.font = 'bold 88px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
+    ctx.font = 'bold 108px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
     ctx.fillText('安全出口', canvas.width / 2, 78);
 
     ctx.shadowBlur = 10;
     ctx.fillStyle = '#7fe89b';
-    ctx.font = '600 30px "Arial", "Microsoft YaHei", sans-serif';
+    ctx.font = '600 38px "Arial", "Microsoft YaHei", sans-serif';
     ctx.fillText('E X I T', canvas.width / 2, 142);
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -76,9 +76,9 @@ function makeDoorPlateTexture(lines: [string, string]): THREE.CanvasTexture {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#3b3427';
-    ctx.font = 'bold 44px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.font = 'bold 52px "Microsoft YaHei", "PingFang SC", sans-serif';
     ctx.fillText(lines[0], canvas.width / 2, 74);
-    ctx.font = '600 30px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.font = '600 38px "Microsoft YaHei", "PingFang SC", sans-serif';
     ctx.fillText(lines[1], canvas.width / 2, 136);
   }
   const tex = new THREE.CanvasTexture(canvas);

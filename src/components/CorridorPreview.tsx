@@ -49,7 +49,12 @@ import {
   NORMAL_ENDING_HINT,
   getEndingToast,
 } from '../data/endings';
-import { DEFAULT_GAME_SETTINGS, type GameSettings } from '../utils/gameSettings';
+import {
+  DEFAULT_GAME_SETTINGS,
+  getHudFontStyle,
+  getHudTextScale,
+  type GameSettings,
+} from '../utils/gameSettings';
 import {
   clearRunCheckpoint,
   loadArchiveState,
@@ -79,10 +84,15 @@ import {
 } from '../utils/batteryRespawnEngine';
 import {
   advanceTutorial,
-  getFirstFloorWaypoint,
+  clearTutorialState,
+  evaluateTutorialZone,
+  getTutorialWaypoint,
   getTutorialHint,
-  loadTutorialCompleted,
+  isTutorialComplete,
+  loadTutorialState,
+  saveTutorialState,
   saveTutorialCompleted,
+  type TutorialState,
 } from '../utils/tutorialEngine';
 import {
   advancePrologueState,
@@ -92,6 +102,7 @@ import {
   PROLOGUE_INITIAL_OPEN_DOORS,
   PROLOGUE_LOCKED_DISTRACTION_DOORS,
   PROLOGUE_SPAWN,
+  shouldTriggerPrologueFakeDeath,
   validatePrologueMeterDecision,
   type PrologueState,
 } from '../utils/prologueEngine';
@@ -101,6 +112,7 @@ import {
   type CompiledFloorData,
 } from '../utils/buildingLayouts';
 import { PLAYER_RADIUS, PLAYER_SPAWN, VOID_FOG_CONFIG } from '../utils/floorLayout';
+import { getPlayerPose } from '../utils/playerPoseStore';
 import { isPointInDoorSweep } from '../utils/doorGeometry';
 import type { FootstepVariant } from '../utils/footstepEngine';
 import {
@@ -403,7 +415,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
   const [initialStress] = useState<number>(() => (isPrologue ? 0 : parseInitialStressFromUrl()));
   /** ?notriggers=1：关闭随机恐怖事件（性能验收用） */
-  const disableRandomTriggers = useRef(isPrologue || parseDisableRandomTriggersFromUrl()).current;
+  const disableRandomTriggers = useRef(
+    isPrologue || parseDisableRandomTriggersFromUrl()
+  ).current;
   const [floorNumber, setFloorNumber] = useState<number>(() =>
     isPrologue ? 6 : initialCheckpoint ? initialCheckpoint.floorNumber : parseInitialFloorFromUrl()
   );
@@ -498,9 +512,28 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [respawnedCollectedIds, setRespawnedCollectedIds] = useState<string[]>([]);
   const batteryRespawnCooldownRef = useRef(0);
   // First-patrol step-by-step tutorial ( veterans never see it again — persisted via localStorage)
-  const [tutorialStep, setTutorialStep] = useState<'move' | 'inspect' | 'ascend' | 'done'>(() =>
-    loadTutorialCompleted() ? 'done' : 'move'
-  );
+  const [tutorialState, setTutorialState] = useState<TutorialState>(() => loadTutorialState());
+  const tutorialStep = tutorialState.step;
+  const tutorialInProgress = !isPrologue && !isTutorialComplete(tutorialState);
+  const tutorialStateRef = useRef(tutorialState);
+  const tutorialStepShownAtRef = useRef(Date.now());
+  const tutorialPrevStepRef = useRef(tutorialStep);
+  const [tutorialStepTick, setTutorialStepTick] = useState(0);
+  const entryBannerKey = isPrologue ? 'prologue' : tutorialInProgress ? 'tutorial' : null;
+  const [entryBannerVisible, setEntryBannerVisible] = useState(false);
+  const entryBannerShownRef = useRef<string | null>(null);
+  const [skipConfirmOpen, setSkipConfirmOpen] = useState(false);
+  const [fakeDeathVisible, setFakeDeathVisible] = useState(false);
+  const [tutorialZoneId, setTutorialZoneId] = useState<string | null>(null);
+  const [tutorialZone, setTutorialZone] = useState<{
+    zoneId: string;
+    distanceM: number;
+  } | null>(null);
+  const tutorialGhostTriggeredRef = useRef(false);
+  const tutorialGhostTimerRef = useRef<number | null>(null);
+  const [tutorialGhostTick, setTutorialGhostTick] = useState(0);
+  const prologueFakeDeathDoneRef = useRef(false);
+  const tutorialZoneToastRef = useRef<string | null>(null);
   // Stomp full-screen warm flash overlay intensity (0..1, decays in an effect)
   const [stompFlash, setStompFlash] = useState(0);
   const [dockCollapsed, setDockCollapsed] = useState(false);
@@ -802,6 +835,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     activeStoryNote !== null ||
     floorTransition !== null ||
     (isPrologueClimaxOpen && !prologueJumpScarePlaying) ||
+    fakeDeathVisible ||
     settingsOpen;
   const animateMeterDoor = inspectingMeterId !== null;
   const isSceneFrozen = paused || !sceneReady || gameOver || runComplete || isModalOverlayOpen;
@@ -825,9 +859,36 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         if (!prev.active) return prev;
         return { active: false, engaged: prev.engaged };
       });
+      if (locked) return;
+      if (reason === 'manual') {
+        // Double-click releases the mouse on purpose: pause and open settings.
+        onPause();
+        onOpenSettings?.();
+        return;
+      }
+      // Native Esc / Alt-Tab / browser chrome loss. If a modal or pause overlay is
+      // already holding the scene, do not stack another pause on top of it.
+      if (!isSceneFrozen) {
+        onPause();
+      }
     },
-    []
+    [isSceneFrozen, onPause, onOpenSettings]
   );
+
+  const resumePatrol = useCallback(() => {
+    onResume();
+    // The click/keypress that resumed is the user gesture Chromium needs for
+    // pointer lock. Re-acquire immediately so the crosshair becomes authoritative
+    // again instead of leaving the player in drag-to-look mode.
+    try {
+      const canvas = document.querySelector<HTMLCanvasElement>(
+        '[data-testid="corridor-3d-canvas"]'
+      );
+      void Promise.resolve(canvas?.requestPointerLock?.()).catch(() => undefined);
+    } catch {
+      // Drag-to-look fallback remains available.
+    }
+  }, [onResume]);
 
   // Release pointer lock whenever any modal opens so the player immediately regains cursor control.
   useEffect(() => {
@@ -1058,21 +1119,141 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     checkedMetersCountRef.current = checkedMeterIds.length;
   }, [checkedMeterIds.length]);
 
+  useEffect(() => {
+    tutorialStateRef.current = tutorialState;
+  }, [tutorialState]);
+
+  useEffect(() => {
+    if (tutorialPrevStepRef.current !== tutorialStep) {
+      tutorialPrevStepRef.current = tutorialStep;
+      tutorialStepShownAtRef.current = Date.now();
+    }
+    if (tutorialStep !== 'judge_meter') return;
+    const remainingMs = Math.max(0, 4500 - (Date.now() - tutorialStepShownAtRef.current));
+    const timer = window.setTimeout(() => setTutorialStepTick((tick) => tick + 1), remainingMs);
+    return () => window.clearTimeout(timer);
+  }, [tutorialStep]);
+
   // ===== Tutorial progression: derive next step from live floor state =====
   useEffect(() => {
-    setTutorialStep((prev) => {
-      if (prev === 'done') return prev;
-      const next = advanceTutorial({ step: prev }, {
+    setTutorialState((prev) => {
+      if (prev.step === 'done') return prev;
+      if (prev.step === 'judge_meter' && Date.now() - tutorialStepShownAtRef.current < 4500) {
+        return prev;
+      }
+      const next = advanceTutorial(prev, {
         floorNumber,
         checkedMeters: checkedMeterIds.length,
         totalMeters: activeFloor.meters.length,
+        checkedMeterIds,
+        flaggedMeterIds: flaggedAnomalyMeterIds,
+        openedMeterId: inspectingMeterId,
+        zoneId: tutorialZoneId,
+        powerRestored,
+        hasBreaker: Boolean(activeFloor.breaker),
+        stairDoorOpened: openDoorIds.includes('door-stair-1f') || locationInfo.isAtStairwell,
+        ghostEncountered: tutorialGhostTriggeredRef.current,
+        redLightSeen: tutorialGhostTriggeredRef.current,
       });
       if (next.step === 'done') {
         saveTutorialCompleted();
       }
-      return next.step;
+      saveTutorialState(next);
+      return next;
     });
-  }, [floorNumber, checkedMeterIds.length, activeFloor.meters.length]);
+  }, [
+    floorNumber,
+    checkedMeterIds,
+    flaggedAnomalyMeterIds,
+    activeFloor.meters.length,
+    inspectingMeterId,
+    powerRestored,
+    openDoorIds,
+    locationInfo.isAtStairwell,
+    tutorialZoneId,
+    activeFloor.breaker,
+    tutorialStep,
+    tutorialGhostTick,
+    tutorialStepTick,
+  ]);
+
+  useEffect(() => {
+    if (!tutorialInProgress || tutorialState.step !== 'ghost_rules') return;
+    if (tutorialGhostTriggeredRef.current) return;
+    setToast('教学演练：远处飘来一句戏腔，头顶灯色转暗红。按 [F] 关手电、站定；红光退去按 [Space] 跺脚。正篇里做错会真的死。');
+    if (tutorialGhostTimerRef.current !== null) {
+      window.clearTimeout(tutorialGhostTimerRef.current);
+    }
+    tutorialGhostTimerRef.current = window.setTimeout(() => {
+      tutorialGhostTimerRef.current = null;
+      tutorialGhostTriggeredRef.current = true;
+      setTutorialGhostTick((tick) => tick + 1);
+    }, 5000);
+    return () => {
+      if (tutorialGhostTimerRef.current !== null) {
+        window.clearTimeout(tutorialGhostTimerRef.current);
+        tutorialGhostTimerRef.current = null;
+      }
+    };
+  }, [tutorialInProgress, tutorialState.step]);
+
+  useEffect(() => {
+    if (!sceneReady || introCovering || !entryBannerKey) return;
+    if (entryBannerShownRef.current === entryBannerKey) return;
+    entryBannerShownRef.current = entryBannerKey;
+    setEntryBannerVisible(true);
+    const timer = window.setTimeout(() => setEntryBannerVisible(false), 4200);
+    return () => window.clearTimeout(timer);
+  }, [sceneReady, introCovering, entryBannerKey]);
+
+  // 低频评估触发区：200ms 采样玩家位置，只在区域/距离明显变化时更新 React。
+  // 这样既能做「走到表箱前弹提示」，又不会把 20Hz 位置写进组件状态。
+  useEffect(() => {
+    if (!tutorialInProgress || isSceneFrozen) {
+      setTutorialZone((prev) => (prev === null ? prev : null));
+      setTutorialZoneId((prev) => (prev === null ? prev : null));
+      return;
+    }
+
+    let disposed = false;
+    const evaluate = () => {
+      if (disposed) return;
+      const pose = getPlayerPose();
+      const next = evaluateTutorialZone(tutorialStateRef.current, activeFloor, {
+        floorNumber,
+        checkedMeters: checkedMeterIds.length,
+        totalMeters: activeFloor.meters.length,
+        x: pose.x,
+        z: pose.z,
+      });
+      if (!next) {
+        setTutorialZone((prev) => (prev === null ? prev : null));
+        setTutorialZoneId((prev) => (prev === null ? prev : null));
+        return;
+      }
+      setTutorialZone((prev) =>
+        prev &&
+        prev.zoneId === next.zoneId &&
+        Math.abs(prev.distanceM - next.distanceM) < 0.08
+          ? prev
+          : next
+      );
+      setTutorialZoneId((prev) => (prev === next.zoneId ? prev : next.zoneId));
+    };
+
+    evaluate();
+    const timer = window.setInterval(evaluate, 200);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [
+    tutorialInProgress,
+    isSceneFrozen,
+    activeFloor,
+    floorNumber,
+    checkedMeterIds.length,
+  ]);
 
   // ===== Stomp full-screen warm flash: bright snap then slow fade =====
   useEffect(() => {
@@ -1137,8 +1318,13 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       setLocationInfo(loc);
   }, []);
 
-  const totalMetersOnFloor = activeFloor.meters.length;
-  const allMetersChecked = checkedMeterIds.length >= totalMetersOnFloor;
+  const totalMetersOnFloor = isPrologue
+    ? activeFloor.meters.filter((meter) => meter.id !== 'meter-6f-601').length
+    : activeFloor.meters.length;
+  const prologueCheckedMeters = isPrologue
+    ? checkedMeterIds.filter((meterId) => meterId !== 'meter-6f-601').length
+    : checkedMeterIds.length;
+  const allMetersChecked = (isPrologue ? prologueCheckedMeters : checkedMeterIds.length) >= totalMetersOnFloor;
   const ascendGate = canAscendFloor(
     checkedMeterIds.length,
     totalMetersOnFloor,
@@ -1158,9 +1344,31 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
   // ===== First-patrol tutorial hint & 3D Waypoint Beacon =====
   const tutorialHint = useMemo(
-    () => (isPrologue ? null : getTutorialHint({ step: tutorialStep })),
-    [isPrologue, tutorialStep]
+    () => (isPrologue ? null : getTutorialHint(tutorialState)),
+    [isPrologue, tutorialState]
   );
+
+  useEffect(() => {
+    if (
+      !tutorialInProgress ||
+      tutorialState.step === 'basics' ||
+      !tutorialHint ||
+      !tutorialZone ||
+      tutorialZone.zoneId !== tutorialHint.zoneId ||
+      tutorialZone.distanceM > 2.5
+    ) {
+      return;
+    }
+    const key = `${tutorialState.step}:${tutorialZone.zoneId}`;
+    if (tutorialZoneToastRef.current === key) return;
+    tutorialZoneToastRef.current = key;
+    setToast(
+      `教学提示：已到「${tutorialHint.waypointLabel}」附近${
+        tutorialHint.waypointKey ? ` · 按 [${tutorialHint.waypointKey}]` : ''
+      }。`
+    );
+  }, [tutorialInProgress, tutorialState.step, tutorialHint, tutorialZone]);
+
   const prologueGuidance = useMemo(
     () => (isPrologue ? getPrologueGuidance(prologueState, activeFloor, openDoorIds) : null),
     [isPrologue, prologueState, activeFloor, openDoorIds]
@@ -1168,9 +1376,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const firstFloorWaypoint = useMemo(
     () =>
       !isPrologue && floorNumber === 1
-        ? getFirstFloorWaypoint(tutorialStep, activeFloor, checkedMeterIds, powerRestored)
+        ? getTutorialWaypoint(tutorialState, activeFloor, powerRestored)
         : null,
-    [isPrologue, floorNumber, tutorialStep, activeFloor, checkedMeterIds, powerRestored]
+    [isPrologue, floorNumber, tutorialState, activeFloor, powerRestored]
   );
   const activeWaypointTarget = isPrologue ? prologueGuidance?.waypoint ?? null : firstFloorWaypoint;
   const prologueSpawnOverride = useMemo(
@@ -1205,6 +1413,17 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const activePickup = activePickupId
     ? allFloorBatteries.find((p) => p.id === activePickupId) ?? null
     : null;
+  const hasInteractionFocus = Boolean(
+    nearbyMeterId ||
+      nearbyInteractiveDoorId ||
+      nearbyKeyId ||
+      nearbyBreaker ||
+      nearbyWardrobeId ||
+      activePickupId ||
+      nearbyNoteId ||
+      nearbyDoorSuffix ||
+      nearbyStairDoor
+  );
   const nearbyMeter = nearbyMeterId
     ? activeFloor.meters.find((m) => m.id === nearbyMeterId) ?? null
     : null;
@@ -1754,6 +1973,22 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const handleMeterDecision = useCallback(
     (decision: MeterDecision) => {
       if (!inspectingMeterId || gameOverFiredRef.current) return;
+      if (
+        isPrologue &&
+        shouldTriggerPrologueFakeDeath({
+          step: prologueState.step,
+          meterId: inspectingMeterId,
+          decision,
+          alreadyPlayed: prologueFakeDeathDoneRef.current,
+        })
+      ) {
+        prologueFakeDeathDoneRef.current = true;
+        setFakeDeathVisible(true);
+        setInspectingMeterId(null);
+        setPrologueModalError(null);
+        setToast('演练结束：这一笔若在正篇落下，会当场判死，没有重试。序章只替你挡一次，现在按守则 [Q] 标记异常。');
+        return;
+      }
       const manifest = floorScenario.meters[inspectingMeterId];
       if (!manifest) return;
 
@@ -2100,7 +2335,13 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   ]);
 
   const fireHorrorTrigger = useCallback(() => {
-    if (isPrologue || gameOverFiredRef.current || isModalOverlayOpen || hidingWardrobeIdRef.current) return;
+    if (
+      isPrologue ||
+      tutorialInProgress ||
+      gameOverFiredRef.current ||
+      isModalOverlayOpen ||
+      hidingWardrobeIdRef.current
+    ) return;
     const evt = pickNextHorrorEvent(lastTriggerIdRef.current, Math.random);
     lastTriggerIdRef.current = evt.id;
     hasTriggeredOnceRef.current = true;
@@ -2602,7 +2843,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   // Zone-aware random-interval horror trigger scheduler
   useEffect(() => {
     const phase = gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing';
-    if (disableRandomTriggers || !canScheduleHorrorTrigger(phase, clipboardOpen, archiveOpen)) {
+    if (
+      disableRandomTriggers ||
+      tutorialInProgress ||
+      !canScheduleHorrorTrigger(phase, clipboardOpen, archiveOpen)
+    ) {
       return;
     }
 
@@ -2631,7 +2876,15 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       cancelled = true;
       window.clearTimeout(scheduleId);
     };
-  }, [paused, gameOver, runComplete, clipboardOpen, archiveOpen, fireHorrorTrigger]);
+  }, [
+    paused,
+    gameOver,
+    runComplete,
+    clipboardOpen,
+    archiveOpen,
+    tutorialInProgress,
+    fireHorrorTrigger,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -2681,7 +2934,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       if (paused) {
         if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
           e.preventDefault();
-          onResume();
+          resumePatrol();
         }
         return;
       }
@@ -2780,7 +3033,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     isModalOverlayOpen,
     nearbyDoorSuffix,
     onPause,
-    onResume,
+    resumePatrol,
     onRestartPatrol,
     onStomp,
     toggleMute,
@@ -3136,19 +3389,20 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           doorTransition ? 'door-transition-hidden opacity-0' : 'opacity-100'
         }`}
         data-testid="playing-hud"
+        style={getHudFontStyle(gameSettings.hudTextSize)}
         data-door-transition={doorTransition ? doorTransition.mode : undefined}
         aria-hidden={doorTransition !== null ? true : undefined}
       >
         {/* Top-Left World-Matched Zone, Meter, Heartbeat & Battery Cluster */}
-        <div className="pointer-events-auto absolute left-5 top-5 min-w-[216px] border border-[#588060]/35 bg-[#050906]/78 px-4 py-3 shadow-[0_10px_28px_rgba(0,0,0,0.75)]">
+        <div className="pointer-events-none absolute left-5 top-5 w-[216px] border border-[#588060]/35 bg-[#050906]/78 px-4 py-3 shadow-[0_10px_28px_rgba(0,0,0,0.75)]">
           <div className="flex items-baseline justify-between gap-3">
             <div
-              className="font-mono-meter text-lg font-semibold tracking-[0.2em] text-[#efe8d0]"
+              className="font-mono-meter whitespace-nowrap text-lg font-semibold tracking-[0.2em] text-[#efe8d0]"
               data-testid="hud-floor-value"
             >
               {floorNumber}F / {MAX_FLOOR}F
             </div>
-            <div className="font-mono-meter text-[11px] tracking-[0.12em] text-[#e2b857]/90">
+            <div className="font-mono-meter whitespace-nowrap text-[0.78em] tracking-[0.12em] text-[#e2b857]/90">
               {clockString}
             </div>
           </div>
@@ -3163,12 +3417,12 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
               aria-hidden="true"
             />
             <span>{locationInfo.label}</span>
-            <span className="text-[10px] font-normal text-[#8fa08a]">
+            <span className="text-[0.72em] font-normal text-[#8fa08a]">
               · {activeFloor.topologyTitle}
             </span>
           </div>
 
-          <div className="mt-1.5 flex items-center justify-between gap-2 text-xs tabular-nums text-[#9aa894]">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-[#9aa894]">
             <span>
               本层查表：
               <strong
@@ -3176,18 +3430,21 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
                   allMetersChecked ? 'font-semibold text-[#84c490]' : 'font-semibold text-[#e2b857]'
                 }
               >
-                {checkedMeterIds.length}/{totalMetersOnFloor}
+                {isPrologue ? prologueCheckedMeters : checkedMeterIds.length}/{totalMetersOnFloor}
                 {allMetersChecked ? ' · 完结' : ' 处'}
               </strong>
             </span>
-            <span className="font-mono-meter text-[10px] text-[#b4c4ac]">
+            {isPrologue && (
+              <span className="text-[0.72em] text-[#b4c4ac]">601 锁门 · 不在任务内</span>
+            )}
+            <span className="font-mono-meter text-[0.72em] text-[#b4c4ac]">
               线索 {archiveState.collectedNoteIds.length}/{STORY_NOTES.length} · 档案{' '}
               {archiveState.unlockedAnomalyIds.length}/12
             </span>
           </div>
 
           {(activeFloor.breaker || heldKeyLabels.length > 0) && (
-            <div className="font-mono-meter mt-1.5 space-y-0.5 border-t border-[#588060]/25 pt-1.5 text-[10px] tracking-wider">
+            <div className="font-mono-meter mt-1.5 space-y-0.5 border-t border-[#588060]/25 pt-1.5 text-[0.72em] tracking-wider">
               {activeFloor.breaker && (
                 <div className={powerRestored ? 'text-[#84c490]' : 'text-[#e2b857]'}>
                   配电总闸：{powerRestored ? '已拉合（出口解锁）' : '断电闭锁 · 待拉闸'}
@@ -3213,7 +3470,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
           {(isSprinting || sprintStamina < 98) && (
             <div className="mt-2 border-t border-[#588060]/30 pt-1.5">
-              <div className="font-mono-meter flex items-center justify-between text-[10px] tabular-nums text-[#9aa894]">
+              <div className="font-mono-meter flex items-center justify-between text-[0.72em] tabular-nums text-[#9aa894]">
                 <span>疾走体力 (Shift)</span>
                 <span className={sprintStamina < 25 ? 'text-[#e29b4b]' : 'text-[#b9c9b2]'}>
                   {sprintStamina}%
@@ -3233,7 +3490,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
 
           <HudDarknessStatus inDarkness={inDarkness} hallucination={activeHallucination} />
           {encounterCount > 0 && (
-            <div className="font-mono-meter mt-1.5 text-[11px] text-[#de6a60]">
+            <div className="font-mono-meter mt-1.5 text-[0.78em] text-[#de6a60]">
               异象与女鬼遭遇：{encounterCount} 次
             </div>
           )}
@@ -3247,11 +3504,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
               data-testid="skip-prologue-btn"
               onClick={(e) => {
                 e.currentTarget.blur();
-                onSkipPrologue();
+                setSkipConfirmOpen(true);
               }}
-              className="cursor-pointer whitespace-nowrap border border-[#e2b857]/60 bg-[#171308]/88 px-3 py-2 text-xs font-medium tracking-[0.18em] text-[#f5e7bd] transition-colors hover:border-[#e2b857] hover:bg-[#2a220e] hover:text-[#fff8e2]"
+              className="xfl-hud-text cursor-pointer whitespace-nowrap border border-[#e2b857]/70 bg-[#171308]/90 px-4 py-2.5 text-[0.9em] font-semibold tracking-[0.18em] text-[#f5e7bd] transition-colors hover:border-[#e2b857] hover:bg-[#2a220e] hover:text-[#fff8e2]"
             >
-              跳过序章 → 正篇
+              跳过序章（需确认）
             </button>
           )}
           {gameSettings.showFps && fpsSample && (
@@ -3344,6 +3601,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
             size={gameSettings.crosshairSize}
             color={gameSettings.crosshairColor}
             opacity={gameSettings.crosshairOpacity}
+            focused={hasInteractionFocus}
           />
         )}
 
@@ -3358,7 +3616,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
               视角锁定已释放 · 点击走廊画面重新锁定 · Esc 暂停
             </div>
             <div className="mt-0.5 text-[10px] tracking-[0.1em] text-[#8ea28a]">
-              也可按住左键拖拽环视 · 双击画面可主动释放鼠标
+              也可按住左键拖拽环视 · 双击画面暂停并打开设置
             </div>
           </div>
         )}
@@ -3466,22 +3724,23 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           <div
             role="status"
             data-testid="prologue-guidance-card"
-            className={`pointer-events-none fixed left-1/2 top-[76px] w-[min(600px,90vw)] -translate-x-1/2 border px-5 py-3 text-center shadow-[0_14px_40px_rgba(0,0,0,0.92)] ${
+            className={`pointer-events-none fixed left-1/2 top-[76px] w-[min(600px,calc(100vw-480px))] -translate-x-1/2 border px-5 py-3 text-center shadow-[0_14px_40px_rgba(0,0,0,0.92)] ${
               prologueGuidance.waypoint?.urgent
                 ? 'danger-toast-pulse border-[#d94136] bg-[#240807]/94'
                 : 'border-[#e2b857]/75 bg-[#12160c]/93'
             }`}
+            style={{ fontSize: `${15 * getHudTextScale(gameSettings.hudTextSize)}px` }}
           >
-            <div className="font-mono-meter flex items-center justify-center gap-2 text-[12px] font-semibold tracking-[0.18em] text-[#fce9b8]">
-              <span className="border border-[#e2b857]/45 bg-[#221c0c] px-1.5 py-0.5 text-[10px] text-[#e2b857]">
+            <div className="font-mono-meter flex items-center justify-center gap-2 text-[1.02em] font-semibold tracking-[0.18em] text-[#fce9b8]">
+              <span className="border border-[#e2b857]/45 bg-[#221c0c] px-1.5 py-0.5 text-[0.7em] text-[#e2b857]">
                 {prologueGuidance.speaker}
               </span>
               <span>{prologueGuidance.title}</span>
-              <span className="font-mono-meter border border-[#e2b857]/50 px-1.5 py-0.5 text-[10px] tracking-[0.1em] text-[#d8c98f]">
+              <span className="font-mono-meter border border-[#e2b857]/50 px-1.5 py-0.5 text-[0.7em] tracking-[0.1em] text-[#d8c98f]">
                 {prologueGuidance.stepIndex}/{prologueGuidance.totalSteps}
               </span>
             </div>
-            <div className="mt-1.5 text-xs leading-relaxed tracking-wider text-[#f3ecd2]">
+            <div className="mt-1.5 text-[1.02em] leading-relaxed tracking-wider text-[#f3ecd2]">
               {prologueGuidance.body}
             </div>
             <div className="mx-auto mt-2 h-[3px] w-3/5 overflow-hidden bg-[#242a18]">
@@ -3500,23 +3759,119 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           <div
             role="status"
             data-testid="tutorial-guidance-card"
-            className="pointer-events-none fixed left-1/2 top-[76px] w-[min(560px,88vw)] -translate-x-1/2 border border-[#e2b857]/70 bg-[#12160c]/92 px-5 py-3 text-center shadow-[0_14px_40px_rgba(0,0,0,0.9),0_0_22px_rgba(226,184,87,0.22)]"
+            data-tutorial-zone={
+              tutorialZone?.zoneId === tutorialHint.zoneId
+                ? tutorialZone.zoneId
+                : tutorialHint.zoneId
+            }
+            className="xfl-tutorial-zone-pulse pointer-events-none fixed left-1/2 top-[76px] w-[min(620px,calc(100vw-480px))] -translate-x-1/2 border border-[#e2b857]/75 bg-[#12160c]/94 px-5 py-3.5 text-center shadow-[0_14px_40px_rgba(0,0,0,0.9),0_0_22px_rgba(226,184,87,0.22)]"
+            style={{ fontSize: `${14 * getHudTextScale(gameSettings.hudTextSize)}px` }}
           >
-            <div className="font-mono-meter flex items-center justify-center gap-2 text-[13px] font-semibold tracking-[0.18em] text-[#fce9b8]">
+            <div className="font-mono-meter flex items-center justify-center gap-2 text-[1.12em] font-semibold tracking-[0.18em] text-[#fce9b8]">
               <FileText className="h-4 w-4 shrink-0 text-[#e2b857]" />
               <span>{tutorialHint.title}</span>
-              <span className="font-mono-meter border border-[#e2b857]/50 px-1.5 py-0.5 text-[10px] tracking-[0.1em] text-[#d8c98f]">
+              <span className="font-mono-meter border border-[#e2b857]/50 px-1.5 py-0.5 text-[0.78em] tracking-[0.1em] text-[#d8c98f]">
                 {tutorialHint.stepIndex}/{tutorialHint.totalSteps}
               </span>
             </div>
-            <div className="mt-1.5 text-xs leading-relaxed tracking-wider text-[#f0e8cd]">
+            <div className="mt-1.5 text-[1.05em] leading-relaxed tracking-wider text-[#f0e8cd]">
               {tutorialHint.body}
             </div>
+            {tutorialZone &&
+              tutorialZone.zoneId === tutorialHint.zoneId &&
+              tutorialZone.distanceM < 2.5 && (
+              <div className="mt-1.5 font-mono-meter text-[0.84em] tracking-wider text-[#e2b857]">
+                已到「{tutorialHint.waypointLabel}」提示区 · 路标 {tutorialHint.waypointKey ?? 'E'}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                clearTutorialState();
+                setTutorialState(loadTutorialState());
+                tutorialGhostTriggeredRef.current = false;
+                if (tutorialGhostTimerRef.current !== null) {
+                  window.clearTimeout(tutorialGhostTimerRef.current);
+                  tutorialGhostTimerRef.current = null;
+                }
+                tutorialZoneToastRef.current = null;
+                setTutorialGhostTick(0);
+                setTutorialStepTick(0);
+              }}
+              className="pointer-events-auto mt-2 cursor-pointer border border-[#588060]/55 bg-[#101c15] px-3 py-1 text-[0.82em] tracking-widest text-[#dce8d2] transition-colors hover:border-[#e2b857] hover:text-[#f5eac8]"
+            >
+              重播教学提示
+            </button>
             <div className="mx-auto mt-2 h-[3px] w-3/5 overflow-hidden bg-[#242a18]">
               <div
                 className="h-full bg-[#e2b857] transition-[width] duration-500"
                 style={{ width: `${Math.round((tutorialHint.stepIndex / tutorialHint.totalSteps) * 100)}%` }}
               />
+            </div>
+          </div>
+        )}
+
+        {entryBannerVisible && (
+          <div className="xfl-entry-banner" role="status" data-testid="tutorial-entry-banner">
+            请玩家多注意UI提示
+            <small>老周：字都放大了，走到哪儿、该按什么，UI 会替我盯住你。</small>
+          </div>
+        )}
+
+        {fakeDeathVisible && (
+          <div className="xfl-fake-death" role="alertdialog" data-testid="prologue-fake-death">
+            <div>
+              <div className="xfl-fake-death-face">签了名</div>
+              <div className="xfl-fake-death-copy">
+                <strong>演练 · 不计入死亡存档</strong><br />
+                正篇里给异常电表签字、查错表，会真的死，没有这次重试。<br />
+                序章只把笔拦下这一次：回去按守则 [Q] 标记异常。
+              </div>
+              <button
+                type="button"
+                data-testid="prologue-fake-death-retry"
+                className="xfl-fake-death-retry"
+                onClick={() => {
+                  setFakeDeathVisible(false);
+                  setPrologueModalError(null);
+                  if (isPrologue && prologueState.step === 'fire_anomaly_key') {
+                    setInspectingMeterId('meter-6f-603');
+                    setToast('回到 603 表前：这次按 [Q] 标记异常、拒绝签字。');
+                  }
+                }}
+              >
+                重试 · 回到 603 表前
+              </button>
+            </div>
+          </div>
+        )}
+
+        {skipConfirmOpen && (
+          <div className="pointer-events-auto fixed inset-0 z-[58] flex items-center justify-center bg-[#030504]/88 p-6" role="dialog" aria-modal="true">
+            <div className="w-full max-w-[440px] border border-[#e2b857]/70 bg-[#0d120b] p-7 text-center shadow-[0_24px_70px_rgba(0,0,0,0.92)]">
+              <h2 className="font-display-horror text-xl tracking-[0.2em] text-[#f0e8d0]">跳过序章？</h2>
+              <p className="mt-3 text-sm leading-relaxed tracking-wider text-[#c7d3be]">
+                跳过序章仍会进入 1F 教学；签错会真死、鬼会抓人，建议先走完 10 分钟教学。
+              </p>
+              <div className="mt-6 flex gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setSkipConfirmOpen(false)}
+                  className="flex-1 cursor-pointer border border-[#588060]/55 bg-[#121e16] py-2.5 text-sm text-[#dfe5d2] hover:border-[#e2b857]"
+                >
+                  继续教学
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSkipConfirmOpen(false);
+                    onSkipPrologue?.();
+                  }}
+                  className="flex-1 cursor-pointer border border-[#b52a24]/80 bg-[#4a1410] py-2.5 text-sm text-[#ffe6df] hover:bg-[#6a1c16]"
+                >
+                  确认跳过
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -3556,17 +3911,21 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         {/* Bottom-Left: Hardcore Zero-Minimap Floor Objectives Strip */}
         {!isSceneFrozen && !hidingWardrobe && (
           <div
-            className="pointer-events-none absolute bottom-[84px] left-5 hidden max-w-[278px] border border-[#588060]/28 bg-[#050906]/72 px-3.5 py-2.5 shadow-[0_10px_24px_rgba(0,0,0,0.75)] lg:block"
+            className="xfl-hud-text pointer-events-none absolute bottom-[84px] left-5 block max-w-[min(320px,42vw)] border border-[#588060]/28 bg-[#050906]/82 px-3.5 py-2.5 shadow-[0_10px_24px_rgba(0,0,0,0.75)]"
             data-testid="floor-objectives-strip"
           >
-            <div className="font-mono-meter text-[10px] tracking-[0.18em] text-[#8fa08a]">
+            <div className="font-mono-meter text-[0.8em] tracking-[0.18em] text-[#8fa08a]">
               {floorNumber}F 巡楼要点 · 凭门牌与路牌寻路
             </div>
-            <ul className="mt-1.5 space-y-1 text-[11px] text-[#c7d3be]">
+            <ul className="mt-1.5 space-y-1 text-[0.88em] text-[#c7d3be]">
               <li className={allMetersChecked ? 'text-[#84c490]' : 'text-[#e8dfc4]'}>
-                {allMetersChecked ? '✓' : '·'} 查验并甄别电表：{checkedMeterIds.length}/{totalMetersOnFloor}
+                {allMetersChecked ? '✓' : '·'} 查验并甄别电表：
+                {isPrologue ? prologueCheckedMeters : checkedMeterIds.length}/{totalMetersOnFloor}
                 {flaggedAnomalyMeterIds.length > 0 && `（识破异常 ${flaggedAnomalyMeterIds.length}）`}
               </li>
+              {isPrologue && (
+                <li className="text-[#8fa08a]">· 601 锁门 · 不计入序章任务</li>
+              )}
               {activeFloor.keys.length > 0 && (
                 <li
                   className={
@@ -3637,7 +3996,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
                     e.currentTarget.blur();
                     handlePrimaryInteract();
                   }}
-                  className="pointer-events-auto cursor-pointer whitespace-nowrap border border-[#e2b857]/75 bg-[#0d1c13]/72 px-4 py-1.5 text-xs font-medium tracking-[0.16em] text-[#fcf0cb] [text-shadow:0_1px_4px_rgba(0,0,0,0.95)] transition-colors hover:bg-[#193322]/85"
+                  className="xfl-hud-text pointer-events-auto cursor-pointer whitespace-nowrap border border-[#e2b857]/75 bg-[#0d1c13]/72 px-4 py-1.5 text-[0.92em] font-medium tracking-[0.16em] text-[#fcf0cb] [text-shadow:0_1px_4px_rgba(0,0,0,0.95)] transition-colors hover:bg-[#193322]/85"
                 >
                   {primaryPromptText}
                 </button>
@@ -3688,7 +4047,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
               data-testid="bottom-hint-bar"
               className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 border border-[#7ea386]/18 bg-[#040705]/24 px-3.5 py-1.5 transition-colors hover:border-[#7ea386]/35 hover:bg-[#060b08]/45"
             >
-              <div className="font-mono-meter text-[11px] tracking-wider text-[#e2ebd9]/80 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">
+              <div className="font-mono-meter text-[0.78em] tracking-wider text-[#e2ebd9]/80 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">
                 WASD 移动 · Shift 疾走 · E 推门/拿钥匙/拉闸/藏柜/查表 · R 敲门 · F 手电 · Space 跺脚/柜内屏息
               </div>
               <div className="flex items-center gap-2">
@@ -3699,7 +4058,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
                     e.currentTarget.blur();
                     handlePrimaryInteract();
                   }}
-                  className={`cursor-pointer whitespace-nowrap border px-2.5 py-1 text-[11px] tracking-widest [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] transition-colors ${
+                  className={`cursor-pointer whitespace-nowrap border px-2.5 py-1 text-[0.78em] tracking-widest [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] transition-colors ${
                     primaryPromptText
                       ? 'border-[#e2b857]/75 bg-[#203824]/45 text-[#fff4cf] hover:bg-[#2c4f31]/70'
                       : 'border-[#7ea386]/26 bg-[#0a130e]/28 text-[#e2e7d6]/85 hover:border-[#e2b857]/60 hover:bg-[#122219]/50'
@@ -3730,7 +4089,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
                     e.currentTarget.blur();
                     onOpenClipboard();
                   }}
-                  className="cursor-pointer whitespace-nowrap border border-[#e2b857]/35 bg-[#193023]/32 px-2.5 py-1 text-[11px] tracking-widest text-[#f3e8c6]/88 [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] transition-colors hover:border-[#e2b857]/70 hover:bg-[#244532]/58"
+                  className="cursor-pointer whitespace-nowrap border border-[#e2b857]/35 bg-[#193023]/32 px-2.5 py-1 text-[0.78em] tracking-widest text-[#f3e8c6]/88 [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] transition-colors hover:border-[#e2b857]/70 hover:bg-[#244532]/58"
                 >
                   [Tab] 抄表守则
                 </button>
@@ -3761,7 +4120,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
               <div className="mt-6 flex flex-col gap-2.5">
                 <button
                   type="button"
-                  onClick={onResume}
+                  onClick={resumePatrol}
                   className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#d94136] bg-[#9c241e]/85 py-3 text-sm tracking-[0.25em] text-[#fff4ea] transition-colors hover:bg-[#b52a24]"
                 >
                   <Play className="h-4 w-4" />

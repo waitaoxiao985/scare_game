@@ -169,7 +169,7 @@ export const HudWaypointBeacon = React.memo(function HudWaypointBeacon({
           ◆
         </span>
         <div
-          className={`font-mono-meter flex items-center gap-1.5 whitespace-nowrap border px-2 py-0.5 text-[11px] tracking-[0.12em] tabular-nums [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] ${
+          className={`font-mono-meter flex items-center gap-1.5 whitespace-nowrap border px-2 py-0.5 text-[0.82em] tracking-[0.12em] tabular-nums [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] ${
             urgent
               ? 'animate-pulse border-[#d94136] bg-[#240606]/92 text-[#ffd8d2] shadow-[0_0_18px_rgba(217,65,54,0.55)]'
               : 'border-[#84c490]/55 bg-[#060d09]/88 text-[#e7f3dc] shadow-[0_6px_18px_rgba(0,0,0,0.85)]'

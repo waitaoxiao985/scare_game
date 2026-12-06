@@ -11,7 +11,7 @@
 import type { CompiledFloorData } from './buildingLayouts';
 import type { GhostBehaviorMode } from './ghostEngine';
 
-export const PROLOGUE_STORAGE_KEY = 'xingfuli404.prologue.v1';
+export const PROLOGUE_STORAGE_KEY = 'xingfuli404.prologue.v2';
 
 /** 6F 老周留宿间 [3,6] 出生位姿（朝南面向留宿间门口） */
 export const PROLOGUE_SPAWN = { x: -6.4, z: 3.2, yaw: Math.PI } as const;
@@ -88,7 +88,7 @@ export interface PrologueWaypoint {
 
 export interface PrologueGuidance {
   stepIndex: number;
-  totalSteps: 5;
+  totalSteps: 8;
   speaker: '老周 · 11月24日夜';
   title: string;
   body: string;
@@ -105,7 +105,7 @@ export interface ViewportProjectionResult {
   edgeAngleRad: number;
 }
 
-const AUTOMATION_PARAMS = ['autostart', 'skipboot', 'notriggers', 'intro', 'floor'] as const;
+const AUTOMATION_PARAMS = ['autostart', 'skipboot', 'notriggers', 'noghost', 'intro', 'floor'] as const;
 const CAMERA_EYE_HEIGHT_M = 1.56;
 const VIEWPORT_CLAMP_MARGIN = 0.06;
 
@@ -315,6 +315,24 @@ export function validatePrologueMeterDecision(
 }
 
 /**
+ * 603 的假死亡演练只在玩家第一次真的对异常表落笔签字时触发；
+ * 打开表箱、标记异常或已经演练过都不应再触发。
+ */
+export function shouldTriggerPrologueFakeDeath(input: {
+  step: PrologueStepId;
+  meterId: string | null;
+  decision: 'sign' | 'flag';
+  alreadyPlayed: boolean;
+}): boolean {
+  return (
+    !input.alreadyPlayed &&
+    input.step === 'fire_anomaly_key' &&
+    input.meterId === 'meter-6f-603' &&
+    input.decision === 'sign'
+  );
+}
+
+/**
  * 根据当前序章状态与 6F 编译数据返回老周指引文案与 3D 路标坐标。
  */
 export function getPrologueGuidance(
@@ -332,10 +350,10 @@ export function getPrologueGuidance(
   if (state.step === 'wake_briefing') {
     return {
       stepIndex: 1,
-      totalSteps: 5,
+      totalSteps: 8,
       speaker,
-      title: '核对夹板守则，试亮手电',
-      body: '今晚六楼静得邪门。先动动步子或按 [F] 试亮手电，再按 [Tab] 翻一遍手里的铅印抄表守则，确认无误再出门。',
+      title: '请玩家多注意UI提示 · 基础操作',
+      body: '请玩家多注意UI提示。大字横幅与第一张卡片都会盯住你：[W A S D] 移动、按住 [Shift] 疾走、鼠标环顾；[F] 开关手电，盯住电量；中心准星可在「系统设置」里改样式、大小与颜色。再按 [Tab] 翻一遍铅印守则。',
       waypoint: null,
     };
   }
@@ -345,13 +363,13 @@ export function getPrologueGuidance(
     const waterMeter = findMeter('meter-6f-water');
     const breaker = floor6.breaker;
 
-    if (!isDoorOpen('door-6f-water') && waterDoor) {
+    if (!state.waterDoorOpened && !isDoorOpen('door-6f-water') && waterDoor) {
       return {
         stepIndex: 2,
-        totalSteps: 5,
+        totalSteps: 8,
         speaker,
-        title: '前往水表控制室查表拉闸',
-        body: '先去东边水表控制室，按 [E] 推开铁门——正常表签字，顺手把总闸合上。',
+        title: 'E 推门与开门扫掠区',
+        body: '走到东边水表控制室铁门前按 [E] 推门。门扇会往一侧扫开，别贴着门板站；若站在扫掠区，UI 会先把你推开或拒绝开门。防火门也一样，约 3.4 秒自动回弹，别停门缝。',
         waypoint: {
           x: waterDoor.interactX,
           y: 1.45,
@@ -361,30 +379,29 @@ export function getPrologueGuidance(
         },
       };
     }
-
     if (!state.waterMeterChecked && waterMeter) {
       return {
-        stepIndex: 2,
-        totalSteps: 5,
+        stepIndex: 3,
+        totalSteps: 8,
         speaker,
-        title: '核验水表室正常分表',
-        body: '铝盘慢慢正转的就是正常表，走近按 [E] 打开表箱签字入账。',
+        title: 'E 开表箱 · 读铝盘与读数',
+        body: '走近表箱按 [E] 打开，先看铝盘是否稳稳正转、读数是否合理。正常表在弹窗里按 [E] 签字画勾；异常表按 [Q] 标记异常拒签。序章这块是正常表。',
         waypoint: {
           x: waterMeter.interactX,
           y: waterMeter.y,
           z: waterMeter.interactZ,
           label: waterMeter.label,
-          keyHint: 'E',
+          keyHint: 'E / Q',
         },
       };
     }
 
     return {
-      stepIndex: 2,
-      totalSteps: 5,
+      stepIndex: 4,
+      totalSteps: 8,
       speaker,
-      title: '拉合六楼水表室总闸',
-      body: '表核完了，转身按 [E] 把墙边那口总配电闸推上去。',
+      title: 'E 配电闸 · 正常签字规则',
+      body: '表核完，转身按 [E] 拉合总配电闸。记住：给异常表签字＝当场判死；稍后在 603 会做一次不计存档的假死亡演练，正篇没有重试。',
       waypoint: breaker
         ? {
             x: breaker.interactX,
@@ -404,11 +421,11 @@ export function getPrologueGuidance(
 
     if (!isDoorOpen('door-6f-603') && fireDoor) {
       return {
-        stepIndex: 3,
-        totalSteps: 5,
+        stepIndex: 5,
+        totalSteps: 8,
         speaker,
-        title: '进 603 焦黑厨房查表找钥匙',
-        body: '焦糊味是从西边 603 飘出来的。按 [E] 推开 603 厨房门，查清里面的电表，顺带找 404 的铜钥匙。',
+        title: 'Q 标记异常 · 假死亡演练',
+        body: '推开 603 厨房门后，走到冒火星的狂转表前按 [E] 查验。这次先做「故意落笔」演练：黑屏鬼脸后会退回，不写死亡存档；重来后必须按 [Q] 标记异常。正篇里签错/查错会真的死。',
         waypoint: {
           x: fireDoor.interactX,
           y: 1.45,
@@ -421,27 +438,27 @@ export function getPrologueGuidance(
 
     if (!state.fireMeterChecked && fireMeter) {
       return {
-        stepIndex: 3,
-        totalSteps: 5,
+        stepIndex: 5,
+        totalSteps: 8,
         speaker,
-        title: '标记 603 异常狂转电表',
-        body: '这箱子直冒电弧，千万别签字！按 [E] 查验后立刻标记异常拒签。',
+        title: '按 Q 标记 603 异常狂转电表',
+        body: '这箱子直冒电弧，千万别签字！按 [E] 查验后按 [Q] 标记异常拒签；刚才的假死亡演练说明正篇没有第二次机会。',
         waypoint: {
           x: fireMeter.interactX,
           y: fireMeter.y,
           z: fireMeter.interactZ,
           label: fireMeter.label,
-          keyHint: 'E',
+          keyHint: 'Q',
         },
       };
     }
 
     return {
-      stepIndex: 3,
-      totalSteps: 5,
+      stepIndex: 6,
+      totalSteps: 8,
       speaker,
       title: '拾取焦黑 404 铜钥匙',
-      body: '线槽底下压着一把烧黑的铜钥匙——按 [E] 拿上，404 的铁门得靠它开。',
+      body: '线槽底下压着一把烧黑的铜钥匙——按 [E] 拿上，404 的铁门得靠它开。钥匙、纸条、柜门都用 [E]；住户门核验用 [R] 敲门三下。',
       waypoint: key404
         ? {
             x: key404.x,
@@ -461,11 +478,11 @@ export function getPrologueGuidance(
 
     if (!opened404 && door404) {
       return {
-        stepIndex: 4,
-        totalSteps: 5,
+        stepIndex: 7,
+        totalSteps: 8,
         speaker,
         title: '开锁推开 404 防盗铁门',
-        body: '钥匙到手了，去北廊正中按 [E] 拧开 404 铁门——当心点，走廊西头总觉得有东西跟着。',
+        body: '钥匙到手了，去北廊正中按 [E] 拧开 404 铁门——当心点，走廊西头总觉得有东西跟着。楼梯/防火门也是 [E] 推开，别站门缝。',
         waypoint: {
           x: door404.interactX,
           y: 1.45,
@@ -478,13 +495,13 @@ export function getPrologueGuidance(
 
     if (!state.survivedWardrobeStalk) {
       return {
-        stepIndex: 4,
-        totalSteps: 5,
+        stepIndex: 7,
+        totalSteps: 8,
         speaker,
         title: state.hidingInCorridorWardrobe ? '屏住呼吸，等她走远！' : '快躲进走廊储物铁柜！',
         body: state.hidingInCorridorWardrobe
-          ? '别出声！她在百叶缝外嗅探，死死按住 [Space] 屏息，撑到她退走再出来！'
-          : '西廊有东西冲过来了！别回头，立刻冲进 404 门旁储物铁柜按 [E] 藏身，听见她贴门就按住 [Space] 屏息！',
+          ? '别出声！她在百叶缝外嗅探，死死按住 [Space] 屏息，撑到她退走再出来！头顶灯若转暗红，按 [F] 关手电、站定不动，红光退去再按 [Space] 跺脚。'
+          : '西廊有东西冲过来了！别回头，立刻冲进 404 门旁储物铁柜按 [E] 藏身；若头顶灯转暗红，先 [F] 关手电站定，红光退去 [Space] 跺脚，再按 [E] 入柜、[Space] 屏息！',
         waypoint: corridorWardrobe
           ? {
               x: corridorWardrobe.interactX,
@@ -499,11 +516,11 @@ export function getPrologueGuidance(
     }
 
     return {
-      stepIndex: 4,
-      totalSteps: 5,
+      stepIndex: 7,
+      totalSteps: 8,
       speaker,
       title: '外头静了，推门出柜',
-      body: '脚步声退远了……按 [E] 推开柜门出来，进 404 室查完最后这块表。',
+      body: '脚步声退远了……按 [E] 推开柜门出来，进 404 室查完最后这块表。防火门推开后约 3.4 秒回弹，别夹在门缝；上楼同样按 [E]。',
       waypoint: corridorWardrobe
         ? {
             x: corridorWardrobe.interactX,
@@ -521,11 +538,11 @@ export function getPrologueGuidance(
     const meter404 = findMeter('meter-6f-404');
     if (!isDoorOpen('door-6f-404') && door404) {
       return {
-        stepIndex: 5,
-        totalSteps: 5,
+        stepIndex: 8,
+        totalSteps: 8,
         speaker,
         title: '进入 404 室内部',
-        body: '按 [E] 推开 404 室铁门，里头北墙挂着总电表箱。',
+        body: '按 [E] 推开 404 室铁门，里头北墙挂着总电表箱。之后若见绿色「安全出口」灯箱，先 [E] 推防火门、走进楼梯间再 [E] 上楼。',
         waypoint: {
           x: door404.interactX,
           y: 1.45,
@@ -536,11 +553,11 @@ export function getPrologueGuidance(
       };
     }
     return {
-      stepIndex: 5,
-      totalSteps: 5,
+      stepIndex: 8,
+      totalSteps: 8,
       speaker,
       title: '查验 404 室内部总电表箱',
-      body: '北墙那块焦黑表箱一直在倒转……走近按 [E] 拉开箱门，看看里头到底写了什么。',
+      body: '北墙那块焦黑表箱一直在倒转……走近按 [E] 拉开箱门，看看里头到底写了什么。本层左上「查表」只算可达的 3 块，601 锁门不算。',
       waypoint: meter404
         ? {
             x: meter404.interactX,
@@ -554,8 +571,8 @@ export function getPrologueGuidance(
   }
 
   return {
-    stepIndex: 5,
-    totalSteps: 5,
+    stepIndex: 8,
+    totalSteps: 8,
     speaker,
     title: '箱门内侧全是我的名字',
     body: '箱门里密密麻麻写着「老周」……这栋楼是认纸的。天亮前我得把记事撕开藏进楼里，提醒下一个接班的年轻人。',

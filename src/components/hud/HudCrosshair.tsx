@@ -82,6 +82,8 @@ export interface HudCrosshairProps extends CrosshairGlyphProps {
   enabled: boolean;
   /** 0.05..1 */
   opacity: number;
+  /** True when the crosshair is currently over an interactable target. */
+  focused?: boolean;
 }
 
 /**
@@ -94,6 +96,7 @@ export const HudCrosshair = React.memo(function HudCrosshair({
   size,
   color,
   opacity,
+  focused = false,
 }: HudCrosshairProps) {
   if (!enabled) return null;
   const safeOpacity = Math.min(1, Math.max(0.05, opacity));
@@ -101,10 +104,18 @@ export const HudCrosshair = React.memo(function HudCrosshair({
     <div
       className="pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
       data-testid="hud-crosshair"
+      data-focused={focused ? 'true' : 'false'}
       aria-hidden="true"
       style={{ opacity: safeOpacity }}
     >
-      <CrosshairGlyph style={style} size={size} color={color} />
+      <div
+        style={{
+          transform: focused ? 'scale(1.35)' : 'scale(1)',
+          transition: 'transform 90ms ease-out',
+        }}
+      >
+        <CrosshairGlyph style={style} size={size} color={color} />
+      </div>
     </div>
   );
 });

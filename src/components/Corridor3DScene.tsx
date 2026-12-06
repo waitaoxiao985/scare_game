@@ -76,20 +76,15 @@ import {
   canCollectPickup,
   computeFlashlightOutput,
   computeLowBatteryWarningState,
-  findNearestPickup,
   type BatteryPickupSpec,
 } from '../utils/batteryEngine';
 import {
   buildActiveFloorColliders,
+  buildDoorLeafColliders,
   clampToCompiledFloor,
   compileFloorLayout,
   compiledDoorGeometry,
   detectFloorLocationName,
-  findNearbyBreaker,
-  findNearestDoor,
-  findNearestKey,
-  findNearestResidentDoorOnFloor,
-  findNearestWardrobe,
   stairDoorGeometry,
   type CompiledDoorSpec,
   type CompiledFloorData,
@@ -126,7 +121,6 @@ import {
 import {
   computeDynamicVoidFogDensity,
   computeRelativeMoveDelta,
-  findNearestMeterBox,
   FLOOR_HEIGHT,
   METER_INTERACT_RADIUS,
   PLAYER_RADIUS,
@@ -145,9 +139,16 @@ import {
   createInitialGhostState,
   GHOST_COLLISION_RADIUS,
   GHOST_CONFIG,
+  hasLineOfSight2D,
   stepGhostBehavior,
   type GhostRuntimeState,
 } from '../utils/ghostEngine';
+import {
+  isInteractionTargetFocused,
+  PLAYER_EYE_HEIGHT,
+  rankFocusedInteractions,
+  type InteractionFocusTarget,
+} from '../utils/interactionFocus';
 import {
   computePursuitRedPulse,
   computeWardrobeStalkAnchor,
@@ -309,7 +310,8 @@ interface Corridor3DSceneProps {
   onFpsSample?: (sample: { fps: number; frameMs: number }) => void;
   /**
    * Reports pointer-lock acquisition / unexpected loss / deliberate release
-   * (double-click) so the parent can show a "click to re-lock" hint without pausing.
+   * (double-click) so the parent can pause, restore the cursor and decide when
+   * to re-acquire the lock.
    */
   onPointerLockStateChange?: (
     locked: boolean,
@@ -1962,6 +1964,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let spawnZ = activeFloor.spawn.z;
     let spawnYaw = activeFloor.spawn.yaw;
     let forceGhostOnStart = false;
+    let ghostDisabled = false;
 
     let hasUrlPosParam = false;
     if (typeof window !== 'undefined') {
@@ -1988,6 +1991,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       if (urlParams.get('ghost') === '1') {
         forceGhostOnStart = true;
       }
+      ghostDisabled = urlParams.get('noghost') === '1';
     }
     if (!hasUrlPosParam && propsRef.current.spawnOverride) {
       const ov = propsRef.current.spawnOverride;
@@ -2113,6 +2117,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           initialAllColliders
         )
       : createInitialGhostState(getInitialGhostCooldownSec(activeFloor.floorNumber));
+    if (ghostDisabled) {
+      ghostState = { ...ghostState, mode: 'hidden', opacity: 0, timerSec: Number.POSITIVE_INFINITY };
+    }
     let lastForceGhostTick = propsRef.current.forceGhostTick;
     let lastScriptedPursuitTick = propsRef.current.scriptedPursuitSpawn?.tick ?? 0;
     let lastGhostTelemetryPush = 0;
@@ -2242,6 +2249,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     const liveDoorSpeeds: Record<string, number> = {};
     const liveMeterDoorAngles: Record<string, number> = {};
     let liveDoorGeometryVersion = 1;
+    let interactionSightFloor: CompiledFloorData | null = null;
+    let interactionSightVersion = -1;
+    let interactionSightBlockers: ReturnType<typeof buildDoorLeafColliders> = [];
     let lastLiveStairDoorAngle = Number.NaN;
     const ghostHoldDoorIds = new Set<string>();
     const closeGuardDoorIds = new Map<string, number>();
@@ -2320,6 +2330,28 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         lastLiveStairDoorAngle = angle;
         liveDoorGeometryVersion += 1;
       }
+    };
+
+    /**
+     * Static walls + every current door leaf. Interaction LOS deliberately excludes
+     * furniture: a low bed should not hide a wall-mounted meter or a floor pickup.
+     */
+    const getInteractionSightBlockers = (): ReturnType<typeof buildDoorLeafColliders> => {
+      if (
+        interactionSightFloor === activeFloor &&
+        interactionSightVersion === liveDoorGeometryVersion
+      ) {
+        return interactionSightBlockers;
+      }
+      interactionSightFloor = activeFloor;
+      interactionSightVersion = liveDoorGeometryVersion;
+      interactionSightBlockers = [...activeFloor.staticWallColliders];
+      for (const door of activeFloor.doors) {
+        const angle = liveDoorAngles[door.id] ?? 0;
+        const ratio = door.openAngle > 1e-6 ? angle / door.openAngle : 0;
+        interactionSightBlockers.push(...buildDoorLeafColliders(door, ratio));
+      }
+      return interactionSightBlockers;
     };
 
     const getLiveColliders = (
@@ -2479,7 +2511,18 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             : propsRef.current.collectedSet,
           BATTERY_CONFIG.raycastInteractDistance
         );
-        if (valid) return valid.id;
+        if (
+          valid &&
+          hasLineOfSight2D(
+            camState.x,
+            camState.z,
+            hits[i].point.x,
+            hits[i].point.z,
+            getInteractionSightBlockers()
+          )
+        ) {
+          return valid.id;
+        }
       }
       return null;
     };
@@ -2504,10 +2547,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     document.body.dataset.ghostMode = ghostState.mode;
     document.body.dataset.postPipeline = composer ? 'composer' : 'direct';
     document.body.dataset.dustCount = String(dustCloud.count);
+    document.body.dataset.pointerLock = 'released';
 
     const isPointerLocked = () => document.pointerLockElement === renderer.domElement;
     const setDefaultCursor = () => {
-      renderer.domElement.style.cursor = hoveredBatteryId ? 'pointer' : 'none';
+      renderer.domElement.style.cursor = isPointerLocked()
+        ? 'none'
+        : hoveredBatteryId
+          ? 'pointer'
+          : 'default';
     };
     const requestLookLock = () => {
       try {
@@ -2667,14 +2715,26 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       if (activePointerId !== null && e.pointerId !== activePointerId) return;
       cancelActiveDrag();
     };
-    const onDoubleClick = () => {
+    const onDoubleClick = (e: MouseEvent) => {
       if (propsRef.current.paused || doorFxActive) return;
+      e.preventDefault();
       if (document.pointerLockElement === renderer.domElement) {
-        // Deliberate release: the player wants the OS cursor back, so do not nag with
-        // the "lock lost" hint until they explicitly click into pointer lock again.
+        // Deliberate release: the parent pauses and opens settings.
         manualLockReleasePending = true;
         document.exitPointerLock?.();
+        return;
       }
+      // Double-click while already unlocked (e.g. before the first lock) still
+      // means "pause and open settings".
+      propsRef.current.onPointerLockStateChange?.(false, 'manual');
+    };
+    const onContextMenu = (e: MouseEvent) => {
+      // Right-click must never open Chromium's context menu over the WebGL view.
+      e.preventDefault();
+    };
+    const onPointerLockError = () => {
+      document.body.dataset.pointerLock = 'released';
+      setDefaultCursor();
     };
     const onKeyDown = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
@@ -2696,6 +2756,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       dragDynamics = createLookDynamicsState();
       cancelActiveDrag();
       const locked = isPointerLocked();
+      document.body.dataset.pointerLock = locked ? 'locked' : 'released';
+      renderer.domElement.style.cursor = locked
+        ? 'none'
+        : hoveredBatteryId
+          ? 'pointer'
+          : 'default';
       if (locked) {
         pointerLockEngaged = true;
         manualLockReleasePending = false;
@@ -2716,6 +2782,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('dblclick', onDoubleClick);
+    renderer.domElement.addEventListener('contextmenu', onContextMenu);
     renderer.domElement.addEventListener('pointercancel', onPointerCancel);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerUp);
@@ -2725,6 +2792,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     window.addEventListener('blur', clearInputs);
     document.addEventListener('visibilitychange', clearInputs);
     document.addEventListener('pointerlockchange', onPointerLockChange);
+    document.addEventListener('pointerlockerror', onPointerLockError);
 
     const onResize = () => {
       const w = container?.clientWidth || window.innerWidth;
@@ -3219,6 +3287,22 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           const relZ = camState.z - swIdle.doorZ;
           const pDepth = relX * swIdle.dirX + relZ * swIdle.dirZ;
           const pLateral = relX * -swIdle.dirZ + relZ * swIdle.dirX;
+          const stairDoorFocused = isInteractionTargetFocused(
+            {
+              x: camState.x,
+              y: PLAYER_EYE_HEIGHT,
+              z: camState.z,
+              yaw: camState.yaw,
+              pitch: camState.pitch,
+            },
+            {
+              x: swIdle.doorX,
+              y: 1.45,
+              z: swIdle.doorZ,
+              maxDistance: 2.6,
+              maxAimAngle: 0.42,
+            }
+          );
 
           const toggleTick = propsRef.current.stairDoorToggleTick ?? 0;
           if (toggleTick !== stairDoorToggleKey) {
@@ -3235,6 +3319,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
               !isPaused &&
               !activeHideId &&
               !playerInSweep &&
+              stairDoorFocused &&
               stairDoorAmount < 0.25 &&
               pDepth > -2.15 &&
               pDepth < 1.2 &&
@@ -3289,6 +3374,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
           const nearClosedDoor =
             !activeHideId &&
+            stairDoorFocused &&
             stairDoorAmount < 0.25 &&
             pDepth > -2.15 &&
             pDepth < 0.6 &&
@@ -3506,6 +3592,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         }
         if (propsRef.current.suppressRandomGhost && ghostState.mode === 'hidden') {
           ghostState.timerSec = Math.max(ghostState.timerSec, 99);
+        }
+        if (ghostDisabled) {
+          ghostState = {
+            ...ghostState,
+            mode: 'hidden',
+            opacity: 0,
+            timerSec: Number.POSITIVE_INFINITY,
+            doorHoldId: null,
+          };
+          ghostHoldDoorIds.clear();
         }
         const prevGhostStateForFreeze = ghostState;
         const freezeAmbientGhost =
@@ -4620,78 +4716,179 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         }
         if (hoveredBatteryId && collectedSet.has(hoveredBatteryId)) setHoveredBattery(null);
 
-        // Proximity detection for all interactive objects on this floor
+        // Crosshair-adjacent interaction detection for all interactive objects on this floor.
+        // Distance remains the hard reach limit; the crosshair cone decides which target owns [E].
         const liveBatteryList = propsRef.current.batteryPickupsOverride ?? activeFloor.batteries;
         const liveCollectedForBatteries = (id: string): boolean =>
           propsRef.current.respawnedPickupIdSet.has(id)
             ? propsRef.current.respawnedCollectedSet.has(id)
             : collectedSet.has(id);
-        let nearestBat: ReturnType<typeof findNearestPickup> = null;
+        const floorNote = getStoryNoteForFloor(activeFloor.floorNumber);
+        const notePos = activeFloor.storyNotePos;
+        const noteAvailable = Boolean(floorNote && notePos && !collectedNoteSet.has(floorNote.id));
+        storyNoteRig.group.visible = noteAvailable;
+
+        const focusView = {
+          x: camState.x,
+          y: PLAYER_EYE_HEIGHT,
+          z: camState.z,
+          yaw: camState.yaw,
+          pitch: camState.pitch,
+        };
+        const focusTargets: InteractionFocusTarget[] = [];
         if (!hidingWardrobe) {
-          // Manual nearest scan honoring the split collected sets (static vs respawned).
-          let bestDist: number = BATTERY_CONFIG.pickupRadius;
           for (const p of liveBatteryList) {
             if (liveCollectedForBatteries(p.id)) continue;
-            const dist = Math.hypot(p.x - camState.x, p.z - camState.z);
-            if (dist <= bestDist) {
-              bestDist = dist;
-              nearestBat = { pickup: p, distance: dist };
-            }
+            focusTargets.push({
+              id: p.id,
+              kind: 'pickup',
+              x: p.x,
+              y: 0.9,
+              z: p.z,
+              maxDistance: BATTERY_CONFIG.pickupRadius,
+              maxAimAngle: 0.34,
+            });
+          }
+          for (const meter of activeFloor.meters) {
+            focusTargets.push({
+              id: meter.id,
+              kind: 'meter',
+              x: meter.x,
+              y: meter.y,
+              z: meter.z,
+              distanceX: meter.interactX,
+              distanceZ: meter.interactZ,
+              maxDistance: METER_INTERACT_RADIUS,
+              maxAimAngle: 0.34,
+            });
+          }
+          for (const door of activeFloor.doors) {
+            focusTargets.push({
+              id: door.id,
+              kind: 'door',
+              x: door.x,
+              y: 1.45,
+              z: door.z,
+              maxDistance: 2.05,
+              maxAimAngle: 0.42,
+            });
+          }
+          for (const key of activeFloor.keys) {
+            if (collectedKeySet.has(key.id)) continue;
+            focusTargets.push({
+              id: key.id,
+              kind: 'key',
+              x: key.x,
+              y: key.y,
+              z: key.z,
+              maxDistance: 1.95,
+              maxAimAngle: 0.34,
+            });
+          }
+          if (activeFloor.breaker && !isPowerRestored) {
+            focusTargets.push({
+              id: activeFloor.breaker.id,
+              kind: 'breaker',
+              x: activeFloor.breaker.x,
+              y: activeFloor.breaker.y,
+              z: activeFloor.breaker.z,
+              distanceX: activeFloor.breaker.interactX,
+              distanceZ: activeFloor.breaker.interactZ,
+              maxDistance: 2.05,
+              maxAimAngle: 0.34,
+            });
+          }
+          for (const wardrobe of activeFloor.wardrobes) {
+            focusTargets.push({
+              id: wardrobe.id,
+              kind: 'wardrobe',
+              x: wardrobe.x,
+              y: 1.2,
+              z: wardrobe.z,
+              distanceX: wardrobe.interactX,
+              distanceZ: wardrobe.interactZ,
+              maxDistance: 1.95,
+              maxAimAngle: 0.4,
+            });
+          }
+          if (noteAvailable && floorNote && notePos) {
+            focusTargets.push({
+              id: floorNote.id,
+              kind: 'note',
+              x: notePos.x,
+              y: 1.15,
+              z: notePos.z,
+              maxDistance: 2.15,
+              maxAimAngle: 0.34,
+            });
           }
         }
-        const nearestBatId = nearestBat ? nearestBat.pickup.id : null;
+
+        const sightBlockers = getInteractionSightBlockers();
+        let focusedTarget: InteractionFocusTarget | null = null;
+        const rankedFocus = rankFocusedInteractions(focusView, focusTargets);
+        for (const candidate of rankedFocus) {
+          const blockers =
+            candidate.target.kind === 'door'
+              ? sightBlockers.filter(
+                  (box) => !box.id.startsWith(`door-leaf-col-${candidate.target.id}-`)
+                )
+              : sightBlockers;
+          if (
+            hasLineOfSight2D(
+              camState.x,
+              camState.z,
+              candidate.target.x,
+              candidate.target.z,
+              blockers
+            )
+          ) {
+            focusedTarget = candidate.target;
+            break;
+          }
+        }
+
+        const focusedId = focusedTarget?.id ?? null;
+        const focusedKind = focusedTarget?.kind ?? null;
+        const nearestBatId = focusedKind === 'pickup' ? focusedId : null;
         if (nearestBatId !== lastReportedPickupId) {
           lastReportedPickupId = nearestBatId;
           reportNearbyPickup(nearestBatId);
         }
 
-        const nearestMeter = hidingWardrobe
-          ? null
-          : findNearestMeterBox(camState.x, camState.z, activeFloor.meters, METER_INTERACT_RADIUS);
-        const nearestMeterId = nearestMeter ? nearestMeter.meter.id : null;
+        const nearestMeterId = focusedKind === 'meter' ? focusedId : null;
         if (nearestMeterId !== lastReportedMeterId) {
           lastReportedMeterId = nearestMeterId;
           reportNearbyMeter(nearestMeterId);
         }
 
-        const nearestIntDoor = hidingWardrobe ? null : findNearestDoor(activeFloor, camState.x, camState.z, 2.05);
-        const nearestIntDoorId = nearestIntDoor ? nearestIntDoor.id : null;
+        const nearestIntDoorId = focusedKind === 'door' ? focusedId : null;
         if (nearestIntDoorId !== lastReportedInteractiveDoorId) {
           lastReportedInteractiveDoorId = nearestIntDoorId;
           reportNearbyInteractiveDoor?.(nearestIntDoorId);
         }
 
-        const nearestKey = hidingWardrobe
-          ? null
-          : findNearestKey(activeFloor, camState.x, camState.z, collectedKeySet, 1.95);
-        const nearestKeyId = nearestKey ? nearestKey.id : null;
+        const nearestKeyId = focusedKind === 'key' ? focusedId : null;
         if (nearestKeyId !== lastReportedKeyId) {
           lastReportedKeyId = nearestKeyId;
           reportNearbyKey?.(nearestKeyId);
         }
 
-        const nearBreaker = !hidingWardrobe && Boolean(findNearbyBreaker(activeFloor, camState.x, camState.z, 2.05));
+        const nearBreaker = focusedKind === 'breaker';
         if (nearBreaker !== lastReportedNearBreaker) {
           lastReportedNearBreaker = nearBreaker;
           reportNearbyBreaker?.(nearBreaker);
         }
 
-        const nearestW = hidingWardrobe ? null : findNearestWardrobe(activeFloor, camState.x, camState.z, 1.95);
-        const nearestWId = nearestW ? nearestW.id : null;
+        const nearestWId = focusedKind === 'wardrobe' ? focusedId : null;
         if (nearestWId !== lastReportedWardrobeId) {
           lastReportedWardrobeId = nearestWId;
           reportNearbyWardrobe?.(nearestWId);
         }
 
         // Story Note proximity
-        const floorNote = getStoryNoteForFloor(activeFloor.floorNumber);
-        const notePos = activeFloor.storyNotePos;
-        const noteAvailable = Boolean(floorNote && notePos && !collectedNoteSet.has(floorNote.id));
-        storyNoteRig.group.visible = noteAvailable;
-        let nearestNoteId: string | null = null;
+        const nearestNoteId = focusedKind === 'note' ? focusedId : null;
         if (noteAvailable && floorNote && notePos && !hidingWardrobe) {
-          const noteDist = Math.hypot(notePos.x - camState.x, notePos.z - camState.z);
-          if (noteDist <= 2.15) nearestNoteId = floorNote.id;
           storyNoteRig.glintMat.opacity = nearestNoteId
             ? 0.78 + Math.sin(elapsed * 5.0) * 0.14
             : 0.38 + Math.sin(elapsed * 2.8) * 0.14;
@@ -4702,11 +4899,36 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           reportNearbyNote?.(nearestNoteId);
         }
 
-        // Resident door knocking ([R]) proximity
-        const nearestDoorHit = hidingWardrobe
-          ? null
-          : findNearestResidentDoorOnFloor(activeFloor, camState.x, camState.z, 2.25);
-        const nearestDoorSuffix = nearestDoorHit ? nearestDoorHit.anchor.unitSuffix : null;
+        // Resident door knocking ([R]) is a secondary prompt: it follows the same
+        // crosshair cone but may coexist with an [E] door interaction.
+        let nearestDoorSuffix: ResidentDoorAnchor['unitSuffix'] | null = null;
+        if (!hidingWardrobe) {
+          const residentTargets: InteractionFocusTarget[] = activeFloor.residentDoors.map(
+            (anchor) => ({
+              id: anchor.unitSuffix,
+              kind: 'residentDoor',
+              x: anchor.x,
+              y: 1.5,
+              z: anchor.z,
+              maxDistance: 2.25,
+              maxAimAngle: 0.42,
+            })
+          );
+          for (const candidate of rankFocusedInteractions(focusView, residentTargets)) {
+            if (
+              hasLineOfSight2D(
+                camState.x,
+                camState.z,
+                candidate.target.x,
+                candidate.target.z,
+                sightBlockers
+              )
+            ) {
+              nearestDoorSuffix = candidate.target.id as ResidentDoorAnchor['unitSuffix'];
+              break;
+            }
+          }
+        }
         if (nearestDoorSuffix !== lastReportedDoorSuffix) {
           lastReportedDoorSuffix = nearestDoorSuffix;
           reportNearbyDoor?.(nearestDoorSuffix);
@@ -5056,6 +5278,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         window.clearTimeout(frameId);
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         renderer.domElement.removeEventListener('dblclick', onDoubleClick);
+        renderer.domElement.removeEventListener('contextmenu', onContextMenu);
         renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
@@ -5065,7 +5288,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         window.removeEventListener('blur', clearInputs);
         document.removeEventListener('visibilitychange', clearInputs);
         document.removeEventListener('pointerlockchange', onPointerLockChange);
+        document.removeEventListener('pointerlockerror', onPointerLockError);
         window.removeEventListener('resize', onResize);
+        delete document.body.dataset.pointerLock;
         if (document.pointerLockElement === renderer.domElement) {
           document.exitPointerLock?.();
         }

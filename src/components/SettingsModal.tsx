@@ -15,6 +15,7 @@ import {
   CROSSHAIR_STYLES,
   DEFAULT_GAME_SETTINGS,
   GRAPHICS_QUALITY_PRESETS,
+  HUD_TEXT_SIZES,
   type GameSettings,
   type GraphicsQuality,
 } from '../utils/gameSettings';
@@ -39,6 +40,7 @@ interface SettingsModalProps {
 }
 
 const QUALITY_ORDER: readonly GraphicsQuality[] = ['low', 'medium', 'high'];
+const HUD_TEXT_SIZE_ORDER = HUD_TEXT_SIZES;
 
 const PREVIEW_YAW_LIMIT_DEG = 75;
 const PREVIEW_PITCH_LIMIT_DEG = 30;
@@ -332,6 +334,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 })}
               </div>
               <p className="mt-1 text-xs text-[#8fa18a]">{activePreset.description}</p>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-sm">
+                <span className="font-medium text-[#ede6ce]">HUD 文字大小</span>
+                <span className="font-mono-meter text-xs text-[#e2b857]">
+                  {HUD_TEXT_SIZES.find((entry) => entry.id === settings.hudTextSize)?.label ?? '标准'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2" role="group" aria-label="HUD 文字大小">
+                {HUD_TEXT_SIZE_ORDER.map((entry) => {
+                  const active = settings.hudTextSize === entry.id;
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      data-testid={`hud-text-size-${entry.id}`}
+                      aria-pressed={active}
+                      onClick={() =>
+                        onChangeSettings((prev) => ({ ...prev, hudTextSize: entry.id }))
+                      }
+                      className={`flex cursor-pointer flex-col items-center justify-center gap-1 border px-2 py-2 text-xs font-medium tracking-[0.12em] transition-colors ${
+                        active
+                          ? 'border-[#d94136] bg-[#5a1915]/85 text-[#fff4ea]'
+                          : 'border-[#588060]/35 bg-[#0e1912] text-[#b4c2ae] hover:border-[#e2b857]/60 hover:text-[#f2ead0]'
+                      }`}
+                    >
+                      <span>{entry.label}</span>
+                      <span className="text-[10px] font-normal opacity-80">{entry.hint}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* FOV Slider */}

@@ -192,20 +192,20 @@ function buildEnamelPlaqueTexture(
   maxAnisotropy: number,
   accentBorder = '#d4bc80'
 ): THREE.CanvasTexture {
-  const [pCanvas, pCtx] = createCanvas(160, 72);
+  const [pCanvas, pCtx] = createCanvas(224, 96);
   pCtx.fillStyle = '#1a3626';
-  pCtx.fillRect(0, 0, 160, 72);
+  pCtx.fillRect(0, 0, 224, 96);
   pCtx.fillStyle = 'rgba(72, 34, 18, 0.35)';
-  pCtx.fillRect(0, 0, 18, 16);
-  pCtx.fillRect(142, 54, 18, 18);
+  pCtx.fillRect(0, 0, 26, 20);
+  pCtx.fillRect(198, 76, 26, 20);
   pCtx.strokeStyle = accentBorder;
-  pCtx.lineWidth = 4;
-  pCtx.strokeRect(4, 4, 152, 64);
+  pCtx.lineWidth = 5;
+  pCtx.strokeRect(5, 5, 214, 86);
   pCtx.fillStyle = '#f2e8ce';
-  pCtx.font = 'bold 42px monospace';
+  pCtx.font = 'bold 54px monospace';
   pCtx.textAlign = 'center';
   pCtx.textBaseline = 'middle';
-  pCtx.fillText(label, 80, 38);
+  pCtx.fillText(label, 112, 50);
 
   const tex = new THREE.CanvasTexture(pCanvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1637,21 +1637,21 @@ export function createDynamicPlaqueTexture(
   maxAnisotropy: number,
   is404 = false
 ): THREE.CanvasTexture {
-  const [c, ctx] = createCanvas(224, 88);
+  const [c, ctx] = createCanvas(288, 112);
   ctx.fillStyle = is404 ? '#4a1210' : '#183625';
-  ctx.fillRect(0, 0, 224, 88);
+  ctx.fillRect(0, 0, 288, 112);
   ctx.fillStyle = 'rgba(72, 34, 18, 0.35)';
-  ctx.fillRect(0, 0, 22, 18);
-  ctx.fillRect(202, 68, 22, 20);
+  ctx.fillRect(0, 0, 28, 22);
+  ctx.fillRect(260, 90, 28, 22);
   ctx.strokeStyle = is404 ? '#e88b72' : '#d4bc80';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(5, 5, 214, 78);
+  ctx.lineWidth = 5;
+  ctx.strokeRect(6, 6, 276, 100);
   ctx.fillStyle = is404 ? '#ffd6c8' : '#f4ead2';
-  const fontSize = code.length > 5 ? 26 : code.length > 3 ? 32 : 44;
+  const fontSize = code.length > 5 ? 34 : code.length > 3 ? 40 : 54;
   ctx.font = `bold ${fontSize}px "Noto Serif SC", serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(code, 112, 46);
+  ctx.fillText(code, 144, 58);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1667,25 +1667,25 @@ export function createDirectionalSignTexture(
   subtext: string | undefined,
   maxAnisotropy: number
 ): THREE.CanvasTexture {
-  const [c, ctx] = createCanvas(512, 160);
+  const [c, ctx] = createCanvas(640, 200);
   ctx.fillStyle = '#183324';
-  ctx.fillRect(0, 0, 512, 160);
+  ctx.fillRect(0, 0, 640, 200);
   // Rust corner wear
   ctx.fillStyle = 'rgba(84, 42, 22, 0.38)';
-  ctx.fillRect(0, 0, 34, 28);
-  ctx.fillRect(472, 128, 40, 32);
+  ctx.fillRect(0, 0, 42, 34);
+  ctx.fillRect(598, 166, 42, 34);
   ctx.strokeStyle = '#c8b88a';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(8, 8, 496, 144);
+  ctx.lineWidth = 8;
+  ctx.strokeRect(10, 10, 620, 180);
   ctx.fillStyle = '#f2e8cf';
-  ctx.font = 'bold 34px "Noto Serif SC", serif';
+  ctx.font = 'bold 42px "Noto Serif SC", serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 256, subtext ? 58 : 80);
+  ctx.fillText(text, 320, subtext ? 72 : 100);
   if (subtext) {
     ctx.fillStyle = '#d4c392';
-    ctx.font = 'bold 26px "Noto Serif SC", serif';
-    ctx.fillText(subtext, 256, 114);
+    ctx.font = 'bold 34px "Noto Serif SC", serif';
+    ctx.fillText(subtext, 320, 142);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1701,24 +1701,24 @@ export function createFloorStencilTexture(
   subtext: string | undefined,
   maxAnisotropy: number
 ): THREE.CanvasTexture {
-  const [c, ctx] = createCanvas(512, 176);
+  const [c, ctx] = createCanvas(640, 216);
   ctx.fillStyle = '#c8be9e';
-  ctx.fillRect(0, 0, 512, 176);
+  ctx.fillRect(0, 0, 640, 216);
   ctx.fillStyle = 'rgba(64, 52, 34, 0.16)';
-  ctx.fillRect(0, 0, 512, 18);
-  ctx.fillRect(0, 158, 512, 18);
+  ctx.fillRect(0, 0, 640, 22);
+  ctx.fillRect(0, 194, 640, 22);
   ctx.strokeStyle = '#8e1f18';
-  ctx.lineWidth = 7;
-  ctx.strokeRect(10, 10, 492, 156);
+  ctx.lineWidth = 9;
+  ctx.strokeRect(12, 12, 616, 192);
   ctx.fillStyle = '#9c1d15';
-  ctx.font = 'bold 42px "Noto Serif SC", serif';
+  ctx.font = 'bold 52px "Noto Serif SC", serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 256, subtext ? 64 : 88);
+  ctx.fillText(text, 320, subtext ? 78 : 108);
   if (subtext) {
     ctx.fillStyle = '#1b1914';
-    ctx.font = 'bold 26px "Noto Serif SC", serif';
-    ctx.fillText(subtext, 256, 126);
+    ctx.font = 'bold 34px "Noto Serif SC", serif';
+    ctx.fillText(subtext, 320, 156);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1735,21 +1735,21 @@ export function createExitLightboxTexture(
   lit: boolean,
   maxAnisotropy: number
 ): THREE.CanvasTexture {
-  const [c, ctx] = createCanvas(384, 128);
+  const [c, ctx] = createCanvas(448, 160);
   ctx.fillStyle = lit ? '#124a2c' : '#1b241e';
-  ctx.fillRect(0, 0, 384, 128);
+  ctx.fillRect(0, 0, 448, 160);
   ctx.strokeStyle = lit ? '#78f5ad' : '#4a5a50';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(6, 6, 372, 116);
+  ctx.lineWidth = 8;
+  ctx.strokeRect(8, 8, 432, 144);
   ctx.fillStyle = lit ? '#e4ffef' : '#7b8a80';
-  ctx.font = 'bold 30px "Noto Serif SC", serif';
+  ctx.font = 'bold 38px "Noto Serif SC", serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 192, subtext ? 48 : 64);
+  ctx.fillText(text, 224, subtext ? 60 : 80);
   if (subtext) {
     ctx.fillStyle = lit ? '#9ef5c0' : '#65756a';
-    ctx.font = 'bold 20px monospace';
-    ctx.fillText(subtext, 192, 92);
+    ctx.font = 'bold 28px monospace';
+    ctx.fillText(subtext, 224, 116);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;

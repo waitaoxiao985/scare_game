@@ -84,13 +84,23 @@ test('sanitizePointerDragMove rejects large coordinate teleports and ignores str
 });
 
 test('applyCameraLookStep clamps pitch and stays finite under invalid input', () => {
-  const step1 = applyCameraLookStep(0, 0.3, 0.15, 0.25);
+  const step1 = applyCameraLookStep(0, 0.3, 0.15, 2.5);
   assert.ok(Math.abs(step1.targetYaw - 0.15) < 1e-9);
   assert.equal(step1.targetPitch, CAMERA_LOOK_CONFIG.maxPitch);
 
   const step2 = applyCameraLookStep(Number.NaN, Number.NaN, Number.POSITIVE_INFINITY, -10);
   assert.equal(step2.targetYaw, 0);
   assert.equal(step2.targetPitch, CAMERA_LOOK_CONFIG.minPitch);
+});
+
+test('pitch range can centre a floor-level pickup at close range', () => {
+  const eyeHeight = 1.56;
+  const pickupHeight = 0.88;
+  const closeDistance = 1.2;
+  const requiredPitch = Math.atan2(pickupHeight - eyeHeight, closeDistance);
+
+  assert.ok(requiredPitch >= CAMERA_LOOK_CONFIG.minPitch);
+  assert.ok(requiredPitch <= CAMERA_LOOK_CONFIG.maxPitch);
 });
 
 test('applyLookDynamics enforces a radial dead zone and rescales residual movement', () => {

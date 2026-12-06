@@ -2518,7 +2518,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
       text: s.text,
       subtext: s.subtext,
       x: mount.x,
-      y: s.kind === 'exit_lightbox' ? 2.58 : s.kind === 'floor_stencil' ? 1.85 : 1.92,
+      y: s.kind === 'exit_lightbox' ? 2.35 : s.kind === 'floor_stencil' ? 1.85 : 1.9,
       z: mount.z,
       rotY: mount.rotY,
     };
@@ -2535,7 +2535,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
       kind: 'room_plaque',
       text: d.plaqueCode,
       x: Number((d.x + tangentX * 0.84 + normalX * 0.12).toFixed(3)),
-      y: 1.78,
+      y: 1.74,
       z: Number((d.z + tangentZ * 0.84 + normalZ * 0.12).toFixed(3)),
       rotY: d.rotY,
     });

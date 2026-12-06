@@ -12,13 +12,14 @@ import {
   PROLOGUE_STORAGE_KEY,
   projectWorldTargetToViewport,
   savePrologueCompleted,
+  shouldTriggerPrologueFakeDeath,
   shouldAutoStartPrologue,
   validatePrologueMeterDecision,
 } from './prologueEngine';
 import { compileFloorLayout, worldToCell } from './buildingLayouts';
 
 test('prologue persistence round-trips cleanly via injected storage', () => {
-  assert.equal(PROLOGUE_STORAGE_KEY, 'xingfuli404.prologue.v1');
+  assert.equal(PROLOGUE_STORAGE_KEY, 'xingfuli404.prologue.v2');
   const map = new Map<string, string>();
   const storage = {
     getItem: (k: string) => map.get(k) ?? null,
@@ -39,7 +40,7 @@ test('shouldAutoStartPrologue routes new players, completed veterans, automation
   assert.equal(shouldAutoStartPrologue('?prologue=1&autostart=1&floor=3', true), true);
 
   // Any automation flag suppresses auto-start for fresh runs
-  for (const param of ['autostart=1', 'skipboot=1', 'notriggers=1', 'intro=1', 'floor=2']) {
+  for (const param of ['autostart=1', 'skipboot=1', 'notriggers=1', 'noghost=1', 'intro=1', 'floor=2']) {
     assert.equal(
       shouldAutoStartPrologue(`?${param}`, false),
       false,
@@ -71,7 +72,10 @@ test('5-step prologue state machine advances sequentially with one-shot pursuit 
   const floor6 = compileFloorLayout(6);
   let state = createInitialPrologueState();
   assert.equal(state.step, 'wake_briefing');
-  assert.equal(getPrologueGuidance(state, floor6, PROLOGUE_INITIAL_OPEN_DOORS).stepIndex, 1);
+  const g1 = getPrologueGuidance(state, floor6, PROLOGUE_INITIAL_OPEN_DOORS);
+  assert.equal(g1.stepIndex, 1);
+  assert.equal(g1.totalSteps, 8);
+  assert.match(g1.body, /请玩家多注意UI提示/);
 
   // Step 1 -> 2: needs movedOrToggledFlashlight AND clipboardSeen
   state = advancePrologueState(state, { movedOrToggledFlashlight: true, clipboardSeen: false });
@@ -166,7 +170,8 @@ test('5-step prologue state machine advances sequentially with one-shot pursuit 
 
   // Step 5 -> climax -> completed
   const g5 = getPrologueGuidance(state, floor6, openWith404);
-  assert.equal(g5.stepIndex, 5);
+  assert.equal(g5.stepIndex, 8);
+  assert.equal(g5.totalSteps, 8);
   assert.equal(g5.waypoint?.label, '404 室内部总电表箱');
 
   state = advancePrologueState(state, { inspectingMeterId: 'meter-6f-404' });
@@ -187,6 +192,21 @@ test('validatePrologueMeterDecision blocks wrong decisions with Lao Zhou first-p
   const badFire = validatePrologueMeterDecision('fire_anomaly_key', 'meter-6f-603', 'sign');
   assert.equal(badFire.allowed, false);
   assert.ok(badFire.blockReason && badFire.blockReason.includes('异常'));
+});
+
+test('prologue fake death triggers only on the first 603 sign decision', () => {
+  const base = {
+    step: 'fire_anomaly_key' as const,
+    meterId: 'meter-6f-603',
+    decision: 'sign' as const,
+    alreadyPlayed: false,
+  };
+  assert.equal(shouldTriggerPrologueFakeDeath(base), true);
+  assert.equal(shouldTriggerPrologueFakeDeath({ ...base, alreadyPlayed: true }), false);
+  assert.equal(shouldTriggerPrologueFakeDeath({ ...base, decision: 'flag' }), false);
+  assert.equal(shouldTriggerPrologueFakeDeath({ ...base, meterId: 'meter-6f-water' }), false);
+  assert.equal(shouldTriggerPrologueFakeDeath({ ...base, step: 'water_normal' }), false);
+  assert.equal(shouldTriggerPrologueFakeDeath({ ...base, meterId: null }), false);
 });
 
 test('projectWorldTargetToViewport respects camera yaw/pitch conventions and edge-clamps behind targets', () => {

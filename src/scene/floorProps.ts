@@ -84,8 +84,8 @@ export function createResidentDoorGroup(
   group.add(peep, handle);
 
   // Enamel unit plaque above doorframe
-  const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.15, 0.02), plaqueMat);
-  plaque.position.set(0, 2.38, 0.08);
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.2, 0.024), plaqueMat);
+  plaque.position.set(0, 1.96, 0.08);
   group.add(plaque);
 
   return group;

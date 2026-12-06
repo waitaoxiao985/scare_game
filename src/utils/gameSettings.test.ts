@@ -80,6 +80,7 @@ test('saveGameSettings and loadGameSettings round-trip cleanly with storage fall
       mouseDeadzone: 0.4,
       mouseSmoothing: 0.25,
       mouseAcceleration: 0.15,
+      hudTextSize: 'large',
     },
     mockStorage
   );
@@ -97,6 +98,7 @@ test('saveGameSettings and loadGameSettings round-trip cleanly with storage fall
   assert.equal(loaded.mouseDeadzone, 0.4);
   assert.equal(loaded.mouseSmoothing, 0.25);
   assert.equal(loaded.mouseAcceleration, 0.15);
+  assert.equal(loaded.hudTextSize, 'large');
 });
 
 test('sanitizeGameSettings clamps crosshair and mouse-feel fields to safe defaults', () => {
@@ -119,12 +121,14 @@ test('sanitizeGameSettings clamps crosshair and mouse-feel fields to safe defaul
   assert.equal(cleaned.mouseDeadzone, 4);
   assert.equal(cleaned.mouseSmoothing, 0.9);
   assert.equal(cleaned.mouseAcceleration, 0);
+  assert.equal(cleaned.hudTextSize, 'standard');
 
   const legacy = sanitizeGameSettings({ fov: 70, mouseSensitivity: 1 });
   assert.equal(legacy.crosshairStyle, 'dot');
-  assert.equal(legacy.crosshairSize, 3);
-  assert.equal(legacy.crosshairOpacity, 0.45);
+  assert.equal(legacy.crosshairSize, 4);
+  assert.equal(legacy.crosshairOpacity, 0.6);
   assert.equal(legacy.mouseDeadzone, 0);
+  assert.equal(DEFAULT_GAME_SETTINGS.hudTextSize, 'standard');
 });
 
 test('isWebDownloadOnlyMode restricts public web hosts while allowing Electron and localhost dev', () => {
