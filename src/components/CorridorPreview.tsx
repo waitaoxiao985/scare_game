@@ -95,8 +95,13 @@ import {
   validatePrologueMeterDecision,
   type PrologueState,
 } from '../utils/prologueEngine';
-import { compileFloorLayout, type CompiledFloorData } from '../utils/buildingLayouts';
-import { PLAYER_SPAWN, VOID_FOG_CONFIG } from '../utils/floorLayout';
+import {
+  compileFloorLayout,
+  compiledDoorGeometry,
+  type CompiledFloorData,
+} from '../utils/buildingLayouts';
+import { PLAYER_RADIUS, PLAYER_SPAWN, VOID_FOG_CONFIG } from '../utils/floorLayout';
+import { isPointInDoorSweep } from '../utils/doorGeometry';
 import type { FootstepVariant } from '../utils/footstepEngine';
 import {
   advanceDarknessExposure,
@@ -798,6 +803,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     floorTransition !== null ||
     (isPrologueClimaxOpen && !prologueJumpScarePlaying) ||
     settingsOpen;
+  const animateMeterDoor = inspectingMeterId !== null;
   const isSceneFrozen = paused || !sceneReady || gameOver || runComplete || isModalOverlayOpen;
   const isWalkieSpeaking = useGameSelector((s) => s.walkieView !== null);
   const showPointerLockHint =
@@ -1661,6 +1667,21 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     const isUnlocked = unlockedDoorIds.includes(door.id);
     const hasKey = door.lockedByKeyId ? collectedKeyIds.includes(door.lockedByKeyId) : true;
     const evalRes = evaluateDoorInteract(door, isOpen, isUnlocked, hasKey);
+
+    if (
+      evalRes.action !== 'locked' &&
+      isPointInDoorSweep(
+        compiledDoorGeometry(door),
+        playerPosRef.current.x,
+        playerPosRef.current.z,
+        door.openAngle,
+        PLAYER_RADIUS
+      )
+    ) {
+      ambientAudio.playLockedDoorRattle();
+      setToast('门扇扫掠区内有人——先退开半步再推门。');
+      return true;
+    }
 
     if (evalRes.action === 'locked') {
       ambientAudio.playLockedDoorRattle();
@@ -2866,6 +2887,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       <Corridor3DScene
         paused={isSceneFrozen}
         suspendLoop={introCovering}
+        animateMeterDoor={animateMeterDoor}
         floorNumber={floorNumber}
         spawnOverride={sceneSpawnOverride}
         suppressRandomGhost={isPrologue}

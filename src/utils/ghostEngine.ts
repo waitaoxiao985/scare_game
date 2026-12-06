@@ -5,6 +5,12 @@ import {
   type Aabb2D,
   type FloorZoneId,
 } from './floorLayout';
+import {
+  computeDoorGap,
+  doorPlaneDepth,
+  isDoorPassable,
+  type DoorLeafGeometry,
+} from './doorGeometry';
 
 export type GhostBehaviorMode =
   | 'hidden'
@@ -27,6 +33,16 @@ export interface GhostNavDoor {
   x: number;
   z: number;
   orientation: 'horizontal' | 'vertical';
+  /** Door assembly yaw (local +Z faces the corridor). */
+  rotY?: number;
+  /** Fully-open angle in radians (signed; positive swings into the room). */
+  openAngle?: number;
+  /** Physical leaf width. */
+  leafWidth?: number;
+  /** Clear width between jambs. */
+  clearWidth?: number;
+  /** Whether the ghost is allowed to open this door at all. */
+  openable?: boolean;
 }
 
 export interface GhostNavFloor {
@@ -88,6 +104,16 @@ export interface GhostRuntimeState {
   stalkWardrobe: GhostWardrobeTarget | null;
   /** Optional wardrobe id locked when entering wardrobe_stalk */
   stalkWardrobeId?: string | null;
+  /** Door the ghost is waiting outside while it opens. */
+  waitingDoorId?: string | null;
+  /** Seconds spent waiting at the current door. */
+  doorWaitSec?: number;
+  /** Door the ghost is holding open while crossing. */
+  doorHoldId?: string | null;
+  /** Seconds since the ghost cleared the door plane (for delayed release). */
+  doorHoldReleaseSec?: number;
+  /** Seconds spent stuck near a door before re-pathing. */
+  doorStuckSec?: number;
 }
 
 export interface GhostStepInput {
@@ -119,6 +145,14 @@ export interface GhostStepInput {
   navFloor?: GhostNavFloor;
   /** Opened door IDs allowing the ghost to pathfind into rooms */
   openDoorIds?: ReadonlySet<string>;
+  /** Closed-but-openable door IDs; BFS may plan through them, movement waits outside. */
+  openableDoorIds?: ReadonlySet<string>;
+  /** Doors that are locked/story-blocked and must never be planned through. */
+  blockedDoorIds?: ReadonlySet<string>;
+  /** Current leaf angles in radians, keyed by door id. */
+  doorAngles?: Readonly<Record<string, number>>;
+  /** Current doors that are geometrically passable for this ghost radius. */
+  passableDoorIds?: ReadonlySet<string>;
   /** When true (e.g. during active walkie-talkie dialogue), freezes hidden spawn timer & prevents ambient manifestation */
   pauseAmbientSpawn?: boolean;
   /** Optional deterministic RNG for testing */
@@ -143,6 +177,10 @@ export interface GhostStepOutput {
   justCaughtPlayer?: boolean;
   /** True on the exact tick a stalking ghost breaches the wardrobe due to unheld breath (> 0.45s) */
   justBreachedWardrobe?: boolean;
+  /** Door the ghost wants opened this tick (openable but not yet passable). */
+  requestDoorOpenId?: string | null;
+  /** Door the ghost is currently holding open so it can pass through. */
+  ghostDoorHoldId?: string | null;
 }
 
 /**
@@ -277,7 +315,27 @@ export const GHOST_CONFIG = {
   wardrobeStalkTimeoutSec: 14.0,
   /** Continuous flashlight beam hold seconds before escalating into pursuit (2F+) */
   beamPursuitHoldSec: 1.25,
+  /** Collision radius used by pathing and movement. */
+  collisionRadius: 0.39,
+  /** Maximum distance at which the ghost asks the scene to open a door. */
+  doorRequestDist: 2.35,
+  /** Distance outside the door plane where the ghost waits for the leaf. */
+  doorWaitDist: 1.35,
+  /** Distance past the door plane before the ghost releases its hold. */
+  doorReleaseDist: 0.55,
+  /** Delay after clearing the door before checking whether to release the hold. */
+  doorHoldReleaseDelaySec: 1.0,
+  /** Door angle must be this close to fully open before crossing. */
+  doorOpenAngleTolerance: 0.08,
+  /** Extra clearance beyond twice the ghost radius. */
+  doorGapClearance: 0.06,
+  /** How far past the door plane the ghost steers before resuming direct pursuit. */
+  doorClearCrossDist: 0.42,
+  /** If a passable door still blocks movement for this long, give up and retreat. */
+  doorStuckTimeoutSec: 1.5,
 } as const;
+
+export const GHOST_COLLISION_RADIUS = GHOST_CONFIG.collisionRadius;
 
 /** Floor-tiered initial ghost manifestation safe-window cooldown (seconds). */
 export function getInitialGhostCooldownForFloor(floorNumber: number): number {
@@ -309,6 +367,11 @@ export function createInitialGhostState(initialDelaySec?: number): GhostRuntimeS
     unheldBreathSec: 0,
     stalkWardrobe: null,
     stalkWardrobeId: null,
+    waitingDoorId: null,
+    doorWaitSec: 0,
+    doorHoldId: null,
+    doorHoldReleaseSec: 0,
+    doorStuckSec: 0,
   };
 }
 
@@ -362,10 +425,30 @@ export function hasLineOfSight2D(
   az: number,
   bx: number,
   bz: number,
-  wallColliders: readonly Aabb2D[] = WALL_COLLIDERS
+  wallColliders: readonly Aabb2D[] = WALL_COLLIDERS,
+  radius = 0
 ): boolean {
+  if (radius <= 1e-6) {
+    for (let i = 0; i < wallColliders.length; i++) {
+      if (segmentIntersectsAabb2D(ax, az, bx, bz, wallColliders[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // Inflate each wall by the ghost radius so a wide body cannot "see" through
+  // a gap that is narrower than itself.
   for (let i = 0; i < wallColliders.length; i++) {
-    if (segmentIntersectsAabb2D(ax, az, bx, bz, wallColliders[i])) {
+    const box = wallColliders[i];
+    const inflated: Aabb2D = {
+      id: box.id,
+      minX: box.minX - radius,
+      maxX: box.maxX + radius,
+      minZ: box.minZ - radius,
+      maxZ: box.maxZ + radius,
+    };
+    if (segmentIntersectsAabb2D(ax, az, bx, bz, inflated)) {
       return false;
     }
   }
@@ -638,9 +721,17 @@ function navWorldToCell(x: number, z: number, cols: number, rows: number): { col
 }
 
 /**
- * Pure 2D grid BFS pathfinder across corridors and opened room doors.
- * Returns world waypoints leading from (startX, startZ) toward (targetX, targetZ).
- * If the target cell lies behind a closed door, paths to the closest reachable cell instead.
+ * Pure 2D grid BFS pathfinder across corridors and room doors.
+ *
+ * Door model:
+ * - open: in `openDoorIds` and geometrically passable;
+ * - openable: in `openableDoorIds` (closed but the ghost may request it);
+ * - blocked: everything else. Locked/story doors are excluded by the caller.
+ *
+ * BFS deliberately plans through both open and openable doors. The movement
+ * layer is what stops the ghost outside a closed door and asks the scene to
+ * open it; if BFS treated closed doors as walls the ghost could never reach
+ * the request point.
  */
 export function findGhostGridPath(
   startX: number,
@@ -648,8 +739,20 @@ export function findGhostGridPath(
   targetX: number,
   targetZ: number,
   navFloor: GhostNavFloor,
-  openDoorIds?: ReadonlySet<string>
-): { waypoints: { x: number; z: number }[]; reachedTarget: boolean } {
+  openDoorIds?: ReadonlySet<string>,
+  openableDoorIds?: ReadonlySet<string>,
+  doorAngles?: Readonly<Record<string, number>>,
+  blockedDoorIds?: ReadonlySet<string>
+): {
+  waypoints: {
+    x: number;
+    z: number;
+    doorId?: string;
+    doorPassable?: boolean;
+    doorExitSign?: 1 | -1;
+  }[];
+  reachedTarget: boolean;
+} {
   const rows = navFloor.grid.length;
   const cols = rows > 0 ? navFloor.grid[0].length : 0;
   if (rows === 0 || cols === 0) {
@@ -664,6 +767,12 @@ export function findGhostGridPath(
   }
 
   const doorByEdge = new Map<string, GhostNavDoor>();
+  const doorState = (door: GhostNavDoor): 'open' | 'openable' | 'blocked' => {
+    if (blockedDoorIds?.has(door.id)) return 'blocked';
+    if (openDoorIds?.has(door.id)) return 'open';
+    if (openableDoorIds?.has(door.id) && door.openable !== false) return 'openable';
+    return 'blocked';
+  };
   for (let i = 0; i < navFloor.doors.length; i++) {
     const d = navFloor.doors[i];
     if (d.orientation === 'horizontal') {
@@ -717,7 +826,7 @@ export function findGhostGridPath(
       const room2 = isNavRoom(ch2) ? ch2 : null;
       if (room1 !== room2) {
         const door = doorByEdge.get(navEdgeKey(c, r, nc, nr));
-        if (!door || !openDoorIds?.has(door.id)) continue;
+        if (!door || doorState(door) === 'blocked') continue;
       }
 
       parent.set(nextKey, currKey);
@@ -739,14 +848,44 @@ export function findGhostGridPath(
   }
   cellChain.reverse();
 
-  const waypoints: { x: number; z: number }[] = [];
+  const waypoints: {
+    x: number;
+    z: number;
+    doorId?: string;
+    doorPassable?: boolean;
+    doorExitSign?: 1 | -1;
+  }[] = [];
   for (let i = 1; i < cellChain.length; i++) {
     const prevCell = cellChain[i - 1];
     const nextCell = cellChain[i];
     const door = doorByEdge.get(navEdgeKey(prevCell.col, prevCell.row, nextCell.col, nextCell.row));
     if (door) {
-      // Pass cleanly through the doorway center so jamb colliders never snag movement
-      waypoints.push({ x: door.x, z: door.z });
+      const angle = doorAngles?.[door.id] ?? 0;
+      const leafWidth = door.leafWidth ?? 1.02;
+      const clearWidth = door.clearWidth ?? 1.02;
+      const geometry: DoorLeafGeometry = {
+        id: door.id,
+        x: door.x,
+        z: door.z,
+        rotY: door.rotY ?? (door.orientation === 'horizontal' ? 0 : Math.PI / 2),
+        openAngle: door.openAngle ?? 1.68,
+        leafWidth,
+        clearWidth,
+        hingeLocalX: -clearWidth / 2,
+        leafDir: 1,
+      };
+      const gap = computeDoorGap(geometry, angle);
+      const nextWorld = navCellToWorld(nextCell.col, nextCell.row, cols, rows);
+      const exitDepth = doorPlaneDepth(geometry, nextWorld.x, nextWorld.z);
+      // Always steer through the real free-gap centre, never door.x/z: those are
+      // only correct for a 90° outward-swinging leaf.
+      waypoints.push({
+        x: gap.centerX,
+        z: gap.centerZ,
+        doorId: door.id,
+        doorPassable: doorState(door) === 'open',
+        doorExitSign: exitDepth >= 0 ? 1 : -1,
+      });
     }
     if (i < cellChain.length - 1 || !found) {
       waypoints.push(navCellToWorld(nextCell.col, nextCell.row, cols, rows));
@@ -763,6 +902,112 @@ export function findGhostGridPath(
   return { waypoints, reachedTarget: found };
 }
 
+interface GhostNavContext {
+  navFloor?: GhostNavFloor;
+  openDoorIds?: ReadonlySet<string>;
+  openableDoorIds?: ReadonlySet<string>;
+  blockedDoorIds?: ReadonlySet<string>;
+  doorAngles?: Readonly<Record<string, number>>;
+  passableDoorIds?: ReadonlySet<string>;
+}
+
+interface GhostMoveResult {
+  x: number;
+  z: number;
+  yaw: number;
+  moved: boolean;
+  waitingDoorId: string | null;
+  requestDoorOpenId: string | null;
+  holdDoorId: string | null;
+  passableDoorAhead: boolean;
+}
+
+interface GhostUpcomingDoor {
+  door: GhostNavDoor;
+  geometry: DoorLeafGeometry;
+  angle: number;
+  gap: ReturnType<typeof computeDoorGap>;
+  exitSign: 1 | -1;
+  depth: number;
+}
+
+function navDoorGeometry(door: GhostNavDoor): DoorLeafGeometry {
+  const leafWidth = door.leafWidth ?? 1.02;
+  const clearWidth = door.clearWidth ?? leafWidth;
+  return {
+    id: door.id,
+    x: door.x,
+    z: door.z,
+    rotY: door.rotY ?? (door.orientation === 'horizontal' ? 0 : Math.PI / 2),
+    openAngle: door.openAngle ?? 1.68,
+    leafWidth,
+    clearWidth,
+    hingeLocalX: -clearWidth / 2,
+    planeLocalZ: 0,
+    leafDir: 1,
+    thickness: 0.07,
+  };
+}
+
+function isNavDoorPassable(door: GhostNavDoor, context: GhostNavContext): boolean {
+  if (context.passableDoorIds) return context.passableDoorIds.has(door.id);
+  const angle = context.doorAngles?.[door.id] ?? 0;
+  if (context.doorAngles) {
+    return isDoorPassable(
+      navDoorGeometry(door),
+      angle,
+      GHOST_COLLISION_RADIUS,
+      GHOST_CONFIG.doorGapClearance,
+      GHOST_CONFIG.doorOpenAngleTolerance
+    );
+  }
+  return context.openDoorIds?.has(door.id) ?? false;
+}
+
+function findUpcomingDoor(
+  waypoints: readonly {
+    x: number;
+    z: number;
+    doorId?: string;
+    doorExitSign?: 1 | -1;
+  }[],
+  doors: readonly GhostNavDoor[],
+  x: number,
+  z: number,
+  context: GhostNavContext
+): GhostUpcomingDoor | null {
+  const doorById = new Map(doors.map((door) => [door.id, door]));
+  for (let i = 0; i < waypoints.length; i++) {
+    const wp = waypoints[i];
+    if (!wp.doorId) continue;
+    const door = doorById.get(wp.doorId);
+    if (!door) continue;
+    const geometry = navDoorGeometry(door);
+    const depth = doorPlaneDepth(geometry, x, z);
+    const exitSign = wp.doorExitSign ?? 1;
+    const crossed = exitSign > 0 ? depth > 0.02 : depth < -0.02;
+    if (crossed) continue;
+    const angle = context.doorAngles?.[door.id] ?? 0;
+    return { door, geometry, angle, gap: computeDoorGap(geometry, angle), exitSign, depth };
+  }
+  return null;
+}
+
+function nextPathWaypoint(
+  waypoints: readonly { x: number; z: number; doorId?: string; doorExitSign?: 1 | -1 }[],
+  x: number,
+  z: number
+): { x: number; z: number } | null {
+  for (let i = 0; i < waypoints.length; i++) {
+    const wp = waypoints[i];
+    // Door waypoints are handled by findUpcomingDoor(). Once we are past them,
+    // steering back toward the doorway would make the ghost oscillate in place.
+    if (wp.doorId) continue;
+    if (Math.hypot(wp.x - x, wp.z - z) > 0.04) return wp;
+  }
+  return null;
+}
+
 function moveGhostTowardTarget(
   x: number,
   z: number,
@@ -771,30 +1016,136 @@ function moveGhostTowardTarget(
   speedMps: number,
   dt: number,
   allColliders: readonly Aabb2D[],
-  navFloor?: GhostNavFloor,
-  openDoorIds?: ReadonlySet<string>
-): { x: number; z: number; yaw: number; moved: boolean } {
+  context: GhostNavContext = {}
+): GhostMoveResult {
   const maxStep = speedMps * dt;
   const directDx = targetX - x;
   const directDz = targetZ - z;
   const directDist = Math.hypot(directDx, directDz);
   if (directDist < 1e-4) {
-    return { x, z, yaw: 0, moved: false };
+    return {
+      x,
+      z,
+      yaw: 0,
+      moved: false,
+      waitingDoorId: null,
+      requestDoorOpenId: null,
+      holdDoorId: null,
+      passableDoorAhead: false,
+    };
   }
+
+  const path = context.navFloor
+    ? findGhostGridPath(
+        x,
+        z,
+        targetX,
+        targetZ,
+        context.navFloor,
+        context.openDoorIds,
+        context.openableDoorIds,
+        context.doorAngles,
+        context.blockedDoorIds
+      )
+    : null;
+  const upcoming = path
+    ? findUpcomingDoor(path.waypoints, context.navFloor?.doors ?? [], x, z, context)
+    : null;
+  const hasDirectClear = hasLineOfSight2D(
+    x,
+    z,
+    targetX,
+    targetZ,
+    allColliders,
+    GHOST_COLLISION_RADIUS
+  );
 
   let steerX = targetX;
   let steerZ = targetZ;
+  let waitingDoorId: string | null = null;
+  let requestDoorOpenId: string | null = null;
+  let holdDoorId: string | null = null;
+  let passableDoorAhead = false;
 
-  const hasDirectClear = hasLineOfSight2D(x, z, targetX, targetZ, allColliders);
-  if (!hasDirectClear && navFloor) {
-    const { waypoints } = findGhostGridPath(x, z, targetX, targetZ, navFloor, openDoorIds);
-    for (let i = 0; i < waypoints.length; i++) {
-      const wp = waypoints[i];
-      if (Math.hypot(wp.x - x, wp.z - z) > 0.16) {
-        steerX = wp.x;
-        steerZ = wp.z;
-        break;
+  if (upcoming) {
+    const { door, geometry, angle, gap, exitSign, depth } = upcoming;
+    const passable = isNavDoorPassable(door, context);
+    passableDoorAhead = passable;
+    const gapDist = Math.hypot(gap.centerX - x, gap.centerZ - z);
+    const nearDoor = gapDist <= GHOST_CONFIG.doorRequestDist;
+    const logicalOpen = context.openDoorIds?.has(door.id) ?? false;
+    const openable =
+      door.openable !== false && (context.openableDoorIds?.has(door.id) ?? false);
+
+    if (!passable) {
+      if (nearDoor) {
+        waitingDoorId = door.id;
+        requestDoorOpenId = openable && !logicalOpen ? door.id : null;
+        if (openable || logicalOpen) holdDoorId = door.id;
+        const side = depth >= 0 ? 1 : -1;
+        const waitX = gap.centerX + gap.normalX * side * GHOST_CONFIG.doorWaitDist;
+        const waitZ = gap.centerZ + gap.normalZ * side * GHOST_CONFIG.doorWaitDist;
+        const waitClear = hasLineOfSight2D(
+          x,
+          z,
+          waitX,
+          waitZ,
+          allColliders,
+          GHOST_COLLISION_RADIUS
+        );
+        if (waitClear) {
+          steerX = waitX;
+          steerZ = waitZ;
+        } else if (path) {
+          const wp = nextPathWaypoint(path.waypoints, x, z);
+          if (wp) {
+            steerX = wp.x;
+            steerZ = wp.z;
+          }
+        }
+        if (Math.hypot(steerX - x, steerZ - z) <= 0.06) {
+          return {
+            x,
+            z,
+            yaw: Math.atan2(gap.centerX - x, gap.centerZ - z),
+            moved: false,
+            waitingDoorId,
+            requestDoorOpenId,
+            holdDoorId,
+            passableDoorAhead,
+          };
+        }
+      } else if (!hasDirectClear && path) {
+        const wp = nextPathWaypoint(path.waypoints, x, z);
+        if (wp) {
+          steerX = wp.x;
+          steerZ = wp.z;
+        }
       }
+    } else {
+      if (nearDoor) holdDoorId = door.id;
+      const crossed = exitSign > 0 ? depth > 0.02 : depth < -0.02;
+      if (nearDoor && !crossed) {
+        if (gapDist > 0.1) {
+          steerX = gap.centerX;
+          steerZ = gap.centerZ;
+        } else {
+          steerX = gap.centerX + gap.normalX * exitSign * GHOST_CONFIG.doorClearCrossDist;
+          steerZ = gap.centerZ + gap.normalZ * exitSign * GHOST_CONFIG.doorClearCrossDist;
+        }
+      } else if (!hasDirectClear && path) {
+        const wp = nextPathWaypoint(path.waypoints, x, z);
+        if (wp) {
+          steerX = wp.x;
+          steerZ = wp.z;
+        }
+      }
+    }
+  } else if (!hasDirectClear && path) {
+    const wp = nextPathWaypoint(path.waypoints, x, z);
+    if (wp) {
+      steerX = wp.x;
+      steerZ = wp.z;
     }
   }
 
@@ -802,19 +1153,41 @@ function moveGhostTowardTarget(
   const dz = steerZ - z;
   const dist = Math.hypot(dx, dz);
   if (dist < 1e-4) {
-    return { x, z, yaw: Math.atan2(directDx, directDz), moved: false };
+    return {
+      x,
+      z,
+      yaw: Math.atan2(directDx, directDz),
+      moved: false,
+      waitingDoorId,
+      requestDoorOpenId,
+      holdDoorId,
+      passableDoorAhead,
+    };
   }
 
   const step = Math.min(maxStep, dist);
   const moveX = (dx / dist) * step;
   const moveZ = (dz / dist) * step;
-  const resolved = resolveCircleWallCollision(x, z, moveX, moveZ, 0.26, allColliders);
+  const resolved = resolveCircleWallCollision(
+    x,
+    z,
+    moveX,
+    moveZ,
+    GHOST_COLLISION_RADIUS,
+    allColliders
+  );
   const actualDist = Math.hypot(resolved.x - x, resolved.z - z);
 
-  // If direct movement snagged on a corner while navFloor is available, retry along grid path
-  if (hasDirectClear && navFloor && actualDist < step * 0.25 && directDist > 0.5) {
-    const { waypoints } = findGhostGridPath(x, z, targetX, targetZ, navFloor, openDoorIds);
-    const wp = waypoints.find((p) => Math.hypot(p.x - x, p.z - z) > 0.16);
+  // If direct movement snagged on a corner while navFloor is available, retry along grid path.
+  // Never retry through a doorway that is not passable yet; the wait point is deliberate.
+  if (
+    !upcoming &&
+    hasDirectClear &&
+    path &&
+    actualDist < step * 0.25 &&
+    directDist > 0.5
+  ) {
+    const wp = nextPathWaypoint(path.waypoints, x, z);
     if (wp) {
       const wdx = wp.x - x;
       const wdz = wp.z - z;
@@ -825,7 +1198,7 @@ function moveGhostTowardTarget(
         z,
         (wdx / wdist) * wstep,
         (wdz / wdist) * wstep,
-        0.26,
+        GHOST_COLLISION_RADIUS,
         allColliders
       );
       return {
@@ -833,6 +1206,10 @@ function moveGhostTowardTarget(
         z: Number(retry.z.toFixed(3)),
         yaw: Math.atan2(wdx, wdz),
         moved: Math.hypot(retry.x - x, retry.z - z) > 1e-4,
+        waitingDoorId,
+        requestDoorOpenId,
+        holdDoorId,
+        passableDoorAhead,
       };
     }
   }
@@ -842,7 +1219,83 @@ function moveGhostTowardTarget(
     z: Number(resolved.z.toFixed(3)),
     yaw: Math.atan2(dx, dz),
     moved: actualDist > 1e-4,
+    waitingDoorId,
+    requestDoorOpenId,
+    holdDoorId,
+    passableDoorAhead,
   };
+}
+
+function clearGhostDoorState(next: GhostRuntimeState): void {
+  next.waitingDoorId = null;
+  next.doorWaitSec = 0;
+  next.doorHoldId = null;
+  next.doorHoldReleaseSec = 0;
+  next.doorStuckSec = 0;
+}
+
+function advanceGhostDoorHold(
+  next: GhostRuntimeState,
+  dt: number,
+  context: GhostNavContext
+): void {
+  if (!next.doorHoldId) {
+    next.doorHoldReleaseSec = 0;
+    return;
+  }
+  const door = context.navFloor?.doors.find((entry) => entry.id === next.doorHoldId);
+  if (!door) {
+    next.doorHoldId = null;
+    next.doorHoldReleaseSec = 0;
+    return;
+  }
+  const depth = doorPlaneDepth(navDoorGeometry(door), next.x, next.z);
+  const cleared =
+    next.waitingDoorId !== door.id &&
+    Math.abs(depth) >=
+      Math.max(GHOST_CONFIG.doorReleaseDist, GHOST_COLLISION_RADIUS + 0.15);
+  if (!cleared) {
+    next.doorHoldReleaseSec = 0;
+    return;
+  }
+  next.doorHoldReleaseSec = Number(((next.doorHoldReleaseSec ?? 0) + dt).toFixed(4));
+  if (next.doorHoldReleaseSec >= GHOST_CONFIG.doorHoldReleaseDelaySec) {
+    next.doorHoldId = null;
+    next.doorHoldReleaseSec = 0;
+  }
+}
+
+function applyGhostDoorMoveState(
+  next: GhostRuntimeState,
+  move: GhostMoveResult,
+  dt: number,
+  context: GhostNavContext
+): boolean {
+  next.waitingDoorId = move.waitingDoorId;
+  next.doorWaitSec = move.waitingDoorId
+    ? Number(((next.doorWaitSec ?? 0) + dt).toFixed(4))
+    : 0;
+
+  if (move.holdDoorId && move.holdDoorId !== next.doorHoldId) {
+    next.doorHoldId = move.holdDoorId;
+    next.doorHoldReleaseSec = 0;
+  }
+
+  if (move.moved || move.waitingDoorId) {
+    next.doorStuckSec = 0;
+  } else if (move.passableDoorAhead) {
+    next.doorStuckSec = Number(((next.doorStuckSec ?? 0) + dt).toFixed(4));
+  } else {
+    next.doorStuckSec = 0;
+  }
+
+  advanceGhostDoorHold(next, dt, context);
+
+  if ((next.doorStuckSec ?? 0) >= GHOST_CONFIG.doorStuckTimeoutSec) {
+    clearGhostDoorState(next);
+    return false;
+  }
+  return true;
 }
 
 function enterPursuingState(
@@ -865,6 +1318,7 @@ function enterPursuingState(
   next.unheldBreathSec = 0;
   next.stalkWardrobe = null;
   next.stalkWardrobeId = null;
+  clearGhostDoorState(next);
   next.yaw = Math.atan2(targetX - next.x, targetZ - next.z);
 }
 
@@ -878,6 +1332,7 @@ function enterRetreatingState(next: GhostRuntimeState, keepAnchor = false): void
   next.unheldBreathSec = 0;
   next.stalkWardrobe = null;
   next.stalkWardrobeId = null;
+  clearGhostDoorState(next);
 }
 
 /**
@@ -904,6 +1359,15 @@ export function stepGhostBehavior(
   let justFlickerStepped = false;
   let justCaughtPlayer = false;
   let justBreachedWardrobe = false;
+  let requestDoorOpenId: string | null = null;
+  const doorContext: GhostNavContext = {
+    navFloor: input.navFloor,
+    openDoorIds: input.openDoorIds,
+    openableDoorIds: input.openableDoorIds,
+    blockedDoorIds: input.blockedDoorIds,
+    doorAngles: input.doorAngles,
+    passableDoorIds: input.passableDoorIds,
+  };
 
   const next: GhostRuntimeState = {
     ...prev,
@@ -922,6 +1386,7 @@ export function stepGhostBehavior(
     next.wardrobeSniffSec = 0;
     next.unheldBreathSec = 0;
     next.stalkWardrobe = null;
+    clearGhostDoorState(next);
     // Darkness or longer patrol slightly accelerates next ghost manifestation; hiding in wardrobe pauses spawns
     // Walkie-talkie / narrative calls freeze the hidden timer completely so ghosts never interrupt dialogue
     if (!input.pauseAmbientSpawn) {
@@ -1133,19 +1598,25 @@ export function stepGhostBehavior(
         pursuitSpeed,
         dt,
         allColliders,
-        input.navFloor,
-        input.openDoorIds
+        doorContext
       );
       next.x = step.x;
       next.z = step.z;
       next.yaw = step.moved ? step.yaw : Math.atan2(input.playerX - next.x, input.playerZ - next.z);
 
-      const dist = Math.hypot(next.x - input.playerX, next.z - input.playerZ);
-      if (dist < GHOST_CONFIG.catchDist) {
-        justCaughtPlayer = true;
+      if (!applyGhostDoorMoveState(next, step, dt, doorContext)) {
         enterRetreatingState(next);
-      } else if (next.timerSec <= 0) {
-        enterRetreatingState(next);
+      } else {
+        requestDoorOpenId = step.requestDoorOpenId;
+        const dist = Math.hypot(next.x - input.playerX, next.z - input.playerZ);
+        if (dist < GHOST_CONFIG.catchDist) {
+          justCaughtPlayer = true;
+          enterRetreatingState(next);
+          requestDoorOpenId = null;
+        } else if (next.timerSec <= 0) {
+          enterRetreatingState(next);
+          requestDoorOpenId = null;
+        }
       }
     }
   } else if (next.mode === 'wardrobe_stalk') {
@@ -1172,11 +1643,12 @@ export function stepGhostBehavior(
           GHOST_CONFIG.wardrobeStalkApproachSpeedMps,
           dt,
           allColliders,
-          input.navFloor,
-          input.openDoorIds
+          doorContext
         );
         next.x = step.x;
         next.z = step.z;
+        const doorStateOk = applyGhostDoorMoveState(next, step, dt, doorContext);
+        requestDoorOpenId = doorStateOk ? step.requestDoorOpenId : null;
         const postDist = Math.hypot(targetW.interactX - next.x, targetW.interactZ - next.z);
         if (postDist <= GHOST_CONFIG.wardrobeStalkArriveDist) {
           next.yaw = Math.atan2(targetW.insideX - next.x, targetW.insideZ - next.z);
@@ -1186,11 +1658,14 @@ export function stepGhostBehavior(
             : Math.atan2(targetW.interactX - next.x, targetW.interactZ - next.z);
         }
 
-        if (next.timerSec <= 0) {
+        if (!doorStateOk || next.timerSec <= 0) {
           enterRetreatingState(next);
+          requestDoorOpenId = null;
         }
       } else {
         // Arrived in front of slatted wardrobe doors -> sniff for 2.5s; fail if !isHoldingBreath > 0.45s
+        next.waitingDoorId = null;
+        advanceGhostDoorHold(next, dt, doorContext);
         next.yaw = Math.atan2(targetW.insideX - next.x, targetW.insideZ - next.z);
         next.wardrobeSniffSec = Number((next.wardrobeSniffSec + dt).toFixed(4));
         if (!isHoldingBreath) {
@@ -1302,5 +1777,7 @@ export function stepGhostBehavior(
     justLitSnap,
     justCaughtPlayer,
     justBreachedWardrobe,
+    requestDoorOpenId,
+    ghostDoorHoldId: next.doorHoldId ?? null,
   };
 }

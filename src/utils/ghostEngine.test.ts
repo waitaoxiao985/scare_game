@@ -153,7 +153,7 @@ test('createForcedAheadGhostState places visible ghost cleanly ahead without wal
   const forced = createForcedAheadGhostState(0, 1.0, 0);
   assert.equal(forced.mode, 'flicker_approach');
   assert.ok(forced.opacity > 0.9);
-  const check = resolveCircleWallCollision(forced.x, forced.z, 0, 0, 0.2, ALL_COLLIDERS);
+  const check = resolveCircleWallCollision(forced.x, forced.z, 0, 0, 0.42, ALL_COLLIDERS);
   assert.equal(check.collided, false);
 });
 
@@ -409,6 +409,133 @@ test('pursuing ghost pathfinds via floor grid through opened doors and catches p
     }
   }
   assert.equal(caught, true, 'Pursuing ghost should pathfind through opened door and catch player');
+});
+
+test('closed room door is planned as openable, ghost requests it, then crosses once passable', () => {
+  const f1 = compileFloorLayout(1);
+  const dutyDoor = f1.doors.find((d) => d.id === 'door-1f-duty')!;
+  const dutyWardrobe = f1.wardrobes.find((w) => w.id === 'wardrobe-1f-duty')!;
+  const openDoorIds = new Set<string>();
+  const openableDoorIds = new Set([dutyDoor.id]);
+  const passableDoorIds = new Set<string>();
+  const doorAngles: Record<string, number> = { [dutyDoor.id]: 0 };
+
+  let state: GhostRuntimeState = {
+    ...createInitialGhostState(0),
+    mode: 'pursuing',
+    x: dutyDoor.x + 2.6,
+    z: dutyDoor.z,
+    opacity: 0.98,
+    peekAmount: 1,
+    timerSec: 12,
+  };
+
+  let requestedAt = -1;
+  let caughtAt = -1;
+  for (let i = 0; i < 70; i++) {
+    const colliders = buildActiveFloorColliders(
+      f1,
+      openDoorIds,
+      null,
+      false,
+      doorAngles
+    );
+    const out = stepGhostBehavior(state, {
+      playerX: dutyWardrobe.interactX,
+      playerZ: dutyWardrobe.interactZ,
+      playerYaw: 0,
+      playerPitch: 0,
+      flashlightOn: false,
+      batteryPercent: 80,
+      corridorElapsedSec: 20 + i * 0.1,
+      dt: 0.1,
+      wallColliders: f1.staticWallColliders,
+      allColliders: colliders,
+      cornerAnchors: f1.ghostAnchors,
+      navFloor: f1,
+      openDoorIds,
+      openableDoorIds,
+      doorAngles,
+      passableDoorIds,
+    });
+    state = out.state;
+
+    if (out.requestDoorOpenId === dutyDoor.id && requestedAt < 0) {
+      requestedAt = i;
+    }
+    if (out.requestDoorOpenId === dutyDoor.id || out.ghostDoorHoldId === dutyDoor.id) {
+      openDoorIds.add(dutyDoor.id);
+    }
+    if (openDoorIds.has(dutyDoor.id)) {
+      doorAngles[dutyDoor.id] = Math.min(dutyDoor.openAngle, doorAngles[dutyDoor.id] + 0.32);
+      if (doorAngles[dutyDoor.id] >= 1.61) passableDoorIds.add(dutyDoor.id);
+    }
+
+    if (out.justCaughtPlayer) {
+      caughtAt = i;
+      break;
+    }
+  }
+
+  assert.ok(requestedAt >= 0 && requestedAt <= 20, 'Ghost should request the door within 2s');
+  assert.ok(caughtAt >= 0 && caughtAt <= 60, `Ghost should cross and reach the player, caughtAt=${caughtAt}`);
+});
+
+test('ghost only requests an openable door when it reaches the approach zone', () => {
+  const f1 = compileFloorLayout(1);
+  const dutyDoor = f1.doors.find((d) => d.id === 'door-1f-duty')!;
+  const dutyWardrobe = f1.wardrobes.find((w) => w.id === 'wardrobe-1f-duty')!;
+  const openableDoorIds = new Set([dutyDoor.id]);
+  const blockedDoorIds = new Set<string>();
+  const passableDoorIds = new Set<string>();
+  const doorAngles: Record<string, number> = { [dutyDoor.id]: 0 };
+  const colliders = buildActiveFloorColliders(
+    f1,
+    new Set(),
+    null,
+    false,
+    doorAngles
+  );
+  const base: GhostRuntimeState = {
+    ...createInitialGhostState(0),
+    mode: 'pursuing',
+    z: dutyDoor.z,
+    opacity: 0.98,
+    peekAmount: 1,
+    timerSec: 12,
+  };
+  const input = {
+    playerX: dutyWardrobe.interactX,
+    playerZ: dutyWardrobe.interactZ,
+    playerYaw: 0,
+    playerPitch: 0,
+    flashlightOn: false,
+    batteryPercent: 80,
+    corridorElapsedSec: 20,
+    dt: 0.1,
+    wallColliders: f1.staticWallColliders,
+    allColliders: colliders,
+    cornerAnchors: f1.ghostAnchors,
+    navFloor: f1,
+    openDoorIds: new Set<string>(),
+    openableDoorIds,
+    blockedDoorIds,
+    passableDoorIds,
+    doorAngles,
+  };
+
+  const far = stepGhostBehavior(
+    { ...base, x: dutyDoor.x + GHOST_CONFIG.doorRequestDist + 1.0 },
+    input
+  );
+  assert.notEqual(far.requestDoorOpenId, dutyDoor.id, 'Must not open a door from far away');
+  assert.notEqual(far.ghostDoorHoldId, dutyDoor.id, 'Must not hold a distant door open');
+
+  const near = stepGhostBehavior(
+    { ...base, x: dutyDoor.x + GHOST_CONFIG.doorRequestDist - 0.2 },
+    input
+  );
+  assert.equal(near.requestDoorOpenId, dutyDoor.id, 'Must request the door inside 2.35m');
 });
 
 test('pursuing ghost switches to wardrobe_stalk when player hides; holding breath survives 2.5s while failing > 0.45s breaches wardrobe', () => {

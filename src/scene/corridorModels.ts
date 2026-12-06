@@ -307,24 +307,24 @@ export function createMeterBoxGroup(
   const sparkGroup = createMeterSparkGroup();
   group.add(sparkGroup);
 
-  // 6. Hinged cabinet front door (pivots on far edge so opening swings away from player)
+  // 6. Hinged cabinet front door (matches the GLB's left hinge; opening swings away from player)
   const doorPivot = new THREE.Group();
-  doorPivot.position.set(0.38, 0, 0.13);
+  doorPivot.position.set(-0.38, 0, 0.13);
 
   const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.92, 0.03), cabinetMat);
-  doorLeaf.position.set(-0.39, 0, 0);
+  doorLeaf.position.set(0.39, 0, 0);
   doorLeaf.castShadow = true;
   doorLeaf.receiveShadow = true;
   doorPivot.add(doorLeaf);
 
   const hazardPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), hazardMat);
-  hazardPlate.position.set(-0.39, 0.04, 0.017);
+  hazardPlate.position.set(0.39, 0.04, 0.017);
   hazardPlate.receiveShadow = true;
   markNoShadowCast(hazardPlate);
   doorPivot.add(hazardPlate);
 
   const latch = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.11, 0.04), conduitMat);
-  latch.position.set(-0.72, 0, 0.025);
+  latch.position.set(0.72, 0, 0.025);
   markNoShadowCast(latch);
   doorPivot.add(latch);
 
@@ -1332,6 +1332,9 @@ const PALE_GHOST_CLIP_BY_MODE: Partial<Record<ExtendedGhostBehaviorMode, string>
   wardrobe_stalk: 'wardrobe_sniff',
 };
 
+/** Keep the GLB silhouette inside the 0.39 m gameplay collision radius. */
+const PALE_GHOST_MAX_VISUAL_RADIUS = 0.4;
+
 /**
  * Swap the procedural onryo for the baked Blender hero asset (`public/models/lin_suqiu.glb`).
  *
@@ -1356,6 +1359,17 @@ export async function upgradePaleGhostWithGlb(
   }
 
   const root = gltf.scene;
+  // The source GLB is authored at ~0.96 m shoulder width, wider than the ghost's
+  // 0.39 m navigation capsule. Squash only the horizontal axes so the robe no
+  // longer clips through jambs while preserving the authored body height.
+  const bindBounds = new THREE.Box3().setFromObject(root, true);
+  const bindSize = bindBounds.getSize(new THREE.Vector3());
+  const horizontalWidth = Math.max(bindSize.x, bindSize.z);
+  if (horizontalWidth > PALE_GHOST_MAX_VISUAL_RADIUS * 2) {
+    const horizontalScale = (PALE_GHOST_MAX_VISUAL_RADIUS * 2) / horizontalWidth;
+    root.scale.x *= horizontalScale;
+    root.scale.z *= horizontalScale;
+  }
   const ghostMaterials: THREE.MeshStandardMaterial[] = [];
   root.traverse((child) => {
     const mesh = child as THREE.SkinnedMesh;

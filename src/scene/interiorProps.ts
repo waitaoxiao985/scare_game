@@ -139,7 +139,7 @@ export function createInteractiveDoorGroup(
   group.position.set(spec.x, 0, spec.z);
   group.rotation.y = spec.rotY;
 
-  const leafW = DOOR_WIDTH - 0.14;
+  const leafW = DOOR_WIDTH - 0.22;
   const glbTemplate =
     spec.isIron || spec.isDoor404 ? templates?.doorIron ?? null : templates?.doorWood ?? null;
 
@@ -147,6 +147,8 @@ export function createInteractiveDoorGroup(
     const modelRoot = glbTemplate.clone(true);
     const leafPivot = extractPivotGroup(modelRoot, 'DoorLeafPivot', group);
     if (leafPivot) {
+      leafPivot.position.x = -leafW / 2;
+      leafPivot.scale.x = leafW / (DOOR_WIDTH - 0.14);
       group.add(modelRoot);
 
       // Keep shadow casting limited to primary frame & leaf panels; fine hardware never casts shadows
@@ -843,6 +845,7 @@ export function createRoomFurnitureGroup(
   // Pick a corner anchor cell inside the room for the centerpiece furniture ensemble
   const anchor = room.cells[room.cells.length - 1];
   const anchor2 = room.cells[0];
+  const furnitureAnchor = { x: room.furnitureAnchorX, z: room.furnitureAnchorZ };
 
   const woodDark = new THREE.MeshStandardMaterial({
     map: textures.roomWoodMap,
@@ -952,7 +955,7 @@ export function createRoomFurnitureGroup(
   } else if (room.archetype === 'bathroom') {
     // Concrete public bath trough + rusted pipes + wooden duckboard
     const bath = new THREE.Group();
-    bath.position.set(anchor.x, 0, anchor.z);
+    bath.position.set(furnitureAnchor.x, 0, furnitureAnchor.z);
     const tub = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.58, 0.66), porcelainMat);
     tub.position.y = 0.29;
     tub.castShadow = true;
@@ -971,7 +974,7 @@ export function createRoomFurnitureGroup(
   } else if (room.archetype === 'electrical' || room.archetype === 'rooftop_pump') {
     // High-voltage transformer cabinet / blue iron water pump drum
     const equip = new THREE.Group();
-    equip.position.set(anchor.x, 0, anchor.z);
+    equip.position.set(furnitureAnchor.x, 0, furnitureAnchor.z);
     const cab = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.42, 0.58), steelMat);
     cab.position.y = 0.71;
     cab.castShadow = true;
@@ -1033,7 +1036,7 @@ export function createRoomFurnitureGroup(
   } else if (room.archetype === 'bedroom') {
     // 1999 Iron-frame single bed with faded folded quilt
     const bed = new THREE.Group();
-    bed.position.set(anchor.x, 0, anchor.z);
+    bed.position.set(furnitureAnchor.x, 0, furnitureAnchor.z);
     const frame = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.36, 1.48), steelMat);
     frame.position.y = 0.24;
     frame.castShadow = true;

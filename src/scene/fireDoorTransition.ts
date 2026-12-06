@@ -13,7 +13,7 @@ import { PLAYER_RADIUS } from '../utils/floorLayout';
  * frame while the cinematic plays; the rig is invisible otherwise.
  */
 
-export const FIRE_DOOR_SWING_RADIANS = 1.52;
+export const FIRE_DOOR_SWING_RADIANS = -1.62;
 
 export interface FireDoorPresentation {
   /** 0..1 — how much the black veil has lifted (drives reveal lights). */

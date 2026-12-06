@@ -2,20 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildActiveFloorColliders,
+  buildDoorLeafColliders,
+  buildRoomFurnitureColliders,
   CELL_SIZE,
   cellToWorld,
   clampToCompiledFloor,
+  compiledDoorGeometry,
   compileFloorLayout,
   detectFloorLocationName,
   GRID_COLS,
   GRID_ROWS,
   isInsideStairwellBay,
+  meterDoorGeometry,
   STAIR_BARRIER_NEAR,
   stairwellLocal,
   worldToCell,
   type CompiledFloorData,
 } from './buildingLayouts';
-import { resolveCircleWallCollision } from './floorLayout';
+import { PLAYER_RADIUS, resolveCircleWallCollision } from './floorLayout';
+import {
+  computeDoorGap,
+  doorLocalToWorld,
+  doorWorldToLocal,
+} from './doorGeometry';
 
 function isWalkable(ch: string | undefined): boolean {
   return Boolean(ch && ch !== '#' && ch !== ' ' && ch !== 'V');
@@ -294,6 +303,249 @@ test('closed doors block movement and opening them clears the doorway cleanly', 
   );
   assert.equal(passed.collided, false, 'Opened door should allow smooth passage into room');
   assert.ok(passed.x < dutyDoor.x, 'Player should pass cleanly into room');
+});
+
+test('mid-swing door leaves collide until nearly open and selected furniture blocks movement', () => {
+  for (let floorNumber = 1; floorNumber <= 7; floorNumber++) {
+    const floor = compileFloorLayout(floorNumber);
+    const furnitureColliders = buildRoomFurnitureColliders(floor.rooms);
+    for (const room of floor.rooms) {
+      const colliderIds = furnitureColliders
+        .filter((collider) => collider.id.startsWith(`furniture-${room.key}-`))
+        .map((collider) => collider.id);
+      const expectedCount =
+        room.archetype === 'bathroom'
+          ? 2
+          : room.archetype === 'electrical' || room.archetype === 'rooftop_pump'
+            ? 2
+            : room.archetype === 'mourning_hall' || room.archetype === 'bedroom'
+              ? 1
+              : 0;
+      assert.equal(
+        colliderIds.length,
+        expectedCount,
+        `Floor ${floorNumber} room ${room.key} furniture collider count`
+      );
+    }
+  }
+
+  const floor = compileFloorLayout(1);
+  const door = floor.doors[0];
+  const midSwing = buildActiveFloorColliders(
+    floor,
+    new Set([door.id]),
+    null,
+    true,
+    { [door.id]: door.openAngle * 0.5 }
+  );
+  assert.ok(
+    midSwing.some((collider) => collider.id.startsWith(`door-leaf-col-${door.id}-`)),
+    'Mid-swing door should expose a leaf collider'
+  );
+  assert.ok(buildDoorLeafColliders(door, 0.5).length > 0);
+
+  const nearlyOpen = buildActiveFloorColliders(
+    floor,
+    new Set([door.id]),
+    null,
+    true,
+    { [door.id]: door.openAngle }
+  );
+  assert.ok(
+    nearlyOpen.some((collider) => collider.id.startsWith(`door-leaf-col-${door.id}-`)),
+    'Open door must still keep its leaf collider'
+  );
+  assert.ok(
+    nearlyOpen.every((collider) => collider.id !== `door-col-${door.id}`),
+    'Open doorway should be clear of the thick closed-door slab'
+  );
+});
+
+test('computeDoorGap reports the real free opening through a swinging leaf', () => {
+  const floor = compileFloorLayout(1);
+  const geometry = compiledDoorGeometry(floor.doors[0]);
+  const cases: [number, number][] = [
+    [80, 0.8429],
+    [85, 0.9311],
+    [90, 1.02],
+    [96.3, 1.02],
+  ];
+  for (const [degrees, expectedWidth] of cases) {
+    const gap = computeDoorGap(geometry, (degrees * Math.PI) / 180);
+    assert.ok(
+      Math.abs(gap.width - expectedWidth) < 0.01,
+      `Expected ${degrees}° gap ${expectedWidth}, got ${gap.width}`
+    );
+  }
+});
+
+test('player circle cannot cross a half-open room door through the leaf or narrow gap', () => {
+  for (let floorNumber = 1; floorNumber <= 7; floorNumber++) {
+    const floor = compileFloorLayout(floorNumber);
+    for (const door of floor.doors) {
+      const geometry = compiledDoorGeometry(door);
+      const angle = door.openAngle * 0.25;
+      const colliders = buildActiveFloorColliders(
+        floor,
+        new Set([door.id]),
+        null,
+        false,
+        { [door.id]: angle }
+      );
+      for (const lateral of [-0.45, 0, 0.45]) {
+        for (const startSign of [-1, 1] as const) {
+          const start = doorLocalToWorld(geometry, lateral, startSign * 1.0);
+          const end = doorLocalToWorld(geometry, lateral, -startSign * 1.0);
+          const resolved = resolveCircleWallCollision(
+            start.x,
+            start.z,
+            end.x - start.x,
+            end.z - start.z,
+            PLAYER_RADIUS,
+            colliders
+          );
+          const finalLocal = doorWorldToLocal(geometry, resolved.x, resolved.z);
+          assert.ok(
+            finalLocal.z * startSign > -0.01,
+            `Floor ${floorNumber} ${door.id} angle ${angle.toFixed(3)} lateral ${lateral} crossed the leaf`
+          );
+        }
+      }
+    }
+  }
+});
+
+test('all room, stair, entrance and meter door leaves keep colliders at every angle', () => {
+  for (let floorNumber = 1; floorNumber <= 7; floorNumber++) {
+    const floor = compileFloorLayout(floorNumber);
+    for (const door of floor.doors) {
+      for (const ratio of [0, 0.5, 1]) {
+        const angle = door.openAngle * ratio;
+        const colliders = buildActiveFloorColliders(
+          floor,
+          new Set(ratio > 0 ? [door.id] : []),
+          null,
+          false,
+          { [door.id]: angle }
+        );
+        assert.ok(
+          colliders.some((collider) =>
+            collider.id.startsWith(`door-leaf-col-${door.id}-`)
+          ),
+          `Floor ${floorNumber} ${door.id} must keep its leaf collider at ${ratio}`
+        );
+      }
+    }
+
+    for (const ratio of [0, 0.5, 1]) {
+      const stairAngle = -1.62 * ratio;
+      const colliders = buildActiveFloorColliders(
+        floor,
+        new Set(),
+        null,
+        false,
+        {},
+        { stair: stairAngle }
+      );
+      assert.ok(
+        colliders.some((collider) =>
+          collider.id.startsWith(`door-leaf-col-stair-door-f${floorNumber}-`)
+        ),
+        `Floor ${floorNumber} stair leaf collider missing at ${ratio}`
+      );
+    }
+
+    if (floor.entranceDoor) {
+      const colliders = buildActiveFloorColliders(floor, new Set(), null);
+      assert.ok(
+        colliders.some((collider) =>
+          collider.id.startsWith(`door-leaf-col-entrance-door-f${floorNumber}-`)
+        ),
+        'Entrance door leaf collider missing'
+      );
+    }
+
+    const meterColliders = buildActiveFloorColliders(floor, new Set(), null);
+    for (const meter of floor.meters) {
+      assert.ok(
+        meterColliders.some((collider) =>
+          collider.id.startsWith(`door-leaf-col-meter-door-${meter.id}-`)
+        ),
+        `Floor ${floorNumber} meter ${meter.id} leaf collider missing`
+      );
+    }
+  }
+});
+
+test('furniture colliders stay clear of fully open door leaves and wardrobe cabinets', () => {
+  const overlaps = (a: { minX: number; maxX: number; minZ: number; maxZ: number }, b: {
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+  }) =>
+    a.minX < b.maxX - 1e-4 &&
+    a.maxX > b.minX + 1e-4 &&
+    a.minZ < b.maxZ - 1e-4 &&
+    a.maxZ > b.minZ + 1e-4;
+  for (let floorNumber = 1; floorNumber <= 7; floorNumber++) {
+    const floor = compileFloorLayout(floorNumber);
+    const furniture = buildRoomFurnitureColliders(floor.rooms);
+    for (const door of floor.doors) {
+      const leaves = buildDoorLeafColliders(door, 1);
+      for (const leaf of leaves) {
+        for (const box of furniture) {
+          assert.equal(
+            overlaps(leaf, box),
+            false,
+            `Floor ${floorNumber} ${door.id} open leaf overlaps ${box.id}`
+          );
+        }
+      }
+    }
+    for (const box of furniture) {
+      for (const wardrobe of floor.wardrobes) {
+        assert.equal(
+          overlaps(box, wardrobe.collider),
+          false,
+          `Floor ${floorNumber} ${box.id} overlaps ${wardrobe.id}`
+        );
+      }
+    }
+  }
+});
+
+test('meter box collider follows the GLB left hinge and swings out of the wall', () => {
+  for (let floorNumber = 1; floorNumber <= 7; floorNumber++) {
+    const floor = compileFloorLayout(floorNumber);
+    for (const meter of floor.meters) {
+      const geometry = meterDoorGeometry(floor, meter);
+      assert.ok(geometry.hingeLocalX < 0, `${meter.id} should use the GLB left hinge`);
+      assert.equal(geometry.leafDir, 1);
+
+      const meterAngles = { [meter.id]: -0.2 };
+      const colliders = buildActiveFloorColliders(
+        floor,
+        new Set(),
+        null,
+        false,
+        {},
+        { meters: meterAngles }
+      ).filter((collider) =>
+        collider.id.startsWith(`door-leaf-col-meter-door-${meter.id}-`)
+      );
+      assert.ok(colliders.length > 0, `${meter.id} leaf collider missing`);
+      for (const collider of colliders) {
+        const centerX = (collider.minX + collider.maxX) * 0.5;
+        const centerZ = (collider.minZ + collider.maxZ) * 0.5;
+        const local = doorWorldToLocal(geometry, centerX, centerZ);
+        assert.ok(
+          local.z >= 0.125,
+          `${meter.id} leaf must swing toward the corridor (+Z), got localZ=${local.z}`
+        );
+      }
+    }
+  }
 });
 
 test('detectFloorLocationName and clampToCompiledFloor resolve accurate room names and valid coordinates', () => {

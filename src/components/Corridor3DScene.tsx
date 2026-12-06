@@ -83,14 +83,23 @@ import {
   buildActiveFloorColliders,
   clampToCompiledFloor,
   compileFloorLayout,
+  compiledDoorGeometry,
   detectFloorLocationName,
   findNearbyBreaker,
   findNearestDoor,
   findNearestKey,
   findNearestResidentDoorOnFloor,
   findNearestWardrobe,
+  stairDoorGeometry,
+  type CompiledDoorSpec,
   type CompiledFloorData,
+  type SpecialDoorAngles,
 } from '../utils/buildingLayouts';
+import {
+  isDoorPassable,
+  isPointInDoorGap,
+  isPointInDoorSweep,
+} from '../utils/doorGeometry';
 import {
   computeFlashlightTransition,
   createCorridorDustPointCloud,
@@ -134,6 +143,8 @@ import {
 import {
   createForcedAheadGhostState,
   createInitialGhostState,
+  GHOST_COLLISION_RADIUS,
+  GHOST_CONFIG,
   stepGhostBehavior,
   type GhostRuntimeState,
 } from '../utils/ghostEngine';
@@ -214,6 +225,8 @@ interface Corridor3DSceneProps {
   suppressRandomGhost?: boolean;
   /** Freezes ambient ghost countdown timer while ghost is hidden (without resetting it) */
   pauseAmbientGhost?: boolean;
+  /** Keeps meter-box door animation running behind the readout modal. */
+  animateMeterDoor?: boolean;
   /** Plays the scripted 1.85s 3D 404-doorway lunge & floor-tackle jump-scare cutscene */
   prologueJumpScareActive?: boolean;
   /** Fires once when the 1.85s prologue jump-scare cutscene finishes */
@@ -381,6 +394,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   spawnOverride = null,
   suppressRandomGhost = false,
   pauseAmbientGhost = false,
+  animateMeterDoor = false,
   prologueJumpScareActive = false,
   onPrologueJumpScareComplete,
   deathScareTick = 0,
@@ -460,6 +474,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     suppressRandomGhost,
     pauseAmbientGhost,
     prologueJumpScareActive,
+    animateMeterDoor,
     onPrologueJumpScareComplete,
     deathScareTick,
     doorTransitionTick,
@@ -2153,7 +2168,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let stairDoorAutoCloseAt = 0; // 秒（performance 时钟），到点后若人不在门洞内则回弹
     let stairDoorToggleKey = propsRef.current.stairDoorToggleTick ?? 0;
     let stairDoorNearReported = false;
-    let stairDoorBlockedFlag = true; // 碰撞体是否生效（门扇开度 < 0.35 时封门）
 
     /** 演出收尾：把玩家提交到真实门外的走廊落点（仅当演出锚定真实门）。 */
     const commitDoorFxPose = () => {
@@ -2168,7 +2182,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       stairDoorAmount = 0;
       stairDoorTarget = 0;
       stairDoorAutoCloseAt = 0;
-      stairDoorBlockedFlag = true;
       stairDoorRig?.setDoorAngle(0);
     };
 
@@ -2217,30 +2230,229 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let floorSwapInFlight = false;
     // Live collider cache: rebuilt only when a door opens/closes, the hiding wardrobe changes,
     // or the floor is swapped — instead of re-allocating the whole wall list every frame.
-    let cachedColliderFloor: CompiledFloorData | null = null;
-    let cachedColliderDoorSet: ReadonlySet<string> | null = null;
-    let cachedColliderHideId: string | null = null;
-    let cachedColliderStairBlocked = true;
-    let cachedColliders: ReturnType<typeof buildActiveFloorColliders> = [];
+    type LiveColliderCache = {
+      floor: CompiledFloorData | null;
+      doorSet: ReadonlySet<string> | null;
+      hideId: string | null;
+      geometryVersion: number;
+      colliders: ReturnType<typeof buildActiveFloorColliders>;
+    };
+    const liveColliderCaches = new Map<'player' | 'ghost', LiveColliderCache>();
+    const liveDoorAngles: Record<string, number> = {};
+    const liveDoorSpeeds: Record<string, number> = {};
+    const liveMeterDoorAngles: Record<string, number> = {};
+    let liveDoorGeometryVersion = 1;
+    let lastLiveStairDoorAngle = Number.NaN;
+    const ghostHoldDoorIds = new Set<string>();
+    const closeGuardDoorIds = new Map<string, number>();
+    const DOOR_CLOSE_GUARD_MS = 1000;
+    let baseOpenDoorSet = new Set<string>();
+    let baseOpenDoorSetDirty = true;
+    let effectiveOpenDoorSet = new Set<string>();
+    let effectiveOpenDoorSetDirty = true;
+    let lastPlayerOpenSet: ReadonlySet<string> | null = null;
+    let lastBaseOpenDoorSet: ReadonlySet<string> | null = null;
+    let previousBaseOpenDoorSet: ReadonlySet<string> | null = null;
+
+    const getBaseOpenDoorSet = (playerSet: ReadonlySet<string>): ReadonlySet<string> => {
+      if (playerSet !== lastPlayerOpenSet || baseOpenDoorSetDirty) {
+        const next = new Set(playerSet);
+        for (const id of ghostHoldDoorIds) next.add(id);
+        baseOpenDoorSet = next;
+        lastPlayerOpenSet = playerSet;
+        baseOpenDoorSetDirty = false;
+      }
+      return baseOpenDoorSet;
+    };
+
+    const getEffectiveOpenDoorSet = (baseSet: ReadonlySet<string>): ReadonlySet<string> => {
+      if (baseSet !== lastBaseOpenDoorSet || effectiveOpenDoorSetDirty) {
+        const next = new Set(baseSet);
+        for (const id of closeGuardDoorIds.keys()) next.add(id);
+        effectiveOpenDoorSet = next;
+        lastBaseOpenDoorSet = baseSet;
+        effectiveOpenDoorSetDirty = false;
+      }
+      return effectiveOpenDoorSet;
+    };
+
+    const updateLiveDoorAngles = (animationDt: number): void => {
+      let changed = false;
+      for (const doorRig of doorRigs) {
+        const previousAngle = liveDoorAngles[doorRig.spec.id];
+        const currentAngle = doorRig.currentAngle;
+        const delta =
+          previousAngle === undefined ? 0 : Math.abs(currentAngle - previousAngle);
+        liveDoorSpeeds[doorRig.spec.id] = animationDt > 1e-6 ? delta / animationDt : 0;
+        // Always advance the sampling baseline so a settled leaf reports zero
+        // angular speed. Only coarse angle changes invalidate the collider cache.
+        if (previousAngle === undefined || delta > 1e-6) {
+          liveDoorAngles[doorRig.spec.id] = currentAngle;
+        }
+        if (previousAngle === undefined || delta > 0.006) {
+          changed = true;
+        }
+      }
+      if (changed) liveDoorGeometryVersion += 1;
+    };
+
+    const updateLiveMeterDoorAngles = (): void => {
+      let changed = false;
+      for (const entry of meterRigs) {
+        const actualAngle = entry.doorAngle * (entry.rig.doorOpenSign ?? 1);
+        const previousAngle = liveMeterDoorAngles[entry.spec.id];
+        if (
+          previousAngle === undefined ||
+          Math.abs(actualAngle - previousAngle) > 0.006
+        ) {
+          liveMeterDoorAngles[entry.spec.id] = actualAngle;
+          changed = true;
+        }
+      }
+      if (changed) liveDoorGeometryVersion += 1;
+    };
+
+    const updateLiveStairDoorAngle = (angle: number): void => {
+      if (
+        Number.isNaN(lastLiveStairDoorAngle) ||
+        Math.abs(angle - lastLiveStairDoorAngle) > 0.006
+      ) {
+        lastLiveStairDoorAngle = angle;
+        liveDoorGeometryVersion += 1;
+      }
+    };
+
     const getLiveColliders = (
       floor: CompiledFloorData,
       doorSet: ReadonlySet<string>,
       hideId: string | null,
-      stairBlocked: boolean
+      cacheKey: 'player' | 'ghost',
+      doorAngles: Readonly<Record<string, number>>,
+      specialDoorAngles: SpecialDoorAngles
     ): ReturnType<typeof buildActiveFloorColliders> => {
+      const cache = liveColliderCaches.get(cacheKey) ?? {
+        floor: null,
+        doorSet: null,
+        hideId: null,
+        geometryVersion: -1,
+        colliders: [],
+      };
       if (
-        floor !== cachedColliderFloor ||
-        doorSet !== cachedColliderDoorSet ||
-        hideId !== cachedColliderHideId ||
-        stairBlocked !== cachedColliderStairBlocked
+        floor !== cache.floor ||
+        doorSet !== cache.doorSet ||
+        hideId !== cache.hideId ||
+        cache.geometryVersion !== liveDoorGeometryVersion
       ) {
-        cachedColliderFloor = floor;
-        cachedColliderDoorSet = doorSet;
-        cachedColliderHideId = hideId;
-        cachedColliderStairBlocked = stairBlocked;
-        cachedColliders = buildActiveFloorColliders(floor, doorSet, hideId, !stairBlocked);
+        cache.floor = floor;
+        cache.doorSet = doorSet;
+        cache.hideId = hideId;
+        cache.geometryVersion = liveDoorGeometryVersion;
+        cache.colliders = buildActiveFloorColliders(
+          floor,
+          doorSet,
+          hideId,
+          false,
+          doorAngles,
+          specialDoorAngles
+        );
+        liveColliderCaches.set(cacheKey, cache);
       }
-      return cachedColliders;
+      return cache.colliders;
+    };
+
+    const getGhostPassableDoorIds = (
+      floor: CompiledFloorData,
+      playerX: number,
+      playerZ: number
+    ): ReadonlySet<string> => {
+      const passable = new Set<string>();
+      for (const door of floor.doors) {
+        const angle = liveDoorAngles[door.id] ?? 0;
+        if ((liveDoorSpeeds[door.id] ?? 0) > 0.08) continue;
+        const geometry = compiledDoorGeometry(door);
+        if (
+          !isDoorPassable(
+            geometry,
+            angle,
+            GHOST_COLLISION_RADIUS,
+            GHOST_CONFIG.doorGapClearance,
+            GHOST_CONFIG.doorOpenAngleTolerance
+          )
+        ) {
+          continue;
+        }
+        if (isPointInDoorGap(geometry, angle, playerX, playerZ, PLAYER_RADIUS)) continue;
+        passable.add(door.id);
+      }
+      return passable;
+    };
+    const isDoorOccupiedByBody = (door: CompiledDoorSpec): boolean => {
+      const angle = liveDoorAngles[door.id] ?? 0;
+      const geometry = compiledDoorGeometry(door);
+      return (
+        isPointInDoorGap(geometry, angle, camState.x, camState.z, PLAYER_RADIUS) ||
+        isPointInDoorSweep(geometry, camState.x, camState.z, angle, PLAYER_RADIUS) ||
+        isPointInDoorGap(
+          geometry,
+          angle,
+          ghostState.x,
+          ghostState.z,
+          GHOST_COLLISION_RADIUS
+        ) ||
+        isPointInDoorSweep(
+          geometry,
+          ghostState.x,
+          ghostState.z,
+          angle,
+          GHOST_COLLISION_RADIUS
+        )
+      );
+    };
+    const animateInteractiveDoorLeaves = (
+      animationDt: number,
+      currentOpenDoorSet: ReadonlySet<string>,
+      currentOpenMeterSet: ReadonlySet<string>,
+      animateRoomDoors = true,
+      animateMeterDoors = true
+    ) => {
+      if (animateRoomDoors) {
+        for (const doorRig of doorRigs) {
+          const isOpen = currentOpenDoorSet.has(doorRig.spec.id);
+          doorRig.currentAngle = THREE.MathUtils.damp(
+            doorRig.currentAngle,
+            isOpen ? doorRig.spec.openAngle : 0,
+            9,
+            animationDt
+          );
+          doorRig.leafPivot.rotation.y = doorRig.currentAngle;
+        }
+      }
+      if (animateMeterDoors) {
+        for (const entry of meterRigs) {
+          const isOpen = currentOpenMeterSet.has(entry.spec.id);
+          entry.doorAngle = THREE.MathUtils.lerp(
+            entry.doorAngle,
+            isOpen ? 0.2 : 0,
+            1 - Math.exp(-8 * animationDt)
+          );
+          entry.rig.doorPivot.rotation.y = entry.doorAngle * (entry.rig.doorOpenSign ?? 1);
+        }
+      }
+    };
+
+    const hasDoorAnimationWork = (
+      currentOpenDoorSet: ReadonlySet<string>,
+      currentOpenMeterSet: ReadonlySet<string>
+    ) => {
+      for (const doorRig of doorRigs) {
+        const target = currentOpenDoorSet.has(doorRig.spec.id) ? doorRig.spec.openAngle : 0;
+        if (Math.abs(doorRig.currentAngle - target) > 0.0008) return true;
+      }
+      for (const entry of meterRigs) {
+        const target = currentOpenMeterSet.has(entry.spec.id) ? 0.2 : 0;
+        if (Math.abs(entry.doorAngle - target) > 0.0008) return true;
+      }
+      return false;
     };
 
     const raycastBatteryAt = (clientX: number, clientY: number): string | null => {
@@ -2648,6 +2860,73 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       }
       wasPausedLastTick = isPaused;
 
+      const baseOpenDoorSet = getBaseOpenDoorSet(openDoorSet);
+      let closeGuardChanged = false;
+      if (previousBaseOpenDoorSet) {
+        for (const id of Array.from(previousBaseOpenDoorSet)) {
+          if (baseOpenDoorSet.has(id)) continue;
+          const door = activeFloor.doors.find((entry) => entry.id === id);
+          if (door && isDoorOccupiedByBody(door)) {
+            closeGuardDoorIds.set(id, now + DOOR_CLOSE_GUARD_MS);
+            closeGuardChanged = true;
+          }
+        }
+      }
+      previousBaseOpenDoorSet = baseOpenDoorSet;
+
+      for (const id of Array.from(closeGuardDoorIds.keys())) {
+        if (!baseOpenDoorSet.has(id)) continue;
+        closeGuardDoorIds.delete(id);
+        closeGuardChanged = true;
+      }
+      for (const [id, until] of Array.from(closeGuardDoorIds)) {
+        const door = activeFloor.doors.find((entry) => entry.id === id);
+        if (!door) {
+          closeGuardDoorIds.delete(id);
+          closeGuardChanged = true;
+          continue;
+        }
+        if (isDoorOccupiedByBody(door)) {
+          closeGuardDoorIds.set(id, now + DOOR_CLOSE_GUARD_MS);
+        } else if (now >= until) {
+          closeGuardDoorIds.delete(id);
+          closeGuardChanged = true;
+        }
+      }
+      for (const door of activeFloor.doors) {
+        if (baseOpenDoorSet.has(door.id)) continue;
+        if (Math.abs(liveDoorAngles[door.id] ?? 0) <= 0.08) continue;
+        if (!isDoorOccupiedByBody(door)) continue;
+        if (closeGuardDoorIds.has(door.id)) continue;
+        closeGuardDoorIds.set(door.id, now + DOOR_CLOSE_GUARD_MS);
+        closeGuardChanged = true;
+      }
+      if (closeGuardChanged) effectiveOpenDoorSetDirty = true;
+
+      const effectiveOpenDoorSet = getEffectiveOpenDoorSet(baseOpenDoorSet);
+      const doorAnimationDt = propsRef.current.animateMeterDoor
+        ? Math.max(rawDt, 0.001)
+        : dt;
+      const animateRoomDoors = !isPaused;
+      const animateMeterDoors = !isPaused || propsRef.current.animateMeterDoor;
+      if (
+        !floorSwapInFlight &&
+        (animateRoomDoors || animateMeterDoors) &&
+        hasDoorAnimationWork(effectiveOpenDoorSet, openMeterSet)
+      ) {
+        animateInteractiveDoorLeaves(
+          doorAnimationDt,
+          effectiveOpenDoorSet,
+          openMeterSet,
+          animateRoomDoors,
+          animateMeterDoors
+        );
+      }
+      if (!floorSwapInFlight) {
+        updateLiveDoorAngles(doorAnimationDt);
+        updateLiveMeterDoorAngles();
+      }
+
       // 跳过/打断「推门」演出：父层按键或死亡打断后 +1，立刻撤掉门景与黑幕（暂停中也收尾）。
       const incomingDoorAbort = propsRef.current.doorTransitionAbortTick ?? 0;
       if (incomingDoorAbort !== doorFxAbortKey) {
@@ -2714,7 +2993,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             stairDoorAmount = 0;
             stairDoorTarget = 0;
             stairDoorAutoCloseAt = 0;
-            stairDoorBlockedFlag = true;
             stairDoorRig = null; // 旧楼层的 rig 已随 disposeCurrentFloor 销毁，构建时重装
             stairDoorNearReported = false;
             savedPreHidePos = null;
@@ -2724,6 +3002,20 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             breachedWardrobeId = null;
             lastFlashOnInWardrobe = propsRef.current.flashlightOn;
             ghostState = createInitialGhostState(getInitialGhostCooldownSec(nextFloorData.floorNumber));
+            ghostHoldDoorIds.clear();
+            closeGuardDoorIds.clear();
+            previousBaseOpenDoorSet = null;
+            lastBaseOpenDoorSet = null;
+            lastPlayerOpenSet = null;
+            baseOpenDoorSetDirty = true;
+            effectiveOpenDoorSetDirty = true;
+            for (const key of Object.keys(liveDoorAngles)) delete liveDoorAngles[key];
+            for (const key of Object.keys(liveDoorSpeeds)) delete liveDoorSpeeds[key];
+            for (const key of Object.keys(liveMeterDoorAngles)) delete liveMeterDoorAngles[key];
+            lastLiveStairDoorAngle = Number.NaN;
+            liveDoorGeometryVersion += 1;
+            document.body.dataset.ghostHeldDoors = '';
+            document.body.dataset.ghostDoorRequest = '';
 
             // Aim the camera, the pooled ceiling lamps and the whole beam rig at the new
             // spawn BEFORE compiling/painting, so the unveiled frame is already the real one.
@@ -2784,8 +3076,21 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         }
 
         // Live active colliders (opened doors & active hiding wardrobe removed cleanly).
-        // Cached across frames — rebuilding the ~60-collider list every tick was a steady CPU cost.
-        const liveColliders = getLiveColliders(activeFloor, openDoorSet, activeHideId, stairDoorBlockedFlag);
+        // Every leaf keeps its collider at every angle; the cache key includes all leaf angles.
+        const currentStairDoorAngle = stairDoorAmount * FIRE_DOOR_SWING_RADIANS;
+        const liveSpecialDoorAngles: SpecialDoorAngles = {
+          stair: currentStairDoorAngle,
+          entrance: 0,
+          meters: liveMeterDoorAngles,
+        };
+        let liveColliders = getLiveColliders(
+          activeFloor,
+          effectiveOpenDoorSet,
+          activeHideId,
+          'player',
+          liveDoorAngles,
+          liveSpecialDoorAngles
+        );
 
         // Handle entering / exiting a slatted hiding wardrobe (and honor external auto-light-off)
         if (activeHideId !== lastHidingWardrobeId) {
@@ -2883,7 +3188,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
               doorFxExitYaw = swAct.exitYaw;
               stairDoorAmount = 0;
               stairDoorTarget = 0;
-              stairDoorBlockedFlag = true;
               stairDoorRig?.setDoorAngle(0);
               stairDoorRig?.update({ reveal: 0, openProgress: 0, timeSec: 0 });
             } else {
@@ -2919,9 +3223,18 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           const toggleTick = propsRef.current.stairDoorToggleTick ?? 0;
           if (toggleTick !== stairDoorToggleKey) {
             stairDoorToggleKey = toggleTick;
+            const stairGeometry = stairDoorGeometry(activeFloor);
+            const playerInSweep = isPointInDoorSweep(
+              stairGeometry,
+              camState.x,
+              camState.z,
+              FIRE_DOOR_SWING_RADIANS,
+              PLAYER_RADIUS
+            );
             if (
               !isPaused &&
               !activeHideId &&
+              !playerInSweep &&
               stairDoorAmount < 0.25 &&
               pDepth > -2.15 &&
               pDepth < 1.2 &&
@@ -2931,6 +3244,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
               stairDoorAutoCloseAt = now / 1000 + 3.4;
               ambientAudio.playFireDoorHinge(0.72);
               document.body.dataset.stairDoorPhase = 'opening';
+            } else if (playerInSweep) {
+              document.body.dataset.stairDoorPhase = 'blocked-sweep';
             }
           }
 
@@ -2938,8 +3253,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             const wasAmount = stairDoorAmount;
             if (stairDoorTarget > 0.5 && now / 1000 >= stairDoorAutoCloseAt) {
               // 人还站在门洞里（正在进出）就先不弹回，等离开再合门。
-              const inDoorway = Math.abs(pLateral) < 1.05 && pDepth > -0.95 && pDepth < 1.3;
-              if (!inDoorway) {
+              const inDoorway = Math.abs(pLateral) < 1.05 && pDepth > -1.34 && pDepth < 1.34;
+              const ghostRelX = ghostState.x - swIdle.doorX;
+              const ghostRelZ = ghostState.z - swIdle.doorZ;
+              const ghostDepth = ghostRelX * swIdle.dirX + ghostRelZ * swIdle.dirZ;
+              const ghostLateral = ghostRelX * -swIdle.dirZ + ghostRelZ * swIdle.dirX;
+              const ghostInDoorway =
+                Math.abs(ghostLateral) < 1.05 &&
+                ghostDepth > -1.34 &&
+                ghostDepth < 1.34;
+              if (!inDoorway && !ghostInDoorway) {
                 stairDoorTarget = 0;
                 document.body.dataset.stairDoorPhase = 'closing';
               }
@@ -2951,7 +3274,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
               ambientAudio.playDoorLatchClunk();
               document.body.dataset.stairDoorPhase = 'closed';
             }
-            stairDoorBlockedFlag = stairDoorAmount < 0.35;
             if (stairDoorRig) {
               stairDoorRig.setDoorAngle(stairDoorAmount * FIRE_DOOR_SWING_RADIANS);
               stairDoorRig.update({
@@ -2976,6 +3298,17 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             propsRef.current.onNearbyStairDoorChange?.(nearClosedDoor ? 'out' : null);
           }
         }
+
+        updateLiveStairDoorAngle(stairDoorAmount * FIRE_DOOR_SWING_RADIANS);
+        liveSpecialDoorAngles.stair = stairDoorAmount * FIRE_DOOR_SWING_RADIANS;
+        liveColliders = getLiveColliders(
+          activeFloor,
+          effectiveOpenDoorSet,
+          activeHideId,
+          'player',
+          liveDoorAngles,
+          liveSpecialDoorAngles
+        );
 
         // 死亡突脸演出：tick 自增即开演（父层已冻结游戏逻辑，仅此演出在跑）
         const incomingDeathTick = propsRef.current.deathScareTick ?? 0;
@@ -3178,6 +3511,31 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const freezeAmbientGhost =
           isPrologueJumpScare ||
           (Boolean(propsRef.current.pauseAmbientGhost) && ghostState.mode === 'hidden');
+        const ghostVisiblePreStep =
+          ghostState.mode !== 'hidden' && ghostState.opacity > 0.03;
+        const ghostOpenableDoorIds = new Set<string>();
+        const ghostBlockedDoorIds = new Set<string>();
+        for (const door of activeFloor.doors) {
+          const stillLocked = Boolean(door.lockedByKeyId) && !unlockedDoorSet.has(door.id);
+          if (stillLocked || door.isDoor404) ghostBlockedDoorIds.add(door.id);
+          else ghostOpenableDoorIds.add(door.id);
+        }
+        const ghostPassableDoorIds = getGhostPassableDoorIds(
+          activeFloor,
+          camState.x,
+          camState.z
+        );
+        const ghostColliders =
+          ghostVisiblePreStep || (doorFxActive && Math.abs(stairDoorAmount) > 0.02)
+            ? getLiveColliders(
+                activeFloor,
+                effectiveOpenDoorSet,
+                activeHideId,
+                'ghost',
+                liveDoorAngles,
+                liveSpecialDoorAngles
+              )
+            : liveColliders;
         const ghostStepInput: ExtendedGhostStepInput = {
           playerX: camState.x,
           playerZ: camState.z,
@@ -3188,7 +3546,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           corridorElapsedSec: elapsed,
           dt: freezeAmbientGhost ? 0 : dt,
           wallColliders: activeFloor.staticWallColliders,
-          allColliders: liveColliders,
+          allColliders: ghostColliders,
           cornerAnchors: activeFloor.ghostAnchors,
           isPlayerHidden: isEffectivelyHidden,
           floorNumber: activeFloor.floorNumber,
@@ -3205,13 +3563,42 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
               }
             : null,
           navFloor: activeFloor,
-          openDoorIds: openDoorSet,
+          openDoorIds: effectiveOpenDoorSet,
+          openableDoorIds: ghostOpenableDoorIds,
+          blockedDoorIds: ghostBlockedDoorIds,
+          doorAngles: liveDoorAngles,
+          passableDoorIds: ghostPassableDoorIds,
         };
         const ghostStep = stepGhostBehavior(ghostState, ghostStepInput);
         ghostState = freezeAmbientGhost ? prevGhostStateForFreeze : ghostStep.state;
+        if (!freezeAmbientGhost) {
+          const desiredHolds = new Set<string>();
+          if (ghostStep.requestDoorOpenId) desiredHolds.add(ghostStep.requestDoorOpenId);
+          if (ghostStep.ghostDoorHoldId) desiredHolds.add(ghostStep.ghostDoorHoldId);
+          let holdsChanged = false;
+          for (const id of Array.from(ghostHoldDoorIds)) {
+            if (!desiredHolds.has(id)) {
+              ghostHoldDoorIds.delete(id);
+              holdsChanged = true;
+            }
+          }
+          for (const id of desiredHolds) {
+            if (!activeFloor.doors.some((door) => door.id === id)) continue;
+            if (!ghostHoldDoorIds.has(id)) {
+              ghostHoldDoorIds.add(id);
+              holdsChanged = true;
+            }
+          }
+          if (holdsChanged) {
+            baseOpenDoorSetDirty = true;
+            effectiveOpenDoorSetDirty = true;
+            lastPlayerOpenSet = null;
+            document.body.dataset.ghostHeldDoors = Array.from(ghostHoldDoorIds).join(',');
+          }
+          document.body.dataset.ghostDoorRequest = ghostStep.requestDoorOpenId ?? '';
+        }
         const ghostSignals = normalizeGhostStepSignals(ghostStep);
         const ghostMode = ghostSignals.mode;
-
         const ghostVisible = ghostMode !== 'hidden' && ghostState.opacity > 0.03;
         const isWardrobeStalking =
           Boolean(hidingWardrobe) && ghostMode === 'wardrobe_stalk' && ghostVisible;
@@ -3607,8 +3994,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             }
           } else {
             const T_REVEAL_END = 0.5;
-            const T_OPEN_START = 0.55;
-            const T_OPEN_END = 1.4;
+            const T_OPEN_START = 0.08;
+            const T_OPEN_END = 0.42;
             const T_WALK_END = 1.62;
             const T_VEIL_FULL = 1.9;
             const T_END = 2.3;
@@ -4134,9 +4521,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         // 7. Animate Interactive Doors, Wardrobes, Keys, Circuit Breaker & Meters
         for (let i = 0; i < doorRigs.length; i++) {
           const dr = doorRigs[i];
-          const isOpen = openDoorSet.has(dr.spec.id);
-          const targetAngle = isOpen ? dr.spec.openAngle : 0;
-          dr.currentAngle = THREE.MathUtils.damp(dr.currentAngle, targetAngle, 9, dt);
           dr.leafPivot.rotation.y = dr.currentAngle;
           if (dr.padlockGroup) {
             dr.padlockGroup.visible = !unlockedDoorSet.has(dr.spec.id);
@@ -4342,10 +4726,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const showArcSparks = triggerId === 'meter_arc_jolt' && triggerIntensity > 0.08;
         for (let m = 0; m < meterRigs.length; m++) {
           const entry = meterRigs[m];
-          const isOpen = openMeterSet.has(entry.spec.id);
           const isChecked = checkedMeterSet.has(entry.spec.id);
-          entry.doorAngle = THREE.MathUtils.lerp(entry.doorAngle, isOpen ? 1.86 : 0, 1 - Math.exp(-8 * dt));
-          entry.rig.doorPivot.rotation.y = entry.doorAngle * (entry.rig.doorOpenSign ?? 1);
 
           const isArcingHere = showArcSparks && m === closestMeterIdx;
           const spinSpeed = isArcingHere ? 28 * dt : 1.35 * dt;
