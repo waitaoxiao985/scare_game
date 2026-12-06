@@ -1,9 +1,9 @@
 # 幸福里 404：夜间抄表守则
 
-> **v2.13.4** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
+> **v2.13.5** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
 > **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`
 > **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（仅提供 Windows 安装程序下载）
-> **最新发布**：[v2.13.4 · Windows 自动更新安装与重启修复](https://github.com/waitaoxiao985/scare_game/releases/latest)
+> **最新发布**：[v2.13.5 · 鼠标视角与准星交互修复](https://github.com/waitaoxiao985/scare_game/releases/latest)
 > **Windows 安装程序**：[下载 Xingfuli404-Setup-latest.exe（独显加速）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员**陈默**（老周带出来的徒弟），手握接触不良的铁壳手电、一册《夜间抄表与巡楼守则》，以及一张已经填好你名字的销户单，必须在凌晨六点前巡完即将拆迁的 **幸福里 4 号楼（1F–7F）**——腰间对讲机里何所长一再叮嘱：照着夹板上写的做，别自己拿主意。
@@ -135,7 +135,7 @@
 
 | 产物 | 说明 |
 | :--- | :--- |
-| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.13.4`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级与差量更新） |
+| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.13.5`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级与差量更新） |
 
 **下载地址**：[下载 Windows 安装程序 Setup.exe（latest）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
 

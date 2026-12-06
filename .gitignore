@@ -12,5 +12,7 @@ coverage/
 .aistudio/
 .DS_Store
 *.log
+*.tmp
+*.bak
 .env*
 !.env.example

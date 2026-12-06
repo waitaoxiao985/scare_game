@@ -1,3 +1,14 @@
+/**
+ * @module CorridorPreview
+ * Main gameplay coordinator (Dept 0 — Lead & Integration exclusive).
+ *
+ * Responsibilities:
+ * - Owns discrete gameplay progression (floor number, checked meters, keys, doors, endings, prologue)
+ * - Hosts `GameStoreProvider` + 20Hz fixed-step logic callbacks (battery, heartbeat, taboos, hallucinations, walkie)
+ * - Wires `<Corridor3DScene>` telemetry to HUD components, modals, and `document.body.dataset` QA probes
+ *
+ * See `docs/CODEBASE_MAP.md` for exact line ranges of each `// ===== ...` section.
+ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -168,12 +179,35 @@ import {
 } from '../utils/walkieTalkieEngine';
 import type { GhostBehaviorMode } from '../utils/ghostEngine';
 import {
+  formatClockForFloor,
+  isDoorTransitionDisabledFromUrl,
+  parseDebugAllMetersFromUrl,
+  parseDisableRandomTriggersFromUrl,
+  parseDoorTransitionForcedCauseFromUrl,
+  parseInitialBatteryFromUrl,
+  parseInitialFloorFromUrl,
+  parseInitialStressFromUrl,
+  parseInitialTabooFromUrl,
+} from '../utils/corridorUrlParams';
+import type {
+  CardiacArrestSummary,
+  DeathCause,
+  DeathFxMode,
+  DeathFxRuntime,
+  DoorTransitionCause,
+  DoorTransitionMode,
+  DoorTransitionRuntime,
+  FloorCurtainState,
+} from './corridorPreviewTypes';
+import {
   Corridor3DScene,
   type ActiveHorrorTriggerState,
   type GhostTelemetryPayload,
   type LocationTelemetryPayload,
   type PlayerTelemetryPayload,
 } from './Corridor3DScene';
+
+export type { CardiacArrestSummary, DeathCause } from './corridorPreviewTypes';
 
 const HALLUCINATION_NOISE_DATA_URI = getHallucinationNoiseDataUri();
 
@@ -208,127 +242,6 @@ const DOOR_TRANSITION_TOTAL_MS = 2400;
 const DOOR_TRANSITION_REDUCED_MS = 700;
 /** 跳过保护窗口：避免「触发进入/换层的那次按键」把演出瞬间跳过。 */
 const DOOR_TRANSITION_SKIP_GRACE_MS = 180;
-
-/** Live stairwell curtain state; `progress` is streamed in by the 3D engine during the build. */
-interface FloorCurtainState {
-  targetFloor: number;
-  theme: FloorTheme;
-  clockString: string;
-  topologyTitle: string;
-  progress: { percent: number; label: string };
-}
-
-function parseInitialBatteryFromUrl(): number {
-  if (typeof window === 'undefined') return BATTERY_CONFIG.maxPercent;
-  const raw = new URLSearchParams(window.location.search).get('battery');
-  if (!raw) return BATTERY_CONFIG.maxPercent;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed)) return BATTERY_CONFIG.maxPercent;
-  return Number(Math.max(0, Math.min(BATTERY_CONFIG.maxPercent, parsed)).toFixed(2));
-}
-
-function parseInitialStressFromUrl(): number {
-  if (typeof window === 'undefined') return 0;
-  const raw = new URLSearchParams(window.location.search).get('stress');
-  if (!raw) return 0;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed)) return 0;
-  return Math.max(0, Math.min(1, parsed));
-}
-
-/** ?floor=7 — jump straight to a floor's theme (debug / screenshot friendly). */
-function parseInitialFloorFromUrl(): number {
-  if (typeof window === 'undefined') return 1;
-  const raw = new URLSearchParams(window.location.search).get('floor');
-  if (!raw) return 1;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed)) return 1;
-  return Math.max(1, Math.min(FLOOR_THEMES.length, Math.round(parsed)));
-}
-
-/** ?taboo=red | ?taboo=opera — start directly inside an active Rule 3/4 taboo (test/demo helper). */
-function parseInitialTabooFromUrl(): ActiveRuleTaboo | null {
-  if (typeof window === 'undefined') return null;
-  const raw = new URLSearchParams(window.location.search).get('taboo');
-  if (raw === 'red') return createRuleTaboo('red_light_freeze');
-  if (raw === 'opera') return createRuleTaboo('opera_look_down');
-  return null;
-}
-
-/**
- * ?debugmeters=1 — 自动化验收用：开局把当前楼层电表全部标记为已核验，
- * 让 CDP 脚本不必先跑完整巡表流程即可测「上楼 → 换层演出」动线。
- * 只影响电表勾选集合的初始值，真实玩法不传该参数时行为不变。
- */
-function parseDebugAllMetersFromUrl(): boolean {
-  if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).get('debugmeters') === '1';
-}
-
-/**
- * ?notriggers=1 — 关闭随机恐怖事件调度（性能验收 / 截图用）。
- * 只影响"随机触发"，不影响玩家主动交互，默认行为不变。
- */
-function parseDisableRandomTriggersFromUrl(): boolean {
-  if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).get('notriggers') === '1';
-}
-
-/** ?doortransition=0 — 关闭进楼 / 换层的「推开防火门」演出（回归调试与无障碍验证用）。
- *  skipboot=1 属自动化参数，同样跳过开场过场，避免旧回归脚本被2.3s演出吞键。 */
-function isDoorTransitionDisabledFromUrl(): boolean {
-  if (typeof window === 'undefined') return false;
-  const params = new URLSearchParams(window.location.search);
-  return params.get('doortransition') === '0' || params.get('skipboot') === '1';
-}
-
-/** ?doortransition=swap — 自动化验证用：首帧就绪后按「换层」档位重放同一段推门演出。 */
-function parseDoorTransitionForcedCauseFromUrl(): DoorTransitionCause | null {
-  if (typeof window === 'undefined') return null;
-  return new URLSearchParams(window.location.search).get('doortransition') === 'swap'
-    ? 'floor_swap'
-    : null;
-}
-
-function formatClockForFloor(floor: number): string {
-  const totalMin = 5 + Math.round(((floor - 1) / (MAX_FLOOR - 1)) * 350);
-  const hh = Math.floor(totalMin / 60) % 24;
-  const mm = totalMin % 60;
-  return `1999-11-27 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-}
-
-export type DeathCause = 'cardiac_arrest' | 'ghost_caught' | 'wardrobe_breach' | 'rule_violation';
-
-/** 死亡演出模式：full＝鬼脸急推+花屏+白闪；flash＝reduced-motion 简化白闪。 */
-type DeathFxMode = 'full' | 'flash';
-
-interface DeathFxRuntime {
-  cause: DeathCause;
-  mode: DeathFxMode;
-  startedAt: number;
-}
-
-/** 推门演出触发原因：首次进入楼层（含读档续跑） / 楼梯换层。 */
-type DoorTransitionCause = 'entry' | 'floor_swap';
-type DoorTransitionMode = 'full' | 'reduced';
-
-interface DoorTransitionRuntime {
-  cause: DoorTransitionCause;
-  mode: DoorTransitionMode;
-  startedAt: number;
-}
-
-export interface CardiacArrestSummary {
-  elapsedSec: number;
-  metersChecked: number;
-  totalMeters: number;
-  peakBpm: number;
-  encounters: number;
-  zoneName: string;
-  cause?: DeathCause;
-  /** 死因细节（例如违规签字的那块异常电表名），结算框可展示 */
-  detail?: string;
-}
 
 interface CorridorPreviewProps {
   mode?: 'patrol' | 'prologue';
@@ -1970,6 +1883,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     onToggleFlashlight,
   ]);
 
+  // ===== 交互决策：电表签字 / 拒签 / 敲门 / 主交互 E =====
   const handleMeterDecision = useCallback(
     (decision: MeterDecision) => {
       if (!inspectingMeterId || gameOverFiredRef.current) return;
@@ -3134,6 +3048,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
                     ? 'stair-fire-door-prompt'
                     : 'ascend-stair-prompt';
 
+  // ===== JSX 渲染树：3D 场景、常驻氛围覆盖层、HUD 与各类弹窗 =====
   return (
     <>
       {/* Live Full-Viewport Multi-Room Modular 3D 1999 Residential Floor Scene */}

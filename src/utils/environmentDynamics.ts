@@ -560,9 +560,9 @@ export function generateFloorEnvDetails(floor: CompiledFloorData): FloorEnvDetai
     if (pipes.length >= 16) break;
   }
 
-  // 3. Restrained L-corner high ceiling cobwebs (y = 2.86m, strictly covered cells, never open sky)
+  // 3. Restrained L-corner high ceiling cobwebs (y = 2.86m, strictly covered grid cells, never open sky or stair annex bay)
   const cobwebInset = CELL_SIZE * 0.5 - 0.34;
-  const coveredCells = floor.slabs.filter((s) => s.hasCeiling);
+  const coveredCells = floor.slabs.filter((s) => s.hasCeiling && !s.id.endsWith('-stair-bay'));
   const cornerCandidates: { x: number; z: number; rotY: number }[] = [];
 
   for (const slab of coveredCells) {

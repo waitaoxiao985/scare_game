@@ -1,3 +1,8 @@
+/**
+ * @module ghostEngine
+ * Pure-function AI state machine & grid BFS pathfinder for the Onryo ghost (Dept 2 — Core Gameplay).
+ * Handles corner peeks, flicker approaches, door-opening pursuit, wardrobe stalking, and line-of-sight.
+ */
 import {
   ALL_COLLIDERS,
   resolveCircleWallCollision,
