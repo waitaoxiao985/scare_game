@@ -195,15 +195,226 @@ exit $exitCode
 }
 
 /**
- * 生成不依赖 PowerShell 的安装升级助手。
+ * 生成运行在 Windows GUI 子系统（wscript.exe //B //NoLogo //E:JScript）下的静默更新助手。
  *
- * 主进程退出后由 cmd.exe 运行 NSIS 安装器：
- * - 先等待 Electron 主进程退出，避免 installer 被正在运行的 exe 锁住；
- * - `/S --updated --force-run` 是 electron-builder assisted NSIS 的静默升级协议，
- *   `--force-run` 缺失时安装器不会在成功后自动拉起新版；
- * - 安装失败时写入退出码并重新拉起旧版，避免玩家停在“游戏已关闭”状态。
+ * 相比 cmd.exe / powershell.exe 的核心优势：
+ * - wscript.exe 与 NSIS Setup.exe 同属 GUI 子系统，不会在 Windows 11 上触发 Windows Terminal 弹窗；
+ * - 不使用 tasklist | findstr 管道与 ping，彻底消除 DETACHED_PROCESS + ConPTY 下 findstr 永久卡死；
+ * - 进程等待与残留进程清理直接走 WMI + WScript.Sleep，路径通过进程环境变量（原生 UTF-16）传入，
+ *   完整兼容中文用户名与自定义安装盘；
+ * - 安装退出码 5 自动清理残留并重试；成功后若 NSIS 未自动拉起则兜底拉起新版；失败则写入退出码并拉回旧版。
  *
- * 脚本本身保持纯 ASCII，路径通过环境变量传入，兼容中文用户名与安装目录。
+ * 脚本本身保持纯 ASCII，避免系统代码页差异。
+ *
+ * @param {{
+ *   installerArgs?: string[],
+ *   relaunch?: boolean,
+ *   maxAttempts?: number,
+ *   relaunchCheckDelayMs?: number,
+ * }} options
+ * @returns {string}
+ */
+function buildInstallerWshScript({
+  installerArgs = ['/S', '--updated', '--force-run'],
+  relaunch = true,
+  maxAttempts = 3,
+  relaunchCheckDelayMs = 2500,
+} = {}) {
+  const safeArgs = (Array.isArray(installerArgs) ? installerArgs : [])
+    .filter((value) => typeof value === 'string' && value.length > 0)
+    .join(' ');
+  const safeAttempts =
+    Number.isInteger(maxAttempts) && maxAttempts > 0 ? Math.min(maxAttempts, 5) : 3;
+  const safeRelaunchDelay =
+    Number.isInteger(relaunchCheckDelayMs) && relaunchCheckDelayMs >= 0
+      ? relaunchCheckDelayMs
+      : 2500;
+  return [
+    '// Auto-generated silent installer helper (wscript.exe //B //NoLogo //E:JScript)',
+    'var shell = new ActiveXObject("WScript.Shell");',
+    'var env = shell.Environment("Process");',
+    'var fso = new ActiveXObject("Scripting.FileSystemObject");',
+    '',
+    'var parentPid = parseInt(env("XFL_PARENT_PID") || "0", 10);',
+    'if (isNaN(parentPid) || parentPid < 0) parentPid = 0;',
+    'var installer = String(env("XFL_INSTALLER") || "");',
+    'var target = String(env("XFL_TARGET") || "");',
+    'var logPath = String(env("XFL_LOG") || "");',
+    'var resultPath = String(env("XFL_RESULT") || "");',
+    'var relaunch = ' + (relaunch ? 'true' : 'false') + ' && String(env("XFL_RELAUNCH") || "1") !== "0";',
+    'var installerArgs = ' + JSON.stringify(safeArgs) + ';',
+    'var maxAttempts = ' + safeAttempts + ';',
+    'var relaunchCheckDelayMs = ' + safeRelaunchDelay + ';',
+    '',
+    'function appendLog(msg) {',
+    '  if (!logPath) return;',
+    '  try {',
+    '    var stream = fso.OpenTextFile(logPath, 8, true, false);',
+    '    stream.WriteLine(msg);',
+    '    stream.Close();',
+    '  } catch (e) {}',
+    '}',
+    '',
+    'function writeResult(ok, code, message) {',
+    '  if (!resultPath) return;',
+    '  try {',
+    '    var stream = fso.CreateTextFile(resultPath, true, false);',
+    '    stream.WriteLine("ok=" + ok);',
+    '    if (typeof code === "number") stream.WriteLine("code=" + code);',
+    '    if (message) stream.WriteLine("message=" + message);',
+    '    stream.Close();',
+    '  } catch (e) {}',
+    '}',
+    '',
+    'function getWmi() {',
+    '  try {',
+    '    return GetObject("winmgmts:{impersonationLevel=impersonate}!\\\\\\\\.\\\\root\\\\cimv2");',
+    '  } catch (e) {',
+    '    return null;',
+    '  }',
+    '}',
+    '',
+    'function isPidAlive(wmi, pid) {',
+    '  if (!wmi || pid <= 0) return false;',
+    '  try {',
+    '    var items = wmi.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE ProcessId = " + pid);',
+    '    return items.Count > 0;',
+    '  } catch (e) {',
+    '    return false;',
+    '  }',
+    '}',
+    '',
+    'function queryTargetProcesses(wmi, exePath) {',
+    '  var list = [];',
+    '  if (!wmi || !exePath) return list;',
+    '  var lower = exePath.toLowerCase();',
+    '  var fileName = "";',
+    '  try {',
+    '    fileName = fso.GetFileName(exePath);',
+    '  } catch (e) {',
+    '    return list;',
+    '  }',
+    '  if (!fileName) return list;',
+    '  var escapedName = fileName.replace(/\\\\/g, "\\\\\\\\").replace(/\'/g, "\\\\\'");',
+    '  try {',
+    '    var items = wmi.ExecQuery("SELECT ProcessId, ExecutablePath FROM Win32_Process WHERE Name = \'" + escapedName + "\'");',
+    '    var en = new Enumerator(items);',
+    '    for (; !en.atEnd(); en.moveNext()) {',
+    '      var proc = en.item();',
+    '      var pPath = proc.ExecutablePath ? String(proc.ExecutablePath).toLowerCase() : "";',
+    '      if (pPath === lower) list.push(proc);',
+    '    }',
+    '  } catch (e) {}',
+    '  return list;',
+    '}',
+    '',
+    'function stopResidualTargets(wmi, exePath) {',
+    '  var procs = queryTargetProcesses(wmi, exePath);',
+    '  for (var i = 0; i < procs.length; i++) {',
+    '    try {',
+    '      appendLog("[update] terminate residual pid=" + procs[i].ProcessId);',
+    '      procs[i].Terminate();',
+    '    } catch (e) {}',
+    '  }',
+    '  return procs.length;',
+    '}',
+    '',
+    'function waitForExit(wmi) {',
+    '  if (parentPid > 0) {',
+    '    if (wmi) {',
+    '      for (var i = 0; i < 120; i++) {',
+    '        if (!isPidAlive(wmi, parentPid)) break;',
+    '        WScript.Sleep(300);',
+    '      }',
+    '    } else {',
+    '      WScript.Sleep(2000);',
+    '    }',
+    '  } else {',
+    '    WScript.Sleep(400);',
+    '  }',
+    '  if (wmi && target) {',
+    '    for (var j = 0; j < 10; j++) {',
+    '      if (queryTargetProcesses(wmi, target).length === 0) break;',
+    '      WScript.Sleep(250);',
+    '    }',
+    '    if (stopResidualTargets(wmi, target) > 0) {',
+    '      WScript.Sleep(400);',
+    '    }',
+    '  }',
+    '}',
+    '',
+    'function launchTarget(extraArgs) {',
+    '  if (!relaunch || !target) return false;',
+    '  if (!fso.FileExists(target)) {',
+    '    appendLog("[update] relaunch skipped: target missing");',
+    '    return false;',
+    '  }',
+    '  try {',
+    '    var cmd = \'"\' + target + \'"\' + (extraArgs ? " " + extraArgs : "");',
+    '    shell.Run(cmd, 1, false);',
+    '    return true;',
+    '  } catch (e) {',
+    '    appendLog("[update] relaunch error: " + e.message);',
+    '    return false;',
+    '  }',
+    '}',
+    '',
+    'var wmi = getWmi();',
+    'waitForExit(wmi);',
+    '',
+    'var exitCode = -1;',
+    'var lastErr = "";',
+    'if (!installer || !fso.FileExists(installer)) {',
+    '  lastErr = "installer missing";',
+    '  appendLog("[update] installer missing");',
+    '} else {',
+    '  appendLog("[update] installer start");',
+    '  var cmd = \'"\' + installer + \'"\' + (installerArgs ? " " + installerArgs : "");',
+    '  for (var attempt = 1; attempt <= maxAttempts; attempt++) {',
+    '    try {',
+    '      exitCode = shell.Run(cmd, 0, true);',
+    '      appendLog("[update] attempt " + attempt + " exit code " + exitCode);',
+    '      if (exitCode === 0) break;',
+    '      if (exitCode !== 5) break;',
+    '      if (attempt < maxAttempts) {',
+    '        stopResidualTargets(wmi, target);',
+    '        WScript.Sleep(800);',
+    '      }',
+    '    } catch (e) {',
+    '      lastErr = String(e.message || "launch failed");',
+    '      exitCode = -1;',
+    '      appendLog("[update] attempt " + attempt + " error: " + lastErr);',
+    '      break;',
+    '    }',
+    '  }',
+    '}',
+    '',
+    'if (exitCode === 0) {',
+    '  writeResult("1", 0, "");',
+    '  appendLog("[update] installer completed");',
+    '  if (relaunch && target) {',
+    '    if (relaunchCheckDelayMs > 0) WScript.Sleep(relaunchCheckDelayMs);',
+    '    var alreadyRunning = wmi ? queryTargetProcesses(wmi, target).length > 0 : false;',
+    '    if (!alreadyRunning) {',
+    '      if (launchTarget("--updated")) {',
+    '        appendLog("[update] fallback relaunch triggered");',
+    '      }',
+    '    }',
+    '  }',
+    '} else {',
+    '  writeResult("0", exitCode, lastErr);',
+    '  appendLog("[update] installer exit code " + exitCode);',
+    '  launchTarget("");',
+    '}',
+    '',
+    'WScript.Quit(exitCode);',
+    '',
+  ].join('\r\n');
+}
+
+/**
+ * 兼容旧测试与兜底用的 cmd 助手（已移除会触发 Windows Terminal 死锁的 tasklist | findstr 管道）。
+ * 正常运行时由 buildInstallerWshScript + wscript.exe 接管。
  *
  * @param {{
  *   installerArgs?: string[],
@@ -221,16 +432,7 @@ function buildInstallerCmdScript({
   return `@echo off
 setlocal EnableExtensions DisableDelayedExpansion
 set "XFL_ARGS=${safeArgs}"
-if "%XFL_PARENT_PID%"=="" goto after_wait
-set /a XFL_WAIT=0
-:wait_parent
-tasklist /FI "PID eq %XFL_PARENT_PID%" /NH 2>nul | findstr /C:"%XFL_PARENT_PID%" >nul
-if errorlevel 1 goto after_wait
-set /a XFL_WAIT+=1
-if %XFL_WAIT% GEQ 120 goto after_wait
-ping -n 2 127.0.0.1 >nul
-goto wait_parent
-:after_wait
+if not "%XFL_PARENT_PID%"=="" ping -n 3 127.0.0.1 <nul >nul
 if not "%XFL_LOG%"=="" >>"%XFL_LOG%" echo [update] installer start
 start "" /wait "%XFL_INSTALLER%" %XFL_ARGS%
 set "XFL_CODE=%ERRORLEVEL%"
@@ -244,6 +446,7 @@ if "${relaunch ? '1' : '0'}"=="0" goto cleanup
 if not "%XFL_TARGET%"=="" if exist "%XFL_TARGET%" start "" "%XFL_TARGET%"
 goto cleanup
 :success
+if not "%XFL_RESULT%"=="" >"%XFL_RESULT%" echo ok=1
 if not "%XFL_LOG%"=="" >>"%XFL_LOG%" echo [update] installer completed
 :cleanup
 exit /b %XFL_CODE%
@@ -254,5 +457,6 @@ module.exports = {
   escapePowerShell,
   buildSwapScript,
   buildInstallerUpgradeScript,
+  buildInstallerWshScript,
   buildInstallerCmdScript,
 };

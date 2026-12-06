@@ -14,10 +14,11 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const {
   buildSwapScript,
   buildInstallerUpgradeScript,
+  buildInstallerWshScript,
   buildInstallerCmdScript,
 } = require('./updateSwapScript.cjs');
 
@@ -46,6 +47,23 @@ function runCmdScript(scriptPath, env = {}, timeout = 30000) {
       windowsHide: true,
     },
   );
+}
+
+function runWshDetached(scriptPath, env = {}) {
+  const wscriptExe = path.join(
+    process.env.SystemRoot || 'C:\\Windows',
+    'System32',
+    'wscript.exe',
+  );
+  const child = spawn(wscriptExe, ['//B', '//NoLogo', '//E:JScript', scriptPath], {
+    cwd: path.dirname(scriptPath),
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+    env: { ...process.env, ...env },
+  });
+  child.unref();
+  return child;
 }
 
 function waitForFile(file, timeoutMs = 4000) {
@@ -251,6 +269,109 @@ check(
   'cmd 助手失败日志可读',
   /installer exit code 1/.test(cmdFailureLog),
   cmdFailureLog.replace(/\s+/g, ' '),
+);
+
+// 新版 WSH GUI 助手（wscript.exe //B //NoLogo //E:JScript）：
+// 用真实 detached:true + stdio:'ignore' + 真实父进程 PID 模拟 Electron 退出升级全流程。
+check(
+  'WSH 助手默认启用 NSIS 静默升级与自动拉起且不含 findstr 管道',
+  buildInstallerWshScript().includes('"/S --updated --force-run"') &&
+    !buildInstallerWshScript().includes('findstr'),
+);
+
+const wshSuccessScriptPath = path.join(dir, 'apply-installer-wsh-success.js');
+const wshSuccessResultPath = path.join(dir, 'apply-result-wsh-success.txt');
+const wshSuccessLogPath = path.join(dir, 'update-wsh-success.log');
+const wshSuccessMarker = path.join(dir, 'wsh-success-relaunched.txt');
+const wshFakeTarget = path.join(dir, 'fake-relaunch-wsh.cmd');
+fs.writeFileSync(
+  wshFakeTarget,
+  '@echo off\r\n> "%XFL_MARKER%" echo relaunched %*\r\nexit\r\n',
+  'ascii',
+);
+fs.rmSync(wshSuccessMarker, { force: true });
+fs.writeFileSync(
+  wshSuccessScriptPath,
+  buildInstallerWshScript({
+    installerArgs: ['cmd.exe'],
+    relaunch: true,
+    relaunchCheckDelayMs: 200,
+  }),
+  'ascii',
+);
+// 模拟真实 Electron 父进程：存活 ~500ms 后退出，确认 WSH 等待父进程不会死锁。
+const dummyParent = spawn(process.execPath, ['-e', 'setTimeout(() => process.exit(0), 500)'], {
+  stdio: 'ignore',
+  windowsHide: true,
+});
+runWshDetached(wshSuccessScriptPath, {
+  XFL_PARENT_PID: String(dummyParent.pid),
+  XFL_INSTALLER: whereExe,
+  XFL_TARGET: wshFakeTarget,
+  XFL_LOG: wshSuccessLogPath,
+  XFL_RESULT: wshSuccessResultPath,
+  XFL_RELAUNCH: '1',
+  XFL_MARKER: wshSuccessMarker,
+});
+const wshSuccessDone = waitForFile(wshSuccessResultPath, 10000);
+const wshSuccessRelaunched = waitForFile(wshSuccessMarker, 5000);
+const wshSuccessResult = fs.existsSync(wshSuccessResultPath)
+  ? fs.readFileSync(wshSuccessResultPath, 'utf8')
+  : '<missing>';
+const wshSuccessLog = fs.existsSync(wshSuccessLogPath)
+  ? fs.readFileSync(wshSuccessLogPath, 'utf8')
+  : '<missing>';
+check(
+  'WSH 助手 detached + 真实父 PID 退出后正常完成并写入 ok=1',
+  wshSuccessDone && /^ok=1\b/m.test(wshSuccessResult) && /installer completed/.test(wshSuccessLog),
+  `result=${wshSuccessResult.replace(/\s+/g, ' ')} log=${wshSuccessLog.replace(/\s+/g, ' ')}`,
+);
+check(
+  'WSH 助手安装成功后若 NSIS 未拉起则自动兜底启动新版',
+  wshSuccessRelaunched && /fallback relaunch triggered/.test(wshSuccessLog),
+  `marker=${wshSuccessRelaunched} log=${wshSuccessLog.replace(/\s+/g, ' ')}`,
+);
+
+const wshFailScriptPath = path.join(dir, 'apply-installer-wsh-fail.js');
+const wshFailResultPath = path.join(dir, 'apply-result-wsh-fail.txt');
+const wshFailLogPath = path.join(dir, 'update-wsh-fail.log');
+const wshFailMarker = path.join(dir, 'wsh-fail-relaunched.txt');
+fs.rmSync(wshFailMarker, { force: true });
+fs.writeFileSync(
+  wshFailScriptPath,
+  buildInstallerWshScript({
+    installerArgs: ['definitely-not-exist-xfl'],
+    relaunch: true,
+    maxAttempts: 2,
+    relaunchCheckDelayMs: 0,
+  }),
+  'ascii',
+);
+runWshDetached(wshFailScriptPath, {
+  XFL_PARENT_PID: '',
+  XFL_INSTALLER: whereExe,
+  XFL_TARGET: wshFakeTarget,
+  XFL_LOG: wshFailLogPath,
+  XFL_RESULT: wshFailResultPath,
+  XFL_RELAUNCH: '1',
+  XFL_MARKER: wshFailMarker,
+});
+const wshFailDone = waitForFile(wshFailResultPath, 10000);
+const wshFailRelaunched = waitForFile(wshFailMarker, 5000);
+const wshFailResult = fs.existsSync(wshFailResultPath)
+  ? fs.readFileSync(wshFailResultPath, 'utf8')
+  : '<missing>';
+const wshFailLog = fs.existsSync(wshFailLogPath)
+  ? fs.readFileSync(wshFailLogPath, 'utf8')
+  : '<missing>';
+check(
+  'WSH 助手安装失败写入 ok=0 + 退出码并自动拉回旧版',
+  wshFailDone &&
+    /^ok=0\b/m.test(wshFailResult) &&
+    /^code=1$/m.test(wshFailResult) &&
+    wshFailRelaunched &&
+    /installer exit code 1/.test(wshFailLog),
+  `result=${wshFailResult.replace(/\s+/g, ' ')} relaunched=${wshFailRelaunched} log=${wshFailLog.replace(/\s+/g, ' ')}`,
 );
 
 if (failures.length > 0) {

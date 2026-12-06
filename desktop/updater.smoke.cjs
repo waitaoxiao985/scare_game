@@ -289,10 +289,12 @@ async function main() {
       check('B: 意图带上一版本回滚信息', intentB.previous && intentB.previous.version === '2.13.0');
       check('B: 已拉起安装助手（mock）', spawnCalls.length >= 1);
       check(
-        'B: 安装助手不依赖 PowerShell',
-        /cmd\.exe$/i.test(String(spawnCalls[0] && spawnCalls[0][0])) &&
+        'B: 安装助手使用 GUI 宿主 wscript.exe（不弹终端、不依赖 PowerShell）',
+        /wscript\.exe$/i.test(String(spawnCalls[0] && spawnCalls[0][0])) &&
           Array.isArray(spawnCalls[0] && spawnCalls[0][1]) &&
-          spawnCalls[0][1].includes('apply-installer-update.cmd'),
+          spawnCalls[0][1].includes('//B') &&
+          spawnCalls[0][1].includes('//E:JScript') &&
+          spawnCalls[0][1].some((arg) => String(arg).endsWith('apply-installer-update.js')),
         JSON.stringify(spawnCalls[0] || null),
       );
       check(

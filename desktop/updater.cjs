@@ -29,7 +29,7 @@ const {
   requiresMandatoryUpdate,
   formatBytes,
 } = require('./updateManifest.cjs');
-const { buildSwapScript, buildInstallerCmdScript } = require('./updateSwapScript.cjs');
+const { buildSwapScript, buildInstallerWshScript } = require('./updateSwapScript.cjs');
 const {
   parseBlockmapBuffer,
   downloadDifferential,
@@ -1521,7 +1521,7 @@ function relaunchViaScript(targetExe, newExe) {
 
 function runInstallerSilentAndRelaunch(installerExe, targetExe) {
   const dir = path.dirname(installerExe);
-  const scriptName = 'apply-installer-update.cmd';
+  const scriptName = 'apply-installer-update.js';
   const scriptPath = path.join(dir, scriptName);
   const logPath = path.join(dir, 'update.log');
   const resultPath = path.join(dir, APPLY_RESULT_FILE);
@@ -1531,11 +1531,17 @@ function runInstallerSilentAndRelaunch(installerExe, targetExe) {
     /* ignore */
   }
   removeFileSafe(path.join(dir, 'apply-installer-update.ps1'));
+  removeFileSafe(path.join(dir, 'apply-installer-update.cmd'));
   try {
-    fs.writeFileSync(scriptPath, buildInstallerCmdScript(), 'ascii');
+    fs.writeFileSync(scriptPath, buildInstallerWshScript(), 'ascii');
+    const wscriptExe = path.join(
+      process.env.SystemRoot || 'C:\\Windows',
+      'System32',
+      'wscript.exe',
+    );
     const child = spawn(
-      process.env.ComSpec || 'cmd.exe',
-      ['/d', '/c', scriptName],
+      wscriptExe,
+      ['//B', '//NoLogo', '//E:JScript', scriptPath],
       {
         cwd: dir,
         detached: true,

@@ -1,9 +1,9 @@
 # 幸福里 404：夜间抄表守则
 
-> **v2.13.5** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
+> **v2.13.6** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
 > **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`
 > **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（仅提供 Windows 安装程序下载）
-> **最新发布**：[v2.13.5 · 鼠标视角与准星交互修复](https://github.com/waitaoxiao985/scare_game/releases/latest)
+> **最新发布**：[v2.13.6 · 修复 Windows 11 重启更新卡死](https://github.com/waitaoxiao985/scare_game/releases/latest)
 > **Windows 安装程序**：[下载 Xingfuli404-Setup-latest.exe（独显加速）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员**陈默**（老周带出来的徒弟），手握接触不良的铁壳手电、一册《夜间抄表与巡楼守则》，以及一张已经填好你名字的销户单，必须在凌晨六点前巡完即将拆迁的 **幸福里 4 号楼（1F–7F）**——腰间对讲机里何所长一再叮嘱：照着夹板上写的做，别自己拿主意。
@@ -35,6 +35,13 @@
 ---
 
 ## 最新更新
+
+### v2.13.6 · 修复 Windows 11 重启更新卡死（纯 GUI 更新助手）
+
+- **彻底根除 `findstr` 蓝框死锁**：升级助手由 `cmd.exe` + `tasklist | findstr` 管道改为 Windows 原生 GUI 子系统宿主（`wscript.exe //B //NoLogo //E:JScript`），整条升级链零控制台进程，不再弹出 Windows Terminal 窗口或卡死关不掉。
+- **原生 WMI 等待与重试**：直接通过 WMI 等待主进程退出并清理残留子进程锁，退出码 `5` 自动重试 3 次；安装成功后若 NSIS 未拉起新版则自动兜底拉起，失败则写明退出码并自动拉回旧版。
+- **回归覆盖**：补齐真实 `detached: true` + 真实父进程 PID 退出的端到端冒烟测试；全量 `npm run check` 与生产构建通过。
+- **升级过渡说明**：`v2.13.4` / `v2.13.5` 旧客户端内置的是旧版更新脚本，需覆盖安装一次 `v2.13.6` 安装包，自 `v2.13.6` 起后续版本即可无弹窗自动静默升级重启。
 
 ### v2.13.5 · 鼠标视角与准星交互修复
 
@@ -135,7 +142,7 @@
 
 | 产物 | 说明 |
 | :--- | :--- |
-| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.13.5`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级与差量更新） |
+| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.13.6`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级与差量更新） |
 
 **下载地址**：[下载 Windows 安装程序 Setup.exe（latest）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
 

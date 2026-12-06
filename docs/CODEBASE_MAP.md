@@ -141,8 +141,8 @@
 | `desktop/preload.cjs` | 5-QA发行 | 61 | — | — |
 | `desktop/updateDiff.cjs` | 5-QA发行 | 522 | ✅ | `decodeBlockmapBuffer`, `parseBlockmapJson`, `buildBlockIndex`, `mergeSegments`, `planDifferentialUpdate`, `isAbortError` |
 | `desktop/updateManifest.cjs` | 5-QA发行 | 226 | ✅ | `normalizeVersion`, `parseVersionTuple`, `compareVersions`, `isNewer`, `requiresMandatoryUpdate`, `safeFileName` |
-| `desktop/updateSwapScript.cjs` | 5-QA发行 | 259 | ✅ | `escapePowerShell`, `buildSwapScript`, `buildInstallerUpgradeScript`, `buildInstallerCmdScript` |
-| `desktop/updater.cjs` | 5-QA发行 | 1773 | ✅ | `snapshot`, `setState`, `readJsonFile`, `writeJsonFile`, `removeFileSafe`, `readBaseline` |
+| `desktop/updateSwapScript.cjs` | 5-QA发行 | 463 | ✅ | `escapePowerShell`, `buildSwapScript`, `buildInstallerUpgradeScript`, `buildInstallerWshScript`, `buildInstallerCmdScript` |
+| `desktop/updater.cjs` | 5-QA发行 | 1779 | ✅ | `snapshot`, `setState`, `readJsonFile`, `writeJsonFile`, `removeFileSafe`, `readBaseline` |
 
 ## 自动化验收与构建脚本 (`scripts/`)
 
@@ -153,7 +153,7 @@
 | `scripts/generate-code-map.mjs` | 5-QA发行 | 234 | — | Auto-generates `docs/CODEBASE_MAP.md` so any AI agent model can jump straight |
 | `scripts/inspect-gpu.mjs` | 5-QA发行 | 122 | — | — |
 | `scripts/publish-update.mjs` | 5-QA发行 | 469 | — | `parseArgs`, `readNotes`, `hashFile`, `toUrl`, `deriveReleaseUrl`, `pick` |
-| `scripts/run-tests.mjs` | 5-QA发行 | 97 | — | Cross-platform test & quality-gate runner for 《幸福里 404》. |
+| `scripts/run-tests.mjs` | 5-QA发行 | 102 | — | Cross-platform test & quality-gate runner for 《幸福里 404》. |
 | `scripts/shot-patrol.mjs` | 5-QA发行 | 111 | — | — |
 | `scripts/shot.mjs` | 5-QA发行 | 156 | — | — |
 | `scripts/trace-intro.mjs` | 5-QA发行 | 123 | — | — |
