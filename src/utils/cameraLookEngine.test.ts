@@ -93,14 +93,16 @@ test('applyCameraLookStep clamps pitch and stays finite under invalid input', ()
   assert.equal(step2.targetPitch, CAMERA_LOOK_CONFIG.minPitch);
 });
 
-test('pitch range can centre a floor-level pickup at close range', () => {
+test('pitch range allows full ±89° look (straight down at feet and straight up at ceiling)', () => {
   const eyeHeight = 1.56;
-  const pickupHeight = 0.88;
-  const closeDistance = 1.2;
-  const requiredPitch = Math.atan2(pickupHeight - eyeHeight, closeDistance);
+  const floorFootPitch = Math.atan2(0.02 - eyeHeight, 0.05); // ~ -88.1°
+  const ceilingPitch = Math.atan2(3.0 - eyeHeight, 0.05); // ~ +88.0°
 
-  assert.ok(requiredPitch >= CAMERA_LOOK_CONFIG.minPitch);
-  assert.ok(requiredPitch <= CAMERA_LOOK_CONFIG.maxPitch);
+  assert.ok(floorFootPitch >= CAMERA_LOOK_CONFIG.minPitch);
+  assert.ok(ceilingPitch <= CAMERA_LOOK_CONFIG.maxPitch);
+  // Strictly inside ±90° so camera never flips upside down
+  assert.ok(CAMERA_LOOK_CONFIG.minPitch > -Math.PI / 2);
+  assert.ok(CAMERA_LOOK_CONFIG.maxPitch < Math.PI / 2);
 });
 
 test('applyLookDynamics enforces a radial dead zone and rescales residual movement', () => {

@@ -1,13 +1,13 @@
 # 代码仓地图与大文件行号索引（CODEBASE MAP）
 
 > 由 `npm run codemap`（`scripts/generate-code-map.mjs`）自动扫描生成。重大结构改动后请重新运行一次以同步精确行号。
-> 当前统计：业务源码 **103** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **20** 份 · 自动化测试 **43** 份。
+> 当前统计：业务源码 **102** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **20** 份 · 自动化测试 **43** 份。
 
 ## 入口与总控层 (`src/App.tsx`, `CorridorPreview`)
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/App.tsx` | 0-总控 | 986 | — | `App` |
+| `src/App.tsx` | 0-总控 | 1023 | — | `App` |
 | `src/components/CorridorPreview.tsx` | 0-总控 | 4388 | — | Main gameplay coordinator (Dept 0 — Lead & Integration exclusive). |
 | `src/components/corridorPreviewTypes.ts` | 0-总控 | 50 | — | Shared state, transition, and death-summary interfaces for `CorridorPreview`. |
 | `src/main.tsx` | 0-通用 | 6 | — | — |
@@ -17,7 +17,7 @@
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
 | `src/data/endings.ts` | 1-策划叙事 | 108 | — | `EndingTone`, `EndingCopy`, `ENDING_COPY`, `NORMAL_ENDING_HINT`, `ENDING_TONE_CLASS`, `getEndingToast` |
-| `src/data/gameData.ts` | 1-策划叙事 | 409 | — | Bundler-resolved cover artwork URLs. |
+| `src/data/gameData.ts` | 1-策划叙事 | 392 | — | Bundler-resolved cover artwork URLs. |
 | `src/data/storyClues.ts` | 1-策划叙事 | 188 | — | `StoryNoteSpec`, `STORY_NOTES`, `getStoryNoteForFloor`, `ResidentDoorAnchor`, `RESIDENT_DOOR_ANCHORS`, `formatDoorLabel` |
 
 ## 纯函数核心引擎与状态层 (`src/utils/`, `src/hooks/`)
@@ -30,11 +30,11 @@
 | `src/utils/batteryEngine.ts` | 2-核心引擎 | 331 | ✅ | `BatteryPickupSpec`, `FlashlightOutputState`, `LowBatteryWarningState`, `BATTERY_CONFIG`, `INITIAL_BATTERY_PICKUPS`, `drainBattery` |
 | `src/utils/batteryRespawnEngine.ts` | 2-核心引擎 | 131 | ✅ | Dynamic battery respawn engine for《幸福里 404：夜间抄表守则》. |
 | `src/utils/buildingLayouts.ts` | 2-核心引擎 | 1653 | ✅ | Grid compiler & dynamic door/furniture collider builder for all 7 floors (D... |
-| `src/utils/cameraLookEngine.ts` | 3-3D场景 | 337 | ✅ | `CameraLookConfig`, `CAMERA_LOOK_CONFIG`, `PointerLockFilterState`, `SanitizedLookDelta`, `SanitizedDragResult`, `LookDynamicsOptions` |
+| `src/utils/cameraLookEngine.ts` | 3-3D场景 | 338 | ✅ | `CameraLookConfig`, `CAMERA_LOOK_CONFIG`, `PointerLockFilterState`, `SanitizedLookDelta`, `SanitizedDragResult`, `LookDynamicsOptions` |
 | `src/utils/corridorUrlParams.ts` | 2-核心引擎 | 96 | ✅ | Pure URL debug-query parsers and floor clock formatter used by `CorridorPre... |
-| `src/utils/coverRenderer.ts` | 3-3D场景 | 460 | ✅ | [0, 8, 2, 10], |
+| `src/utils/coverRenderer.ts` | 3-3D场景 | 145 | ✅ | [0, 8, 2, 10], |
 | `src/utils/desktopUpdater.ts` | 2-核心引擎 | 251 | — | 桌面客户端自更新的渲染层适配器与共享状态。 |
-| `src/utils/doorGeometry.ts` | 2-核心引擎 | 296 | — | Shared door-leaf geometry. |
+| `src/utils/doorGeometry.ts` | 2-核心引擎 | 304 | — | Shared door-leaf geometry. |
 | `src/utils/environmentDynamics.ts` | 3-3D场景 | 1373 | ✅ | Pure environment detail placement, damped pendulum physics, and per-floor |
 | `src/utils/fixedStep.ts` | 2-核心引擎 | 100 | ✅ | 固定步长累加器（Fixed-Step Accumulator） |
 | `src/utils/flashlightDustEngine.ts` | 3-3D场景 | 534 | ✅ | `DUST_PARTICLE_COUNT`, `DustParticleAttributes`, `FlashlightKinematicState`, `FlashlightKinematicInput`, `FlashlightKinematicOutput`, `CorridorDustPointCloud` |
@@ -50,7 +50,7 @@
 | `src/utils/heartbeatEngine.ts` | 2-核心引擎 | 288 | ✅ | `HeartbeatTensionLevel`, `HeartbeatInputs`, `HeartbeatState`, `AcuteStressStepInput`, `CardiacOverloadStepResult`, `HEARTBEAT_CONFIG` |
 | `src/utils/horrorTriggers.ts` | 2-核心引擎 | 187 | ✅ | `HorrorTriggerType`, `HorrorTriggerEvent`, `HORROR_TRIGGER_EVENTS`, `DEFAULT_TRIGGER_INTERVAL`, `computeNextTriggerDelay`, `pickNextHorrorEvent` |
 | `src/utils/hudObjective.ts` | 2-核心引擎 | 159 | ✅ | Pure-function minimalist horror HUD objective & crosshair-prompt generator. |
-| `src/utils/interactionFocus.ts` | 2-核心引擎 | 156 | ✅ | Shared crosshair-adjacent interaction focus. |
+| `src/utils/interactionFocus.ts` | 2-核心引擎 | 516 | ✅ | Shared crosshair-center 3D interaction focus (single source of truth). |
 | `src/utils/introSequenceEngine.ts` | 2-核心引擎 | 335 | ✅ | `BootMilestone`, `CRT_BOOT_MILESTONES`, `CRT_BOOT_MIN_DURATION_MS`, `BootProgressSnapshot`, `evaluateBootProgress`, `IntroAudioCue` |
 | `src/utils/noiseTexture.ts` | 3-3D场景 | 46 | — | Boot-time baked grain tile for the darkness-hallucination overlay. |
 | `src/utils/playerPoseStore.ts` | 2-核心引擎 | 50 | — | 玩家位姿广播（Player Pose Store） |
@@ -67,7 +67,7 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 5622 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
+| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 5701 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
 | `src/scene/corridorEnvTexture.ts` | 3-3D场景 | 73 | ✅ | Tiny procedural environment map for the corridor's image-based lighting. |
 | `src/scene/corridorModels.ts` | 3-3D场景 | 2380 | — | `markNoShadowCast`, `getMeshMaterialName`, `createMeterSparkGroup`, `MeterBoxRig`, `Door404Rig`, `CorridorLampRig` |
 | `src/scene/corridorSceneTypes.ts` | 3-3D场景 | 195 | — | Public telemetry payloads, component props, and stateless helpers shared with |
@@ -94,8 +94,7 @@
 | `src/components/ArchiveModal.tsx` | 4-UI音频 | 273 | — | `ArchiveModal` |
 | `src/components/CircularRadarMinimap.tsx` | 4-UI音频 | 481 | — | `CircularRadarMinimap` |
 | `src/components/ClipboardModal.tsx` | 4-UI音频 | 264 | — | Tactile 1999 wooden clipboard holding the live floor patrol register (when ... |
-| `src/components/CoverStage.tsx` | 4-UI音频 | 459 | — | `createBayerTileDataUrl`, `CoverStage` |
-| `src/components/CoverStudioDrawer.tsx` | 4-UI音频 | 472 | — | `CoverStudioDrawer` |
+| `src/components/CoverStage.tsx` | 4-UI音频 | 448 | — | `createBayerTileDataUrl`, `CoverStage` |
 | `src/components/DesktopClientModal.tsx` | 4-UI音频 | 275 | — | `DesktopClientModal`, `PWAInstallButton`, `OfflineIndicator` |
 | `src/components/FloorMinimap.tsx` | 4-UI音频 | 200 | — | `FloorMinimap` |
 | `src/components/FloorTransitionOverlay.tsx` | 4-UI音频 | 208 | — | `useSmoothProgress`, `FloorTransitionOverlay` |
@@ -107,7 +106,7 @@
 | `src/components/SettingsModal.tsx` | 4-UI音频 | 844 | — | `SettingsModal` |
 | `src/components/StoryNoteModal.tsx` | 4-UI音频 | 100 | — | `StoryNoteModal` |
 | `src/components/TitleBootLoader.tsx` | 4-UI音频 | 216 | — | `TitleBootLoader` |
-| `src/components/TitleEmblem.tsx` | 4-UI音频 | 346 | — | `TitleEmblem` |
+| `src/components/TitleEmblem.tsx` | 4-UI音频 | 376 | — | `TitleEmblem` |
 | `src/components/TitleUpdateEntry.tsx` | 4-UI音频 | 86 | — | 标题页底部的更新状态入口： |
 | `src/components/UpdateProgressBar.tsx` | 4-UI音频 | 148 | — | `formatSpeed`, `formatEta`, `UpdateProgressBar` |
 | `src/components/UpdatePromptModal.tsx` | 4-UI音频 | 403 | — | `UpdatePromptModal` |
@@ -115,7 +114,7 @@
 | `src/components/hud/HudAlertBanners.tsx` | 4-UI音频 | 179 | — | HUD · 警告横幅（心率过载倒计时 + 第三条/第四条禁忌） |
 | `src/components/hud/HudAtmosphereOverlays.tsx` | 4-UI音频 | 181 | — | HUD · 全屏氛围遮罩组 |
 | `src/components/hud/HudBatteryGauge.tsx` | 4-UI音频 | 137 | — | Minimalist dynamic-fade 5-cell flashlight battery icon. |
-| `src/components/hud/HudCrosshair.tsx` | 4-UI音频 | 122 | — | `CrosshairGlyphProps`, `CrosshairGlyph`, `HudCrosshairProps`, `HudCrosshair` |
+| `src/components/hud/HudCrosshair.tsx` | 4-UI音频 | 123 | — | `CrosshairGlyphProps`, `CrosshairGlyph`, `HudCrosshairProps`, `HudCrosshair` |
 | `src/components/hud/HudDarknessStatus.tsx` | 4-UI音频 | 30 | — | Minimalist darkness hallucination whisper. |
 | `src/components/hud/HudFloorClock.tsx` | 4-UI音频 | 106 | — | HUD · 楼层 / 时钟 / 区域栏 |
 | `src/components/hud/HudHeartbeatMeter.tsx` | 4-UI音频 | 56 | — | Minimalist high-stress heartbeat indicator. |
@@ -145,8 +144,8 @@
 | `desktop/preload.cjs` | 5-QA发行 | 61 | — | — |
 | `desktop/updateDiff.cjs` | 5-QA发行 | 522 | ✅ | `decodeBlockmapBuffer`, `parseBlockmapJson`, `buildBlockIndex`, `mergeSegments`, `planDifferentialUpdate`, `isAbortError` |
 | `desktop/updateManifest.cjs` | 5-QA发行 | 226 | ✅ | `normalizeVersion`, `parseVersionTuple`, `compareVersions`, `isNewer`, `requiresMandatoryUpdate`, `safeFileName` |
-| `desktop/updateSwapScript.cjs` | 5-QA发行 | 463 | ✅ | `escapePowerShell`, `buildSwapScript`, `buildInstallerUpgradeScript`, `buildInstallerWshScript`, `buildInstallerCmdScript` |
-| `desktop/updater.cjs` | 5-QA发行 | 1779 | ✅ | `snapshot`, `setState`, `readJsonFile`, `writeJsonFile`, `removeFileSafe`, `readBaseline` |
+| `desktop/updateSwapScript.cjs` | 5-QA发行 | 805 | ✅ | `escapePowerShell`, `buildSwapScript`, `buildInstallerUpgradeScript`, `buildInstallerWshScript`, `buildInstallerCmdScript`, `buildInstallerProgressHta` |
+| `desktop/updater.cjs` | 5-QA发行 | 1808 | ✅ | `snapshot`, `setState`, `readJsonFile`, `writeJsonFile`, `removeFileSafe`, `readBaseline` |
 
 ## 自动化验收与构建脚本 (`scripts/`)
 
@@ -177,28 +176,28 @@
 
 > **省 Token 使用法**：修改以下大文件前，先从本节定位精确行号区间，再用 `read_file` 只读目标区间，切勿整文件通读。
 
-### `src/components/Corridor3DScene.tsx` (5622 行 · 3-3D场景)
+### `src/components/Corridor3DScene.tsx` (5701 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L564 | STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT |
-| L715 | STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD |
-| L781 | SHARED FLOOR MATERIALS |
-| L880 | STAGE 3: FLOOR ARCHITECTURE, PROPS & LIGHTING RIG |
-| L905 | DYNAMIC COMPILED FLOOR STATE |
-| L1384 | PALE ONRYO FEMALE GHOST + FLOATING DUST |
-| L1407 | DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) |
-| L1449 | FLOOR-TRANSITION FIRE DOOR SET PIECE |
-| L1504 | 1999 HANDHELD FLASHLIGHT + VOLUMETRIC CONES |
-| L1552 | POST-PROCESSING (HARDWARE GPU ONLY) |
-| L1918 | CAMERA, MOVEMENT, COLLISION & GHOST STATE |
-| L2819 | RENDER LOOP |
-| L3220 | 楼层过渡「推开防火门」：tick 自增即开演 |
-| L3295 | 常闭式防火门：E 推开 / 自动回弹 / 邻近上报（演出期间由脚本驱动） |
-| L3994 | 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 |
-| L4078 | 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 |
-| L5513 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
-| L5529 | STAGE 5: PAINT REAL FIRST PLAYER FRAME & UNVEIL |
+| L610 | STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT |
+| L761 | STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD |
+| L827 | SHARED FLOOR MATERIALS |
+| L926 | STAGE 3: FLOOR ARCHITECTURE, PROPS & LIGHTING RIG |
+| L951 | DYNAMIC COMPILED FLOOR STATE |
+| L1427 | PALE ONRYO FEMALE GHOST + FLOATING DUST |
+| L1450 | DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) |
+| L1492 | FLOOR-TRANSITION FIRE DOOR SET PIECE |
+| L1547 | 1999 HANDHELD FLASHLIGHT + VOLUMETRIC CONES |
+| L1595 | POST-PROCESSING (HARDWARE GPU ONLY) |
+| L1961 | CAMERA, MOVEMENT, COLLISION & GHOST STATE |
+| L2791 | RENDER LOOP |
+| L3192 | 楼层过渡「推开防火门」：tick 自增即开演 |
+| L3267 | 常闭式防火门：E 推开 / 自动回弹 / 邻近上报（演出期间由脚本驱动） |
+| L3988 | 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 |
+| L4072 | 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 |
+| L5592 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
+| L5608 | STAGE 5: PAINT REAL FIRST PLAYER FRAME & UNVEIL |
 
 ### `src/components/CorridorPreview.tsx` (4388 行 · 0-总控)
 

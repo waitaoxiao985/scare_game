@@ -250,10 +250,10 @@ export interface WardrobeStalkCameraRig {
 
 const DEFAULT_WARDROBE_YAW_CLAMP = 0.42;
 const STALK_WARDROBE_YAW_CLAMP = 0.26;
-const DEFAULT_WARDROBE_MIN_PITCH = -0.28;
-const STALK_WARDROBE_MIN_PITCH = -0.18;
-const DEFAULT_WARDROBE_MAX_PITCH = 0.22;
-const STALK_WARDROBE_MAX_PITCH = 0.16;
+const DEFAULT_WARDROBE_MIN_PITCH = -0.82;
+const STALK_WARDROBE_MIN_PITCH = -0.58;
+const DEFAULT_WARDROBE_MAX_PITCH = 0.52;
+const STALK_WARDROBE_MAX_PITCH = 0.34;
 
 /**
  * Evaluates claustrophobic held-breath camera restraint while hiding inside a wardrobe

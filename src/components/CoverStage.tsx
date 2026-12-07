@@ -13,6 +13,10 @@ interface CoverStageProps {
   config: CoverConfig;
   flashlightOn: boolean;
   stompTimestamp: number;
+  /** Increments on each carousel switch to trigger the 0.35s voltage-drop blackout cut */
+  voltageCutTick?: number;
+  /** Optional carousel URLs to preload silently so voltage-drop cuts never flash blank */
+  preloadUrls?: readonly string[];
   /** Optional interactive spotlight override when in corridor preview */
   intensifyFlashlight?: boolean;
 }
@@ -63,6 +67,8 @@ export const CoverStage: React.FC<CoverStageProps> = ({
   config,
   flashlightOn,
   stompTimestamp,
+  voltageCutTick = 0,
+  preloadUrls,
   intensifyFlashlight = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -87,6 +93,21 @@ export const CoverStage: React.FC<CoverStageProps> = ({
   useEffect(() => {
     setImgFailed(false);
   }, [preset.imageUrl]);
+
+  // Silently preload all carousel artwork on mount so 0.35s voltage cuts swap instantaneously
+  useEffect(() => {
+    if (!preloadUrls || preloadUrls.length === 0) return;
+    const preloaded: HTMLImageElement[] = [];
+    for (const url of preloadUrls) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = url;
+      preloaded.push(img);
+    }
+    return () => {
+      preloaded.length = 0;
+    };
+  }, [preloadUrls]);
 
   useEffect(() => {
     stompRef.current = stompTimestamp;
@@ -187,21 +208,16 @@ export const CoverStage: React.FC<CoverStageProps> = ({
 
       // Update parallax transform only when pointer actually moved
       if (bgImgRef.current) {
-        const nextPx =
-          !prefersReducedMotion && curConfig.framing !== 'poster'
-            ? Number(((pointerRef.current.x - 0.5) * -10).toFixed(1))
-            : 0;
-        const nextPy =
-          !prefersReducedMotion && curConfig.framing !== 'poster'
-            ? Number(((pointerRef.current.y - 0.5) * -6).toFixed(1))
-            : 0;
+        const nextPx = !prefersReducedMotion
+          ? Number(((pointerRef.current.x - 0.5) * -10).toFixed(1))
+          : 0;
+        const nextPy = !prefersReducedMotion
+          ? Number(((pointerRef.current.y - 0.5) * -6).toFixed(1))
+          : 0;
         if (nextPx !== lastPx || nextPy !== lastPy) {
           lastPx = nextPx;
           lastPy = nextPy;
-          bgImgRef.current.style.transform =
-            curConfig.framing !== 'poster'
-              ? `translate3d(${nextPx}px, ${nextPy}px, 0) scale(1.03)`
-              : 'translate3d(0, 0, 0) scale(1)';
+          bgImgRef.current.style.transform = `translate3d(${nextPx}px, ${nextPy}px, 0) scale(1.03)`;
         }
       }
 
@@ -287,7 +303,9 @@ export const CoverStage: React.FC<CoverStageProps> = ({
           ctx.fillStyle =
             curMood.id === 'crimson'
               ? `rgba(244, 152, 134, ${(p.alpha * proximity).toFixed(3)})`
-              : `rgba(235, 224, 186, ${(p.alpha * proximity).toFixed(3)})`;
+              : curMood.id === 'rainstorm'
+                ? `rgba(176, 224, 240, ${(p.alpha * proximity).toFixed(3)})`
+                : `rgba(235, 224, 186, ${(p.alpha * proximity).toFixed(3)})`;
           ctx.fillRect(Math.round(px), Math.round(py), 1, 1);
         }
       }
@@ -301,7 +319,6 @@ export const CoverStage: React.FC<CoverStageProps> = ({
     };
   }, []);
 
-  const isPoster = config.framing === 'poster';
   const crtOpacity = (config.crtStrength / 100) * 0.24;
   const bayerOpacity = (config.pixelStrength / 100) * 0.56;
 
@@ -309,111 +326,83 @@ export const CoverStage: React.FC<CoverStageProps> = ({
     <div
       className="pointer-events-none fixed inset-0 overflow-hidden bg-[#050706]"
       data-testid="cover-stage"
+      data-preset-id={preset.id}
+      data-mood-id={mood.id}
       aria-hidden="true"
     >
       {/* Background Key Art Layer */}
-      {isPoster ? (
-        <div className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(ellipse_at_center,#101913_0%,#050706_72%)] p-6 sm:p-10">
-          <div className="relative aspect-[3/4] h-full max-h-[860px] overflow-hidden border border-[#e2b857]/25 bg-[#080d0a] shadow-[0_32px_90px_rgba(0,0,0,0.92)]">
-            <div className="cover-breath absolute inset-0">
-              {!imgFailed ? (
-                <img
-                  ref={bgImgRef}
-                  src={preset.imageUrl}
-                  alt={preset.alt}
-                  referrerPolicy="no-referrer"
-                  onError={() => setImgFailed(true)}
-                  className={`h-full w-full object-cover ${config.pixelStrength > 55 ? 'pixel-crisp' : ''}`}
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-[#112117] to-[#050706] text-xs tracking-widest text-[#8a9984]">
-                  幸福里 404 · 3:4 海报画面
-                </div>
-              )}
-            </div>
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  'linear-gradient(180deg, rgba(5,7,6,0.88) 0%, rgba(5,7,6,0.48) 32%, rgba(5,7,6,0.06) 56%, rgba(5,7,6,0.34) 84%, rgba(5,7,6,0.92) 100%)',
-              }}
+      <div className="absolute inset-0">
+        <div className="cover-breath absolute inset-0">
+          {!imgFailed ? (
+            <img
+              ref={bgImgRef}
+              src={preset.imageUrl}
+              alt={preset.alt}
+              referrerPolicy="no-referrer"
+              onError={() => setImgFailed(true)}
+              className={`h-full w-full object-cover object-right will-change-transform ${
+                config.pixelStrength > 55 ? 'pixel-crisp' : ''
+              }`}
             />
-            <div className="absolute inset-0" style={{ backgroundColor: mood.tintRgba }} />
-            {moodDarknessOverlay > 0 && (
-              <div
-                className="absolute inset-0 bg-[#020403]"
-                style={{ opacity: moodDarknessOverlay }}
-              />
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="absolute inset-0">
-          <div className="cover-breath absolute inset-0">
-            {!imgFailed ? (
-              <img
-                ref={bgImgRef}
-                src={preset.imageUrl}
-                alt={preset.alt}
-                referrerPolicy="no-referrer"
-                onError={() => setImgFailed(true)}
-                className={`h-full w-full object-cover object-right will-change-transform ${
-                  config.pixelStrength > 55 ? 'pixel-crisp' : ''
-                }`}
-              />
-            ) : (
-              <div className="h-full w-full bg-gradient-to-r from-[#050706] via-[#132219] to-[#090d0a]" />
-            )}
-          </div>
-
-          {/* Mood color grade wash & darkness veil (compositor-friendly, zero CSS filter stalls) */}
-          <div
-            className="absolute inset-0 transition-colors duration-300"
-            style={{ backgroundColor: mood.tintRgba }}
-          />
-          {moodDarknessOverlay > 0 && (
-            <div
-              className="absolute inset-0 bg-[#020403] transition-opacity duration-300"
-              style={{ opacity: moodDarknessOverlay }}
-            />
+          ) : (
+            <div className="h-full w-full bg-gradient-to-r from-[#050706] via-[#132219] to-[#090d0a]" />
           )}
-
-          {/* Smooth directional negative-space scrim bridging left lockup into right corridor */}
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                'linear-gradient(96deg, rgba(5,7,6,0.95) 0%, rgba(5,7,6,0.82) 26%, rgba(5,7,6,0.42) 45%, rgba(5,7,6,0.06) 68%, rgba(5,7,6,0.28) 100%)',
-            }}
-          />
-
-          <div
-            className="absolute inset-x-0 bottom-0 h-32"
-            style={{
-              background: 'linear-gradient(to top, rgba(5,7,6,0.86) 0%, rgba(5,7,6,0) 100%)',
-            }}
-          />
         </div>
-      )}
 
-      {/* Corridor Sound-Activated Bulb Ambient Halo (compositor-only opacity) */}
-      {!isPoster && (
+        {/* Mood color grade wash & darkness veil (compositor-friendly, zero CSS filter stalls) */}
         <div
-          ref={lampRef}
-          className="absolute inset-0 will-change-[opacity]"
+          className="absolute inset-0 transition-colors duration-300"
+          style={{ backgroundColor: mood.tintRgba }}
+        />
+        {moodDarknessOverlay > 0 && (
+          <div
+            className="absolute inset-0 bg-[#020403] transition-opacity duration-300"
+            style={{ opacity: moodDarknessOverlay }}
+          />
+        )}
+
+        {/* Smooth directional negative-space scrim bridging left lockup into right focal scene */}
+        <div
+          className="absolute inset-0"
           style={{
-            background: `radial-gradient(circle at ${preset.lampOrigin.x * 100}% ${
-              preset.lampOrigin.y * 100
-            }%, ${mood.lampGlowRgba} 0%, rgba(0,0,0,0) 44%)`,
+            background:
+              'linear-gradient(96deg, rgba(5,7,6,0.95) 0%, rgba(5,7,6,0.82) 26%, rgba(5,7,6,0.42) 45%, rgba(5,7,6,0.06) 68%, rgba(5,7,6,0.28) 100%)',
           }}
         />
-      )}
+
+        <div
+          className="absolute inset-x-0 bottom-0 h-32"
+          style={{
+            background: 'linear-gradient(to top, rgba(5,7,6,0.86) 0%, rgba(5,7,6,0) 100%)',
+          }}
+        />
+      </div>
+
+      {/* Sound-Activated Bulb / Lantern / Arc Ambient Halo (compositor-only opacity) */}
+      <div
+        ref={lampRef}
+        className="absolute inset-0 will-change-[opacity]"
+        style={{
+          background: `radial-gradient(circle at ${preset.lampOrigin.x * 100}% ${
+            preset.lampOrigin.y * 100
+          }%, ${mood.lampGlowRgba} 0%, rgba(0,0,0,0) 44%)`,
+        }}
+      />
 
       {/* Subtle blackout flicker dim veil (compositor-only opacity) */}
       <div
         ref={flickerVeilRef}
         className="absolute inset-0 bg-black opacity-0 will-change-[opacity]"
       />
+
+      {/* 0.35s voltage-drop blackout cut overlay triggered on each carousel slide transition */}
+      {voltageCutTick > 0 && (
+        <div
+          key={voltageCutTick}
+          data-testid="cover-voltage-cut"
+          className="cover-voltage-cut absolute inset-0 bg-[#020303] opacity-0"
+        />
+      )}
 
       {/* Lightweight Half-Res 24fps Canvas2D Atmosphere (Flashlight beam + dust motes + stomp wave) */}
       <canvas ref={canvasRef} className="pixel-crisp absolute inset-0 h-full w-full" />

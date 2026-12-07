@@ -25,16 +25,17 @@ export const CAMERA_LOOK_CONFIG: CameraLookConfig = {
   pointerLockSensitivityPitch: 0.002,
   dragSensitivityYaw: 0.0044,
   dragSensitivityPitch: 0.0034,
-  // Normal first-person head range. The old ±20° clamp made floor pickups and
-  // wall-mounted meters impossible to centre under the crosshair at close range.
-  minPitch: -1.05,
-  maxPitch: 0.95,
-  maxRawPixelJumpPointerLock: 180,
-  maxRawPixelJumpDrag: 220,
-  relativeSpikeMinPx: 95,
+  // Full first-person vertical range (±89°, ~±1.553 rad) so the player can look
+  // straight down at their feet / floor clues or straight up at the ceiling without
+  // crossing ±90° and inverting horizontal look.
+  minPitch: -1.553,
+  maxPitch: 1.553,
+  maxRawPixelJumpPointerLock: 240,
+  maxRawPixelJumpDrag: 260,
+  relativeSpikeMinPx: 115,
   relativeSpikeMultiplier: 5.5,
-  maxStepYawRad: 0.22,
-  maxStepPitchRad: 0.16,
+  maxStepYawRad: 0.65,
+  maxStepPitchRad: 0.48,
   pointerLockSettleMs: 85,
   pointerLockIgnoreInitialEvents: 2,
 };

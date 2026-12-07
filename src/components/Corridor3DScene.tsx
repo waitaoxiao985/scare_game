@@ -90,7 +90,6 @@ import {
 } from '../scene/interiorProps';
 import {
   BATTERY_CONFIG,
-  canCollectPickup,
   computeFlashlightOutput,
   computeLowBatteryWarningState,
   type BatteryPickupSpec,
@@ -108,6 +107,7 @@ import {
   type SpecialDoorAngles,
 } from '../utils/buildingLayouts';
 import {
+  doorLeafSpanWorld,
   isDoorPassable,
   isPointInDoorGap,
   isPointInDoorSweep,
@@ -161,9 +161,11 @@ import {
   type GhostRuntimeState,
 } from '../utils/ghostEngine';
 import {
-  isInteractionTargetFocused,
+  buildOrientedDoorBoxFromSegment,
+  isRayOccludedByBlockers,
   PLAYER_EYE_HEIGHT,
   rankFocusedInteractions,
+  type InteractionBox3,
   type InteractionFocusTarget,
 } from '../utils/interactionFocus';
 import {
@@ -212,8 +214,52 @@ const _camRight = new THREE.Vector3();
 const _camUp = new THREE.Vector3();
 const _camBack = new THREE.Vector3();
 const _camForward = new THREE.Vector3();
-const _raycaster = new THREE.Raycaster();
-const _pointerNdc = new THREE.Vector2();
+const _objBox3Scratch = new THREE.Box3();
+const _meshBox3Scratch = new THREE.Box3();
+
+/**
+ * Measures the tight world-space 3D bounding box of an interactable object's visible
+ * physical meshes (automatically excluding invisible hitboxes, spark groups, and additive
+ * glow/glint halos so crosshair raycasting matches the real visible object surface).
+ */
+function measureVisibleInteractionBox(
+  root: THREE.Object3D,
+  skipRoot?: THREE.Object3D | null
+): InteractionBox3 | null {
+  root.updateWorldMatrix(true, true);
+  _objBox3Scratch.makeEmpty();
+  const stack: THREE.Object3D[] = [root];
+  while (stack.length > 0) {
+    const obj = stack.pop()!;
+    if (!obj.visible || obj === skipRoot) continue;
+    if (obj instanceof THREE.Mesh && obj.geometry) {
+      const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      const isHiddenOrGlow =
+        !mat ||
+        (mat.transparent && mat.opacity <= 0.25) ||
+        mat.blending === THREE.AdditiveBlending;
+      if (!isHiddenOrGlow) {
+        if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+        if (obj.geometry.boundingBox) {
+          _meshBox3Scratch.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+          _objBox3Scratch.union(_meshBox3Scratch);
+        }
+      }
+    }
+    for (let i = 0; i < obj.children.length; i++) {
+      stack.push(obj.children[i]);
+    }
+  }
+  if (_objBox3Scratch.isEmpty()) return null;
+  return {
+    minX: _objBox3Scratch.min.x,
+    maxX: _objBox3Scratch.max.x,
+    minY: _objBox3Scratch.min.y,
+    maxY: _objBox3Scratch.max.y,
+    minZ: _objBox3Scratch.min.z,
+    maxZ: _objBox3Scratch.max.z,
+  };
+}
 const _amberColor = new THREE.Color(0xdc9a42);
 const _moonlightColor = new THREE.Color(0x5d93a8);
 const _crimsonColor = new THREE.Color(0xd92018);
@@ -932,7 +978,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     }[] = [];
     let pooledLightSlotsDirty = true;
     let batteryPickups: { spec: BatteryPickupSpec; rig: ReturnType<typeof createBatteryPickupGroup>; hoverScale: number }[] = [];
-    let batteryHitboxes: THREE.Mesh[] = [];
     let floorDisposers: (() => void)[] = [];
     // Real, persistent stairwell fire door (constant-closed prop) + 1F unit entrance door
     // + the cold stairwell window light. All floor-bound; reset on every swap.
@@ -972,7 +1017,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       lampRigs = [];
       pooledLightSlotsDirty = true;
       batteryPickups = [];
-      batteryHitboxes = [];
       stairDoorRig = null;
       entranceDoorRig = null;
       stairColdLight = null;
@@ -1255,7 +1299,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         rig.group.position.set(bSpec.x, 0, bSpec.z);
         floorRootGroup.add(rig.group);
         batteryPickups.push({ spec: bSpec, rig, hoverScale: 1 });
-        batteryHitboxes.push(rig.hitboxMesh);
       }
 
       // 13. Real stairwell annex behind a constant-closed fire door.
@@ -2212,8 +2255,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let pointerDownY = 0;
     let lastDragX = 0;
     let lastDragY = 0;
-    let lastRaycastMs = 0;
-    let hoveredBatteryId: string | null = null;
     let lastFootstepVariant: FootstepVariant | null = null;
     let lastReportedPickupId: string | null = null;
     let lastReportedMeterId: string | null = null;
@@ -2493,55 +2534,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       return false;
     };
 
-    const raycastBatteryAt = (clientX: number, clientY: number): string | null => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return null;
-      _pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      _pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-      _raycaster.near = 0.08;
-      _raycaster.far = BATTERY_CONFIG.raycastInteractDistance + 0.6;
-      _raycaster.setFromCamera(_pointerNdc, camera);
-      const hits = _raycaster.intersectObjects(batteryHitboxes, false);
-      const raycastList = propsRef.current.batteryPickupsOverride ?? activeFloor.batteries;
-      for (let i = 0; i < hits.length; i++) {
-        const hitId = String(hits[i].object.userData.batteryPickupId ?? '');
-        if (!hitId) continue;
-        const isRespawned = propsRef.current.respawnedPickupIdSet.has(hitId);
-        const valid = canCollectPickup(
-          hitId,
-          camState.x,
-          camState.z,
-          raycastList,
-          isRespawned
-            ? propsRef.current.respawnedCollectedSet
-            : propsRef.current.collectedSet,
-          BATTERY_CONFIG.raycastInteractDistance
-        );
-        if (
-          valid &&
-          hasLineOfSight2D(
-            camState.x,
-            camState.z,
-            hits[i].point.x,
-            hits[i].point.z,
-            getInteractionSightBlockers()
-          )
-        ) {
-          return valid.id;
-        }
-      }
-      return null;
-    };
-
-    const setHoveredBattery = (nextId: string | null) => {
-      if (nextId === hoveredBatteryId) return;
-      hoveredBatteryId = nextId;
-      propsRef.current.onHoveredPickupChange?.(nextId);
-      if (!isDragging) {
-        renderer.domElement.style.cursor = nextId ? 'pointer' : 'none';
-      }
-    };
-
     const initialLoc = detectFloorLocationName(activeFloor, camState.x, camState.z);
     lastReportedLocationKey = `${initialLoc.label}|${initialLoc.isAtStairwell}`;
     propsRef.current.onLocationChange?.(initialLoc);
@@ -2557,11 +2549,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
     const isPointerLocked = () => document.pointerLockElement === renderer.domElement;
     const setDefaultCursor = () => {
-      renderer.domElement.style.cursor = isPointerLocked()
-        ? 'none'
-        : hoveredBatteryId
-          ? 'pointer'
-          : 'default';
+      renderer.domElement.style.cursor = isPointerLocked() ? 'none' : 'default';
     };
     const requestLookLock = () => {
       try {
@@ -2593,8 +2581,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     const onPointerDown = (e: PointerEvent) => {
       if (propsRef.current.paused || e.button !== 0) return;
       if (isPointerLocked()) {
-        const clickedId = raycastBatteryAt(window.innerWidth / 2, window.innerHeight / 2);
-        if (clickedId) propsRef.current.onCollectPickup?.(clickedId);
+        // Left-click never triggers object interaction (prevents accidental clicks during mouse look).
         return;
       }
       isDragging = true;
@@ -2692,11 +2679,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         camState.targetPitch = nextPose.targetPitch;
         return;
       }
-      const nowMs = performance.now();
-      if (nowMs - lastRaycastMs >= 50) {
-        lastRaycastMs = nowMs;
-        setHoveredBattery(raycastBatteryAt(e.clientX, e.clientY));
-      }
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -2707,13 +2689,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         (e.clientY - pointerDownY) * (e.clientY - pointerDownY);
       cancelActiveDrag();
       if (moveDistSq < 36 && !propsRef.current.paused && !doorFxActive && !isPointerLocked()) {
-        const clickedId = raycastBatteryAt(e.clientX, e.clientY);
-        if (clickedId) {
-          propsRef.current.onCollectPickup?.(clickedId);
-          setHoveredBattery(null);
-        } else {
-          requestLookLock();
-        }
+        requestLookLock();
       }
     };
 
@@ -2763,11 +2739,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       cancelActiveDrag();
       const locked = isPointerLocked();
       document.body.dataset.pointerLock = locked ? 'locked' : 'released';
-      renderer.domElement.style.cursor = locked
-        ? 'none'
-        : hoveredBatteryId
-          ? 'pointer'
-          : 'default';
+      renderer.domElement.style.cursor = locked ? 'none' : 'default';
       if (locked) {
         wasCanvasPointerLocked = true;
         pointerLockEngaged = true;
@@ -3299,27 +3271,49 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           const relZ = camState.z - swIdle.doorZ;
           const pDepth = relX * swIdle.dirX + relZ * swIdle.dirZ;
           const pLateral = relX * -swIdle.dirZ + relZ * swIdle.dirX;
-          const stairDoorFocused = isInteractionTargetFocused(
-            {
-              x: camState.x,
-              y: PLAYER_EYE_HEIGHT,
-              z: camState.z,
-              yaw: camState.yaw,
-              pitch: camState.pitch,
-            },
-            {
-              x: swIdle.doorX,
-              y: 1.45,
-              z: swIdle.doorZ,
-              maxDistance: 2.6,
-              maxAimAngle: 0.42,
-            }
+          const stairGeometry = stairDoorGeometry(activeFloor);
+          const stairLeafSeg = doorLeafSpanWorld(
+            stairGeometry,
+            stairDoorAmount * FIRE_DOOR_SWING_RADIANS
           );
+          const stairFocusView = {
+            x: camState.x,
+            y: PLAYER_EYE_HEIGHT,
+            z: camState.z,
+            yaw: camState.yaw,
+            pitch: camState.pitch,
+          };
+          const stairTarget: InteractionFocusTarget = {
+            id: 'stair-fire-door',
+            kind: 'stairDoor',
+            x: (stairLeafSeg.x1 + stairLeafSeg.x2) * 0.5,
+            y: 1.18,
+            z: (stairLeafSeg.z1 + stairLeafSeg.z2) * 0.5,
+            distanceX: swIdle.doorX,
+            distanceZ: swIdle.doorZ,
+            maxDistance: 2.6,
+            orientedBounds: buildOrientedDoorBoxFromSegment(
+              stairLeafSeg.x1,
+              stairLeafSeg.z1,
+              stairLeafSeg.x2,
+              stairLeafSeg.z2,
+              0,
+              2.34,
+              0.12
+            ),
+          };
+          const stairRanked = rankFocusedInteractions(stairFocusView, [stairTarget])[0];
+          const stairDoorFocused =
+            Boolean(stairRanked) &&
+            !isRayOccludedByBlockers(
+              stairFocusView,
+              stairRanked.rayDistance,
+              activeFloor.staticWallColliders
+            );
 
           const toggleTick = propsRef.current.stairDoorToggleTick ?? 0;
           if (toggleTick !== stairDoorToggleKey) {
             stairDoorToggleKey = toggleTick;
-            const stairGeometry = stairDoorGeometry(activeFloor);
             const playerInSweep = isPointInDoorSweep(
               stairGeometry,
               camState.x,
@@ -4359,11 +4353,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             : doorCamActive
               ? camState.yaw + doorFxYawSway
               : camState.yaw + shakeYaw;
-        const effPitch = isPrologueJumpScare || isDeathScare
+        const rawEffPitch = isPrologueJumpScare || isDeathScare
           ? camState.pitch + scareShakePitch
           : doorCamActive
             ? camState.pitch + doorFxPitchOffset
             : camState.pitch + shakePitch;
+        // Clamp effective pitch strictly inside ±89.25° so shake at ±89° never crosses ±90° and flips camera.
+        const effPitch = Math.max(-1.558, Math.min(1.558, rawEffPitch));
         const cosPitch = Math.cos(effPitch);
         const dirX = -Math.sin(effYaw) * cosPitch;
         const dirY = Math.sin(effPitch);
@@ -4459,6 +4455,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
         _flashDirScratch.set(flashKin.dirX, flashKin.dirY, flashKin.dirZ).normalize();
         _flashTarget.copy(camera.position).addScaledVector(_flashDirScratch, 6.5);
+        handheldFlashlight.group.up.copy(_camUp);
         handheldFlashlight.group.lookAt(_flashTarget);
         handheldFlashlight.group.updateMatrixWorld(true);
 
@@ -4741,8 +4738,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             if (!liveIds.has(batteryPickups[b].spec.id)) {
               floorRootGroup.remove(batteryPickups[b].rig.group);
               disposeObjectTree(batteryPickups[b].rig.group);
-              const hbIdx = batteryHitboxes.indexOf(batteryPickups[b].rig.hitboxMesh);
-              if (hbIdx >= 0) batteryHitboxes.splice(hbIdx, 1);
               batteryPickups.splice(b, 1);
             }
           }
@@ -4755,7 +4750,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             rig.group.position.set(p.x, 0, p.z);
             floorRootGroup.add(rig.group);
             batteryPickups.push({ spec: p, rig, hoverScale: 1 });
-            batteryHitboxes.push(rig.hitboxMesh);
           }
         }
         const respawnCollected = propsRef.current.respawnedCollectedSet;
@@ -4766,9 +4760,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             ? respawnCollected.has(item.spec.id)
             : collectedSet.has(item.spec.id);
           item.rig.group.visible = !isCollected;
-          item.rig.hitboxMesh.visible = !isCollected;
+          item.rig.hitboxMesh.visible = false;
           if (!isCollected) {
-            const isHighlighted = hoveredBatteryId === item.spec.id || lastReportedPickupId === item.spec.id;
+            const isHighlighted = lastReportedPickupId === item.spec.id;
             item.hoverScale = THREE.MathUtils.damp(item.hoverScale, isHighlighted ? 1.24 : 1.0, 10, dt);
             item.rig.glintRing.scale.setScalar(item.hoverScale);
             item.rig.glintMat.opacity = isHighlighted
@@ -4777,11 +4771,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             item.rig.brassMat.emissiveIntensity = isHighlighted ? 1.35 : 0.35;
           }
         }
-        if (hoveredBatteryId && collectedSet.has(hoveredBatteryId)) setHoveredBattery(null);
 
-        // Crosshair-adjacent interaction detection for all interactive objects on this floor.
-        // Distance remains the hard reach limit; the crosshair cone decides which target owns [E].
-        const liveBatteryList = propsRef.current.batteryPickupsOverride ?? activeFloor.batteries;
+        // Crosshair-center exact 3D raycast interaction detection for all interactive objects.
+        // The center crosshair ray must directly hit the physical 3D object box (zero slack on large props,
+        // 4cm micro-tolerance only on tiny keys/batteries/notes) with 3D wall/door occlusion.
         const liveCollectedForBatteries = (id: string): boolean =>
           propsRef.current.respawnedPickupIdSet.has(id)
             ? propsRef.current.respawnedCollectedSet.has(id)
@@ -4793,97 +4786,152 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
         const focusView = {
           x: camState.x,
-          y: PLAYER_EYE_HEIGHT,
+          y: eyeY,
           z: camState.z,
-          yaw: camState.yaw,
-          pitch: camState.pitch,
+          yaw: effYaw,
+          pitch: effPitch,
         };
         const focusTargets: InteractionFocusTarget[] = [];
         if (!hidingWardrobe) {
-          for (const p of liveBatteryList) {
+          for (let b = 0; b < batteryPickups.length; b++) {
+            const item = batteryPickups[b];
+            const p = item.spec;
             if (liveCollectedForBatteries(p.id)) continue;
+            if (Math.hypot(p.x - camState.x, p.z - camState.z) > BATTERY_CONFIG.pickupRadius + 0.1) continue;
+            const bounds = measureVisibleInteractionBox(item.rig.group, item.rig.hitboxMesh);
+            if (!bounds) continue;
             focusTargets.push({
               id: p.id,
               kind: 'pickup',
-              x: p.x,
-              y: 0.9,
-              z: p.z,
+              x: (bounds.minX + bounds.maxX) * 0.5,
+              y: (bounds.minY + bounds.maxY) * 0.5,
+              z: (bounds.minZ + bounds.maxZ) * 0.5,
+              distanceX: p.x,
+              distanceZ: p.z,
               maxDistance: BATTERY_CONFIG.pickupRadius,
-              maxAimAngle: 0.34,
+              bounds,
             });
           }
-          for (const meter of activeFloor.meters) {
+          for (let m = 0; m < meterRigs.length; m++) {
+            const entry = meterRigs[m];
+            const meter = entry.spec;
+            if (Math.hypot(meter.interactX - camState.x, meter.interactZ - camState.z) > METER_INTERACT_RADIUS + 0.1) {
+              continue;
+            }
+            const bounds = measureVisibleInteractionBox(entry.rig.group, entry.rig.sparkGroup);
+            if (!bounds) continue;
             focusTargets.push({
               id: meter.id,
               kind: 'meter',
-              x: meter.x,
-              y: meter.y,
-              z: meter.z,
+              x: (bounds.minX + bounds.maxX) * 0.5,
+              y: (bounds.minY + bounds.maxY) * 0.5,
+              z: (bounds.minZ + bounds.maxZ) * 0.5,
               distanceX: meter.interactX,
               distanceZ: meter.interactZ,
               maxDistance: METER_INTERACT_RADIUS,
-              maxAimAngle: 0.34,
+              bounds,
             });
           }
-          for (const door of activeFloor.doors) {
+          for (let d = 0; d < activeFloor.doors.length; d++) {
+            const door = activeFloor.doors[d];
+            if (Math.hypot(door.x - camState.x, door.z - camState.z) > 2.3) continue;
+            const angle = liveDoorAngles[door.id] ?? 0;
+            const seg = doorLeafSpanWorld(compiledDoorGeometry(door), angle);
             focusTargets.push({
               id: door.id,
               kind: 'door',
-              x: door.x,
-              y: 1.45,
-              z: door.z,
+              x: (seg.x1 + seg.x2) * 0.5,
+              y: 1.18,
+              z: (seg.z1 + seg.z2) * 0.5,
+              distanceX: door.x,
+              distanceZ: door.z,
               maxDistance: 2.05,
-              maxAimAngle: 0.42,
+              orientedBounds: buildOrientedDoorBoxFromSegment(
+                seg.x1,
+                seg.z1,
+                seg.x2,
+                seg.z2,
+                0,
+                2.34,
+                0.09
+              ),
             });
           }
-          for (const key of activeFloor.keys) {
+          for (let k = 0; k < keyRigs.length; k++) {
+            const rig = keyRigs[k];
+            const key = rig.spec;
             if (collectedKeySet.has(key.id)) continue;
+            if (Math.hypot(key.x - camState.x, key.z - camState.z) > 2.05) continue;
+            const bounds = measureVisibleInteractionBox(rig.group);
+            if (!bounds) continue;
             focusTargets.push({
               id: key.id,
               kind: 'key',
-              x: key.x,
-              y: key.y,
-              z: key.z,
+              x: (bounds.minX + bounds.maxX) * 0.5,
+              y: (bounds.minY + bounds.maxY) * 0.5,
+              z: (bounds.minZ + bounds.maxZ) * 0.5,
+              distanceX: key.x,
+              distanceZ: key.z,
               maxDistance: 1.95,
-              maxAimAngle: 0.34,
+              bounds,
             });
           }
-          if (activeFloor.breaker && !isPowerRestored) {
-            focusTargets.push({
-              id: activeFloor.breaker.id,
-              kind: 'breaker',
-              x: activeFloor.breaker.x,
-              y: activeFloor.breaker.y,
-              z: activeFloor.breaker.z,
-              distanceX: activeFloor.breaker.interactX,
-              distanceZ: activeFloor.breaker.interactZ,
-              maxDistance: 2.05,
-              maxAimAngle: 0.34,
-            });
+          if (activeFloor.breaker && breakerRig && !isPowerRestored) {
+            const br = activeFloor.breaker;
+            if (Math.hypot(br.interactX - camState.x, br.interactZ - camState.z) <= 2.15) {
+              const bounds = measureVisibleInteractionBox(breakerRig.group);
+              if (bounds) {
+                focusTargets.push({
+                  id: br.id,
+                  kind: 'breaker',
+                  x: (bounds.minX + bounds.maxX) * 0.5,
+                  y: (bounds.minY + bounds.maxY) * 0.5,
+                  z: (bounds.minZ + bounds.maxZ) * 0.5,
+                  distanceX: br.interactX,
+                  distanceZ: br.interactZ,
+                  maxDistance: 2.05,
+                  bounds,
+                });
+              }
+            }
           }
-          for (const wardrobe of activeFloor.wardrobes) {
+          for (let w = 0; w < wardrobeRigs.length; w++) {
+            const rig = wardrobeRigs[w];
+            const wardrobe = rig.spec;
+            if (Math.hypot(wardrobe.interactX - camState.x, wardrobe.interactZ - camState.z) > 2.05) {
+              continue;
+            }
+            const bounds = measureVisibleInteractionBox(rig.group);
+            if (!bounds) continue;
             focusTargets.push({
               id: wardrobe.id,
               kind: 'wardrobe',
-              x: wardrobe.x,
-              y: 1.2,
-              z: wardrobe.z,
+              x: (bounds.minX + bounds.maxX) * 0.5,
+              y: (bounds.minY + bounds.maxY) * 0.5,
+              z: (bounds.minZ + bounds.maxZ) * 0.5,
               distanceX: wardrobe.interactX,
               distanceZ: wardrobe.interactZ,
               maxDistance: 1.95,
-              maxAimAngle: 0.4,
+              bounds,
             });
           }
           if (noteAvailable && floorNote && notePos) {
-            focusTargets.push({
-              id: floorNote.id,
-              kind: 'note',
-              x: notePos.x,
-              y: 1.15,
-              z: notePos.z,
-              maxDistance: 2.15,
-              maxAimAngle: 0.34,
-            });
+            if (Math.hypot(notePos.x - camState.x, notePos.z - camState.z) <= 2.25) {
+              const bounds = measureVisibleInteractionBox(storyNoteRig.group);
+              if (bounds) {
+                focusTargets.push({
+                  id: floorNote.id,
+                  kind: 'note',
+                  x: (bounds.minX + bounds.maxX) * 0.5,
+                  y: (bounds.minY + bounds.maxY) * 0.5,
+                  z: (bounds.minZ + bounds.maxZ) * 0.5,
+                  distanceX: notePos.x,
+                  distanceZ: notePos.z,
+                  maxDistance: 2.15,
+                  bounds,
+                });
+              }
+            }
           }
         }
 
@@ -4897,15 +4945,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
                   (box) => !box.id.startsWith(`door-leaf-col-${candidate.target.id}-`)
                 )
               : sightBlockers;
-          if (
-            hasLineOfSight2D(
-              camState.x,
-              camState.z,
-              candidate.target.x,
-              candidate.target.z,
-              blockers
-            )
-          ) {
+          if (!isRayOccludedByBlockers(focusView, candidate.rayDistance, blockers)) {
             focusedTarget = candidate.target;
             break;
           }
@@ -4962,31 +5002,70 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           reportNearbyNote?.(nearestNoteId);
         }
 
-        // Resident door knocking ([R]) is a secondary prompt: it follows the same
-        // crosshair cone but may coexist with an [E] door interaction.
+        // Resident door knocking ([R]) uses the exact same 3D raycast against the live door leaf.
         let nearestDoorSuffix: ResidentDoorAnchor['unitSuffix'] | null = null;
         if (!hidingWardrobe) {
-          const residentTargets: InteractionFocusTarget[] = activeFloor.residentDoors.map(
-            (anchor) => ({
-              id: anchor.unitSuffix,
-              kind: 'residentDoor',
-              x: anchor.x,
-              y: 1.5,
-              z: anchor.z,
-              maxDistance: 2.25,
-              maxAimAngle: 0.42,
-            })
-          );
+          const residentTargets: (InteractionFocusTarget & { matchedDoorId?: string })[] = [];
+          for (const anchor of activeFloor.residentDoors) {
+            if (Math.hypot(anchor.x - camState.x, anchor.z - camState.z) > 2.35) continue;
+            let matchedDoor: CompiledDoorSpec | null = null;
+            let bestDoorDist = 1.65;
+            for (const door of activeFloor.doors) {
+              const d = Math.hypot(door.x - anchor.x, door.z - anchor.z);
+              if (d < bestDoorDist) {
+                bestDoorDist = d;
+                matchedDoor = door;
+              }
+            }
+            if (matchedDoor) {
+              const angle = liveDoorAngles[matchedDoor.id] ?? 0;
+              const seg = doorLeafSpanWorld(compiledDoorGeometry(matchedDoor), angle);
+              residentTargets.push({
+                id: anchor.unitSuffix,
+                kind: 'residentDoor',
+                matchedDoorId: matchedDoor.id,
+                x: (seg.x1 + seg.x2) * 0.5,
+                y: 1.18,
+                z: (seg.z1 + seg.z2) * 0.5,
+                distanceX: anchor.x,
+                distanceZ: anchor.z,
+                maxDistance: 2.25,
+                orientedBounds: buildOrientedDoorBoxFromSegment(
+                  seg.x1,
+                  seg.z1,
+                  seg.x2,
+                  seg.z2,
+                  0,
+                  2.34,
+                  0.09
+                ),
+              });
+            } else {
+              residentTargets.push({
+                id: anchor.unitSuffix,
+                kind: 'residentDoor',
+                x: anchor.x,
+                y: 1.15,
+                z: anchor.z,
+                maxDistance: 2.25,
+                bounds: {
+                  minX: anchor.x - 0.48,
+                  maxX: anchor.x + 0.48,
+                  minY: 0,
+                  maxY: 2.24,
+                  minZ: anchor.z - 0.48,
+                  maxZ: anchor.z + 0.48,
+                },
+              });
+            }
+          }
           for (const candidate of rankFocusedInteractions(focusView, residentTargets)) {
-            if (
-              hasLineOfSight2D(
-                camState.x,
-                camState.z,
-                candidate.target.x,
-                candidate.target.z,
-                sightBlockers
-              )
-            ) {
+            const blockers = candidate.target.matchedDoorId
+              ? sightBlockers.filter(
+                  (box) => !box.id.startsWith(`door-leaf-col-${candidate.target.matchedDoorId}-`)
+                )
+              : sightBlockers;
+            if (!isRayOccludedByBlockers(focusView, candidate.rayDistance, blockers)) {
               nearestDoorSuffix = candidate.target.id as ResidentDoorAnchor['unitSuffix'];
               break;
             }

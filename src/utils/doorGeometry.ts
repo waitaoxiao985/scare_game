@@ -110,6 +110,14 @@ export function doorLeafTipLocal(door: DoorLeafGeometry, angle: number): { x: nu
   };
 }
 
+/** World-space hinge-to-tip segment of the swinging door leaf at `angle` radians. */
+export function doorLeafSpanWorld(door: DoorLeafGeometry, angle: number): DoorLeafSegment {
+  const hinge = doorHingeWorld(door);
+  const tipLocal = doorLeafTipLocal(door, angle);
+  const tip = doorLocalToWorld(door, tipLocal.x, tipLocal.z);
+  return { x1: hinge.x, z1: hinge.z, x2: tip.x, z2: tip.z };
+}
+
 export function computeDoorGap(door: DoorLeafGeometry, angle: number): DoorGap {
   const hingeX = door.hingeLocalX;
   const farX = hingeX + door.leafDir * door.clearWidth;

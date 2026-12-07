@@ -236,10 +236,55 @@
   will-change: transform;
 }
 
+@keyframes coverVoltageCut {
+  0% {
+    opacity: 0;
+  }
+  16% {
+    opacity: 0.58;
+  }
+  24% {
+    opacity: 0.28;
+  }
+  45% {
+    opacity: 0.97;
+  }
+  58% {
+    opacity: 0.97;
+  }
+  78% {
+    opacity: 0.22;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.cover-voltage-cut {
+  animation: coverVoltageCut 350ms linear forwards;
+  will-change: opacity;
+}
+
+@keyframes coverBarFill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.cover-bar-fill {
+  transform-origin: left center;
+  animation: coverBarFill 10000ms linear forwards;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .title-rise,
   .cover-breath,
   .cover-grain,
+  .cover-voltage-cut,
   .title-logo-breathe,
   .ink-sheen {
     animation: none;

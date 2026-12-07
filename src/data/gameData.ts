@@ -12,31 +12,28 @@ const coverMeterBox = new URL(
   '../assets/images/cover_meter_box_1795850104481.jpg',
   import.meta.url
 ).href;
-const coverPosterStairwell = new URL(
-  '../assets/images/cover_poster_stairwell_1795850104296.jpg',
+const cover1fParlor = new URL(
+  '../assets/images/cover_1f_parlor_1999.jpg',
   import.meta.url
 ).href;
-const originalTitleRef = new URL(
-  '../assets/images/original_title_ref.png',
+const cover7fRooftop = new URL(
+  '../assets/images/cover_7f_rooftop_1999.jpg',
   import.meta.url
 ).href;
 
-export type CoverPresetId = 'corridor' | 'meterbox' | 'poster';
-export type LightingMoodId = 'amber' | 'crimson' | 'blackout';
-export type FramingMode = 'title' | 'capsule' | 'poster';
+export type CoverPresetId = 'corridor' | 'meterbox' | 'parlor1f' | 'rooftop7f';
+export type LightingMoodId = 'amber' | 'blackout' | 'crimson' | 'rainstorm';
 
 export interface CoverPreset {
   id: CoverPresetId;
   name: string;
   shortLabel: string;
-  aspect: '16:9' | '3:4';
+  aspect: '16:9';
   imageUrl: string;
   alt: string;
   tagline: string;
-  focalNote: string;
   recommendedMood: LightingMoodId;
-  defaultFraming: FramingMode;
-  /** Normalized focal point (0..1) where the corridor lamp or meter LED sits */
+  /** Normalized focal point (0..1) where the corridor lamp, lantern, or meter arc sits */
   lampOrigin: { x: number; y: number };
 }
 
@@ -76,12 +73,6 @@ export interface AnomalyEntry {
   hint: string;
 }
 
-export interface CritiquePoint {
-  area: string;
-  before: string;
-  after: string;
-}
-
 export const GAME_META = {
   title: '幸福里 404',
   subtitle: '夜间抄表守则',
@@ -94,47 +85,50 @@ export const GAME_META = {
   repoUrl: 'https://github.com/waitaoxiao985/scare_game',
 };
 
-export const ORIGINAL_COVER_REF = originalTitleRef;
-
 export const COVER_PRESETS: CoverPreset[] = [
   {
     id: 'corridor',
-    name: '方案一 · 404 门廊惊魂',
+    name: '404 门廊惊魂',
     shortLabel: '404 门廊',
     aspect: '16:9',
     imageUrl: coverCorridor404,
     alt: '1999年老筒子楼墨绿墙裙走廊，电表箱与404室虚掩铁门前摆放一双红绣花鞋',
     tagline: '墨绿墙裙、老式电表箱、虚掩铁门与门前红绣花鞋',
-    focalNote: '左侧 38% 深阴影负空间承载片名与按钮，右侧直视走廊纵深与红鞋视觉钩子。',
     recommendedMood: 'amber',
-    defaultFraming: 'title',
     lampOrigin: { x: 0.745, y: 0.145 },
   },
   {
     id: 'meterbox',
-    name: '方案二 · 电表箱电弧',
-    shortLabel: '电表惊魂',
+    name: '电表箱电弧',
+    shortLabel: '电表电弧',
     aspect: '16:9',
     imageUrl: coverMeterBox,
     alt: '黑暗楼道中铁壳手电照亮敞开的集中电表箱，红灯与电火花后方门缝伸出苍白鬼手',
     tagline: '铁壳手电直照敞开电表箱，门缝后悄然扣框的苍白手指',
-    focalNote: '强第一人称临场感，适合作为 Steam 商店页主视觉或高张力游戏封面。',
     recommendedMood: 'blackout',
-    defaultFraming: 'title',
     lampOrigin: { x: 0.76, y: 0.37 },
   },
   {
-    id: 'poster',
-    name: '方案三 · 折返楼梯海报',
-    shortLabel: '竖版海报',
-    aspect: '3:4',
-    imageUrl: coverPosterStairwell,
-    alt: '1999年水泥折返楼梯与锈蚀绿铁扶手，上方红橙声控灯照亮虚掩房门与门前绣花鞋',
-    tagline: '3:4 竖版宣传海报与 Itch.io / Steam 库封面构图',
-    focalNote: '顶部 35% 深暗混凝土负空间突出片名匾额，阶梯引导视线直落门前红鞋。',
+    id: 'parlor1f',
+    name: '1F 老式堂屋',
+    shortLabel: '1F 堂屋',
+    aspect: '16:9',
+    imageUrl: cover1fParlor,
+    alt: '1999年一楼荒废中式堂屋，红灯笼与供案红烛照亮屏风、太师椅与古旧条案',
+    tagline: '红灯笼悬垂暗室，屏风后太师椅微斜，旧铜镜映着残烛',
     recommendedMood: 'crimson',
-    defaultFraming: 'poster',
-    lampOrigin: { x: 0.53, y: 0.29 },
+    lampOrigin: { x: 0.625, y: 0.175 },
+  },
+  {
+    id: 'rooftop7f',
+    name: '7F 雨夜天台总表',
+    shortLabel: '7F 天台',
+    aspect: '16:9',
+    imageUrl: cover7fRooftop,
+    alt: '午夜暴雨中的七楼天台总电表箱闪烁蓝白电弧，积水倒映高压警示牌与铁栏边的孤影',
+    tagline: '暴雨天台总电表电弧噼啪，积水映出铁栏边纹丝不动的身影',
+    recommendedMood: 'rainstorm',
+    lampOrigin: { x: 0.77, y: 0.43 },
   },
 ];
 
@@ -152,27 +146,39 @@ export const LIGHTING_MOODS: LightingMood[] = [
     hueRotate: 0,
   },
   {
-    id: 'crimson',
-    label: '血红禁忌',
-    summary: '第三条红灯屏息触发时的暗红压迫',
-    accentHex: '#d94136',
-    tintRgba: 'rgba(98, 12, 10, 0.34)',
-    lampGlowRgba: 'rgba(218, 44, 34, 0.36)',
-    brightness: 0.88,
-    contrast: 1.18,
-    saturate: 1.12,
-    hueRotate: -10,
-  },
-  {
     id: 'blackout',
     label: '拉闸停电',
     summary: '第五条停电核验，仅靠铁壳手电探路',
     accentHex: '#7ec88b',
-    tintRgba: 'rgba(2, 6, 5, 0.58)',
-    lampGlowRgba: 'rgba(184, 52, 42, 0.22)',
-    brightness: 0.62,
-    contrast: 1.24,
-    saturate: 0.72,
+    tintRgba: 'rgba(3, 12, 8, 0.32)',
+    lampGlowRgba: 'rgba(130, 214, 152, 0.22)',
+    brightness: 0.82,
+    contrast: 1.2,
+    saturate: 0.84,
+    hueRotate: 6,
+  },
+  {
+    id: 'crimson',
+    label: '血红禁忌',
+    summary: '第三条红灯屏息与一楼堂屋的暗红压迫',
+    accentHex: '#e05347',
+    tintRgba: 'rgba(82, 10, 8, 0.24)',
+    lampGlowRgba: 'rgba(222, 52, 38, 0.34)',
+    brightness: 0.94,
+    contrast: 1.14,
+    saturate: 1.08,
+    hueRotate: -6,
+  },
+  {
+    id: 'rainstorm',
+    label: '冷雨天台',
+    summary: '七楼雨夜总表电弧与暴雨冷青夜色',
+    accentHex: '#7cc4d9',
+    tintRgba: 'rgba(6, 18, 28, 0.24)',
+    lampGlowRgba: 'rgba(110, 208, 238, 0.28)',
+    brightness: 0.96,
+    contrast: 1.12,
+    saturate: 0.92,
     hueRotate: 8,
   },
 ];
@@ -381,28 +387,5 @@ export const ANOMALIES: AnomalyEntry[] = [
     desc: '四〇四门垫上凭空出现一双红缎彩鞋；回头再看时，鞋尖已悄无声息朝向了你。',
     note: '红彩鞋，唱青衣的脚上才穿。鞋尖冲门内是回屋，鞋尖冲你是留客。',
     hint: '别等它走过来，切勿签字',
-  },
-];
-
-export const COVER_CRITIQUE: CritiquePoint[] = [
-  {
-    area: '视觉重心与构图',
-    before: '深黑径向遮罩几乎吞没全部 3D 场景，封面沦为纯黑底文字页面，缺乏恐怖视觉钩子。',
-    after: '采用左暗右明 4:6 负空间构图，右侧直接呈现墨绿墙裙、电表箱、血红声控灯与门前红绣花鞋。',
-  },
-  {
-    area: '片名牌匾与辨识度',
-    before: '普通宋体居中字加微弱红色外发光，上方堆叠「● REC //」伪机械框，像临时调试页。',
-    after: '定制 1999 老式搪瓷楼牌 + 朱砂「供南字044」方印 SVG 标题锁合，中式民俗辨识度瞬间拉满。',
-  },
-  {
-    area: '信息密度与氛围留白',
-    before: '封面堆砌 6 行背景长文、虚线警告框、3 行按键说明和 F9 调试提示，削弱恐怖悬念。',
-    after: '仅保留一句钩子台词与 3 枚主交互入口，6 条守则收进可翻阅木夹板，底部单行静默操作提示。',
-  },
-  {
-    area: '动态临场感',
-    before: '静态网页叠加层，打开瞬间没有声控灯呼吸、尘埃光柱或手电互动反馈。',
-    after: '叠加实时 Bayer 像素颗粒、鼠标手电微光、浮尘与声控灯偶发频闪，按 F 开关手电、Space 跺脚即可试玩。',
   },
 ];

@@ -260,7 +260,7 @@ export function stepFlashlightKinematics(
   const pitchDiff = input.targetPitch - prev.aimPitch;
 
   const nextAimYaw = prev.aimYaw + yawDiff * lagAlpha;
-  const nextAimPitch = clamp(prev.aimPitch + pitchDiff * lagAlpha, -0.58, 0.52);
+  const nextAimPitch = clamp(prev.aimPitch + pitchDiff * lagAlpha, -1.545, 1.545);
 
   // Measure actual beam sweep angular speed (rad/s) for dust scintillation & air eddy swirl
   const stepYaw = nextAimYaw - prev.aimYaw;
@@ -306,7 +306,7 @@ export function stepFlashlightKinematics(
 
   // Subtle aim offset from handheld sway + panic tremor
   const finalYaw = nextAimYaw + nextSwayX * 0.45 + tremorYaw;
-  const finalPitch = clamp(nextAimPitch + nextSwayY * 0.35 + tremorPitch, -0.62, 0.56);
+  const finalPitch = clamp(nextAimPitch + nextSwayY * 0.35 + tremorPitch, -1.555, 1.555);
 
   const cosPitch = Math.cos(finalPitch);
   const dirX = -Math.sin(finalYaw) * cosPitch;

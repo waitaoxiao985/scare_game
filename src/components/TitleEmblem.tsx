@@ -86,13 +86,30 @@ export const TitleEmblem: React.FC<TitleEmblemProps> = ({
         isPoster ? 'flex flex-col items-center text-center' : 'flex flex-col items-start text-left'
       }
     >
-      {/* Quiet unboxed lead-print metadata line (zero pill badges) */}
+      {/* Quiet unboxed lead-print metadata line (zero pill badges, accent synced to active mood) */}
       <div className="font-mono-meter mb-3.5 flex items-center gap-2.5 text-[11px] tracking-[0.2em] text-[#d5c9a1]/80">
         <span>城南供电所</span>
-        <span aria-hidden="true" className="text-[#b52a24]">·</span>
+        <span
+          aria-hidden="true"
+          className="transition-colors duration-300"
+          style={{ color: accentHex }}
+        >
+          ·
+        </span>
         <span>1999-11-27</span>
-        <span aria-hidden="true" className="text-[#b52a24]">·</span>
-        <span>供南字第 044 号</span>
+        <span
+          aria-hidden="true"
+          className="transition-colors duration-300"
+          style={{ color: accentHex }}
+        >
+          ·
+        </span>
+        <span
+          className="transition-colors duration-300"
+          style={{ color: accentHex, opacity: 0.9 }}
+        >
+          供南字第 044 号
+        </span>
       </div>
 
       {/* Brush wordmark: ink on the corridor wall, no plaque, no screws, no underline */}
@@ -328,17 +345,30 @@ export const TitleEmblem: React.FC<TitleEmblemProps> = ({
         </svg>
       </div>
 
-      {/* Subtitle with vintage lead-print letter-spacing */}
+      {/* Subtitle with vintage lead-print letter-spacing, accent synced with carousel mood */}
       <div
         className={`mt-3 flex items-center gap-3 ${
           isPoster ? 'justify-center' : 'justify-start'
         }`}
       >
-        <span className="h-px w-8 bg-[#b52a24]/80" aria-hidden="true" />
-        <p className="font-serif-cn text-[17px] font-semibold tracking-[0.45em] text-[#de4c42] sm:text-[20px]">
+        <span
+          className="h-px w-8 transition-colors duration-300"
+          style={{ backgroundColor: accentHex, opacity: 0.82 }}
+          aria-hidden="true"
+        />
+        <p
+          className="font-serif-cn text-[17px] font-semibold tracking-[0.45em] transition-colors duration-300 sm:text-[20px]"
+          style={{ color: accentHex }}
+        >
           {GAME_META.subtitle}
         </p>
-        {isPoster && <span className="h-px w-8 bg-[#b52a24]/80" aria-hidden="true" />}
+        {isPoster && (
+          <span
+            className="h-px w-8 transition-colors duration-300"
+            style={{ backgroundColor: accentHex, opacity: 0.82 }}
+            aria-hidden="true"
+          />
+        )}
       </div>
     </div>
   );

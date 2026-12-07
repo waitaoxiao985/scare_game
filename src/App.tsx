@@ -14,7 +14,6 @@ import {
   LogOut,
   Play,
   Settings,
-  SlidersHorizontal,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -23,7 +22,6 @@ import { ArchiveModal } from './components/ArchiveModal';
 import { ClipboardModal, type ClipboardPatrolSummary } from './components/ClipboardModal';
 import { CorridorPreview } from './components/CorridorPreview';
 import { CoverStage } from './components/CoverStage';
-import { CoverStudioDrawer } from './components/CoverStudioDrawer';
 import {
   DesktopClientModal,
   OfflineIndicator,
@@ -44,7 +42,12 @@ import {
   loadRunCheckpoint,
   type RunCheckpoint,
 } from './utils/archiveStore';
-import type { CoverConfig } from './utils/coverRenderer';
+import {
+  COVER_CAROUSEL_INTERVAL_MS,
+  COVER_VOLTAGE_SWAP_MS,
+  nextCoverSlideIndex,
+  type CoverConfig,
+} from './utils/coverRenderer';
 import { markBootHealthy, maybeCheckForUpdates } from './utils/desktopUpdater';
 import {
   getDesktopBridge,
@@ -69,15 +72,13 @@ const WINDOWS_RELEASES_URL = 'https://github.com/waitaoxiao985/scare_game/releas
 /** 版本徽章与 package.json 单一来源，随发版自动同步，避免再次漂移。 */
 const APP_DISPLAY_VERSION = `v${__APP_VERSION__}`;
 
-const DEFAULT_CONFIG: CoverConfig = {
-  presetId: 'corridor',
-  moodId: 'amber',
-  framing: 'title',
+const BASE_COVER_VISUALS: Omit<CoverConfig, 'presetId' | 'moodId'> = {
   pixelStrength: 42,
   crtStrength: 55,
   flashlightEnabled: true,
-  showLogline: true,
 };
+
+const CAROUSEL_IMAGE_URLS = COVER_PRESETS.map((p) => p.imageUrl);
 
 export default function App() {
   const webDownloadOnly = useMemo(() => isWebDownloadOnlyMode(), []);
@@ -136,8 +137,10 @@ export default function App() {
     loadRunCheckpoint()
   );
   const [resumeCheckpoint, setResumeCheckpoint] = useState<RunCheckpoint | null>(null);
-  const [config, setConfig] = useState<CoverConfig>(DEFAULT_CONFIG);
-  const [studioOpen, setStudioOpen] = useState(false);
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [voltageCutTick, setVoltageCutTick] = useState(0);
+  const [carouselCycleKey, setCarouselCycleKey] = useState(0);
+  const cutSwapTimerRef = useRef<number | null>(null);
   const [clipboardOpen, setClipboardOpen] = useState(false);
   const [patrolSummary, setPatrolSummary] = useState<ClipboardPatrolSummary | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -170,15 +173,62 @@ export default function App() {
     desktopBridge?.quit();
   }, [desktopBridge]);
 
-  const activePreset = useMemo(
-    () => COVER_PRESETS.find((p) => p.id === config.presetId) ?? COVER_PRESETS[0],
-    [config.presetId]
-  );
+  const activePreset = COVER_PRESETS[slideIndex] ?? COVER_PRESETS[0];
 
   const activeMood = useMemo(
-    () => LIGHTING_MOODS.find((m) => m.id === config.moodId) ?? LIGHTING_MOODS[0],
-    [config.moodId]
+    () => LIGHTING_MOODS.find((m) => m.id === activePreset.recommendedMood) ?? LIGHTING_MOODS[0],
+    [activePreset.recommendedMood]
   );
+
+  const coverConfig = useMemo<CoverConfig>(
+    () => ({
+      ...BASE_COVER_VISUALS,
+      presetId: activePreset.id,
+      moodId: activeMood.id,
+    }),
+    [activePreset.id, activeMood.id]
+  );
+
+  const transitionToSlide = useCallback((targetIndex: number) => {
+    const normalized = nextCoverSlideIndex(targetIndex, COVER_PRESETS.length, 0);
+    if (cutSwapTimerRef.current !== null) {
+      window.clearTimeout(cutSwapTimerRef.current);
+      cutSwapTimerRef.current = null;
+    }
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setCarouselCycleKey((k) => k + 1);
+    if (reducedMotion) {
+      setSlideIndex(normalized);
+      return;
+    }
+    setVoltageCutTick((t) => t + 1);
+    cutSwapTimerRef.current = window.setTimeout(() => {
+      cutSwapTimerRef.current = null;
+      setSlideIndex(normalized);
+    }, COVER_VOLTAGE_SWAP_MS);
+  }, []);
+
+  // Auto-advance the 4-scene 16:9 background carousel every 10s while on the title screen.
+  useEffect(() => {
+    if (phase !== 'title' || !bootComplete || COVER_PRESETS.length <= 1) return;
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      transitionToSlide(nextCoverSlideIndex(slideIndex, COVER_PRESETS.length, 1));
+    }, COVER_CAROUSEL_INTERVAL_MS);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [phase, bootComplete, slideIndex, carouselCycleKey, transitionToSlide]);
+
+  useEffect(() => {
+    return () => {
+      if (cutSwapTimerRef.current !== null) {
+        window.clearTimeout(cutSwapTimerRef.current);
+      }
+    };
+  }, []);
 
   // Mirror game shell state onto document.body.dataset.state & dataset.mode
   useEffect(() => {
@@ -227,7 +277,6 @@ export default function App() {
         window.history.replaceState({}, '', url.toString());
       }
     }
-    setStudioOpen(false);
     setClipboardOpen(false);
     setArchiveOpen(false);
     setSettingsOpen(false);
@@ -256,7 +305,6 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-    setStudioOpen(false);
     setClipboardOpen(false);
     setArchiveOpen(false);
     setSettingsOpen(false);
@@ -280,7 +328,6 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-    setStudioOpen(false);
     setClipboardOpen(false);
     setArchiveOpen(false);
     setSettingsOpen(false);
@@ -322,7 +369,6 @@ export default function App() {
         window.history.replaceState({}, '', url.toString());
       }
     }
-    setStudioOpen(false);
     setClipboardOpen(false);
     setArchiveOpen(false);
     setSettingsOpen(false);
@@ -354,7 +400,6 @@ export default function App() {
     clearRunCheckpoint();
     setSavedCheckpoint(null);
     setResumeCheckpoint(null);
-    setStudioOpen(false);
     setClipboardOpen(false);
     setArchiveOpen(false);
     setSettingsOpen(false);
@@ -421,7 +466,6 @@ export default function App() {
       if (
         e.key === 'Tab' &&
         !archiveOpen &&
-        !studioOpen &&
         !settingsOpen &&
         !desktopModalOpen &&
         bootComplete &&
@@ -439,7 +483,7 @@ export default function App() {
 
       if (webDownloadOnly) return;
 
-      if (phase === 'title' && bootComplete && !studioOpen && !clipboardOpen && !archiveOpen && !settingsOpen && !desktopModalOpen) {
+      if (phase === 'title' && bootComplete && !clipboardOpen && !archiveOpen && !settingsOpen && !desktopModalOpen) {
         if (e.key === 'Enter' || e.key === ' ') {
           // 焦点在按钮/链接上时交给原生激活，避免一次回车同时触发「继续」与「新开」。
           if (target?.closest('button, a, [role="button"], summary')) return;
@@ -458,7 +502,6 @@ export default function App() {
   }, [
     phase,
     bootComplete,
-    studioOpen,
     clipboardOpen,
     archiveOpen,
     settingsOpen,
@@ -633,9 +676,6 @@ export default function App() {
     );
   };
 
-  const isPoster = config.framing === 'poster';
-  const isCapsule = config.framing === 'capsule';
-
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#050706] select-none">
       {/* 1999 CRT Green-Phosphor Homepage Boot Self-Check Loader (first entry only) */}
@@ -651,14 +691,16 @@ export default function App() {
           <OpeningIntroOverlay onComplete={() => beginDirectPatrol(true)} />
         ))}
 
-      {/* Full-Viewport Live Pixel-Horror Key-Art Stage (Title Cover Phase) */}
+      {/* Full-Viewport Live Pixel-Horror Key-Art Stage (Title Cover Carousel) */}
       {phase === 'title' && (
         <CoverStage
           preset={activePreset}
           mood={activeMood}
-          config={config}
+          config={coverConfig}
           flashlightOn={flashlightOn}
           stompTimestamp={stompTimestamp}
+          voltageCutTick={voltageCutTick}
+          preloadUrls={CAROUSEL_IMAGE_URLS}
         />
       )}
 
@@ -668,223 +710,228 @@ export default function App() {
           className="relative z-10 flex h-full w-full flex-col justify-between"
           data-testid="title-overlay"
         >
-          {/* 首屏不保留任何常驻 chrome：手电 / 环境音 / 设置 / 封面工坊 / 桌面端
+          {/* 首屏不保留任何常驻 chrome：手电 / 环境音 / 设置 / 桌面端
               全部收进底部工具条（页脚小字），主视觉只留给标题、标语与一个主行动。 */}
 
-          {/* Focal Title Lockup & Menu Actions */}
-          {isPoster ? (
-            /* 3:4 Vertical Poster Framing — 只保留身份、标语与一个主行动 */
-            <div className="flex flex-1 flex-col items-center justify-center px-6 py-6 sm:py-8">
+          {/* 16:9 Asymmetric Negative-Space Cover Framing (Left Third Lockup / Right Focal Carousel) */}
+          <div className="flex flex-1 items-center px-6 sm:px-14 lg:px-20">
+            <div className="w-full max-w-[520px]">
               <div className="title-rise">
                 <TitleEmblem
-                  layout="poster"
+                  layout="left"
                   accentHex={activeMood.accentHex}
                   variant={titleLogoVariant}
                 />
               </div>
 
-              {config.showLogline && (
-                <p
-                  className="title-rise font-serif-cn mt-6 max-w-md text-center text-sm tracking-[0.16em] text-[#e7e2cc]/88"
-                  style={{ animationDelay: '160ms' }}
+              <p
+                className="title-rise font-serif-cn mt-7 max-w-[400px] border-l-2 pl-4 text-[15px] leading-[1.9] tracking-[0.12em] text-[#d5dac4]/85 transition-colors duration-300"
+                style={{
+                  animationDelay: '160ms',
+                  borderColor: `${activeMood.accentHex}80`,
+                }}
+              >
+                {GAME_META.logline}
+              </p>
+
+              {/* Public GitHub Pages renders a pure Windows Installer download landing page;
+                  Electron desktop & localhost dev show full gameplay menu */}
+              {webDownloadOnly ? (
+                <div
+                  data-testid="web-download-only-panel"
+                  className="mt-7 flex w-full max-w-[400px] flex-col gap-3.5 border border-[#588060]/45 bg-[#08120c]/88 p-5 shadow-[0_18px_50px_rgba(0,0,0,0.82)] backdrop-blur-xs"
                 >
-                  「{GAME_META.logline}」
-                </p>
-              )}
+                  <div className="flex items-center justify-between gap-2 border-b border-[#588060]/25 pb-2.5">
+                    <span className="font-mono-meter text-[11px] tracking-[0.2em] text-[#e2b857]">
+                      {APP_DISPLAY_VERSION} · WINDOWS 独立客户端
+                    </span>
+                    <span className="font-mono-meter border border-[#6ca879]/45 bg-[#122619] px-1.5 py-0.5 text-[10px] text-[#9ed6a6]">
+                      仅限程序安装
+                    </span>
+                  </div>
 
-              {!webDownloadOnly && (
-                <div className="mt-8 flex w-full justify-center">{renderTitleMenu('poster')}</div>
-              )}
-            </div>
-          ) : (
-            /* 16:9 Asymmetric Negative-Space Cover Framing (Left Third Lockup / Right Corridor Focal) */
-            <div className="flex flex-1 items-center px-6 sm:px-14 lg:px-20">
-              <div className="w-full max-w-[520px]">
-                <div className="title-rise">
-                  <TitleEmblem
-                    layout="left"
-                    accentHex={activeMood.accentHex}
-                    variant={titleLogoVariant}
-                  />
-                </div>
-
-                {config.showLogline && (
-                  <p
-                    className="title-rise font-serif-cn mt-7 max-w-[400px] border-l-2 border-[#b52a24]/45 pl-4 text-[15px] leading-[1.9] tracking-[0.12em] text-[#d5dac4]/85"
-                    style={{ animationDelay: '160ms' }}
-                  >
-                    {GAME_META.logline}
+                  <p className="text-xs leading-relaxed tracking-[0.06em] text-[#d5dac4]/88">
+                    因 1F–7F 3D 实体墙皮外壳与动态光影已超出网页浏览器承载上限，本作仅通过 Windows 独立安装程序提供完整流畅体验。
                   </p>
-                )}
 
-                {/* Public GitHub Pages renders a pure Windows Installer download landing page;
-                    Electron desktop & localhost dev show full gameplay menu */}
-                {!isCapsule && webDownloadOnly && (
-                  <div
-                    data-testid="web-download-only-panel"
-                    className="mt-7 flex w-full max-w-[400px] flex-col gap-3.5 border border-[#588060]/45 bg-[#08120c]/88 p-5 shadow-[0_18px_50px_rgba(0,0,0,0.82)] backdrop-blur-xs"
+                  <a
+                    href={WINDOWS_SETUP_EXE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="download-windows-setup-cta"
+                    className="group flex w-full cursor-pointer items-center justify-between whitespace-nowrap border border-[#d94136] bg-[#9c241e]/90 px-5 py-3.5 text-sm font-semibold tracking-[0.2em] text-[#fff5eb] shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors hover:border-[#f06458] hover:bg-[#b82c25]"
                   >
-                    <div className="flex items-center justify-between gap-2 border-b border-[#588060]/25 pb-2.5">
-                      <span className="font-mono-meter text-[11px] tracking-[0.2em] text-[#e2b857]">
-                        {APP_DISPLAY_VERSION} · WINDOWS 独立客户端
-                      </span>
-                      <span className="font-mono-meter border border-[#6ca879]/45 bg-[#122619] px-1.5 py-0.5 text-[10px] text-[#9ed6a6]">
-                        仅限程序安装
-                      </span>
-                    </div>
+                    <span className="flex items-center gap-2.5">
+                      <Download className="h-4 w-4 shrink-0 text-[#ffd7a8]" />
+                      <span>下载 Windows 安装程序</span>
+                    </span>
+                    <span className="font-mono-meter text-[11px] tracking-normal text-[#f7c8b8]">
+                      Setup.exe
+                    </span>
+                  </a>
 
-                    <p className="text-xs leading-relaxed tracking-[0.06em] text-[#d5dac4]/88">
-                      因 1F–7F 3D 实体墙皮外壳与动态光影已超出网页浏览器承载上限，本作仅通过 Windows 独立安装程序提供完整流畅体验。
-                    </p>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 font-mono-meter text-[11px] text-[#9cb299]">
+                    <span>· 中文向导 · 自选安装盘</span>
+                    <span>· 独显 D3D11 硬件加速</span>
+                    <span>· 桌面快捷方式一键启动</span>
+                    <span>· 启动检测 · 静默自动升级</span>
+                  </div>
 
+                  <div className="flex items-center justify-between border-t border-[#588060]/25 pt-2.5 font-mono-meter text-[10px] text-[#8ba087]">
+                    <span>Windows 10 / 11 (x64) · 免费单机</span>
                     <a
-                      href={WINDOWS_SETUP_EXE_URL}
+                      href={WINDOWS_RELEASES_URL}
                       target="_blank"
                       rel="noopener noreferrer"
-                      data-testid="download-windows-setup-cta"
-                      className="group flex w-full cursor-pointer items-center justify-between whitespace-nowrap border border-[#d94136] bg-[#9c241e]/90 px-5 py-3.5 text-sm font-semibold tracking-[0.2em] text-[#fff5eb] shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors hover:border-[#f06458] hover:bg-[#b82c25]"
+                      className="text-[#d9c890] underline decoration-[#e2b857]/50 underline-offset-2 hover:text-[#fff2c6]"
                     >
-                      <span className="flex items-center gap-2.5">
-                        <Download className="h-4 w-4 shrink-0 text-[#ffd7a8]" />
-                        <span>下载 Windows 安装程序</span>
-                      </span>
-                      <span className="font-mono-meter text-[11px] tracking-normal text-[#f7c8b8]">
-                        Setup.exe
-                      </span>
+                      更新日志与 Release 页 →
                     </a>
-
-                    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 font-mono-meter text-[11px] text-[#9cb299]">
-                      <span>· 中文向导 · 自选安装盘</span>
-                      <span>· 独显 D3D11 硬件加速</span>
-                      <span>· 桌面快捷方式一键启动</span>
-                      <span>· 启动检测 · 静默自动升级</span>
-                    </div>
-
-                    <div className="flex items-center justify-between border-t border-[#588060]/25 pt-2.5 font-mono-meter text-[10px] text-[#8ba087]">
-                      <span>Windows 10 / 11 (x64) · 免费单机</span>
-                      <a
-                        href={WINDOWS_RELEASES_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[#d9c890] underline decoration-[#e2b857]/50 underline-offset-2 hover:text-[#fff2c6]"
-                      >
-                        更新日志与 Release 页 →
-                      </a>
-                    </div>
                   </div>
-                )}
-
-                {!isCapsule && !webDownloadOnly && (
-                  <div className="mt-9">{renderTitleMenu('left')}</div>
-                )}
-
-                {isCapsule && (
-                  <p className="font-mono-meter mt-7 text-xs tracking-[0.18em] text-[#98a892]">
-                    第一人称复古 3D 像素 · 中式民俗规则怪谈恐怖
-                  </p>
-                )}
-              </div>
+                </div>
+              ) : (
+                <div className="mt-9">{renderTitleMenu('left')}</div>
+              )}
             </div>
-          )}
+          </div>
 
-          {/* 底部静默工具条：设置只保留这一处；手电 / 环境音 / 封面工坊 / 桌面端
-              全部降级为页脚小字，不再与标题争夺视线。 */}
+          {/* 底部静默工具条 + 右下角 4 格胶片监测进度条 */}
           <footer
             aria-label="系统与工具"
-            className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 px-6 pb-5 pt-2 sm:px-14 lg:px-20"
+            className="flex flex-col gap-2 px-6 pb-5 pt-2 sm:px-14 lg:px-20"
           >
-            <p className="font-mono-meter text-[11px] tracking-[0.12em] text-[#8f9c8a]/75">
-              {webDownloadOnly
-                ? 'Windows 10 / 11 (x64) · 下载安装后双击桌面图标进入幸福里 4 号楼'
-                : 'ENTER 进入巡楼 · TAB 抄表守则 · F 开关手电'}
-            </p>
-
-            <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 font-mono-meter text-[11px] tracking-[0.1em] text-[#8fa08a]">
-              <button
-                type="button"
-                onClick={() => {
-                  setFlashlightOn((prev) => {
-                    const next = !prev;
-                    ambientAudio.playFlashlightClick(next);
-                    return next;
-                  });
-                }}
-                aria-pressed={flashlightOn}
-                aria-label={flashlightOn ? '关闭铁壳手电' : '打开铁壳手电'}
-                title="开关铁壳手电 (F)"
-                className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#e8dfc0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+            {/* 右下角极淡 4 条短横线胶片监测进度条（点击可立即电压跳切至对应画面） */}
+            <div
+              data-testid="cover-carousel-indicator"
+              className="flex items-center justify-end gap-3"
+            >
+              <span
+                className="font-mono-meter text-[10px] tracking-[0.18em] text-[#a5b09f]/55 transition-colors duration-300"
+                data-testid="cover-carousel-label"
               >
-                <Flashlight className="h-3 w-3 shrink-0" aria-hidden="true" />
-                手电 {flashlightOn ? '开' : '关'}
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleAudio}
-                aria-pressed={audioOn}
-                aria-label={audioOn ? '关闭楼道环境音' : '开启楼道环境音'}
-                title="开关 1999 楼道环境底噪"
-                className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#e8dfc0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+                {String(slideIndex + 1).padStart(2, '0')}/{String(COVER_PRESETS.length).padStart(2, '0')} ·{' '}
+                {activePreset.shortLabel}
+              </span>
+              <div
+                role="tablist"
+                aria-label="首页背景轮播画面"
+                className="flex items-center gap-1.5"
               >
-                {audioOn ? (
-                  <Volume2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-                ) : (
-                  <VolumeX className="h-3 w-3 shrink-0" aria-hidden="true" />
-                )}
-                环境音 {audioOn ? '开' : '关'}
-              </button>
+                {COVER_PRESETS.map((preset, idx) => {
+                  const isActive = idx === slideIndex;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      aria-label={`切换到画面 ${String(idx + 1).padStart(2, '0')}：${preset.name}`}
+                      title={`${String(idx + 1).padStart(2, '0')} · ${preset.name}`}
+                      data-testid={`cover-slide-bar-${idx}`}
+                      onClick={() => {
+                        if (idx === slideIndex) {
+                          setCarouselCycleKey((k) => k + 1);
+                        } else {
+                          transitionToSlide(idx);
+                        }
+                      }}
+                      className="group flex cursor-pointer items-center py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2b857]/70"
+                    >
+                      <span className="relative block h-[2px] w-7 overflow-hidden bg-[#d5dac4]/20 transition-colors group-hover:bg-[#d5dac4]/40">
+                        {isActive && (
+                          <span
+                            key={`${slideIndex}-${carouselCycleKey}`}
+                            className="cover-bar-fill absolute inset-0 block"
+                            style={{ backgroundColor: activeMood.accentHex }}
+                          />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-              {!webDownloadOnly && (
-                <>
-                  {isDesktopExe && <TitleUpdateEntry />}
+            <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+              <p className="font-mono-meter text-[11px] tracking-[0.12em] text-[#8f9c8a]/75">
+                {webDownloadOnly
+                  ? 'Windows 10 / 11 (x64) · 下载安装后双击桌面图标进入幸福里 4 号楼'
+                  : 'ENTER 进入巡楼 · TAB 抄表守则 · F 开关手电'}
+              </p>
 
-                  <span aria-hidden="true" className="h-3 w-px bg-[#588060]/40" />
+              <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 font-mono-meter text-[11px] tracking-[0.1em] text-[#8fa08a]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFlashlightOn((prev) => {
+                      const next = !prev;
+                      ambientAudio.playFlashlightClick(next);
+                      return next;
+                    });
+                  }}
+                  aria-pressed={flashlightOn}
+                  aria-label={flashlightOn ? '关闭铁壳手电' : '打开铁壳手电'}
+                  title="开关铁壳手电 (F)"
+                  className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#e8dfc0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+                >
+                  <Flashlight className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  手电 {flashlightOn ? '开' : '关'}
+                </button>
 
-                  <button
-                    type="button"
-                    data-testid="title-settings-btn"
-                    onClick={() => setSettingsOpen(true)}
-                    aria-label="打开系统设置"
-                    title="系统设置（画质、灵敏度、全屏、音量）"
-                    className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
-                  >
-                    <Settings className="h-3 w-3 shrink-0 text-[#a8b89a]" aria-hidden="true" />
-                    设置
-                  </button>
+                <button
+                  type="button"
+                  onClick={toggleAudio}
+                  aria-pressed={audioOn}
+                  aria-label={audioOn ? '关闭楼道环境音' : '开启楼道环境音'}
+                  title="开关 1999 楼道环境底噪"
+                  className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#e8dfc0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+                >
+                  {audioOn ? (
+                    <Volume2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <VolumeX className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  )}
+                  环境音 {audioOn ? '开' : '关'}
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setStudioOpen((v) => !v)}
-                    aria-expanded={studioOpen}
-                    title="封面工坊（封面方案与导出）"
-                    className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
-                  >
-                    <SlidersHorizontal
-                      className="h-3 w-3 shrink-0 text-[#a8b89a]"
-                      aria-hidden="true"
-                    />
-                    封面工坊
-                  </button>
+                {!webDownloadOnly && (
+                  <>
+                    {isDesktopExe && <TitleUpdateEntry />}
 
-                  <PWAInstallButton compact onOpenDesktopGuide={() => setDesktopModalOpen(true)} />
+                    <span aria-hidden="true" className="h-3 w-px bg-[#588060]/40" />
 
-                  {isDesktopExe && (
                     <button
                       type="button"
-                      onClick={handleQuitDesktop}
-                      className="flex cursor-pointer items-center gap-1.5 text-[#a58a86] transition-colors hover:text-[#e8a49c] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+                      data-testid="title-settings-btn"
+                      onClick={() => setSettingsOpen(true)}
+                      aria-label="打开系统设置"
+                      title="系统设置（画质、灵敏度、全屏、音量）"
+                      className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
                     >
-                      <LogOut className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      退出
+                      <Settings className="h-3 w-3 shrink-0 text-[#a8b89a]" aria-hidden="true" />
+                      设置
                     </button>
-                  )}
 
-                  <span aria-hidden="true" className="h-3 w-px bg-[#588060]/40" />
-                  <span className="text-[10px] text-[#66735f]" title="当前版本">
-                    {APP_DISPLAY_VERSION}
-                  </span>
-                </>
-              )}
+                    <PWAInstallButton compact onOpenDesktopGuide={() => setDesktopModalOpen(true)} />
+
+                    {isDesktopExe && (
+                      <button
+                        type="button"
+                        onClick={handleQuitDesktop}
+                        className="flex cursor-pointer items-center gap-1.5 text-[#a58a86] transition-colors hover:text-[#e8a49c] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
+                      >
+                        <LogOut className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        退出
+                      </button>
+                    )}
+
+                    <span aria-hidden="true" className="h-3 w-px bg-[#588060]/40" />
+                    <span className="text-[10px] text-[#66735f]" title="当前版本">
+                      {APP_DISPLAY_VERSION}
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
           </footer>
         </div>
@@ -946,16 +993,6 @@ export default function App() {
           }}
         />
       )}
-
-      {/* ================= COVER STUDIO & EXPORT DRAWER ================= */}
-      <CoverStudioDrawer
-        open={studioOpen}
-        onClose={() => setStudioOpen(false)}
-        config={config}
-        onChangeConfig={setConfig}
-        activePreset={activePreset}
-        activeMood={activeMood}
-      />
 
       {/* ================= AUTHENTIC GAME MODALS ================= */}
       <ClipboardModal

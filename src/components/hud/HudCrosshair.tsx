@@ -99,19 +99,20 @@ export const HudCrosshair = React.memo(function HudCrosshair({
   focused = false,
 }: HudCrosshairProps) {
   if (!enabled) return null;
-  const safeOpacity = Math.min(1, Math.max(0.05, opacity));
+  const safeOpacity = focused ? 1 : Math.min(1, Math.max(0.05, opacity));
   return (
     <div
       className="pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
       data-testid="hud-crosshair"
       data-focused={focused ? 'true' : 'false'}
       aria-hidden="true"
-      style={{ opacity: safeOpacity }}
+      style={{ opacity: safeOpacity, transition: 'opacity 80ms ease-out' }}
     >
       <div
         style={{
-          transform: focused ? 'scale(1.35)' : 'scale(1)',
-          transition: 'transform 90ms ease-out',
+          transform: focused ? 'scale(1.38)' : 'scale(1)',
+          filter: focused ? 'drop-shadow(0 0 4px rgba(242, 210, 128, 0.85))' : 'none',
+          transition: 'transform 80ms ease-out, filter 80ms ease-out',
         }}
       >
         <CrosshairGlyph style={style} size={size} color={color} />

@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { COVER_PRESETS, LIGHTING_MOODS } from '../data/gameData';
 import {
   BAYER_4X4,
-  buildExportFilename,
+  COVER_CAROUSEL_INTERVAL_MS,
+  COVER_VOLTAGE_CUT_MS,
   computeLightingState,
-  generateDropInSnippet,
+  evaluateVoltageCutVeil,
   getBayerThreshold,
-  getExportDimensions,
-  type CoverConfig,
+  nextCoverSlideIndex,
 } from './coverRenderer';
 
 test('BAYER_4X4 matrix contains all 16 unique values 0..15 and normalizes into [-0.5, 0.5)', () => {
@@ -21,13 +21,25 @@ test('BAYER_4X4 matrix contains all 16 unique values 0..15 and normalizes into [
       assert.ok(t >= -0.5 && t < 0.5, `threshold out of range at (${x},${y}): ${t}`);
     }
   }
-  // Negative coordinates wrap cleanly
   assert.equal(getBayerThreshold(-1, -1), getBayerThreshold(3, 3));
 });
 
-test('computeLightingState responds accurately to amber, crimson, and blackout moods', () => {
+test('COVER_PRESETS contains 4 pure 16:9 slides each mapped to a valid LIGHTING_MOODS entry', () => {
+  assert.equal(COVER_PRESETS.length, 4);
+  const moodIds = new Set(LIGHTING_MOODS.map((m) => m.id));
+  for (const preset of COVER_PRESETS) {
+    assert.equal(preset.aspect, '16:9');
+    assert.ok(moodIds.has(preset.recommendedMood), `missing mood ${preset.recommendedMood}`);
+    assert.ok(preset.lampOrigin.x >= 0 && preset.lampOrigin.x <= 1);
+    assert.ok(preset.lampOrigin.y >= 0 && preset.lampOrigin.y <= 1);
+  }
+});
+
+test('computeLightingState responds accurately to amber, blackout, crimson, and rainstorm moods', () => {
   const amber = LIGHTING_MOODS.find((m) => m.id === 'amber')!;
   const blackout = LIGHTING_MOODS.find((m) => m.id === 'blackout')!;
+  const crimson = LIGHTING_MOODS.find((m) => m.id === 'crimson')!;
+  const rainstorm = LIGHTING_MOODS.find((m) => m.id === 'rainstorm')!;
 
   const amberIdle = computeLightingState(amber, 0, 0, true);
   const amberStomp = computeLightingState(amber, 0, 1, true);
@@ -38,34 +50,34 @@ test('computeLightingState responds accurately to amber, crimson, and blackout m
   const blackoutOff = computeLightingState(blackout, 0, 0, false);
   assert.ok(blackoutOn.brightness > blackoutOff.brightness);
   assert.ok(blackoutOff.brightness >= 0.32);
+
+  const crimsonIdle = computeLightingState(crimson, 0, 0, true);
+  const rainstormIdle = computeLightingState(rainstorm, 0, 0, true);
+  assert.ok(crimsonIdle.brightness > 0.7 && rainstormIdle.brightness > 0.7);
 });
 
-test('getExportDimensions and buildExportFilename produce exact output specs', () => {
-  assert.deepEqual(getExportDimensions('title'), { width: 1920, height: 1080 });
-  assert.deepEqual(getExportDimensions('capsule'), { width: 1920, height: 1080 });
-  assert.deepEqual(getExportDimensions('poster'), { width: 1080, height: 1440 });
-
-  assert.equal(
-    buildExportFilename('corridor', 'title', 'crimson'),
-    'xingfuli404-cover-corridor-title-crimson.png'
-  );
+test('nextCoverSlideIndex wraps cyclically across 4 carousel slides', () => {
+  assert.equal(COVER_CAROUSEL_INTERVAL_MS, 10_000);
+  assert.equal(nextCoverSlideIndex(0, 4), 1);
+  assert.equal(nextCoverSlideIndex(3, 4), 0);
+  assert.equal(nextCoverSlideIndex(0, 4, -1), 3);
+  assert.equal(nextCoverSlideIndex(2, 0), 0);
 });
 
-test('generateDropInSnippet preserves waitaoxiao985/scare_game DOM hooks', () => {
-  const preset = COVER_PRESETS[0];
-  const mood = LIGHTING_MOODS[0];
-  const config: CoverConfig = {
-    presetId: preset.id,
-    moodId: mood.id,
-    framing: 'title',
-    pixelStrength: 42,
-    crtStrength: 55,
-    flashlightEnabled: true,
-    showLogline: true,
-  };
-  const snippet = generateDropInSnippet(preset, mood, config);
-  assert.ok(snippet.includes('id="title-screen"'));
-  assert.ok(snippet.includes('id="btn-start"'));
-  assert.ok(snippet.includes('id="btn-archive"'));
-  assert.ok(snippet.includes('幸福里 404'));
+test('evaluateVoltageCutVeil reaches dark blackout trough at midpoint and recovers to 0', () => {
+  assert.equal(COVER_VOLTAGE_CUT_MS, 350);
+  const start = evaluateVoltageCutVeil(0);
+  assert.equal(start.darkness, 0);
+  assert.equal(start.pastMidpoint, false);
+  assert.equal(start.complete, false);
+
+  const mid = evaluateVoltageCutVeil(COVER_VOLTAGE_CUT_MS / 2);
+  assert.ok(mid.darkness >= 0.95, `expected deep blackout at midpoint, got ${mid.darkness}`);
+  assert.equal(mid.pastMidpoint, true);
+  assert.equal(mid.complete, false);
+
+  const end = evaluateVoltageCutVeil(COVER_VOLTAGE_CUT_MS);
+  assert.equal(end.darkness, 0);
+  assert.equal(end.pastMidpoint, true);
+  assert.equal(end.complete, true);
 });
