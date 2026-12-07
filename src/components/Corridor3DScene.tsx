@@ -27,6 +27,7 @@ import {
   createPaleGhostGroup,
   createStoryNotePickupGroup,
   upgradePaleGhostWithGlb,
+  type GhostPhysicsRuntimeContext,
 } from '../scene/corridorModels';
 import { getStoryNoteForFloor, type ResidentDoorAnchor } from '../data/storyClues';
 import { setPlayerPose } from '../utils/playerPoseStore';
@@ -38,7 +39,11 @@ import {
   loadPropModelTemplates,
   PROP_MODEL_TOTAL_COUNT,
 } from '../scene/propModelsLoader';
-import { loadWallPlasterMaps, loadWallPlasterShell } from '../scene/wallPlasterTextures';
+import {
+  createCeilingPlasterMaps,
+  loadWallPlasterMaps,
+  loadWallPlasterShell,
+} from '../scene/wallPlasterTextures';
 import { createRainField, type RainFieldRig } from '../scene/floorDressing';
 import {
   createFireDoorTransitionRig,
@@ -222,6 +227,9 @@ const _flashNormalColor = new THREE.Color(0xffe6b6);
 const _flashDyingColor = new THREE.Color(0xff8438);
 const _flashColorScratch = new THREE.Color();
 const _themeLampColor = new THREE.Color();
+const _ceilTintScratch = new THREE.Color();
+const _ceilThemeScratch = new THREE.Color();
+const _lanternWarmColor = new THREE.Color(0xff9a3c);
 
 /**
  * Full-bleed Three.js multi-floor 1999 residential building (7 completely distinct 35.2m × 35.2m
@@ -711,8 +719,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
       const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       // Real "墙皮" 3D sculpted peeling-plaster wall shell GLB + seamless photo fallback maps
-      // + 7 high-detail 1990s GLB architectural props; on any load failure we silently fall back
-      // to procedural geometry / canvas textures.
+      // + 7 high-detail 1990s GLB architectural props + 10 1F antique Chinese furniture GLBs;
+      // on any load failure we silently fall back to procedural geometry / canvas textures.
       const [wallSurface, wallShell, propModels] = await Promise.all([
         loadWallPlasterMaps(maxAnisotropy),
         loadWallPlasterShell(maxAnisotropy),
@@ -733,10 +741,19 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       document.body.dataset.propModelsGlb = `${propModels?.loadedCount ?? 0}/${PROP_MODEL_TOTAL_COUNT}`;
       const textures = createCorridorTextures(maxAnisotropy, wallSurface);
       cleanupStack.push(() => textures.dispose());
+      const ceilMaps = wallSurface ? createCeilingPlasterMaps(wallSurface, maxAnisotropy) : null;
+      if (ceilMaps) {
+        cleanupStack.push(() => {
+          ceilMaps.albedo.dispose();
+          ceilMaps.normal.dispose();
+          ceilMaps.roughness.dispose();
+        });
+      }
 
       // Pre-upload every procedural, 3D wall-shell & GLB prop texture into VRAM in non-blocking batches
       const initialVramTextures: THREE.Texture[] = [
         ...textures.allTextures,
+        ...(ceilMaps ? [ceilMaps.albedo, ceilMaps.normal, ceilMaps.roughness] : []),
         ...(wallShell ? wallShell.textures : []),
         ...(propModels ? propModels.textures : []),
       ];
@@ -770,7 +787,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         roughnessMap: textures.terrazzoRoughnessMap,
         roughness: 1.0,
         metalness: 0.08,
-        envMapIntensity: 1.35,
+        envMapIntensity: 0.95,
       });
       applyWorldSpaceWetnessShader(floorMat, floorWetnessUniforms, 'world_wetness_terrazzo_v1');
 
@@ -795,11 +812,21 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         normalScale: new THREE.Vector2(0.8, 0.8),
         roughness: 0.94,
         metalness: 0.02,
+        envMapIntensity: 0.42,
       });
       const ceilMat = new THREE.MeshStandardMaterial({
-        color: 0x3b4039,
-        roughness: 0.94,
-        metalness: 0.04,
+        color: 0xbcb5a6,
+        ...(ceilMaps
+          ? {
+              map: ceilMaps.albedo,
+              normalMap: ceilMaps.normal,
+              normalScale: new THREE.Vector2(0.72, 0.72),
+              roughnessMap: ceilMaps.roughness,
+            }
+          : {}),
+        roughness: 0.96,
+        metalness: 0.0,
+        envMapIntensity: 0.42,
       });
       const wallMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
@@ -807,9 +834,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         normalMap: textures.wallNormalMap,
         normalScale: new THREE.Vector2(0.78, 0.78),
         roughnessMap: textures.wallRoughnessMap,
-        roughness: 1.0,
-        metalness: 0.06,
-        envMapIntensity: 1.15,
+        roughness: 0.96,
+        metalness: 0.01,
+        envMapIntensity: 0.45,
       });
       const roomPlasterMat = new THREE.MeshStandardMaterial({
         color: 0xdfd8c6,
@@ -817,8 +844,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         normalMap: textures.wallNormalMap,
         normalScale: new THREE.Vector2(0.62, 0.62),
         roughnessMap: textures.wallRoughnessMap,
-        roughness: 0.95,
-        metalness: 0.02,
+        roughness: 0.96,
+        metalness: 0.01,
+        envMapIntensity: 0.45,
       });
       const parapetMat = new THREE.MeshStandardMaterial({
         color: 0x8a8f8a,
@@ -826,11 +854,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         normalMap: textures.concreteNormalMap,
         normalScale: new THREE.Vector2(0.72, 0.72),
         roughness: 0.92,
-        metalness: 0.04,
-        envMapIntensity: 1.28,
+        metalness: 0.02,
+        envMapIntensity: 0.55,
       });
       applyWorldSpaceWetnessShader(parapetMat, floorWetnessUniforms, 'world_wetness_concrete_v1');
-      const beamMat = new THREE.MeshStandardMaterial({ color: 0x1d211b, roughness: 0.92 });
+      const beamMat = new THREE.MeshStandardMaterial({
+        color: 0x1d211b,
+        roughness: 0.94,
+        metalness: 0.0,
+        envMapIntensity: 0.4,
+      });
       const sharedMats = new Set<THREE.Material>([
         floorMat,
         roomWoodMat,
@@ -887,7 +920,17 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let keyRigs: KeyPickupRig[] = [];
     let signRigs: DiegeticSignRig[] = [];
     let meterRigs: { spec: MeterBoxSpec; rig: ReturnType<typeof createMeterBoxGroup>; doorAngle: number }[] = [];
-    let lampRigs: { id: string; x: number; z: number; isRoom: boolean; isStairwell: boolean; rig: ReturnType<typeof createCorridorLampGroup> }[] = [];
+    let lampRigs: {
+      id: string;
+      x: number;
+      z: number;
+      isRoom: boolean;
+      isStairwell: boolean;
+      isLantern?: boolean;
+      lightY?: number;
+      rig: ReturnType<typeof createCorridorLampGroup>;
+    }[] = [];
+    let pooledLightSlotsDirty = true;
     let batteryPickups: { spec: BatteryPickupSpec; rig: ReturnType<typeof createBatteryPickupGroup>; hoverScale: number }[] = [];
     let batteryHitboxes: THREE.Mesh[] = [];
     let floorDisposers: (() => void)[] = [];
@@ -927,6 +970,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       signRigs = [];
       meterRigs = [];
       lampRigs = [];
+      pooledLightSlotsDirty = true;
       batteryPickups = [];
       batteryHitboxes = [];
       stairDoorRig = null;
@@ -985,7 +1029,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       disposeCurrentFloor();
 
       floorMat.color.setHex(theme.floorTint);
-      ceilMat.color.setHex(theme.ceilTint);
+      if (ceilMaps) {
+        // Tint ceiling ~15% darker than walls, subtly inflected by theme.ceilTint mood (never pitch black)
+        ceilMat.color
+          .setHex(theme.wallTint)
+          .multiplyScalar(0.72)
+          .lerp(_ceilTintScratch.setHex(0xbcb5a6), 0.35)
+          .lerp(_ceilThemeScratch.setHex(theme.ceilTint).multiplyScalar(2.6), 0.14);
+      } else {
+        ceilMat.color.setHex(theme.ceilTint);
+      }
       wallMat.color.setHex(theme.wallTint);
       renderer.toneMappingExposure = theme.exposure;
       scene.background = new THREE.Color(theme.fogColor);
@@ -1114,10 +1167,14 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       await yieldSlice();
       if (!stillValid()) return false;
 
-      // 9. Curated 1999 Room Interior Furniture Ensembles
+      // 9. Curated 1999 Room Interior Furniture Ensembles (1F mounts antique Chinese GLB furniture)
+      let roomCLanternGlowMat: THREE.MeshStandardMaterial | null = null;
       for (let i = 0; i < floorData.rooms.length; i++) {
         const roomInfo = floorData.rooms[i];
-        const furn = createRoomFurnitureGroup(roomInfo, textures);
+        const furn = createRoomFurnitureGroup(roomInfo, textures, floorData.floorNumber, propModels);
+        if (floorData.floorNumber === 1 && roomInfo.key === 'C' && furn.lanternGlowMat) {
+          roomCLanternGlowMat = furn.lanternGlowMat;
+        }
         enablePropShadows(furn.group);
         floorRootGroup.add(furn.group);
         floorDisposers.push(furn.dispose);
@@ -1150,11 +1207,44 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
       // 11. Overhead Ceiling Lamps (Visual Bulbs — illuminated by 4-PointLight dynamic pool)
       for (const lSpec of floorData.lamps) {
+        // On 1F Room C (102 老式客厅), replace clashing bare white ceiling bulbs with the antique Chinese lantern
+        if (
+          floorData.floorNumber === 1 &&
+          lSpec.x >= -14.4 &&
+          lSpec.x <= -8.0 &&
+          lSpec.z >= -14.4 &&
+          lSpec.z <= -8.0
+        ) {
+          continue;
+        }
         const rig = createCorridorLampGroup(propModels);
         rig.group.position.set(lSpec.x, FLOOR_HEIGHT, lSpec.z);
-        rig.bulbMat.emissiveIntensity = 1.6;
+        rig.bulbMat.emissiveIntensity = 0.78;
         floorRootGroup.add(rig.group);
         lampRigs.push({ ...lSpec, rig });
+      }
+      if (floorData.floorNumber === 1) {
+        const lanternMat =
+          roomCLanternGlowMat ??
+          new THREE.MeshStandardMaterial({
+            color: 0xffd28a,
+            emissive: 0xe8832a,
+            emissiveIntensity: 1.05,
+            roughness: 0.72,
+          });
+        if (!roomCLanternGlowMat) {
+          floorDisposers.push(() => lanternMat.dispose());
+        }
+        lampRigs.push({
+          id: 'lamp-1f-roomC-lantern',
+          x: -11.75,
+          z: -10.35,
+          isRoom: true,
+          isStairwell: false,
+          isLantern: true,
+          lightY: 2.72,
+          rig: { group: new THREE.Group(), bulbMat: lanternMat },
+        });
       }
 
       // 12. Per-Floor Battery Pickups (static layout + any already-respawned emergency spares)
@@ -1316,7 +1406,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
     // ================= DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) =================
     let hemiBaseIntensity = activeFloor.openSky ? 0.34 : activeFloor.hasCourtyard ? 0.28 : 0.16;
-    const hemiLight = new THREE.HemisphereLight(activeTheme.hemiColor, 0x070a08, hemiBaseIntensity);
+    const hemiLight = new THREE.HemisphereLight(activeTheme.hemiColor, 0x181c17, hemiBaseIntensity);
     scene.add(hemiLight);
 
     const dirKey = new THREE.DirectionalLight(0xc29862, activeFloor.openSky || activeFloor.hasCourtyard ? 0.24 : 0.11);
@@ -1325,15 +1415,33 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     scene.add(dirKey);
 
     const pooledLights: THREE.PointLight[] = [
-      new THREE.PointLight(0xdc9a42, 2.5, 11.5, 1.75),
-      new THREE.PointLight(0xdc9a42, 2.3, 11.0, 1.75),
-      new THREE.PointLight(0xdc9a42, 2.1, 10.5, 1.75),
-      new THREE.PointLight(0x5d93a8, 2.1, 10.5, 1.75),
+      new THREE.PointLight(0xdc9a42, 2.5, 8.6, 2.0),
+      new THREE.PointLight(0xdc9a42, 2.3, 8.4, 2.0),
+      new THREE.PointLight(0xdc9a42, 2.1, 8.0, 2.0),
+      new THREE.PointLight(0x5d93a8, 2.1, 7.8, 2.0),
     ];
     pooledLights.forEach((l) => {
-      l.position.set(activeFloor.spawn.x, FLOOR_HEIGHT - 0.5, activeFloor.spawn.z);
+      l.position.set(activeFloor.spawn.x, FLOOR_HEIGHT - 0.54, activeFloor.spawn.z);
       scene.add(l);
     });
+    const pooledLightSlots: {
+      assignedId: string | null;
+      pendingId: string | null;
+      fade: number;
+      isStairwell: boolean;
+      isLantern: boolean;
+    }[] = pooledLights.map(() => ({
+      assignedId: null,
+      pendingId: null,
+      fade: 1,
+      isStairwell: false,
+      isLantern: false,
+    }));
+    // Pre-allocated scratch buffers for zero-GC per-frame LOS-prioritized lamp pooling
+    const _lampScores: { idx: number; visible: boolean; distSq: number }[] = [];
+    const _desiredLampIdx: number[] = [-1, -1, -1, -1];
+    const _claimedDesired: boolean[] = [false, false, false, false];
+    const _slotTargetIdx: number[] = [-1, -1, -1, -1];
 
     const arcLight = new THREE.PointLight(0x88d8ff, 0, 6.2, 1.9);
     scene.add(arcLight);
@@ -1398,7 +1506,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     scene.add(handheldFlashlight.group);
     document.body.dataset.flashlightModel = 'visible';
 
-    const flashlight = new THREE.SpotLight(0xffe9be, 29.0, 23.0, Math.PI / 4.3, 0.48, 1.3);
+    const flashlight = new THREE.SpotLight(0xffe9be, 25.0, 23.0, Math.PI / 4.3, 0.48, 1.55);
     flashlight.map = textures.flashlightCookieMap;
     flashlight.position.set(activeFloor.spawn.x, 1.56, activeFloor.spawn.z);
     flashlight.target.position.set(activeFloor.spawn.x, 1.4, activeFloor.spawn.z - 2.5);
@@ -1407,13 +1515,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       flashlight.shadow.mapSize.set(initialQualityPreset.shadowMapSize, initialQualityPreset.shadowMapSize);
       flashlight.shadow.camera.near = 0.14;
       flashlight.shadow.camera.far = 23.0;
-      flashlight.shadow.bias = -0.0004;
-      flashlight.shadow.normalBias = 0.025;
+      flashlight.shadow.bias = -0.0005;
+      flashlight.shadow.normalBias = 0.03;
       flashlight.shadow.focus = 1;
     }
     scene.add(flashlight, flashlight.target);
 
-    const flashlightSpill = new THREE.SpotLight(0xffe0aa, 4.8, 13.5, Math.PI / 2.6, 0.92, 1.6);
+    const flashlightSpill = new THREE.SpotLight(0xffe0aa, 2.2, 7.5, Math.PI / 2.6, 0.92, 2.0);
     flashlightSpill.castShadow = false;
     flashlightSpill.position.copy(flashlight.position);
     flashlightSpill.target.position.copy(flashlight.target.position);
@@ -1711,7 +1819,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           flashlight.position.copy(camera.position);
           flashlight.target.position.set(probeX, 1.1, probeZ);
           flashlight.target.updateMatrixWorld(true);
-          flashlight.intensity = 29;
+          flashlight.intensity = 25;
           renderer.shadowMap.autoUpdate = true;
           for (let i = 0; i < 6; i++) {
             if (disposed) break;
@@ -1867,6 +1975,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       stepPhase: FOOTSTEP_CADENCE_RAD * 0.65,
     };
     camera.position.set(camState.x, 1.56, camState.z);
+    const ghostPhysicsContext: GhostPhysicsRuntimeContext = {
+      worldX: 0,
+      worldZ: 0,
+      worldYaw: 0,
+      playerX: spawnX,
+      playerZ: spawnZ,
+      playerEyeY: 1.56,
+      reducedMotion: false,
+    };
+    let wasGhostVisibleLastFrame = false;
 
     let flashlightState: FlashlightKinematicState = createInitialFlashlightState(
       camState.yaw,
@@ -1891,6 +2009,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       const fwdZ = -Math.cos(camState.yaw) * cosPitch;
 
       camera.position.set(camState.x, 1.56, camState.z);
+    const ghostPhysicsContext: GhostPhysicsRuntimeContext = {
+      worldX: 0,
+      worldZ: 0,
+      worldYaw: 0,
+      playerX: spawnX,
+      playerZ: spawnZ,
+      playerEyeY: 1.56,
+      reducedMotion: false,
+    };
+    let wasGhostVisibleLastFrame = false;
       _targetLook.set(camState.x + fwdX * 4, 1.56 + fwdY * 4, camState.z + fwdZ * 4);
       camera.lookAt(_targetLook);
       camera.updateMatrixWorld(true);
@@ -1909,22 +2037,47 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         propsRef.current.flashlightOn && liveBattery > 0
       );
 
-      // Position pooled lights at the 4 closest ceiling lamps immediately so frame 1 is lit.
+      // Position pooled lights at the 4 closest line-of-sight ceiling lamps immediately so frame 1 is lit.
       if (lampRigs.length > 0) {
-        const sorted = [...lampRigs].sort(
-          (a, b) =>
-            (a.x - camState.x) * (a.x - camState.x) +
-            (a.z - camState.z) * (a.z - camState.z) -
-            ((b.x - camState.x) * (b.x - camState.x) + (b.z - camState.z) * (b.z - camState.z))
-        );
+        const wallBlockers = activeFloor.staticWallColliders;
+        const sorted = lampRigs
+          .map((l) => {
+            const dx = l.x - camState.x;
+            const dz = l.z - camState.z;
+            const distSq = dx * dx + dz * dz;
+            const visible =
+              distSq < 0.04 || hasLineOfSight2D(camState.x, camState.z, l.x, l.z, wallBlockers);
+            return { lamp: l, visible, distSq };
+          })
+          .sort((a, b) => {
+            if (a.visible !== b.visible) return a.visible ? -1 : 1;
+            return a.distSq - b.distSq;
+          });
         const baseIntensity =
           1.95 * themeLampScale * (activeFloor.breaker && propsRef.current.powerRestored ? 1.45 : 1);
         for (let i = 0; i < pooledLights.length; i++) {
-          const targetLamp = sorted[Math.min(i, sorted.length - 1)];
-          pooledLights[i].position.set(targetLamp.x, FLOOR_HEIGHT - 0.48, targetLamp.z);
-          pooledLights[i].color.copy(i === 3 ? themeStairColor : themeLampBase);
+          const targetLamp = sorted[Math.min(i, sorted.length - 1)].lamp;
+          const slot = pooledLightSlots[i];
+          slot.assignedId = targetLamp.id;
+          slot.pendingId = null;
+          slot.fade = 1;
+          slot.isStairwell = targetLamp.isStairwell;
+          slot.isLantern = Boolean(targetLamp.isLantern);
+          pooledLights[i].position.set(
+            targetLamp.x,
+            targetLamp.lightY ?? FLOOR_HEIGHT - 0.54,
+            targetLamp.z
+          );
+          pooledLights[i].color.copy(
+            slot.isStairwell
+              ? themeStairColor
+              : slot.isLantern
+                ? _lanternWarmColor
+                : themeLampBase
+          );
           pooledLights[i].intensity = baseIntensity;
         }
+        pooledLightSlotsDirty = false;
       }
 
       // Position handheld flashlight, spotlight, spill and volumetric cones for frame 1.
@@ -2045,6 +2198,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let activePointerId: number | null = null;
     let pointerLockFilter = createPointerLockFilterState(performance.now());
     let pointerLockEngaged = false;
+    // Tracks whether renderer.domElement itself currently holds pointer lock so
+    // spurious pointerlockchange events (or lock changes on another element)
+    // never fire a false "lost" callback that immediately re-pauses the game.
+    let wasCanvasPointerLocked = false;
     // Set when the player deliberately double-clicks out of pointer lock; suppresses the
     // "lock lost" hint until the next explicit acquisition.
     let manualLockReleasePending = false;
@@ -2612,20 +2769,22 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           ? 'pointer'
           : 'default';
       if (locked) {
+        wasCanvasPointerLocked = true;
         pointerLockEngaged = true;
         manualLockReleasePending = false;
         propsRef.current.onPointerLockStateChange?.(true, 'acquired');
         return;
       }
-      if (!pointerLockEngaged) return;
+      if (!wasCanvasPointerLocked || !pointerLockEngaged) return;
+      wasCanvasPointerLocked = false;
       if (manualLockReleasePending) {
         manualLockReleasePending = false;
         pointerLockEngaged = false;
         propsRef.current.onPointerLockStateChange?.(false, 'manual');
         return;
       }
-      // Unexpected loss (Esc native release, Alt-Tab, browser UI): the parent shows a
-      // non-blocking "click to re-lock" hint. Pause stays exclusively on the Esc/P flow.
+      // Unexpected loss (Esc native release, Alt-Tab, browser UI): the parent pauses
+      // when gameplay is active, or ignores if an overlay already froze the scene.
       propsRef.current.onPointerLockStateChange?.(false, 'lost');
     };
 
@@ -3015,7 +3174,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             const targetW = activeFloor.wardrobes.find((w) => w.id === activeHideId);
             if (targetW) {
               savedPreHidePos = { x: targetW.interactX, z: targetW.interactZ };
+              // Snap look orientation directly toward the wardrobe's front peek slit so the player
+              // immediately looks out instead of staring into the dark door leaf while yaw damps
+              camState.yaw = targetW.peekYaw;
               camState.targetYaw = targetW.peekYaw;
+              camState.pitch = -0.02;
               camState.targetPitch = -0.02;
               if (!isFlashOn) {
                 // External auto-extinguish on wardrobe entry: drop residual filament afterglow immediately
@@ -3318,8 +3481,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           isStationary = true;
           isSprintingNow = false;
         } else if (hidingWardrobe) {
-          camState.x = THREE.MathUtils.damp(camState.x, hidingWardrobe.insideX, 10, dt);
-          camState.z = THREE.MathUtils.damp(camState.z, hidingWardrobe.insideZ, 10, dt);
+          // Nudge camera slightly forward (+8cm) inside the hollow cabinet toward the real 3D louver slats
+          const peekTargetX = hidingWardrobe.insideX - Math.sin(hidingWardrobe.peekYaw) * 0.08;
+          const peekTargetZ = hidingWardrobe.insideZ - Math.cos(hidingWardrobe.peekYaw) * 0.08;
+          camState.x = THREE.MathUtils.damp(camState.x, peekTargetX, 10, dt);
+          camState.z = THREE.MathUtils.damp(camState.z, peekTargetZ, 10, dt);
           sprintStamina = Math.min(100, sprintStamina + 26 * dt);
         } else {
           const forwardInput =
@@ -3653,10 +3819,24 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           const yawDeltaToDoor = wrapAngleDelta(targetDoorYaw - prologueScareStartYaw);
 
           const hasGlbGhost = Boolean(paleGhost.glb);
+          const scareGhostX = wasGhostVisibleLastFrame ? paleGhost.group.position.x : ghostOriginX;
+          const scareGhostZ = wasGhostVisibleLastFrame ? paleGhost.group.position.z : ghostOriginZ;
+          const scareGhostYaw = Math.atan2(camState.x - scareGhostX, camState.z - scareGhostZ);
+          if (!wasGhostVisibleLastFrame) {
+            paleGhost.glb?.resetPhysics?.(scareGhostX, scareGhostZ, scareGhostYaw);
+            wasGhostVisibleLastFrame = true;
+          }
           paleGhost.group.visible = true;
           paleGhost.setOpacity(1.0);
           paleGhost.glb?.playClip('lunge_jumpscare', 0.06, true);
-          paleGhost.animate(elapsed, 1.0, 1, 1.0, 0.9, 1.0, 'pursuing');
+          ghostPhysicsContext.worldX = scareGhostX;
+          ghostPhysicsContext.worldZ = scareGhostZ;
+          ghostPhysicsContext.worldYaw = scareGhostYaw;
+          ghostPhysicsContext.playerX = camState.x;
+          ghostPhysicsContext.playerZ = camState.z;
+          ghostPhysicsContext.playerEyeY = camera.position.y;
+          ghostPhysicsContext.reducedMotion = prefersReducedMotion;
+          paleGhost.animate(elapsed, 1.0, 1, 1.0, 0.9, 1.0, 'pursuing', ghostPhysicsContext);
 
           const redStrobe = Math.sin(scareT * 58) > -0.22 ? 1.0 : 0.32;
 
@@ -3833,16 +4013,24 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           const ghostX = camState.x + fwdX * ghostDist;
           const ghostZ = camState.z + fwdZ * ghostDist;
 
+          const deathGhostYaw = Math.atan2(camState.x - ghostX, camState.z - ghostZ);
+          if (!wasGhostVisibleLastFrame) {
+            paleGhost.glb?.resetPhysics?.(ghostX, ghostZ, deathGhostYaw);
+            wasGhostVisibleLastFrame = true;
+          }
           paleGhost.group.visible = true;
           paleGhost.setOpacity(1.0);
           paleGhost.glb?.playClip('lunge_jumpscare', 0.05, true);
-          paleGhost.animate(elapsed, 1.0, 1, 1.0, 0.9, 1.0, 'pursuing');
+          ghostPhysicsContext.worldX = ghostX;
+          ghostPhysicsContext.worldZ = ghostZ;
+          ghostPhysicsContext.worldYaw = deathGhostYaw;
+          ghostPhysicsContext.playerX = camState.x;
+          ghostPhysicsContext.playerZ = camState.z;
+          ghostPhysicsContext.playerEyeY = camera.position.y;
+          ghostPhysicsContext.reducedMotion = prefersReducedMotion;
+          paleGhost.animate(elapsed, 1.0, 1, 1.0, 0.9, 1.0, 'pursuing', ghostPhysicsContext);
           paleGhost.group.position.set(ghostX, 0, ghostZ);
-          paleGhost.group.rotation.set(
-            0,
-            Math.atan2(camState.x - ghostX, camState.z - ghostZ),
-            0
-          );
+          paleGhost.group.rotation.set(0, deathGhostYaw, 0);
           if (hasGlbGhost) {
             paleGhost.bodyPivot.rotation.set(
               0.08 + rushEase * 0.1,
@@ -3879,7 +4067,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
           if (t >= 0.8) {
             deathScareActive = false;
+            wasGhostVisibleLastFrame = false;
             paleGhost.group.visible = false;
+            paleGhost.setOpacity(0);
             paleGhost.group.position.y = 0;
             paleGhost.bodyPivot.position.y = 0;
             paleGhost.bodyPivot.rotation.set(0, 0, 0);
@@ -4069,9 +4259,19 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         } else {
           paleGhost.group.visible = ghostVisible;
           if (ghostVisible) {
+            if (ghostStep.justManifested || !wasGhostVisibleLastFrame) {
+              paleGhost.glb?.resetPhysics?.(ghostRenderX, ghostRenderZ, ghostRenderYaw);
+            }
             paleGhost.group.position.set(ghostRenderX, 0, ghostRenderZ);
             paleGhost.group.rotation.set(0, ghostRenderYaw, 0);
             paleGhost.setOpacity(ghostState.opacity);
+            ghostPhysicsContext.worldX = ghostRenderX;
+            ghostPhysicsContext.worldZ = ghostRenderZ;
+            ghostPhysicsContext.worldYaw = ghostRenderYaw;
+            ghostPhysicsContext.playerX = camState.x;
+            ghostPhysicsContext.playerZ = camState.z;
+            ghostPhysicsContext.playerEyeY = camera.position.y;
+            ghostPhysicsContext.reducedMotion = prefersReducedMotion;
             paleGhost.animate(
               elapsed,
               ghostState.peekAmount,
@@ -4079,8 +4279,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
               ghostStep.gazeIntensity,
               ghostStep.beamHitIntensity,
               ghostState.beamSnapPulse,
-              ghostAnimMode
+              ghostAnimMode,
+              ghostPhysicsContext
             );
+            wasGhostVisibleLastFrame = true;
+          } else if (wasGhostVisibleLastFrame) {
+            paleGhost.glb?.resetPhysics?.(ghostRenderX, ghostRenderZ, ghostRenderYaw);
+            wasGhostVisibleLastFrame = false;
           }
         }
 
@@ -4144,7 +4349,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           scareEyeYOverride !== null
             ? scareEyeYOverride
             : hidingWardrobe
-              ? 1.44 + stalkCam.eyeYOffset
+              ? 1.48 + stalkCam.eyeYOffset
               : 1.56 + (doorFxActive ? doorFxCamBob : bobY);
 
         const doorCamActive = doorFxActive && !doorFxReduced;
@@ -4200,8 +4405,17 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           scareFovKick +
           (doorCamActive ? doorFxFovKick : 0) +
           (triggerState && !prefersReducedMotion ? triggerIntensity * triggerState.event.fovKick : 0);
+        const desiredNear = hidingWardrobe ? 0.04 : 0.08;
+        let projDirty = false;
+        if (Math.abs(camera.near - desiredNear) > 0.001) {
+          camera.near = desiredNear;
+          projDirty = true;
+        }
         if (Math.abs(camera.fov - targetFov) > 0.05) {
           camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-14 * dt));
+          projDirty = true;
+        }
+        if (projDirty) {
           camera.updateProjectionMatrix();
         }
 
@@ -4288,8 +4502,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const beamConeMultiplier = flashOutput.effectiveOn ? flashOutput.coneMultiplier : lastLitConeMult;
         if (flashOutput.effectiveOn) lastLitConeMult = flashOutput.coneMultiplier;
 
-        flashlight.intensity = warmIntensityScale > 0.002 ? 29.0 * warmIntensityScale : 0;
-        flashlightSpill.intensity = warmIntensityScale > 0.002 ? 4.8 * warmIntensityScale : 0;
+        flashlight.intensity = warmIntensityScale > 0.002 ? 25.0 * warmIntensityScale : 0;
+        flashlightSpill.intensity = warmIntensityScale > 0.002 ? 2.2 * warmIntensityScale : 0;
         _flashColorScratch.copy(_flashNormalColor).lerp(_flashDyingColor, flashTrans.warmthShift);
         flashlight.color.copy(_flashColorScratch);
         flashlightSpill.color.copy(_flashColorScratch);
@@ -4297,7 +4511,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
         const activeRange = warmIntensityScale > 0.002 ? 23.0 * beamRangeMultiplier : 0.1;
         flashlight.distance = activeRange;
-        flashlightSpill.distance = warmIntensityScale > 0.002 ? 13.5 * beamRangeMultiplier : 0.1;
+        flashlightSpill.distance = warmIntensityScale > 0.002 ? 7.5 * beamRangeMultiplier : 0.1;
         const primaryAngle = 0.68 * (prefersReducedMotion ? 1 : beamConeMultiplier);
         flashlight.angle = primaryAngle;
         flashlight.penumbra = 0.46 + (prefersReducedMotion ? 0 : flashOutput.flickerDip * 0.24);
@@ -4476,18 +4690,18 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           const wr = wardrobeRigs[i];
           const isInside = activeHideId === wr.spec.id;
           const isBreachedHere = breachedWardrobeId === wr.spec.id && hitShake.doorBurstOpen > 0.01;
-          // Slightly crack the slats when entering/peeking, tremble subtly during wardrobe_stalk,
-          // or rip open abruptly when the ghost breaches the wardrobe.
-          let targetOpen = isInside ? 0.08 : 0;
-          let dampSpeed = 8;
+          // Gently crack the real 3D wardrobe leaves (~0.155 rad peek slit) when hiding,
+          // tighten slightly with tremble during wardrobe_stalk (~0.11 rad), or rip open on breach.
+          let targetOpen = isInside ? 0.155 : 0;
+          let dampSpeed = 10;
           if (isBreachedHere) {
-            targetOpen = 0.08 + hitShake.doorBurstOpen * 1.05;
+            targetOpen = 0.155 + hitShake.doorBurstOpen * 1.05;
             dampSpeed = 20;
           } else if (isInside && wardrobeStalkWeight > 0.05) {
             const rattle = prefersReducedMotion
               ? 0
               : Math.sin(elapsed * 18) * 0.0035 * wardrobeStalkWeight;
-            targetOpen = 0.068 + rattle;
+            targetOpen = 0.11 + rattle;
           }
           wr.openAmount = THREE.MathUtils.damp(wr.openAmount, targetOpen, dampSpeed, dt);
           wr.leftLeaf.rotation.y = -wr.openAmount;
@@ -4510,7 +4724,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             kr.keyGroup.rotation.y = elapsed * 1.15 + i;
             kr.keyGroup.position.y = 0.66 + Math.sin(elapsed * 2.8 + i) * 0.025;
             (kr.glowRing.material as THREE.MeshBasicMaterial).opacity =
-              0.36 + Math.sin(elapsed * 4.0 + i) * 0.16;
+              0.045 + Math.sin(elapsed * 2.8 + i) * 0.02;
           }
         }
 
@@ -4558,9 +4772,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             item.hoverScale = THREE.MathUtils.damp(item.hoverScale, isHighlighted ? 1.24 : 1.0, 10, dt);
             item.rig.glintRing.scale.setScalar(item.hoverScale);
             item.rig.glintMat.opacity = isHighlighted
-              ? 0.72 + Math.sin(elapsed * 5.2 + b) * 0.14
-              : 0.28 + Math.sin(elapsed * 3.2 + b * 1.4) * 0.14;
-            item.rig.brassMat.emissiveIntensity = isHighlighted ? 2.1 : 0.78;
+              ? 0.18 + Math.sin(elapsed * 4.2 + b) * 0.04
+              : 0.04 + Math.sin(elapsed * 2.4 + b * 1.4) * 0.02;
+            item.rig.brassMat.emissiveIntensity = isHighlighted ? 1.35 : 0.35;
           }
         }
         if (hoveredBatteryId && collectedSet.has(hoveredBatteryId)) setHoveredBattery(null);
@@ -4876,22 +5090,110 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         envRig?.update(elapsed, dt, camState.x, camState.z, playerVx, playerVz, camState.yaw);
         const lampBobOffsets = envRig?.syncLamps(lampRigs);
 
-        // 8. Dynamic 4-PointLight Lamp Pooling (assign 4 nearest ceiling lamps around player, with subtle pendulum sway offset)
+        // 8. Dynamic 4-PointLight Lamp Pooling (LOS-prioritized, fade-and-snap switching to eliminate wall sliding)
         if (lampRigs.length > 0) {
-          const sortedLamps = [...lampRigs].sort(
-            (a, b) =>
-              (a.x - camState.x) * (a.x - camState.x) +
-              (a.z - camState.z) * (a.z - camState.z) -
-              ((b.x - camState.x) * (b.x - camState.x) + (b.z - camState.z) * (b.z - camState.z))
-          );
-          for (let i = 0; i < pooledLights.length; i++) {
-            const targetLamp = sortedLamps[Math.min(i, sortedLamps.length - 1)];
-            const bob = lampBobOffsets?.get(targetLamp.id);
-            const targetX = targetLamp.x + (bob?.dx ?? 0);
-            const targetZ = targetLamp.z + (bob?.dz ?? 0);
-            pooledLights[i].position.x = THREE.MathUtils.damp(pooledLights[i].position.x, targetX, 8, dt);
-            pooledLights[i].position.y = FLOOR_HEIGHT - 0.48;
-            pooledLights[i].position.z = THREE.MathUtils.damp(pooledLights[i].position.z, targetZ, 8, dt);
+          if (pooledLightSlotsDirty) {
+            for (let i = 0; i < pooledLightSlots.length; i++) {
+              pooledLightSlots[i].assignedId = null;
+              pooledLightSlots[i].pendingId = null;
+              pooledLightSlots[i].fade = 1;
+              pooledLightSlots[i].isStairwell = false;
+              pooledLightSlots[i].isLantern = false;
+            }
+            pooledLightSlotsDirty = false;
+          }
+
+          const sightBlockers = getInteractionSightBlockers();
+          const lampCount = lampRigs.length;
+          while (_lampScores.length < lampCount) {
+            _lampScores.push({ idx: 0, visible: false, distSq: 0 });
+          }
+          _lampScores.length = lampCount;
+
+          for (let k = 0; k < lampCount; k++) {
+            const l = lampRigs[k];
+            const dx = l.x - camState.x;
+            const dz = l.z - camState.z;
+            const distSq = dx * dx + dz * dz;
+            const visible =
+              distSq < 0.04 || hasLineOfSight2D(camState.x, camState.z, l.x, l.z, sightBlockers);
+            const entry = _lampScores[k];
+            entry.idx = k;
+            entry.visible = visible;
+            entry.distSq = distSq;
+          }
+          _lampScores.sort((a, b) => {
+            if (a.visible !== b.visible) return a.visible ? -1 : 1;
+            return a.distSq - b.distSq;
+          });
+
+          const poolCount = pooledLights.length;
+          for (let i = 0; i < poolCount; i++) {
+            _desiredLampIdx[i] = _lampScores[Math.min(i, lampCount - 1)].idx;
+            _claimedDesired[i] = false;
+            _slotTargetIdx[i] = -1;
+          }
+
+          // Pass 1: Keep already-assigned lamps pinned to their current pool slot (zero slot shuffle)
+          for (let i = 0; i < poolCount; i++) {
+            const curId = pooledLightSlots[i].assignedId;
+            if (!curId) continue;
+            for (let d = 0; d < poolCount; d++) {
+              if (!_claimedDesired[d] && lampRigs[_desiredLampIdx[d]].id === curId) {
+                _claimedDesired[d] = true;
+                _slotTargetIdx[i] = _desiredLampIdx[d];
+                break;
+              }
+            }
+          }
+          // Pass 2: Assign remaining unclaimed top lamps to vacated slots
+          for (let i = 0; i < poolCount; i++) {
+            if (_slotTargetIdx[i] !== -1) continue;
+            for (let d = 0; d < poolCount; d++) {
+              if (!_claimedDesired[d]) {
+                _claimedDesired[d] = true;
+                _slotTargetIdx[i] = _desiredLampIdx[d];
+                break;
+              }
+            }
+          }
+
+          // Pass 3: Update positions — follow subtle pendulum sway on the SAME lamp,
+          // or fade down to near-zero and snap cleanly when switching to a different lamp (no sliding through walls)
+          for (let i = 0; i < poolCount; i++) {
+            const slot = pooledLightSlots[i];
+            const targetLamp = lampRigs[_slotTargetIdx[i] >= 0 ? _slotTargetIdx[i] : 0];
+            const targetBob = lampBobOffsets?.get(targetLamp.id);
+            const targetX = targetLamp.x + (targetBob?.dx ?? 0);
+            const targetY = targetLamp.lightY ?? FLOOR_HEIGHT - 0.54;
+            const targetZ = targetLamp.z + (targetBob?.dz ?? 0);
+
+            if (slot.assignedId === null) {
+              slot.assignedId = targetLamp.id;
+              slot.pendingId = null;
+              slot.fade = 1;
+              slot.isStairwell = targetLamp.isStairwell;
+              slot.isLantern = Boolean(targetLamp.isLantern);
+              pooledLights[i].position.set(targetX, targetY, targetZ);
+            } else if (slot.assignedId === targetLamp.id) {
+              slot.pendingId = null;
+              slot.fade = Math.min(1, slot.fade + dt * 5.5);
+              slot.isStairwell = targetLamp.isStairwell;
+              slot.isLantern = Boolean(targetLamp.isLantern);
+              pooledLights[i].position.x = THREE.MathUtils.damp(pooledLights[i].position.x, targetX, 14, dt);
+              pooledLights[i].position.y = targetY;
+              pooledLights[i].position.z = THREE.MathUtils.damp(pooledLights[i].position.z, targetZ, 14, dt);
+            } else {
+              slot.pendingId = targetLamp.id;
+              slot.fade = Math.max(0, slot.fade - dt * 7.5);
+              if (slot.fade <= 0.03) {
+                slot.assignedId = targetLamp.id;
+                slot.pendingId = null;
+                slot.isStairwell = targetLamp.isStairwell;
+                slot.isLantern = Boolean(targetLamp.isLantern);
+                pooledLights[i].position.set(targetX, targetY, targetZ);
+              }
+            }
           }
         }
 
@@ -4924,27 +5226,39 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const isTabooAwaitStomp =
           currTaboo?.type === 'red_light_freeze' && currTaboo.phase === 'await_stomp';
 
+        const bulbEmissiveBase = 0.78 + stompBoost * 0.36;
+        const lanternEmissiveBase = 1.05 + stompBoost * 0.32;
+
         if (isTabooRedHold) {
           const redThrob = 0.78 + Math.sin(elapsed * 6.5) * 0.22;
-          pooledLights.forEach((pl) => {
-            pl.color.copy(_crimsonColor);
-            pl.intensity = 4.6 * redThrob;
-          });
-          for (const l of lampRigs) l.rig.bulbMat.emissive.copy(_crimsonColor);
+          for (let i = 0; i < pooledLights.length; i++) {
+            pooledLights[i].color.copy(_crimsonColor);
+            pooledLights[i].intensity = 4.6 * redThrob;
+          }
+          for (const l of lampRigs) {
+            l.rig.bulbMat.emissive.copy(_crimsonColor);
+            l.rig.bulbMat.emissiveIntensity = l.isLantern ? 1.15 : 0.92;
+          }
         } else if (isTabooAwaitStomp) {
-          pooledLights.forEach((pl) => {
-            pl.color.copy(themeLampBase);
-            pl.intensity = 0.08;
-          });
-          for (const l of lampRigs) l.rig.bulbMat.emissive.setHex(0x160a08);
+          for (let i = 0; i < pooledLights.length; i++) {
+            pooledLights[i].color.copy(themeLampBase);
+            pooledLights[i].intensity = 0.08;
+          }
+          for (const l of lampRigs) {
+            l.rig.bulbMat.emissive.setHex(0x160a08);
+            l.rig.bulbMat.emissiveIntensity = 0.25;
+          }
         } else if (triggerId === 'red_light_surge' && triggerIntensity > 0.02) {
           _lampColorScratch.copy(_amberColor).lerp(_crimsonColor, Math.min(1, triggerIntensity * 1.45));
           const surge = 0.52 + triggerStrobe * 0.95;
-          pooledLights.forEach((pl) => {
-            pl.color.copy(_lampColorScratch);
-            pl.intensity = 4.5 * surge;
-          });
-          for (const l of lampRigs) l.rig.bulbMat.emissive.copy(_lampColorScratch);
+          for (let i = 0; i < pooledLights.length; i++) {
+            pooledLights[i].color.copy(_lampColorScratch);
+            pooledLights[i].intensity = 4.5 * surge;
+          }
+          for (const l of lampRigs) {
+            l.rig.bulbMat.emissive.copy(_lampColorScratch);
+            l.rig.bulbMat.emissiveIntensity = l.isLantern ? 1.15 : 0.9;
+          }
         } else if (pursuitRed) {
           const baseIntensity =
             (1.95 + stompBoost * 3.4) *
@@ -4952,27 +5266,55 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             themeLampScale *
             breakerLift *
             pursuitRed.lampIntensityMult;
-          pooledLights.forEach((pl, idx) => {
+          for (let i = 0; i < pooledLights.length; i++) {
+            const slot = pooledLightSlots[i];
             _lampColorScratch
-              .copy(idx === 3 ? themeStairColor : themeLampBase)
+              .copy(
+                slot.isStairwell
+                  ? themeStairColor
+                  : slot.isLantern
+                    ? _lanternWarmColor
+                    : themeLampBase
+              )
               .lerp(_crimsonColor, pursuitRed.lampRedMix);
-            pl.color.copy(_lampColorScratch);
-            pl.intensity = baseIntensity;
-          });
+            pooledLights[i].color.copy(_lampColorScratch);
+            pooledLights[i].intensity = baseIntensity;
+          }
           for (const l of lampRigs) {
             _lampColorScratch
-              .copy(l.isStairwell ? themeStairColor : themeLampBase)
+              .copy(
+                l.isStairwell
+                  ? themeStairColor
+                  : l.isLantern
+                    ? _lanternWarmColor
+                    : themeLampBase
+              )
               .lerp(_crimsonColor, pursuitRed.lampRedMix);
             l.rig.bulbMat.emissive.copy(_lampColorScratch);
+            l.rig.bulbMat.emissiveIntensity = l.isLantern ? lanternEmissiveBase : bulbEmissiveBase;
           }
         } else {
           const baseIntensity = (1.95 + stompBoost * 3.4) * subtleHumFlicker * themeLampScale * breakerLift;
-          pooledLights.forEach((pl, idx) => {
-            pl.color.copy(idx === 3 ? themeStairColor : themeLampBase);
-            pl.intensity = baseIntensity;
-          });
+          for (let i = 0; i < pooledLights.length; i++) {
+            const slot = pooledLightSlots[i];
+            pooledLights[i].color.copy(
+              slot.isStairwell
+                ? themeStairColor
+                : slot.isLantern
+                  ? _lanternWarmColor
+                  : themeLampBase
+            );
+            pooledLights[i].intensity = baseIntensity;
+          }
           for (const l of lampRigs) {
-            l.rig.bulbMat.emissive.copy(l.isStairwell ? themeStairColor : themeLampBase);
+            l.rig.bulbMat.emissive.copy(
+              l.isStairwell
+                ? themeStairColor
+                : l.isLantern
+                  ? _lanternWarmColor
+                  : themeLampBase
+            );
+            l.rig.bulbMat.emissiveIntensity = l.isLantern ? lanternEmissiveBase : bulbEmissiveBase;
           }
         }
 
@@ -4989,14 +5331,19 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         );
         if (ambientAdaptSmooth > 0.001 && !isTabooRedHold && !isTabooAwaitStomp) {
           const adaptScale = ambientAdaptSmooth * themeLampScale;
-          pooledLights.forEach((pl) => {
-            pl.intensity += adaptScale * 2.2;
-          });
+          for (let i = 0; i < pooledLights.length; i++) {
+            pooledLights[i].intensity += adaptScale * 2.2;
+          }
           hemiLight.intensity = hemiBaseIntensity + adaptScale * 0.16 + stompBoost * 0.12;
         } else {
           hemiLight.intensity =
             (isTabooRedHold ? 0.16 : hemiBaseIntensity) +
             (!isTabooRedHold && !isTabooAwaitStomp ? stompBoost * 0.12 : 0);
+        }
+
+        // Apply per-slot smooth fade-and-snap envelope so pool transitions never pop or bleed through walls
+        for (let i = 0; i < pooledLights.length; i++) {
+          pooledLights[i].intensity *= pooledLightSlots[i].fade;
         }
 
         // 推门演出期间：楼体灯 / 灯泡辉光 / 环境半球光全部让位给门景，

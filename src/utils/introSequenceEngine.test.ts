@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   advanceIntroStep,
+  advancePrologueIntroStep,
   createIntroStep,
+  createPrologueIntroStep,
   CRT_BOOT_MIN_DURATION_MS,
   evaluateBootProgress,
   evaluateIntroTimeline,
   INTRO_STORY_ACTS,
   INTRO_TOTAL_DURATION_MS,
+  PROLOGUE_INTRO_ACTS,
 } from './introSequenceEngine';
 
 test('evaluateBootProgress smoothly advances from 0% to 100% and waits for real asset readiness', () => {
@@ -88,4 +91,54 @@ test('advanceIntroStep walks forward one page at a time and clamps on the final 
   assert.equal(advanceIntroStep(-5), 0);
   assert.equal(advanceIntroStep(Number.NaN), 0);
   assert.equal(advanceIntroStep(999), INTRO_STORY_ACTS.length - 1);
+});
+
+test('PROLOGUE_INTRO_ACTS provides exactly 2 concise bold-typography acts', () => {
+  assert.equal(PROLOGUE_INTRO_ACTS.length, 2);
+
+  PROLOGUE_INTRO_ACTS.forEach((act, idx) => {
+    assert.equal(act.index, idx);
+    assert.ok(act.stamp.trim().length > 0, `act ${idx} stamp must be non-empty`);
+    assert.ok(act.detail.trim().length > 0, `act ${idx} detail must be non-empty`);
+    assert.ok(
+      act.headline.length > 0 && act.headline.length <= 20,
+      `act ${idx} headline length (${act.headline.length}) must be <= 20`
+    );
+    assert.ok(
+      act.subline.length > 0 && act.subline.length <= 24,
+      `act ${idx} subline length (${act.subline.length}) must be <= 24`
+    );
+  });
+
+  assert.ok(PROLOGUE_INTRO_ACTS[0].subline.includes('老周'));
+  assert.ok(PROLOGUE_INTRO_ACTS[1].headline.includes('404'));
+});
+
+test('createPrologueIntroStep and advancePrologueIntroStep step 0 -> 1 cleanly and clamp bounds', () => {
+  const first = createPrologueIntroStep(0);
+  assert.equal(first.total, 2);
+  assert.equal(first.index, 0);
+  assert.equal(first.isLast, false);
+  assert.equal(first.progress, 0);
+  assert.equal(first.act.id, PROLOGUE_INTRO_ACTS[0].id);
+
+  const nextIndex = advancePrologueIntroStep(first.index);
+  assert.equal(nextIndex, 1);
+
+  const second = createPrologueIntroStep(nextIndex);
+  assert.equal(second.total, 2);
+  assert.equal(second.index, 1);
+  assert.equal(second.isLast, true);
+  assert.equal(second.progress, 1);
+  assert.equal(second.act.id, PROLOGUE_INTRO_ACTS[1].id);
+
+  // Clamping on both helpers for out-of-range / non-finite input
+  assert.equal(createPrologueIntroStep(-3).index, 0);
+  assert.equal(createPrologueIntroStep(Number.NaN).index, 0);
+  assert.equal(createPrologueIntroStep(99).index, 1);
+
+  assert.equal(advancePrologueIntroStep(1), 1);
+  assert.equal(advancePrologueIntroStep(-5), 0);
+  assert.equal(advancePrologueIntroStep(Number.NaN), 0);
+  assert.equal(advancePrologueIntroStep(999), 1);
 });

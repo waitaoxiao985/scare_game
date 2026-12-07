@@ -207,6 +207,86 @@ export function advanceIntroStep(
   return Math.min(total - 1, Math.round(index) + 1);
 }
 
+/** One bold-typography briefing slide played before entering 6F Prologue (老周 · 失联之夜). */
+export interface PrologueIntroAct {
+  id: string;
+  index: number;
+  stamp: string;
+  headline: string;
+  subline: string;
+  detail: string;
+  accentTone: 'amber' | 'crimson';
+  imageUrl: string;
+  cue: IntroAudioCue;
+}
+
+/**
+ * 2-act ultra-concise prologue background briefing:
+ * Act 1（坐标与身份）→ Act 2（今晚目标与铁律）.
+ */
+export const PROLOGUE_INTRO_ACTS: readonly PrologueIntroAct[] = [
+  {
+    id: 'prologue-identity',
+    index: 0,
+    stamp: '序章 · 1999.11.24 深夜',
+    headline: '幸福里 4 号楼 · 6F',
+    subline: '你是城南供电所老抄表员——老周',
+    detail: '即将拆迁的停电旧楼，今晚替班夜巡。',
+    accentTone: 'amber',
+    imageUrl: introCorridorCover,
+    cue: 'paper_flip',
+  },
+  {
+    id: 'prologue-objective',
+    index: 1,
+    stamp: '今晚任务 · 6F 抄表',
+    headline: '查清六楼电表 · 摸进 404 室',
+    subline: '正常表签字，异常表绝不落笔',
+    detail: '若听见走廊有动静，立刻躲进衣柜。',
+    accentTone: 'crimson',
+    imageUrl: introMeterBoxCover,
+    cue: 'flashlight_click',
+  },
+];
+
+/** Reader-paced page snapshot for the 2-act prologue background briefing. */
+export interface PrologueIntroStepSnapshot {
+  index: number;
+  total: number;
+  act: PrologueIntroAct;
+  isLast: boolean;
+  progress: number;
+}
+
+/** Resolves the clamped page state for the 2-act prologue briefing. */
+export function createPrologueIntroStep(
+  index: number,
+  acts: readonly PrologueIntroAct[] = PROLOGUE_INTRO_ACTS
+): PrologueIntroStepSnapshot {
+  const total = Math.max(1, acts.length);
+  const safeIndex = Math.max(
+    0,
+    Math.min(total - 1, Math.round(Number.isFinite(index) ? index : 0))
+  );
+  return {
+    index: safeIndex,
+    total,
+    act: acts[safeIndex] ?? acts[0],
+    isLast: safeIndex === total - 1,
+    progress: total <= 1 ? 1 : safeIndex / (total - 1),
+  };
+}
+
+/** Advances the prologue briefing by one page, clamped to the final page. */
+export function advancePrologueIntroStep(
+  index: number,
+  acts: readonly PrologueIntroAct[] = PROLOGUE_INTRO_ACTS
+): number {
+  const total = Math.max(1, acts.length);
+  if (!Number.isFinite(index) || index < 0) return 0;
+  return Math.min(total - 1, Math.round(index) + 1);
+}
+
 /**
  * Evaluates the current narrative act, cross-fade opacity, and overall progress [0..1]
  * for the original 10.5-second timed cut of the opening story.

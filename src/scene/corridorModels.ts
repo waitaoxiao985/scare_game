@@ -5,6 +5,15 @@ import {
   computeGhostPoseAnimation,
   type ExtendedGhostBehaviorMode,
 } from './ghostPresentation';
+import {
+  createGhostPhysicsState,
+  GHOST_PHYSICS_BONE_NAMES,
+  resetGhostPhysicsState,
+  SECONDARY_HAIR_BONES,
+  SECONDARY_ROBE_BONES,
+  stepGhostPhysics,
+  type GhostPhysicsStepInput,
+} from './ghostPhysicsEngine';
 import { mergeStaticSubtreeMeshes } from './propBatchUtils';
 import {
   cloneInstanceStandardMaterial,
@@ -78,6 +87,16 @@ export interface ApparitionRig {
   materials: THREE.MeshStandardMaterial[];
 }
 
+export interface GhostPhysicsRuntimeContext {
+  worldX: number;
+  worldZ: number;
+  worldYaw: number;
+  playerX: number;
+  playerZ: number;
+  playerEyeY: number;
+  reducedMotion?: boolean;
+}
+
 export interface PaleGhostRig {
   group: THREE.Group;
   bodyPivot: THREE.Group;
@@ -94,7 +113,8 @@ export interface PaleGhostRig {
     gazeIntensity: number,
     beamHitIntensity?: number,
     beamSnapPulse?: number,
-    mode?: ExtendedGhostBehaviorMode
+    mode?: ExtendedGhostBehaviorMode,
+    physicsContext?: GhostPhysicsRuntimeContext
   ) => void;
   /** Present only after `upgradePaleGhostWithGlb` successfully swaps in the baked hero asset. */
   glb?: PaleGhostGlbHandle;
@@ -536,6 +556,11 @@ export function createCorridorLampGroup(templates?: PropModelTemplates | null): 
     const bulbNode = modelRoot.getObjectByName('LampBulb');
     const bulbMat = bulbNode ? cloneInstanceStandardMaterial(bulbNode) : null;
     if (bulbNode && bulbMat) {
+      // Restrained warm tungsten filament emissive — prevents bloom white-blob blowout
+      bulbMat.color.setHex(0xf2c982);
+      bulbMat.emissive.setHex(0xd98a32);
+      bulbMat.emissiveIntensity = 0.85;
+      bulbMat.roughness = 0.28;
       group.add(modelRoot);
       markNoShadowCast(group);
       return { group, bulbMat };
@@ -553,10 +578,10 @@ export function createCorridorLampGroup(templates?: PropModelTemplates | null): 
     roughness: 0.85,
   });
   const bulbMat = new THREE.MeshStandardMaterial({
-    color: 0xffe4a8,
-    emissive: 0xe29f3e,
-    emissiveIntensity: 3.2,
-    roughness: 0.15,
+    color: 0xf2c982,
+    emissive: 0xd98a32,
+    emissiveIntensity: 0.85,
+    roughness: 0.28,
   });
 
   const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.03, 14), cordMat);
@@ -1324,6 +1349,7 @@ export interface PaleGhostGlbHandle {
   playClip: (name: string, fadeSeconds?: number, once?: boolean) => void;
   update: (dt: number) => void;
   setOpacity: (alpha: number) => void;
+  resetPhysics?: (x: number, z: number, yaw: number) => void;
   dispose: () => void;
 }
 
@@ -1415,6 +1441,103 @@ export async function upgradePaleGhostWithGlb(
     mesh.visible = false;
   });
 
+  // Collect all skeleton bones and cache each bone's rest parent orientation in model space
+  // BEFORE attaching to `rig.bodyPivot` so additive physics rotations map cleanly onto exact
+  // character-space axes (+X left, +Y up, +Z forward) with zero per-frame allocations.
+  root.updateMatrixWorld(true);
+  const boneByName = new Map<string, THREE.Bone>();
+  root.traverse((child) => {
+    if ((child as THREE.Bone).isBone && !boneByName.has(child.name)) {
+      boneByName.set(child.name, child as THREE.Bone);
+    }
+  });
+  const boneCount = boneByName.size;
+  const secondaryHairSet = new Set<string>(SECONDARY_HAIR_BONES);
+  const secondaryRobeSet = new Set<string>(SECONDARY_ROBE_BONES);
+
+  interface CachedGhostBoneEntry {
+    name: string;
+    bone: THREE.Bone;
+    parentRestQ: THREE.Quaternion;
+    parentRestQInv: THREE.Quaternion;
+    savedQ: THREE.Quaternion;
+    isSecondary: boolean;
+    isArmChain: boolean;
+    normalWeight: number;
+    jumpscareWeight: number;
+  }
+
+  const cachedBones: CachedGhostBoneEntry[] = [];
+  for (const boneName of GHOST_PHYSICS_BONE_NAMES) {
+    // GLTFLoader sanitizes Blender `.L`/`.R` suffixes (`upperarm.L` -> `upperarmL`).
+    const bone =
+      boneByName.get(boneName) ??
+      boneByName.get(THREE.PropertyBinding.sanitizeNodeName(boneName));
+    if (!bone || boneName === 'root') continue;
+    const parentRestQ = new THREE.Quaternion();
+    if (bone.parent) {
+      bone.parent.getWorldQuaternion(parentRestQ);
+    }
+    const parentRestQInv = parentRestQ.clone().invert();
+    const isHair = secondaryHairSet.has(boneName);
+    const isRobe = secondaryRobeSet.has(boneName);
+    const isSecondary = isHair || isRobe;
+    const isTipSeg = boneName.endsWith('_2');
+    let normalWeight = 0.25;
+    let jumpscareWeight = 0.12;
+    if (isHair) {
+      // Head is already hunched ~35-45° forward in glide_pursuit; keep hair chain cumulative
+      // swing under ~80° from vertical so hair streams dramatically backward without flipping
+      // above her crown.
+      normalWeight = isTipSeg ? 0.32 : 0.38;
+      jumpscareWeight = isTipSeg ? 0.35 : 0.42;
+    } else if (isRobe) {
+      normalWeight = isTipSeg ? 0.5 : 0.55;
+      jumpscareWeight = isTipSeg ? 0.45 : 0.5;
+    } else if (boneName === 'head' || boneName === 'neck') {
+      normalWeight = 0.65;
+      jumpscareWeight = 0.22;
+    } else if (boneName === 'upperarm.L' || boneName === 'upperarm.R') {
+      normalWeight = 0.62;
+      jumpscareWeight = 0.08;
+    } else if (boneName === 'shoulder.L' || boneName === 'shoulder.R') {
+      normalWeight = 0.3;
+      jumpscareWeight = 0.08;
+    } else if (
+      boneName === 'forearm.L' ||
+      boneName === 'forearm.R' ||
+      boneName === 'hand.L' ||
+      boneName === 'hand.R'
+    ) {
+      normalWeight = 0.65;
+      jumpscareWeight = 0.1;
+    } else if (boneName === 'thigh.L' || boneName === 'thigh.R') {
+      normalWeight = 0.5;
+      jumpscareWeight = 0.1;
+    }
+    const isArmChain =
+      boneName === 'upperarm.L' ||
+      boneName === 'upperarm.R' ||
+      boneName === 'forearm.L' ||
+      boneName === 'forearm.R' ||
+      boneName === 'hand.L' ||
+      boneName === 'hand.R';
+    cachedBones.push({
+      name: boneName,
+      bone,
+      parentRestQ,
+      parentRestQInv,
+      savedQ: bone.quaternion.clone(),
+      isSecondary,
+      isArmChain,
+      normalWeight,
+      jumpscareWeight,
+    });
+  }
+  const hipsBone = boneByName.get('hips') ?? null;
+  let hasAppliedOffsets = false;
+  let savedHipsY = hipsBone ? hipsBone.position.y : 0;
+
   rig.bodyPivot.add(root);
 
   const mixer = new THREE.AnimationMixer(root);
@@ -1429,6 +1552,62 @@ export async function upgradePaleGhostWithGlb(
 
   let currentClip = '';
   let lastElapsed = Number.NaN;
+  let wasHidden = true;
+  let smoothedTimeScale = 1;
+
+  const physicsState = createGhostPhysicsState();
+  const scratchEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+  const scratchDeltaQ = new THREE.Quaternion();
+  const scratchParentModelQ = new THREE.Quaternion();
+  const scratchParentModelQInv = new THREE.Quaternion();
+  const scratchParentDeltaQ = new THREE.Quaternion();
+  const computeParentModelQuat = (
+    parent: THREE.Object3D,
+    out: THREE.Quaternion
+  ): THREE.Quaternion => {
+    out.identity();
+    let cur: THREE.Object3D | null = parent;
+    while (cur && cur !== root) {
+      out.premultiply(cur.quaternion);
+      cur = cur.parent;
+    }
+    return out;
+  };
+  const physicsInput: GhostPhysicsStepInput = {
+    dt: 0,
+    elapsed: 0,
+    worldX: 0,
+    worldZ: 0,
+    worldYaw: 0,
+    playerX: 0,
+    playerZ: 0,
+    playerEyeY: 1.56,
+    mode: 'corner_peek',
+    gazeIntensity: 0,
+    beamHitIntensity: 0,
+    beamSnapPulse: 0,
+    leanSign: 1,
+    reducedMotion: false,
+  };
+
+  const restoreBasePose = () => {
+    if (!hasAppliedOffsets) return;
+    for (let i = 0; i < cachedBones.length; i++) {
+      const entry = cachedBones[i];
+      entry.bone.quaternion.copy(entry.savedQ);
+    }
+    if (hipsBone) {
+      hipsBone.position.y = savedHipsY;
+    }
+    hasAppliedOffsets = false;
+  };
+
+  const resetPhysics = (x: number, z: number, yaw: number) => {
+    restoreBasePose();
+    resetGhostPhysicsState(physicsState, x, z, yaw);
+    wasHidden = false;
+    smoothedTimeScale = 1;
+  };
 
   mixer.addEventListener('finished', () => {
     // Release the one-shot so the next frame falls back to the behaviour-mode loop.
@@ -1472,7 +1651,8 @@ export async function upgradePaleGhostWithGlb(
     gazeIntensity,
     beamHitIntensity = 0,
     beamSnapPulse = 0,
-    mode
+    mode,
+    physicsContext
   ) => {
     originalAnimate(
       elapsed,
@@ -1483,23 +1663,190 @@ export async function upgradePaleGhostWithGlb(
       beamSnapPulse,
       mode
     );
+    // Damp the procedural rig's whole-body rigid tilt so it does not double-stack on top of the
+    // 35-bone skeletal animations and dynamic secondary physics.
+    rig.bodyPivot.position.y *= 0.25;
+    rig.bodyPivot.rotation.x *= 0.25;
+    rig.bodyPivot.rotation.z *= 0.3;
+
     const dt = Number.isFinite(lastElapsed) ? Math.min(0.1, Math.max(0, elapsed - lastElapsed)) : 0;
     lastElapsed = elapsed;
+
+    const effectiveMode: ExtendedGhostBehaviorMode = mode ?? 'corner_peek';
+    if (effectiveMode === 'hidden') {
+      restoreBasePose();
+      wasHidden = true;
+      return;
+    }
+
+    const wx = physicsContext ? physicsContext.worldX : rig.group.position.x;
+    const wz = physicsContext ? physicsContext.worldZ : rig.group.position.z;
+    const wyaw = physicsContext ? physicsContext.worldYaw : rig.group.rotation.y;
+    if (wasHidden) {
+      resetPhysics(wx, wz, wyaw);
+    }
+
+    physicsInput.dt = dt;
+    physicsInput.elapsed = elapsed;
+    physicsInput.worldX = wx;
+    physicsInput.worldZ = wz;
+    physicsInput.worldYaw = wyaw;
+    physicsInput.playerX = physicsContext ? physicsContext.playerX : wx + Math.sin(wyaw) * 3;
+    physicsInput.playerZ = physicsContext ? physicsContext.playerZ : wz + Math.cos(wyaw) * 3;
+    physicsInput.playerEyeY = physicsContext ? physicsContext.playerEyeY : 1.56;
+    physicsInput.mode = effectiveMode;
+    physicsInput.gazeIntensity = gazeIntensity;
+    physicsInput.beamHitIntensity = beamHitIntensity;
+    physicsInput.beamSnapPulse = beamSnapPulse;
+    physicsInput.leanSign = leanSign;
+    physicsInput.reducedMotion = physicsContext ? Boolean(physicsContext.reducedMotion) : false;
+
+    const physOut = stepGhostPhysics(physicsState, physicsInput);
 
     // The scare beat feeds beamSnapPulse=1 + full gaze for the choke lunge; every other frame
     // maps the behavior mode onto the matching baked action.
     const wantsJumpScare = beamSnapPulse > 0.85 && gazeIntensity > 0.9;
     if (wantsJumpScare) {
       playClip('lunge_jumpscare', 0.08, true);
-    } else if (mode && mode !== 'hidden') {
-      playClip(PALE_GHOST_CLIP_BY_MODE[mode] ?? 'idle_peek', 0.32);
+    } else {
+      playClip(PALE_GHOST_CLIP_BY_MODE[effectiveMode] ?? 'idle_peek', 0.32);
     }
-    if (dt > 0) mixer.update(dt);
+
+    const isJumpscareClip = currentClip === 'lunge_jumpscare';
+    const activeAction = currentClip ? actions[currentClip] : null;
+    if (activeAction) {
+      if (isJumpscareClip) {
+        smoothedTimeScale = 1;
+        activeAction.setEffectiveTimeScale(1);
+      } else {
+        const blend = dt > 0 ? 1 - Math.exp(-dt * 8) : 1;
+        smoothedTimeScale += (physOut.clipTimeScale - smoothedTimeScale) * blend;
+        activeAction.setEffectiveTimeScale(smoothedTimeScale);
+      }
+    }
+
+    // Restore the pre-additive clip pose BEFORE `mixer.update(dt)`: Three.js PropertyMixer skips
+    // writing constant 2-keyframe tracks (like `hair_*`, `robe_*`, `neck`) when their evaluated
+    // value did not change, so failing to restore would accumulate offsets infinitely across frames.
+    restoreBasePose();
+
+    mixer.update(dt);
+
+    // Snapshot the clean mixer-evaluated pose before applying this frame's additive physics deltas.
+    for (let i = 0; i < cachedBones.length; i++) {
+      const entry = cachedBones[i];
+      entry.savedQ.copy(entry.bone.quaternion);
+    }
+    if (hipsBone) {
+      savedHipsY = hipsBone.position.y;
+    }
+    hasAppliedOffsets = true;
+
+    const offsets = physOut.boneOffsets;
+    for (let i = 0; i < cachedBones.length; i++) {
+      const entry = cachedBones[i];
+      const off = offsets[entry.name];
+      if (!off) continue;
+      const w = isJumpscareClip ? entry.jumpscareWeight : entry.normalWeight;
+      if (w <= 0) continue;
+      let rx = off.rx * w;
+      let ry = off.ry * w;
+      let rz = off.rz * w;
+      if (!isJumpscareClip) {
+        // Counter-pitch neck & head upward during hunched pursuit so her face stares straight
+        // at the player from beneath her hunched shoulders instead of down at the floor.
+        if (effectiveMode === 'pursuing') {
+          if (entry.name === 'neck') rx -= 0.18;
+          else if (entry.name === 'head') rx -= 0.26;
+        }
+        // Anatomical A-pose correction & mode-specific arm/elbow/wrist posture in current model
+        // space (+Z forward, +Y up; shoulder.L at -X adducts with +rz, shoulder.R at +X with -rz;
+        // negative -rx swings downward-hanging limbs forward toward +Z).
+        if (entry.name === 'upperarm.L' || entry.name === 'upperarm.R') {
+          const isLeft = entry.name === 'upperarm.L';
+          const inwardSign = isLeft ? 1 : -1;
+          if (effectiveMode === 'pursuing') {
+            rz += inwardSign * 0.42;
+            rx -= isLeft ? 0.52 : 0.24;
+          } else if (effectiveMode === 'wardrobe_stalk') {
+            rz += inwardSign * 0.34;
+            rx -= isLeft ? 0.36 : 0.24;
+          } else {
+            rz += inwardSign * 0.44;
+            rx -= 0.08;
+          }
+        } else if (entry.name === 'forearm.L' || entry.name === 'forearm.R') {
+          const isLeft = entry.name === 'forearm.L';
+          const inwardSign = isLeft ? 1 : -1;
+          if (effectiveMode === 'pursuing') {
+            // Baked glide_pursuit already bends elbows ~42° forward (and raises .R higher);
+            // add asymmetric crook & inward gather so both forearms reach straight at the player.
+            rx += isLeft ? -0.1 : 0.14;
+            rz += inwardSign * 0.16;
+            ry += inwardSign * 0.12;
+          } else if (effectiveMode === 'wardrobe_stalk') {
+            rx -= isLeft ? 0.28 : 0.06;
+            rz += inwardSign * 0.12;
+          } else {
+            rx -= 0.22;
+            rz += inwardSign * 0.06;
+          }
+        } else if (entry.name === 'hand.L' || entry.name === 'hand.R') {
+          if (effectiveMode === 'pursuing') {
+            // Slight downward claw angle from the raised forearms so fingers aim at the camera.
+            rx += 0.5;
+          } else if (effectiveMode === 'wardrobe_stalk') {
+            rx += 0.22;
+          } else {
+            rx += 0.28;
+          }
+        }
+      }
+      if (
+        Math.abs(rx) < 1e-5 &&
+        Math.abs(ry) < 1e-5 &&
+        Math.abs(rz) < 1e-5
+      ) {
+        continue;
+      }
+      if (entry.isSecondary) {
+        // Secondary hair/robe chains hang along model -Y: rotating around model +X by (-rx)
+        // swings tips toward -Z (trailing backward behind forward motion), and rotating around
+        // model +Z by (+rz) swings tips toward -X (centrifugal outward on left turn).
+        scratchEuler.set(-rx, 0, rz, 'XYZ');
+      } else {
+        scratchEuler.set(rx, ry, rz, 'YXZ');
+      }
+      scratchDeltaQ.setFromEuler(scratchEuler);
+      if (entry.isArmChain && entry.bone.parent) {
+        // Conjugate by the parent's CURRENT model-space orientation so hunched torso pitch
+        // (~58° in glide_pursuit) does not twist arm adduction/elbow flexion sideways.
+        computeParentModelQuat(entry.bone.parent, scratchParentModelQ);
+        scratchParentModelQInv.copy(scratchParentModelQ).invert();
+        scratchParentDeltaQ
+          .copy(scratchParentModelQInv)
+          .multiply(scratchDeltaQ)
+          .multiply(scratchParentModelQ);
+      } else {
+        scratchParentDeltaQ
+          .copy(entry.parentRestQInv)
+          .multiply(scratchDeltaQ)
+          .multiply(entry.parentRestQ);
+      }
+      entry.bone.quaternion.premultiply(scratchParentDeltaQ);
+    }
+
+    if (hipsBone && !isJumpscareClip) {
+      hipsBone.position.y += physOut.hipsOffsetY * 0.7;
+    }
   };
 
   rig.setOpacity = (alpha: number) => {
     originalSetOpacity(alpha);
     const clamped = Math.max(0, Math.min(1, alpha));
+    if (clamped <= 0.001) {
+      wasHidden = true;
+    }
     for (const material of ghostMaterials) {
       // `transparent` is a shader-program cache key in three.js. Flipping it at runtime forces
       // every one of these eight materials to relink on the frame the ghost first appears —
@@ -1515,8 +1862,12 @@ export async function upgradePaleGhostWithGlb(
     mixer,
     clipNames,
     playClip,
-    update: (dt: number) => mixer.update(Math.min(0.1, Math.max(0, dt))),
+    update: (dt: number) => {
+      restoreBasePose();
+      mixer.update(Math.min(0.1, Math.max(0, dt)));
+    },
     setOpacity: rig.setOpacity,
+    resetPhysics,
     dispose: () => {
       mixer.stopAllAction();
       mixer.uncacheRoot(root);
@@ -1525,6 +1876,11 @@ export async function upgradePaleGhostWithGlb(
     },
   };
   rig.glb = handle;
+
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.dataset.paleGhostBones = String(boneCount);
+    document.body.dataset.paleGhostPhysics = '1';
+  }
 
   playClip(actions.idle_peek ? 'idle_peek' : clipNames[0] ?? '', 0.01);
   return true;
@@ -1557,7 +1913,7 @@ export function createBatteryPickupGroup(
   const brassMat = new THREE.MeshStandardMaterial({
     color: 0xe6be5a,
     emissive: 0x5c420c,
-    emissiveIntensity: 0.72,
+    emissiveIntensity: 0.35,
     roughness: 0.2,
     metalness: 0.9,
   });
@@ -1576,9 +1932,9 @@ export function createBatteryPickupGroup(
     polygonOffsetUnits: -1,
   });
   const glintMat = new THREE.MeshBasicMaterial({
-    color: 0xe8bf5c,
+    color: 0xa88c52,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.05,
     side: THREE.DoubleSide,
     depthWrite: false,
     polygonOffset: true,
@@ -1586,13 +1942,13 @@ export function createBatteryPickupGroup(
     polygonOffsetUnits: -2,
   });
 
-  // 1. Soft radial contact shadow + polygonOffset floor discovery ring (zero Z-fighting)
+  // 1. Soft radial contact shadow + subtle muted dust glint ring (zero arcade yellow outline)
   const contactShadow = new THREE.Mesh(new THREE.CircleGeometry(0.25, 18), shadowMat);
   contactShadow.rotation.x = -Math.PI / 2;
   contactShadow.position.set(0, 0.02, 0);
   group.add(contactShadow);
 
-  const glintRing = new THREE.Mesh(new THREE.RingGeometry(0.17, 0.215, 24), glintMat);
+  const glintRing = new THREE.Mesh(new THREE.RingGeometry(0.09, 0.104, 20), glintMat);
   glintRing.rotation.x = -Math.PI / 2;
   glintRing.position.set(0, 0.024, 0);
   group.add(glintRing);

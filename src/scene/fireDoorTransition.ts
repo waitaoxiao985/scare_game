@@ -230,50 +230,64 @@ export function createFireDoorTransitionRig(
     group.add(signPlane);
   }
 
-  // ---- Warm corridor light band visible through the opened aperture ----
-  const bandTex = track(makeLightBandTexture());
-  const bandMat = track(
-    new THREE.MeshBasicMaterial({
-      map: bandTex,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      toneMapped: false,
-      side: THREE.DoubleSide,
-    })
-  );
-  const band = new THREE.Mesh(track(new THREE.PlaneGeometry(2.8, 2.8)), bandMat);
-  band.position.set(0, 1.3, bandSide * 1.35);
-  band.renderOrder = 2;
-  group.add(band);
+  // ---- Warm corridor light band & cinematic fill lights (standalone transition rig ONLY) ----
+  // Persistent in-world stairwell/entrance doors (`propStyle: true`) sit inside real 3D
+  // corridors with a real stairwell annex + cold window light behind them; adding a flat
+  // 2.8m radial-gradient quad at z = ±1.35 floats a glowing beige oval in mid-air when
+  // the door is opened and viewed obliquely from the corridor.
+  let bandMat: THREE.MeshBasicMaterial | null = null;
+  let stripMat: THREE.MeshBasicMaterial | null = null;
+  let frontLight: THREE.PointLight | null = null;
+  let bandLight: THREE.PointLight | null = null;
+  if (!propStyle) {
+    const bandTex = track(makeLightBandTexture());
+    bandMat = track(
+      new THREE.MeshBasicMaterial({
+        map: bandTex,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    const band = new THREE.Mesh(track(new THREE.PlaneGeometry(2.8, 2.8)), bandMat);
+    band.position.set(0, 1.3, bandSide * 1.35);
+    band.renderOrder = 2;
+    group.add(band);
 
-  const stripMat = track(
-    new THREE.MeshBasicMaterial({
-      map: bandTex,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      toneMapped: false,
-      blending: THREE.AdditiveBlending,
-    })
-  );
-  const stripGeo = track(new THREE.PlaneGeometry(1.7, 0.72));
-  const strip = new THREE.Mesh(stripGeo, stripMat);
-  strip.rotation.x = -Math.PI / 2;
-  strip.position.set(0, 0.015, bandSide * 0.72);
-  strip.renderOrder = 2;
-  group.add(strip);
+    stripMat = track(
+      new THREE.MeshBasicMaterial({
+        map: bandTex,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        toneMapped: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    const stripGeo = track(new THREE.PlaneGeometry(1.7, 0.72));
+    const strip = new THREE.Mesh(stripGeo, stripMat);
+    strip.rotation.x = -Math.PI / 2;
+    strip.position.set(0, 0.015, bandSide * 0.72);
+    strip.renderOrder = 2;
+    group.add(strip);
 
-  // ---- Local lights (the rest of the floor is dimmed during the cinematic) ----
-  const frontLight = new THREE.PointLight(0xdccfab, 0, 4.6, 2);
-  frontLight.position.set(0, 1.55, 1.15);
-  group.add(frontLight);
-  const signLight = new THREE.PointLight(0x7dff9e, 0, 2.8, 2);
-  signLight.position.set(0, 2.34, 0.42);
-  group.add(signLight);
-  const bandLight = new THREE.PointLight(0xffdfae, 0, 6.4, 2);
-  bandLight.position.set(0, 1.35, bandSide * 1.05);
-  group.add(bandLight);
+    frontLight = new THREE.PointLight(0xdccfab, 0, 4.6, 2);
+    frontLight.position.set(0, 1.55, 1.15);
+    group.add(frontLight);
+
+    bandLight = new THREE.PointLight(0xffdfae, 0, 6.4, 2);
+    bandLight.position.set(0, 1.35, bandSide * 1.05);
+    group.add(bandLight);
+  }
+
+  let signLight: THREE.PointLight | null = null;
+  if (showExitSign) {
+    signLight = new THREE.PointLight(0x7dff9e, 0, 2.8, 2);
+    signLight.position.set(0, 2.34, 0.42);
+    group.add(signLight);
+  }
 
   const setDoorAngle = (angleRad: number) => {
     leafPivot.rotation.y = angleRad;
@@ -287,28 +301,22 @@ export function createFireDoorTransitionRig(
     const bandFlicker = Math.sin(timeSec * 51.3) > 0.86 ? 0.6 : 1;
 
     if (propStyle) {
-      // Persistent stair/entrance doors: only the phosphor sign glows; the cinematic's
-      // warm front/band lights stay dark so idling doors never wash the corridor.
-      frontLight.intensity = 0;
-      bandLight.intensity = 0;
-      if (signMat) {
+      // Persistent stair/entrance doors: only the emerald exit sign glows; real stairwell
+      // illumination comes from the actual 3D stairwell annex & cold window light.
+      if (signMat && signLight) {
         signLight.intensity = 0.95 * signFlicker + 0.15;
         signMat.color.setScalar(0.4 + 0.6 * signFlicker);
-      } else {
-        signLight.intensity = 0;
       }
-      bandMat.opacity = open * 0.4 * bandOpacityScale * bandFlicker;
-      stripMat.opacity = open * 0.22 * bandOpacityScale * bandFlicker;
       return;
     }
 
-    frontLight.intensity = rv * (2.35 + 0.2 * Math.sin(timeSec * 17.3));
-    signLight.intensity = rv * (1.05 * signFlicker + 0.15);
+    if (frontLight) frontLight.intensity = rv * (2.35 + 0.2 * Math.sin(timeSec * 17.3));
+    if (signLight) signLight.intensity = rv * (1.05 * signFlicker + 0.15);
     if (signMat) signMat.color.setScalar(0.35 + 0.65 * rv * signFlicker);
 
-    bandMat.opacity = open * 0.78 * bandOpacityScale * bandFlicker;
-    bandLight.intensity = open * 3.6 * bandFlicker;
-    stripMat.opacity = open * 0.5 * bandOpacityScale * bandFlicker;
+    if (bandMat) bandMat.opacity = open * 0.78 * bandOpacityScale * bandFlicker;
+    if (bandLight) bandLight.intensity = open * 3.6 * bandFlicker;
+    if (stripMat) stripMat.opacity = open * 0.5 * bandOpacityScale * bandFlicker;
   };
 
   const dispose = () => {

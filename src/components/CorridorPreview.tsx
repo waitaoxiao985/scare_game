@@ -44,7 +44,7 @@ import type { ClipboardPatrolSummary } from './ClipboardModal';
 import { computePrimaryObjective, formatShortInteractPrompt } from '../utils/hudObjective';
 import { FLOOR_THEMES, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
 import { SCENE_WARMUP_STAGES } from '../utils/sceneWarmupEngine';
-import { createInitialGameState, type GameStore } from '../utils/gameStore';
+import { createInitialGameState, type GameStore, type GameStoreState } from '../utils/gameStore';
 import { GameStoreProvider, useCreateGameStore, useGameSelector } from '../hooks/useGameStore';
 import { HudHeartbeatMeter } from './hud/HudHeartbeatMeter';
 import { HudDarknessStatus } from './hud/HudDarknessStatus';
@@ -244,6 +244,128 @@ const DOOR_TRANSITION_TOTAL_MS = 2400;
 const DOOR_TRANSITION_REDUCED_MS = 700;
 /** 跳过保护窗口：避免「触发进入/换层的那次按键」把演出瞬间跳过。 */
 const DOOR_TRANSITION_SKIP_GRACE_MS = 180;
+
+/**
+ * Strips any redundant leading floor prefix (`1F · `, `1F `) from a zone label
+ * when the floor number is already rendered separately in `hud-floor-value`.
+ */
+function stripLeadingFloorPrefix(label: string, floorNumber: number): string {
+  const re = new RegExp(`^\\s*${floorNumber}F(?:\\s*[·•\\-—/|]\\s*|\\s+)`, 'i');
+  const stripped = label.replace(re, '').trim();
+  return stripped || label;
+}
+
+/**
+ * Precomputed concentric almond/squinting-eye feather shells for the wardrobe
+ * peek overlay. Each evenodd path fills outside the eye cutout so stacking
+ * them creates a silky-smooth organic eyelid penumbra with zero SVG blur or
+ * backdrop-filter cost over WebGL.
+ */
+const WARDROBE_EYE_APERTURE_RINGS: readonly { d: string; opacity: number }[] = (() => {
+  const count = 24;
+  const cx = 800;
+  const cy = 440;
+  const rings: { d: string; opacity: number }[] = [];
+  let prevTrans = 1;
+
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1);
+    const rx = 320 + (565 - 320) * t;
+    const topPeak = 142 + (292 - 142) * t;
+    const botPeak = 148 + (302 - 148) * t;
+    // Soft C1 vertical corner tangents eliminate sharp '<' wedges while keeping
+    // an unmistakable tapered almond-eye silhouette well inside the screen edges.
+    const lidHandleX = rx * (0.5 + 0.04 * t);
+    const cornerRatio = 0.18 + 0.16 * t;
+    const cornerTop = topPeak * cornerRatio;
+    const cornerBot = botPeak * cornerRatio;
+
+    const left = (cx - rx).toFixed(1);
+    const right = (cx + rx).toFixed(1);
+    const topY = (cy - topPeak).toFixed(1);
+    const botY = (cy + botPeak).toFixed(1);
+    const lidLeft = (cx - lidHandleX).toFixed(1);
+    const lidRight = (cx + lidHandleX).toFixed(1);
+    const cTopY = (cy - cornerTop).toFixed(1);
+    const cBotY = (cy + cornerBot).toFixed(1);
+
+    const u = (i + 1) / count;
+    const cumAlpha = i === count - 1 ? 0.995 : Math.pow(u, 1.8) * 0.965;
+    const nextTrans = 1 - cumAlpha;
+    const stepAlpha = Math.max(0, Math.min(1, 1 - nextTrans / prevTrans));
+    prevTrans = nextTrans;
+
+    rings.push({
+      d:
+        `M -160 -225 H 1760 V 1125 H -160 Z ` +
+        `M ${left} ${cy} ` +
+        `C ${left} ${cTopY}, ${lidLeft} ${topY}, ${cx} ${topY} ` +
+        `C ${lidRight} ${topY}, ${right} ${cTopY}, ${right} ${cy} ` +
+        `C ${right} ${cBotY}, ${lidRight} ${botY}, ${cx} ${botY} ` +
+        `C ${lidLeft} ${botY}, ${left} ${cBotY}, ${left} ${cy} Z`,
+      opacity: Number(stepAlpha.toFixed(4)),
+    });
+  }
+
+  return rings;
+})();
+
+const selectIsHoldingBreath = (s: GameStoreState): boolean =>
+  s.hidingWardrobeId !== null && s.isHoldingBreath;
+
+const HudWardrobeEyeMask = React.memo(function HudWardrobeEyeMask({
+  visible,
+}: {
+  visible: boolean;
+}) {
+  const isHoldingBreath = useGameSelector(selectIsHoldingBreath);
+  const holding = visible && isHoldingBreath;
+
+  return (
+    <div
+      className="pointer-events-none fixed inset-0 z-[16] overflow-hidden"
+      data-testid="wardrobe-peek-overlay"
+      data-holding-breath={holding ? 'true' : 'false'}
+      aria-hidden={!visible}
+      style={{
+        opacity: visible ? 1 : 0,
+        transition: 'opacity 140ms linear',
+        willChange: 'opacity',
+      }}
+    >
+      {/* Subtle peripheral optical darkness falloff */}
+      <div
+        className={`wardrobe-eye-vignette ${holding ? 'wardrobe-eye-vignette-holding' : ''}`}
+      />
+
+      {/* Smoothly squinting almond eye aperture directly framing the real 3D wardrobe interior */}
+      <div className={`wardrobe-eye-squint ${holding ? 'wardrobe-eye-squint-holding' : ''}`}>
+        <svg
+          className={`wardrobe-eye-aperture ${
+            visible
+              ? holding
+                ? 'wardrobe-eye-aperture-holding'
+                : 'wardrobe-eye-aperture-calm'
+              : ''
+          }`}
+          viewBox="-160 -225 1920 1350"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          {WARDROBE_EYE_APERTURE_RINGS.map((ring, idx) => (
+            <path
+              key={idx}
+              d={ring.d}
+              fill="#020102"
+              fillRule="evenodd"
+              fillOpacity={ring.opacity}
+            />
+          ))}
+        </svg>
+      </div>
+    </div>
+  );
+});
 
 interface CorridorPreviewProps {
   mode?: 'patrol' | 'prologue';
@@ -793,20 +915,32 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     [isSceneFrozen, onPause, onOpenSettings]
   );
 
-  const resumePatrol = useCallback(() => {
-    onResume();
-    // The click/keypress that resumed is the user gesture Chromium needs for
-    // pointer lock. Re-acquire immediately so the crosshair becomes authoritative
-    // again instead of leaving the player in drag-to-look mode.
-    try {
-      const canvas = document.querySelector<HTMLCanvasElement>(
-        '[data-testid="corridor-3d-canvas"]'
-      );
-      void Promise.resolve(canvas?.requestPointerLock?.()).catch(() => undefined);
-    } catch {
-      // Drag-to-look fallback remains available.
-    }
-  }, [onResume]);
+  const resumePatrol = useCallback(
+    (shouldRequestPointerLock = true) => {
+      onResume();
+      if (!shouldRequestPointerLock) return;
+      // The click/keypress that resumed is the user gesture Chromium needs for
+      // pointer lock. Target the actual WebGL <canvas> inside the mount wrapper
+      // (NOT the outer [data-testid="corridor-3d-canvas"] div, which would cause
+      // Corridor3DScene's isPointerLocked() check to read false and immediately re-pause).
+      try {
+        const mountOrCanvas = document.querySelector<HTMLElement>(
+          '[data-testid="corridor-3d-canvas"]'
+        );
+        const canvas =
+          mountOrCanvas instanceof HTMLCanvasElement
+            ? mountOrCanvas
+            : mountOrCanvas?.querySelector('canvas');
+        const req = canvas?.requestPointerLock?.();
+        if (req && typeof (req as Promise<void>).catch === 'function') {
+          void (req as Promise<void>).catch(() => undefined);
+        }
+      } catch {
+        // Drag-to-look fallback remains available.
+      }
+    },
+    [onResume]
+  );
 
   // Release pointer lock whenever any modal opens so the player immediately regains cursor control.
   useEffect(() => {
@@ -2839,6 +2973,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       if (e.repeat || runComplete) return;
       // 推门演出期间键盘整体让位（捕获阶段的跳过监听已吞掉按键，这里是双保险）。
       if (doorTransitionRef.current) return;
+      if (introCovering) return;
       if (gameOver) {
         if (e.key === 'Enter' || e.key.toLowerCase() === 'r') {
           e.preventDefault();
@@ -2846,14 +2981,14 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         }
         return;
       }
+      if (clipboardOpen || archiveOpen || isModalOverlayOpen || skipConfirmOpen) return;
       if (paused) {
         if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
           e.preventDefault();
-          resumePatrol();
+          resumePatrol(e.key !== 'Escape');
         }
         return;
       }
-      if (clipboardOpen || archiveOpen || isModalOverlayOpen) return;
 
       const lower = e.key.toLowerCase();
       if (e.key === 'Escape' || lower === 'p') {
@@ -2941,11 +3076,13 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     };
   }, [
     paused,
+    introCovering,
     gameOver,
     runComplete,
     clipboardOpen,
     archiveOpen,
     isModalOverlayOpen,
+    skipConfirmOpen,
     nearbyDoorSuffix,
     onPause,
     resumePatrol,
@@ -3216,39 +3353,10 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         label={warmupProgress.label}
       />
 
-      {/* Pure-CSS Slatted 1999 Wooden Wardrobe Peek Overlay (zero backdrop-filter over WebGL).
-          Permanently mounted at opacity 0 so the first wardrobe hide does not pay a full-screen
-          layer-promotion hitch. */}
-      <div
-        className="pointer-events-none fixed inset-0 z-[16] flex flex-col justify-between"
-        data-testid="wardrobe-peek-overlay"
-        aria-hidden={!(!isSceneFrozen && Boolean(hidingWardrobe))}
-        style={{
-          opacity: !isSceneFrozen && hidingWardrobe ? 1 : 0,
-          transition: 'opacity 120ms linear',
-          willChange: 'opacity',
-        }}
-      >
-          {/* Top solid wardrobe lintel */}
-          <div className="h-[15vh] w-full border-b-4 border-[#1c120a] bg-[#090604]/97 shadow-[0_8px_24px_rgba(0,0,0,0.92)]" />
-
-          {/* Louvered wooden slats with thin peek gaps revealing the live 3D room outside */}
-          <div className="relative flex flex-1 flex-col justify-between">
-            {/* Left & right vertical cabinet stiles + center door seam */}
-            <div className="pointer-events-none absolute inset-y-0 left-0 w-[9vw] border-r-2 border-[#1f140b] bg-[#080503]/97" />
-            <div className="pointer-events-none absolute inset-y-0 right-0 w-[9vw] border-l-2 border-[#1f140b] bg-[#080503]/97" />
-            <div className="pointer-events-none absolute inset-y-0 left-1/2 w-[10px] -translate-x-1/2 border-x border-[#1f140b] bg-[#070403]/98" />
-
-            {[0, 1, 2, 3].map((slatIdx) => (
-              <div key={slatIdx} className="flex flex-1 flex-col justify-center">
-                <div className="h-[52%] w-full border-y border-[#23170d]/85 bg-gradient-to-b from-[#0c0704]/96 via-[#140d07]/95 to-[#060402]/97 shadow-[0_6px_14px_rgba(0,0,0,0.85)]" />
-              </div>
-            ))}
-          </div>
-
-          {/* Bottom solid wardrobe kickplate (HudWardrobeStealth renders cleanly above at z-22) */}
-          <div className="h-[186px] w-full border-t-4 border-[#1c120a] bg-[#090604]/97 shadow-[0_-8px_24px_rgba(0,0,0,0.92)]" />
-      </div>
+      {/* Organic squinting/almond eye-shaped dark aperture framing the real 3D wardrobe interior
+          (zero backdrop-filter over WebGL; permanently mounted at opacity 0 to avoid first-hide
+          layer-promotion hitches). */}
+      <HudWardrobeEyeMask visible={!isSceneFrozen && Boolean(hidingWardrobe)} />
 
       {/* Stomp Light-Surge: full-screen warm flash that pops bright then decays slowly.
           Permanently mounted (opacity 0) to avoid first-use layer promotion. */}
@@ -3405,7 +3513,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           <div className="font-mono-meter flex items-center gap-2 text-[11px] tracking-[0.18em] text-[#d5dece]/65 [text-shadow:0_1px_6px_rgba(0,0,0,0.98)]">
             <span data-testid="hud-floor-value">{floorNumber}F</span>
             <span aria-hidden="true" className="text-[#8fa08a]/55">·</span>
-            <span data-testid="hud-zone-label">{locationInfo.label}</span>
+            <span data-testid="hud-zone-label">
+              {stripLeadingFloorPrefix(locationInfo.label, floorNumber)}
+            </span>
           </div>
           <div
             data-testid="hud-primary-objective"
@@ -3781,8 +3891,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         )}
 
         {/* Focused Pause Modal (hosts audio/flashlight toggles, keybinds & tutorial replay) */}
-        {paused && !gameOver && (
+        {paused && !introCovering && !gameOver && (
           <div
+            data-testid="pause-modal"
             className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#020403]/86 p-6"
             role="dialog"
             aria-modal="true"
@@ -3796,7 +3907,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
                 巡楼暂停
               </h2>
               <p className="font-mono-meter mt-2 text-xs text-[#8d9d88]">
-                {floorNumber}F · {locationInfo.label} · 查表{' '}
+                {floorNumber}F · {stripLeadingFloorPrefix(locationInfo.label, floorNumber)} · 查表{' '}
                 {isPrologue ? prologueCheckedMeters : checkedMeterIds.length}/{totalMetersOnFloor}
               </p>
 
@@ -3843,7 +3954,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
               <div className="mt-4 flex flex-col gap-2.5">
                 <button
                   type="button"
-                  onClick={resumePatrol}
+                  data-testid="pause-resume-btn"
+                  onClick={() => resumePatrol(true)}
                   className="flex w-full cursor-pointer items-center justify-center gap-2 border border-[#d94136] bg-[#9c241e]/85 py-3 text-sm tracking-[0.25em] text-[#fff4ea] transition-colors hover:bg-[#b52a24]"
                 >
                   <Play className="h-4 w-4" />

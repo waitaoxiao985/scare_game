@@ -1,14 +1,14 @@
 # 代码仓地图与大文件行号索引（CODEBASE MAP）
 
 > 由 `npm run codemap`（`scripts/generate-code-map.mjs`）自动扫描生成。重大结构改动后请重新运行一次以同步精确行号。
-> 当前统计：业务源码 **100** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **20** 份 · 自动化测试 **41** 份。
+> 当前统计：业务源码 **103** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **20** 份 · 自动化测试 **43** 份。
 
 ## 入口与总控层 (`src/App.tsx`, `CorridorPreview`)
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/App.tsx` | 0-总控 | 969 | — | `App` |
-| `src/components/CorridorPreview.tsx` | 0-总控 | 4276 | — | Main gameplay coordinator (Dept 0 — Lead & Integration exclusive). |
+| `src/App.tsx` | 0-总控 | 986 | — | `App` |
+| `src/components/CorridorPreview.tsx` | 0-总控 | 4388 | — | Main gameplay coordinator (Dept 0 — Lead & Integration exclusive). |
 | `src/components/corridorPreviewTypes.ts` | 0-总控 | 50 | — | Shared state, transition, and death-summary interfaces for `CorridorPreview`. |
 | `src/main.tsx` | 0-通用 | 6 | — | — |
 
@@ -29,7 +29,7 @@
 | `src/utils/archiveStore.ts` | 2-核心引擎 | 273 | ✅ | Persistent localStorage archive store for 《幸福里 404：夜间抄表守则》. |
 | `src/utils/batteryEngine.ts` | 2-核心引擎 | 331 | ✅ | `BatteryPickupSpec`, `FlashlightOutputState`, `LowBatteryWarningState`, `BATTERY_CONFIG`, `INITIAL_BATTERY_PICKUPS`, `drainBattery` |
 | `src/utils/batteryRespawnEngine.ts` | 2-核心引擎 | 131 | ✅ | Dynamic battery respawn engine for《幸福里 404：夜间抄表守则》. |
-| `src/utils/buildingLayouts.ts` | 2-核心引擎 | 1649 | ✅ | Grid compiler & dynamic door/furniture collider builder for all 7 floors (D... |
+| `src/utils/buildingLayouts.ts` | 2-核心引擎 | 1653 | ✅ | Grid compiler & dynamic door/furniture collider builder for all 7 floors (D... |
 | `src/utils/cameraLookEngine.ts` | 3-3D场景 | 337 | ✅ | `CameraLookConfig`, `CAMERA_LOOK_CONFIG`, `PointerLockFilterState`, `SanitizedLookDelta`, `SanitizedDragResult`, `LookDynamicsOptions` |
 | `src/utils/corridorUrlParams.ts` | 2-核心引擎 | 96 | ✅ | Pure URL debug-query parsers and floor clock formatter used by `CorridorPre... |
 | `src/utils/coverRenderer.ts` | 3-3D场景 | 460 | ✅ | [0, 8, 2, 10], |
@@ -39,6 +39,7 @@
 | `src/utils/fixedStep.ts` | 2-核心引擎 | 100 | ✅ | 固定步长累加器（Fixed-Step Accumulator） |
 | `src/utils/flashlightDustEngine.ts` | 3-3D场景 | 534 | ✅ | `DUST_PARTICLE_COUNT`, `DustParticleAttributes`, `FlashlightKinematicState`, `FlashlightKinematicInput`, `FlashlightKinematicOutput`, `CorridorDustPointCloud` |
 | `src/utils/floorBlueprints.ts` | 2-核心引擎 | 1356 | — | Declarative 11x11 grid blueprints for all 7 floors (1F-7F) of 幸福里 4 号楼. |
+| `src/utils/floorFurnitureLayout.ts` | 2-核心引擎 | 315 | ✅ | Pure-TypeScript declarative 1F antique Chinese furniture placements & AABB ... |
 | `src/utils/floorLayout.ts` | 2-核心引擎 | 549 | ✅ | `FloorZoneId`, `FloorZoneMeta`, `FLOOR_ZONE_META`, `Aabb2D`, `FloorSlabSpec`, `WallSegmentSpec` |
 | `src/utils/floorMap.ts` | 2-核心引擎 | 192 | ✅ | `MapProjection`, `FloorMapBounds`, `computeFloorMapBounds`, `createMapProjection`, `MapWallLine`, `MapMarker` |
 | `src/utils/footstepEngine.ts` | 4-UI音频 | 88 | ✅ | `FootstepVariant`, `FootstepVariantSpec`, `FOOTSTEP_VARIANTS`, `FOOTSTEP_CADENCE_RAD`, `pickRandomFootstep`, `computeFootstepPitchScale` |
@@ -50,7 +51,7 @@
 | `src/utils/horrorTriggers.ts` | 2-核心引擎 | 187 | ✅ | `HorrorTriggerType`, `HorrorTriggerEvent`, `HORROR_TRIGGER_EVENTS`, `DEFAULT_TRIGGER_INTERVAL`, `computeNextTriggerDelay`, `pickNextHorrorEvent` |
 | `src/utils/hudObjective.ts` | 2-核心引擎 | 159 | ✅ | Pure-function minimalist horror HUD objective & crosshair-prompt generator. |
 | `src/utils/interactionFocus.ts` | 2-核心引擎 | 156 | ✅ | Shared crosshair-adjacent interaction focus. |
-| `src/utils/introSequenceEngine.ts` | 2-核心引擎 | 255 | ✅ | `BootMilestone`, `CRT_BOOT_MILESTONES`, `CRT_BOOT_MIN_DURATION_MS`, `BootProgressSnapshot`, `evaluateBootProgress`, `IntroAudioCue` |
+| `src/utils/introSequenceEngine.ts` | 2-核心引擎 | 335 | ✅ | `BootMilestone`, `CRT_BOOT_MILESTONES`, `CRT_BOOT_MIN_DURATION_MS`, `BootProgressSnapshot`, `evaluateBootProgress`, `IntroAudioCue` |
 | `src/utils/noiseTexture.ts` | 3-3D场景 | 46 | — | Boot-time baked grain tile for the darkness-hallucination overlay. |
 | `src/utils/playerPoseStore.ts` | 2-核心引擎 | 50 | — | 玩家位姿广播（Player Pose Store） |
 | `src/utils/postProcessEngine.ts` | 3-3D场景 | 277 | ✅ | `HorrorPostInput`, `HorrorPostParams`, `clamp01`, `computeHorrorPostParams`, `ANALOG_HORROR_FILM_SHADER`, `createVolumetricBeamMaterial` |
@@ -66,24 +67,25 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 5275 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
+| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 5622 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
 | `src/scene/corridorEnvTexture.ts` | 3-3D场景 | 73 | ✅ | Tiny procedural environment map for the corridor's image-based lighting. |
-| `src/scene/corridorModels.ts` | 3-3D场景 | 2024 | — | `markNoShadowCast`, `getMeshMaterialName`, `createMeterSparkGroup`, `MeterBoxRig`, `Door404Rig`, `CorridorLampRig` |
+| `src/scene/corridorModels.ts` | 3-3D场景 | 2380 | — | `markNoShadowCast`, `getMeshMaterialName`, `createMeterSparkGroup`, `MeterBoxRig`, `Door404Rig`, `CorridorLampRig` |
 | `src/scene/corridorSceneTypes.ts` | 3-3D场景 | 195 | — | Public telemetry payloads, component props, and stateless helpers shared with |
 | `src/scene/corridorTextures.ts` | 3-3D场景 | 1760 | — | `ResidentUnitId`, `CorridorTextureSet`, `createCanvas`, `buildSobelNormalData`, `createNormalMapFromHeightCanvas`, `buildEnamelPlaqueTexture` |
-| `src/scene/fireDoorTransition.ts` | 3-3D场景 | 353 | — | Procedural "push open the fire door" set piece used by the floor-transition |
+| `src/scene/fireDoorTransition.ts` | 3-3D场景 | 361 | — | Procedural "push open the fire door" set piece used by the floor-transition |
 | `src/scene/floorDressing.ts` | 3-3D场景 | 993 | — | 楼层程序化装饰组（Floor Dressing） |
 | `src/scene/floorProps.ts` | 3-3D场景 | 817 | — | Composite 8-part 1999 Residential Security Iron Door (Units 101..107). |
 | `src/scene/floorTheme.ts` | 3-3D场景 | 199 | ✅ | 楼层主题（Floor Theme） |
-| `src/scene/floorWetnessShader.ts` | 3-3D场景 | 174 | — | `FloorWetnessUniforms`, `createFloorWetnessUniforms`, `syncFloorWetnessUniforms`, `applyWorldSpaceWetnessShader` |
+| `src/scene/floorWetnessShader.ts` | 3-3D场景 | 176 | — | `FloorWetnessUniforms`, `createFloorWetnessUniforms`, `syncFloorWetnessUniforms`, `applyWorldSpaceWetnessShader` |
 | `src/scene/folkloreEnvironmentRig.ts` | 3-3D场景 | 857 | — | `LampSyncTarget`, `FloorEnvironmentRig`, `normalizeForMerge`, `createCobwebTexture`, `createJossPaperTexture`, `createSmokePuffTexture` |
+| `src/scene/ghostPhysicsEngine.ts` | 3-3D场景 | 331 | ✅ | Lin Suqiu ghost secondary physics & procedural horror pose engine. |
 | `src/scene/ghostPresentation.ts` | 3-3D场景 | 605 | ✅ | `ExtendedGhostBehaviorMode`, `GhostImpactKind`, `ExtendedGhostRuntimeState`, `ExtendedGhostStepInput`, `ExtendedGhostStepOutput`, `NormalizedGhostStepSignals` |
-| `src/scene/interiorProps.ts` | 3-3D场景 | 1122 | — | `markNoShadowCast`, `getMeshMaterialName`, `disposeObjectTree`, `InteractiveDoorRig`, `attachDoorCoupletsAndPadlock`, `createInteractiveDoorGroup` |
+| `src/scene/interiorProps.ts` | 3-3D场景 | 1261 | — | `markNoShadowCast`, `getMeshMaterialName`, `disposeObjectTree`, `InteractiveDoorRig`, `attachDoorCoupletsAndPadlock`, `createInteractiveDoorGroup` |
 | `src/scene/propBatchUtils.ts` | 3-3D场景 | 182 | ✅ | `normalizeGeometryForBatch`, `MergeStaticSubtreeOptions`, `mergeStaticSubtreeMeshes`, `countSubtreeMeshes` |
-| `src/scene/propModelsLoader.ts` | 3-3D场景 | 263 | — | `PropModelTemplates`, `PROP_MODEL_TOTAL_COUNT`, `isSharedPropGeometry`, `isSharedPropMaterial`, `cloneInstanceStandardMaterial`, `extractPivotGroup` |
+| `src/scene/propModelsLoader.ts` | 3-3D场景 | 324 | — | `PropModelTemplates`, `PROP_MODEL_TOTAL_COUNT`, `getFurnitureTemplate`, `isSharedPropGeometry`, `isSharedPropMaterial`, `cloneInstanceStandardMaterial` |
 | `src/scene/rooftopSky.ts` | 3-3D场景 | 245 | — | 7F 天台夜空（Rooftop Night Sky） |
-| `src/scene/staticFloorBatcher.ts` | 3-3D场景 | 719 | ✅ | `WallShellThemeColors`, `DEFAULT_WALL_SHELL_COLORS`, `FloorBatchMaterials`, `BatchedFloorArchitecture`, `scaleWallBoxUVs`, `scaleFloorPlaneUVs` |
-| `src/scene/wallPlasterTextures.ts` | 3-3D场景 | 161 | — | Photographic 1990s peeling plaster ("墙皮") architectural shell & seamless fa... |
+| `src/scene/staticFloorBatcher.ts` | 3-3D场景 | 764 | ✅ | `WallShellThemeColors`, `DEFAULT_WALL_SHELL_COLORS`, `FloorBatchMaterials`, `BatchedFloorArchitecture`, `scaleWallBoxUVs`, `scaleFloorPlaneUVs` |
+| `src/scene/wallPlasterTextures.ts` | 3-3D场景 | 285 | — | Photographic 1990s peeling plaster ("墙皮") architectural shell & seamless fa... |
 
 ## HUD 与弹窗 / 过场 UI 层 (`src/components/`)
 
@@ -99,6 +101,7 @@
 | `src/components/FloorTransitionOverlay.tsx` | 4-UI音频 | 208 | — | `useSmoothProgress`, `FloorTransitionOverlay` |
 | `src/components/MeterInspectModal.tsx` | 4-UI音频 | 357 | — | `MeterInspectModal` |
 | `src/components/OpeningIntroOverlay.tsx` | 4-UI音频 | 373 | — | `OpeningIntroOverlay` |
+| `src/components/PrologueBriefingOverlay.tsx` | 4-UI音频 | 362 | — | `PrologueBriefingOverlay` |
 | `src/components/PrologueClimaxOverlay.tsx` | 4-UI音频 | 309 | — | 序章 · 老周终幕交互演出遮罩 |
 | `src/components/SceneWarmupOverlay.tsx` | 4-UI音频 | 201 | — | `SceneWarmupOverlay` |
 | `src/components/SettingsModal.tsx` | 4-UI音频 | 844 | — | `SettingsModal` |
@@ -174,59 +177,59 @@
 
 > **省 Token 使用法**：修改以下大文件前，先从本节定位精确行号区间，再用 `read_file` 只读目标区间，切勿整文件通读。
 
-### `src/components/Corridor3DScene.tsx` (5275 行 · 3-3D场景)
+### `src/components/Corridor3DScene.tsx` (5622 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L556 | STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT |
-| L707 | STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD |
-| L764 | SHARED FLOOR MATERIALS |
-| L847 | STAGE 3: FLOOR ARCHITECTURE, PROPS & LIGHTING RIG |
-| L872 | DYNAMIC COMPILED FLOOR STATE |
-| L1294 | PALE ONRYO FEMALE GHOST + FLOATING DUST |
-| L1317 | DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) |
-| L1341 | FLOOR-TRANSITION FIRE DOOR SET PIECE |
-| L1396 | 1999 HANDHELD FLASHLIGHT + VOLUMETRIC CONES |
-| L1444 | POST-PROCESSING (HARDWARE GPU ONLY) |
-| L1810 | CAMERA, MOVEMENT, COLLISION & GHOST STATE |
-| L2660 | RENDER LOOP |
-| L3057 | 楼层过渡「推开防火门」：tick 自增即开演 |
-| L3132 | 常闭式防火门：E 推开 / 自动回弹 / 邻近上报（演出期间由脚本驱动） |
-| L3814 | 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 |
-| L3888 | 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 |
-| L5166 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
-| L5182 | STAGE 5: PAINT REAL FIRST PLAYER FRAME & UNVEIL |
+| L564 | STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT |
+| L715 | STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD |
+| L781 | SHARED FLOOR MATERIALS |
+| L880 | STAGE 3: FLOOR ARCHITECTURE, PROPS & LIGHTING RIG |
+| L905 | DYNAMIC COMPILED FLOOR STATE |
+| L1384 | PALE ONRYO FEMALE GHOST + FLOATING DUST |
+| L1407 | DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) |
+| L1449 | FLOOR-TRANSITION FIRE DOOR SET PIECE |
+| L1504 | 1999 HANDHELD FLASHLIGHT + VOLUMETRIC CONES |
+| L1552 | POST-PROCESSING (HARDWARE GPU ONLY) |
+| L1918 | CAMERA, MOVEMENT, COLLISION & GHOST STATE |
+| L2819 | RENDER LOOP |
+| L3220 | 楼层过渡「推开防火门」：tick 自增即开演 |
+| L3295 | 常闭式防火门：E 推开 / 自动回弹 / 邻近上报（演出期间由脚本驱动） |
+| L3994 | 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 |
+| L4078 | 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 |
+| L5513 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
+| L5529 | STAGE 5: PAINT REAL FIRST PLAYER FRAME & UNVEIL |
 
-### `src/components/CorridorPreview.tsx` (4276 行 · 0-总控)
-
-| 起始行 | 分区 / 关键函数 |
-| ---: | :--- |
-| L733 | 死亡演出（突脸）调度：演出期间仍保持 phase='playing'，播完才 onCardiacArrest |
-| L934 | 所长对讲机 |
-| L1055 | Tutorial progression: derive next step from live floor state |
-| L1172 | Stomp full-screen warm flash: bright snap then slow fade |
-| L1249 | Dynamic battery layer: static floor layout + low-battery emergency respawns |
-| L1259 | First-patrol tutorial hint & 3D Waypoint Beacon |
-| L1887 | 交互决策：电表签字 / 拒签 / 敲门 / 主交互 E |
-| L2400 | 固定步长游戏逻辑（1/20s，由 <Corridor3DScene> 的帧循环驱动） |
-| L2518 | 每秒一次：走廊滞留 / 电量消耗 / 暗处累积 / 应急电池补给 |
-| L2569 | Low-battery emergency battery replenish (anti-softlock) |
-| L3143 | JSX 渲染树：3D 场景、常驻氛围覆盖层、HUD 与各类弹窗 |
-
-### `src/scene/corridorModels.ts` (2024 行 · 3-3D场景)
+### `src/components/CorridorPreview.tsx` (4388 行 · 0-总控)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L117 | export function createMeterBoxGroup() |
-| L345 | export function createDoor404Group() |
-| L476 | export function createRedShoesGroup() |
-| L531 | export function createCorridorLampGroup() |
-| L592 | export function createHorrorApparitionGroup() |
-| L653 | export function createPaleGhostGroup() |
-| L1345 | export function upgradePaleGhostWithGlb() |
-| L1540 | export function createBatteryPickupGroup() |
-| L1664 | export function createHandheldFlashlightGroup() |
-| L1949 | export function createStoryNotePickupGroup() |
+| L855 | 死亡演出（突脸）调度：演出期间仍保持 phase='playing'，播完才 onCardiacArrest |
+| L1068 | 所长对讲机 |
+| L1189 | Tutorial progression: derive next step from live floor state |
+| L1306 | Stomp full-screen warm flash: bright snap then slow fade |
+| L1383 | Dynamic battery layer: static floor layout + low-battery emergency respawns |
+| L1393 | First-patrol tutorial hint & 3D Waypoint Beacon |
+| L2021 | 交互决策：电表签字 / 拒签 / 敲门 / 主交互 E |
+| L2534 | 固定步长游戏逻辑（1/20s，由 <Corridor3DScene> 的帧循环驱动） |
+| L2652 | 每秒一次：走廊滞留 / 电量消耗 / 暗处累积 / 应急电池补给 |
+| L2703 | Low-battery emergency battery replenish (anti-softlock) |
+| L3280 | JSX 渲染树：3D 场景、常驻氛围覆盖层、HUD 与各类弹窗 |
+
+### `src/scene/corridorModels.ts` (2380 行 · 3-3D场景)
+
+| 起始行 | 分区 / 关键函数 |
+| ---: | :--- |
+| L137 | export function createMeterBoxGroup() |
+| L365 | export function createDoor404Group() |
+| L496 | export function createRedShoesGroup() |
+| L551 | export function createCorridorLampGroup() |
+| L617 | export function createHorrorApparitionGroup() |
+| L678 | export function createPaleGhostGroup() |
+| L1371 | export function upgradePaleGhostWithGlb() |
+| L1896 | export function createBatteryPickupGroup() |
+| L2020 | export function createHandheldFlashlightGroup() |
+| L2305 | export function createStoryNotePickupGroup() |
 
 ### `src/audio/ambientAudio.ts` (1825 行 · 4-UI音频)
 
@@ -302,32 +305,32 @@
 | L1699 | export function createFloorStencilTexture() |
 | L1732 | export function createExitLightboxTexture() |
 
-### `src/utils/buildingLayouts.ts` (1649 行 · 2-核心引擎)
+### `src/utils/buildingLayouts.ts` (1653 行 · 2-核心引擎)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L246 | export function stairwellLocal() |
-| L260 | export function isInsideStairwellBay() |
-| L324 | Coordinate & Wall-Mounting Helpers |
-| L326 | export function cellToWorld() |
-| L333 | export function worldToCell() |
-| L395 | Compiler Engine |
-| L445 | export function compileFloorLayout() |
-| L1350 | export function detectFloorLocationName() |
-| L1374 | export function buildActiveFloorColliders() |
-| L1414 | export function compiledDoorGeometry() |
-| L1431 | export function stairDoorGeometry() |
-| L1448 | export function entranceDoorGeometry() |
-| L1466 | export function meterDoorGeometry() |
-| L1487 | export function buildMeterDoorColliders() |
-| L1499 | export function buildRoomFurnitureColliders() |
-| L1529 | export function buildDoorLeafColliders() |
-| L1537 | export function clampToCompiledFloor() |
-| L1567 | export function findNearestDoor() |
-| L1585 | export function findNearestKey() |
-| L1605 | export function findNearbyBreaker() |
-| L1616 | export function findNearestWardrobe() |
-| L1634 | export function findNearestResidentDoorOnFloor() |
+| L247 | export function stairwellLocal() |
+| L261 | export function isInsideStairwellBay() |
+| L325 | Coordinate & Wall-Mounting Helpers |
+| L327 | export function cellToWorld() |
+| L334 | export function worldToCell() |
+| L396 | Compiler Engine |
+| L446 | export function compileFloorLayout() |
+| L1351 | export function detectFloorLocationName() |
+| L1375 | export function buildActiveFloorColliders() |
+| L1418 | export function compiledDoorGeometry() |
+| L1435 | export function stairDoorGeometry() |
+| L1452 | export function entranceDoorGeometry() |
+| L1470 | export function meterDoorGeometry() |
+| L1491 | export function buildMeterDoorColliders() |
+| L1503 | export function buildRoomFurnitureColliders() |
+| L1533 | export function buildDoorLeafColliders() |
+| L1541 | export function clampToCompiledFloor() |
+| L1571 | export function findNearestDoor() |
+| L1589 | export function findNearestKey() |
+| L1609 | export function findNearbyBreaker() |
+| L1620 | export function findNearestWardrobe() |
+| L1638 | export function findNearestResidentDoorOnFloor() |
 
 ### `src/utils/environmentDynamics.ts` (1373 行 · 3-3D场景)
 
@@ -357,17 +360,17 @@
 | L1003 | 6F: 8 字错位双环回廊 + 可进入 404 室内部 (5 rooms) |
 | L1200 | 7F: 露天错落屋面 + 独立屋面机房群 (3 rooftop rooms) |
 
-### `src/scene/interiorProps.ts` (1122 行 · 3-3D场景)
+### `src/scene/interiorProps.ts` (1261 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L46 | export function disposeObjectTree() |
-| L132 | export function createInteractiveDoorGroup() |
-| L319 | export function createWardrobeGroup() |
-| L495 | export function createCircuitBreakerGroup() |
-| L648 | export function createKeyPickupGroup() |
-| L741 | export function createDiegeticSignGroup() |
-| L836 | export function createRoomFurnitureGroup() |
+| L51 | export function disposeObjectTree() |
+| L137 | export function createInteractiveDoorGroup() |
+| L324 | export function createWardrobeGroup() |
+| L500 | export function createCircuitBreakerGroup() |
+| L653 | export function createKeyPickupGroup() |
+| L747 | export function createDiegeticSignGroup() |
+| L880 | export function createRoomFurnitureGroup() |
 
 ### `src/scene/floorDressing.ts` (993 行 · 3-3D场景)
 
@@ -406,12 +409,12 @@
 | L483 | export function createStairwellAssemblyGroup() |
 | L680 | export function createWestVoidExtensionGroup() |
 
-### `src/scene/staticFloorBatcher.ts` (719 行 · 3-3D场景)
+### `src/scene/staticFloorBatcher.ts` (764 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L227 | export function buildBatchedFloorArchitecture() |
-| L477 | export function buildBatchedFloorArchitectureAsync() |
+| L278 | export function buildBatchedFloorArchitecture() |
+| L525 | export function buildBatchedFloorArchitectureAsync() |
 
 ### `src/utils/ruleEngine.ts` (702 行 · 2-核心引擎)
 

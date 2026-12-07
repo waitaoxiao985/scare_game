@@ -1,9 +1,9 @@
 # 幸福里 404：夜间抄表守则
 
-> **v2.13.7** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
+> **v2.13.8** · 第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏
 > **技术栈**：`React 19` · `TypeScript` · `Three.js` · `Tailwind CSS` · `Web Audio API` · `Vite` · `Electron` · `PWA`
 > **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（仅提供 Windows 安装程序下载）
-> **最新发布**：[v2.13.7 · 极简电影化恐怖 UI 重构](https://github.com/waitaoxiao985/scare_game/releases/latest)
+> **最新发布**：[v2.13.8 · 女鬼 35 骨物理与恐怖肢体升级 / 1F 中式家具 / 光影与暂停修复](https://github.com/waitaoxiao985/scare_game/releases/latest)
 > **Windows 安装程序**：[下载 Xingfuli404-Setup-latest.exe（独显加速）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)
 
 1999 年 11 月 27 日深夜零点，你作为城南供电所临时抄表员**陈默**（老周带出来的徒弟），手握接触不良的铁壳手电、一册《夜间抄表与巡楼守则》，以及一张已经填好你名字的销户单，必须在凌晨六点前巡完即将拆迁的 **幸福里 4 号楼（1F–7F）**——腰间对讲机里何所长一再叮嘱：照着夹板上写的做，别自己拿主意。
@@ -35,6 +35,14 @@
 ---
 
 ## 最新更新
+
+### v2.13.8 · 女鬼 35 骨物理与恐怖肢体升级 / 1F 家具 / 光影与暂停修复
+
+- **女鬼 35 骨次级物理骨骼与恐怖肢体动作**：在 Blender 中为 `lin_suqiu.glb` 增补 14 根长发与寿衣下摆次级物理骨骼（共 35 骨），接入纯 TS 二阶弹簧阻尼物理引擎 `ghostPhysicsEngine.ts`；长发与下摆随真实移速、急停与转弯产生惯性拖曳与离心飘动，叠加跨胸/颈/头凝视锁视、手电畏光抽搐、速度同步步态与 A-Pose 消除精调（静立无力垂臂、追逐佝偻伸爪）。
+- **1F 实景古风中式家具**：101–104 房装入 10 套 512px PBR 低模 GLB 中式木家具（罗汉床、太师椅、茶几、木桌、条案、博古架、屏风、圆凳、地毯、发光宫灯）与精准碰撞体。
+- **场景材质、光影反射与真实 3D 衣柜修复**：天花板统一改为无缝剥落墙皮 PBR 材质；修复地面水渍法线反射错位、视线遮挡动态点光穿墙、以及逃生门推开时浮空暖光团异常；躲藏衣柜改为柔边眼形视口直视真实 3D 柜门缝。
+- **序章开场背景介绍**：新增 2 幕醒目大字序章前情提要（背后同步预热 6F 实景，读完无缝切入）。
+- **修复暂停界面点击「继续巡楼」无反应**：修复 `resumePatrol` 对外层 `<div>` 而非 WebGL `<canvas>` 请求指针锁导致误判丢锁瞬间重回暂停的恶性 Bug，并完善二级弹窗 `Esc` 关闭不误解冻逻辑。
 
 ### v2.13.7 · 极简电影化恐怖 UI 重构
 
@@ -150,7 +158,7 @@
 
 | 产物 | 说明 |
 | :--- | :--- |
-| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.13.7`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级与差量更新） |
+| `Xingfuli404-Setup-latest.exe` | Windows 中文安装程序（当前版本 `v2.13.8`，可自选安装目录、自动建桌面快捷方式、首次启动默认全屏、内置后台静默自动升级与差量更新） |
 
 **下载地址**：[下载 Windows 安装程序 Setup.exe（latest）](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [GitHub Releases · Latest](https://github.com/waitaoxiao985/scare_game/releases/latest)
 

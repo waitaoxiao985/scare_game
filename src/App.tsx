@@ -30,6 +30,7 @@ import {
   PWAInstallButton,
 } from './components/DesktopClientModal';
 import { OpeningIntroOverlay } from './components/OpeningIntroOverlay';
+import { PrologueBriefingOverlay } from './components/PrologueBriefingOverlay';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleUpdateEntry } from './components/TitleUpdateEntry';
 import { UpdatePromptModal } from './components/UpdatePromptModal';
@@ -91,7 +92,10 @@ export default function App() {
     if (isWebDownloadOnlyMode()) return 'title';
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('autostart') === '1' || params.get('prologue') === '1') {
+      if (params.get('prologue') === '1') {
+        return params.get('skipboot') === '1' ? 'playing' : 'intro';
+      }
+      if (params.get('autostart') === '1') {
         return 'playing';
       }
       if (params.get('intro') === '1') {
@@ -272,7 +276,7 @@ export default function App() {
     }
   }, []);
 
-  const startPrologueTutorial = useCallback(() => {
+  const startPrologueTutorial = useCallback((withBriefing = true) => {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -285,8 +289,20 @@ export default function App() {
     clearRunCheckpoint();
     setSavedCheckpoint(null);
     setResumeCheckpoint(null);
+    const nextPhase: GamePhase = withBriefing ? 'intro' : 'playing';
     setRunMode('prologue');
     setSessionKey((k) => k + 1);
+    setPhase(nextPhase);
+    document.body.dataset.state = nextPhase;
+    document.body.dataset.mode = 'prologue';
+    ambientAudio.unlock();
+    if (!ambientAudio.isRunning()) {
+      ambientAudio.start();
+      setAudioOn(true);
+    }
+  }, []);
+
+  const completePrologueBriefing = useCallback(() => {
     setPhase('playing');
     document.body.dataset.state = 'playing';
     document.body.dataset.mode = 'prologue';
@@ -332,7 +348,7 @@ export default function App() {
     }
     const search = typeof window !== 'undefined' ? window.location.search : '';
     if (shouldAutoStartPrologue(search, loadPrologueCompleted())) {
-      startPrologueTutorial();
+      startPrologueTutorial(true);
       return;
     }
     clearRunCheckpoint();
@@ -574,7 +590,7 @@ export default function App() {
               type="button"
               data-testid="start-prologue-btn"
               data-title-focusable="true"
-              onClick={startPrologueTutorial}
+              onClick={() => startPrologueTutorial(true)}
               title="失联之夜 · 新手序章（老周 · 6F）"
               className="flex cursor-pointer items-center gap-1.5 px-1 py-1 text-[12px] tracking-[0.2em] text-[#b3ae97] transition-colors hover:text-[#fff6dc] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
             >
@@ -627,12 +643,13 @@ export default function App() {
         <TitleBootLoader coverImageUrl={activePreset.imageUrl} onComplete={handleBootComplete} />
       )}
 
-      {/* 10.5s 4-Act Cinematic Story Opening Sequence */}
-      {phase === 'intro' && (
-        <OpeningIntroOverlay
-          onComplete={() => beginDirectPatrol(true)}
-        />
-      )}
+      {/* Opening Story (Patrol) or 2-Act Bold Prologue Briefing */}
+      {phase === 'intro' &&
+        (runMode === 'prologue' ? (
+          <PrologueBriefingOverlay onComplete={completePrologueBriefing} />
+        ) : (
+          <OpeningIntroOverlay onComplete={() => beginDirectPatrol(true)} />
+        ))}
 
       {/* Full-Viewport Live Pixel-Horror Key-Art Stage (Title Cover Phase) */}
       {phase === 'title' && (
@@ -912,7 +929,7 @@ export default function App() {
             setPhase('gameover');
           }}
           onRestartPatrol={() =>
-            runMode === 'prologue' ? startPrologueTutorial() : beginDirectPatrol(false)
+            runMode === 'prologue' ? startPrologueTutorial(false) : beginDirectPatrol(false)
           }
           onRetryCheckpoint={() => continueFromCheckpoint(loadRunCheckpoint())}
           onCheckpointChange={setSavedCheckpoint}

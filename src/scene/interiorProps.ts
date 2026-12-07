@@ -20,10 +20,15 @@ import { mergeStaticSubtreeMeshes } from './propBatchUtils';
 import {
   cloneInstanceStandardMaterial,
   extractPivotGroup,
+  getFurnitureTemplate,
   isSharedPropGeometry,
   isSharedPropMaterial,
   type PropModelTemplates,
 } from './propModelsLoader';
+import {
+  getFloorFurniturePlacements,
+  type FloorFurniturePlacement,
+} from '../utils/floorFurnitureLayout';
 
 function markNoShadowCast(obj: THREE.Object3D): void {
   obj.traverse((child) => {
@@ -679,7 +684,7 @@ export function createKeyPickupGroup(spec: CompiledKeySpec): KeyPickupRig {
   const keyMat = new THREE.MeshStandardMaterial({
     color: 0xe3ba57,
     emissive: 0x6b4b12,
-    emissiveIntensity: 0.65,
+    emissiveIntensity: 0.28,
     roughness: 0.28,
     metalness: 0.88,
   });
@@ -703,12 +708,13 @@ export function createKeyPickupGroup(spec: CompiledKeySpec): KeyPickupRig {
   mergeStaticSubtreeMeshes(keyGroup);
 
   const glowRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.11, 0.16, 20),
+    new THREE.RingGeometry(0.075, 0.09, 18),
     new THREE.MeshBasicMaterial({
-      color: 0xf2c968,
+      color: 0x9e8248,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.05,
       side: THREE.DoubleSide,
+      depthWrite: false,
     })
   );
   glowRing.rotation.x = -Math.PI / 2;
@@ -830,19 +836,133 @@ export function createDiegeticSignGroup(
 }
 
 /**
+ * Builds procedural desktop props (green banker lamp, vintage red thermos, meter ledger)
+ * seated cleanly on a flat desktop surface at `desktopTopY` in local space.
+ */
+function buildDutyDesktopProps(
+  steelMat: THREE.MeshStandardMaterial,
+  desktopTopY: number
+): THREE.Group {
+  const propsGroup = new THREE.Group();
+  const thermos = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.065, 0.34, 10),
+    new THREE.MeshStandardMaterial({ color: 0x8f2920, roughness: 0.44, metalness: 0.35 })
+  );
+  thermos.position.set(-0.42, desktopTopY + 0.17, -0.06);
+  const ledger = new THREE.Mesh(
+    new THREE.BoxGeometry(0.28, 0.035, 0.21),
+    new THREE.MeshStandardMaterial({ color: 0x243b2a, roughness: 0.86 })
+  );
+  ledger.position.set(0.04, desktopTopY + 0.0175, 0.04);
+  ledger.rotation.y = 0.18;
+  const lampShade = new THREE.Mesh(
+    new THREE.ConeGeometry(0.12, 0.1, 10),
+    new THREE.MeshStandardMaterial({
+      color: 0x1e5c36,
+      emissive: 0x154024,
+      emissiveIntensity: 0.65,
+      roughness: 0.35,
+    })
+  );
+  lampShade.position.set(0.46, desktopTopY + 0.29, -0.07);
+  const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.28, 8), steelMat);
+  lampStem.position.set(0.46, desktopTopY + 0.14, -0.07);
+  [thermos, ledger, lampShade, lampStem].forEach(markNoShadowCast);
+  propsGroup.add(thermos, ledger, lampShade, lampStem);
+  return propsGroup;
+}
+
+/**
  * Generates atmospheric 1999 composite furniture inside each enterable room based on its archetype.
- * Placed safely at room edges/corners so players can navigate freely to doors, wardrobes, keys, and meters.
+ * On 1F, mounts curated high-detail antique Chinese GLB furniture when templates are available,
+ * gracefully falling back to procedural geometry if any template fails to load.
  */
 export function createRoomFurnitureGroup(
   room: CompiledRoomInfo,
-  textures: CorridorTextureSet
-): { group: THREE.Group; dispose: () => void } {
+  textures: CorridorTextureSet,
+  floorNumber = 0,
+  templates?: PropModelTemplates | null
+): { group: THREE.Group; lanternGlowMat: THREE.MeshStandardMaterial | null; dispose: () => void } {
   const group = new THREE.Group();
   if (room.cells.length === 0) {
-    return { group, dispose: () => {} };
+    return { group, lanternGlowMat: null, dispose: () => {} };
   }
 
-  // Pick a corner anchor cell inside the room for the centerpiece furniture ensemble
+  // Keep GLB furniture clones in a dedicated subtree excluded from mergeStaticSubtreeMeshes
+  // so shared GLB BufferGeometries are NEVER merged or disposed on floor teardown.
+  const glbGroup = new THREE.Group();
+  glbGroup.name = `RoomFurnitureGLB_${room.key}`;
+  const proceduralGroup = new THREE.Group();
+  proceduralGroup.name = `RoomFurnitureProc_${room.key}`;
+
+  const floor1Placements = getFloorFurniturePlacements(floorNumber, room.key);
+  let mountedGlbCount = 0;
+  let mountedDeskPlacement: FloorFurniturePlacement | null = null;
+  let lanternGlowMat: THREE.MeshStandardMaterial | null = null;
+
+  for (let i = 0; i < floor1Placements.length; i++) {
+    const p = floor1Placements[i];
+    const tpl = getFurnitureTemplate(templates, p.kind);
+    if (!tpl) continue;
+
+    const instance = tpl.clone(true);
+    instance.name = `Furn1F_${p.id}`;
+    instance.position.set(p.x, p.y, p.z);
+    instance.rotation.y = p.rotY;
+    instance.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.receiveShadow = true;
+      if (!p.castShadow) {
+        obj.castShadow = false;
+        obj.userData.noShadowCast = true;
+      } else {
+        obj.castShadow = true;
+      }
+      if (p.kind === 'furn_lantern') {
+        const mat = !Array.isArray(obj.material) ? obj.material : null;
+        if (mat instanceof THREE.MeshStandardMaterial) {
+          // Inner silk/paper shade primitive has a smaller bounding radius (~0.187m vs outer carved wood frame ~0.276m)
+          if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+          const bb = obj.geometry.boundingBox;
+          const spanX = bb ? bb.max.x - bb.min.x : 1;
+          const isPaperShade =
+            mat.name === 'da14bb4e-3b83-4739-964a-12e0ba81eb63' || spanX < 0.44;
+          if (isPaperShade) {
+            const paperClone = mat.clone();
+            paperClone.userData = { ...paperClone.userData, sharedPropMaterial: false };
+            paperClone.emissive.setHex(0xe8832a);
+            paperClone.emissiveIntensity = 1.1;
+            paperClone.roughness = 0.72;
+            obj.material = paperClone;
+            lanternGlowMat = paperClone;
+          }
+        }
+      }
+    });
+    if (p.kind === 'furn_lantern') {
+      // Warm amber candle/bulb core tucked cleanly inside the Chinese lantern silk shade
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: 0xffd28a,
+        emissive: 0xff9230,
+        emissiveIntensity: 1.45,
+        roughness: 0.35,
+      });
+      const coreMesh = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), coreMat);
+      coreMesh.position.set(0, 0.22, 0);
+      markNoShadowCast(coreMesh);
+      instance.add(coreMesh);
+      if (!lanternGlowMat) {
+        lanternGlowMat = coreMat;
+      }
+    }
+    glbGroup.add(instance);
+    mountedGlbCount++;
+    if (p.kind === 'furn_desk') {
+      mountedDeskPlacement = p;
+    }
+  }
+
+  // Pick a corner anchor cell inside the room for procedural centerpiece furniture
   const anchor = room.cells[room.cells.length - 1];
   const anchor2 = room.cells[0];
   const furnitureAnchor = { x: room.furnitureAnchorX, z: room.furnitureAnchorZ };
@@ -859,75 +979,68 @@ export function createRoomFurnitureGroup(
   const redClothMat = new THREE.MeshStandardMaterial({ color: 0x7d1c16, roughness: 0.88, metalness: 0 });
 
   if (room.archetype === 'duty_office') {
-    // 1999 Night-Duty Desk + Green Banker Lamp + Stacked Meter Ledgers
-    const desk = new THREE.Group();
-    desk.position.set(anchor.x, 0, anchor.z);
-    const top = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.055, 0.62), woodDark);
-    top.position.y = 0.76;
-    const pedL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.74, 0.56), woodDark);
-    pedL.position.set(-0.38, 0.37, 0);
-    const pedR = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.74, 0.56), woodDark);
-    pedR.position.set(0.38, 0.37, 0);
-    // Vintage thermos flask + ledger book
-    const thermos = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.06, 0.065, 0.34, 10),
-      new THREE.MeshStandardMaterial({ color: 0x8f2920, roughness: 0.44, metalness: 0.35 })
-    );
-    thermos.position.set(-0.32, 0.96, -0.1);
-    const ledger = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.035, 0.21),
-      new THREE.MeshStandardMaterial({ color: 0x243b2a, roughness: 0.86 })
-    );
-    ledger.position.set(0.08, 0.805, 0.05);
-    ledger.rotation.y = 0.18;
-    const lampShade = new THREE.Mesh(
-      new THREE.ConeGeometry(0.12, 0.1, 10),
-      new THREE.MeshStandardMaterial({ color: 0x1e5c36, emissive: 0x154024, emissiveIntensity: 0.65, roughness: 0.35 })
-    );
-    lampShade.position.set(0.35, 1.06, -0.14);
-    const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.28, 8), steelMat);
-    lampStem.position.set(0.35, 0.91, -0.14);
-    desk.add(top, pedL, pedR, thermos, ledger, lampShade, lampStem);
-    [top, pedL, pedR].forEach((m) => {
-      m.castShadow = true;
-      m.receiveShadow = true;
-    });
-    [thermos, ledger, lampShade, lampStem].forEach(markNoShadowCast);
-    group.add(desk);
+    if (mountedDeskPlacement) {
+      // 1F GLB desk replaces the procedural desk box; perch banker lamp, thermos & ledger on desktop
+      const desktopProps = buildDutyDesktopProps(steelMat, mountedDeskPlacement.desktopTopY ?? 0.77);
+      desktopProps.position.set(mountedDeskPlacement.x, mountedDeskPlacement.y, mountedDeskPlacement.z);
+      desktopProps.rotation.y = mountedDeskPlacement.rotY;
+      proceduralGroup.add(desktopProps);
+    } else {
+      // 1999 Night-Duty Desk + Green Banker Lamp + Stacked Meter Ledgers (procedural fallback / 2F-7F)
+      const desk = new THREE.Group();
+      desk.position.set(anchor.x, 0, anchor.z);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.055, 0.62), woodDark);
+      top.position.y = 0.76;
+      const pedL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.74, 0.56), woodDark);
+      pedL.position.set(-0.38, 0.37, 0);
+      const pedR = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.74, 0.56), woodDark);
+      pedR.position.set(0.38, 0.37, 0);
+      const desktopProps = buildDutyDesktopProps(steelMat, 0.788);
+      desk.add(top, pedL, pedR, desktopProps);
+      [top, pedL, pedR].forEach((m) => {
+        m.castShadow = true;
+        m.receiveShadow = true;
+      });
+      proceduralGroup.add(desk);
+    }
   } else if (room.archetype === 'living_room') {
-    // 1999 21-inch CRT TV on wooden cabinet + low tea table
-    const tvGroup = new THREE.Group();
-    tvGroup.position.set(anchor.x, 0, anchor.z);
-    const stand = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.62, 0.48), woodDark);
-    stand.position.y = 0.31;
-    stand.castShadow = true;
-    stand.receiveShadow = true;
-    const crtBody = new THREE.Mesh(
-      new THREE.BoxGeometry(0.58, 0.46, 0.42),
-      new THREE.MeshStandardMaterial({ color: 0x262826, roughness: 0.58, metalness: 0.22 })
-    );
-    crtBody.position.set(0, 0.85, 0);
-    crtBody.castShadow = true;
-    crtBody.receiveShadow = true;
-    const crtScreen = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.44, 0.34),
-      new THREE.MeshStandardMaterial({
-        color: 0x3b4844,
-        emissive: 0x1e2c2a,
-        emissiveIntensity: 0.45,
-        roughness: 0.18,
-      })
-    );
-    crtScreen.position.set(0, 0.86, 0.215);
-    const antL = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.48, 6), steelMat);
-    antL.position.set(-0.08, 1.26, -0.05);
-    antL.rotation.z = 0.42;
-    const antR = antL.clone();
-    antR.position.x = 0.08;
-    antR.rotation.z = -0.42;
-    [crtScreen, antL, antR].forEach(markNoShadowCast);
-    tvGroup.add(stand, crtBody, crtScreen, antL, antR);
-    group.add(tvGroup);
+    if (floorNumber === 1 && mountedGlbCount > 0) {
+      // 1F 102 living_room uses the full antique Chinese GLB parlor ensemble instead of the CRT box
+    } else {
+      // 1999 21-inch CRT TV on wooden cabinet + low tea table (2F-7F & 1F procedural fallback)
+      const tvGroup = new THREE.Group();
+      tvGroup.position.set(anchor.x, 0, anchor.z);
+      const stand = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.62, 0.48), woodDark);
+      stand.position.y = 0.31;
+      stand.castShadow = true;
+      stand.receiveShadow = true;
+      const crtBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.58, 0.46, 0.42),
+        new THREE.MeshStandardMaterial({ color: 0x262826, roughness: 0.58, metalness: 0.22 })
+      );
+      crtBody.position.set(0, 0.85, 0);
+      crtBody.castShadow = true;
+      crtBody.receiveShadow = true;
+      const crtScreen = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.44, 0.34),
+        new THREE.MeshStandardMaterial({
+          color: 0x3b4844,
+          emissive: 0x1e2c2a,
+          emissiveIntensity: 0.45,
+          roughness: 0.18,
+        })
+      );
+      crtScreen.position.set(0, 0.86, 0.215);
+      const antL = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.48, 6), steelMat);
+      antL.position.set(-0.08, 1.26, -0.05);
+      antL.rotation.z = 0.42;
+      const antR = antL.clone();
+      antR.position.x = 0.08;
+      antR.rotation.z = -0.42;
+      [crtScreen, antL, antR].forEach(markNoShadowCast);
+      tvGroup.add(stand, crtBody, crtScreen, antL, antR);
+      proceduralGroup.add(tvGroup);
+    }
   } else if (room.archetype === 'kitchen') {
     // Concrete tiled stove counter + iron wok + enamel basin
     const stove = new THREE.Group();
@@ -951,7 +1064,7 @@ export function createRoomFurnitureGroup(
     basin.position.set(0.26, 0.84, 0.02);
     [wok, basin].forEach(markNoShadowCast);
     stove.add(counter, wok, basin);
-    group.add(stove);
+    proceduralGroup.add(stove);
   } else if (room.archetype === 'bathroom') {
     // Concrete public bath trough + rusted pipes + wooden duckboard
     const bath = new THREE.Group();
@@ -970,9 +1083,9 @@ export function createRoomFurnitureGroup(
     pipe.position.set(-0.48, 1.1, -0.24);
     [water, pipe].forEach(markNoShadowCast);
     bath.add(tub, water, pipe);
-    group.add(bath);
+    proceduralGroup.add(bath);
   } else if (room.archetype === 'electrical' || room.archetype === 'rooftop_pump') {
-    // High-voltage transformer cabinet / blue iron water pump drum
+    // High-voltage transformer cabinet / blue iron water pump drum (kept on 1F alongside GLB workbench)
     const equip = new THREE.Group();
     equip.position.set(furnitureAnchor.x, 0, furnitureAnchor.z);
     const cab = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.42, 0.58), steelMat);
@@ -995,7 +1108,7 @@ export function createRoomFurnitureGroup(
     gauge.position.set(0, 1.12, 0.3);
     markNoShadowCast(gauge);
     equip.add(cab, coil, gauge);
-    group.add(equip);
+    proceduralGroup.add(equip);
   } else if (room.archetype === 'mourning_hall') {
     // 501 Mourning Altar with white cloth, brass censer, two flickering red/white candles & funeral wreath ring
     const altar = new THREE.Group();
@@ -1032,7 +1145,7 @@ export function createRoomFurnitureGroup(
       altar.add(candle, flame);
     });
     altar.add(table, drape, tablet, censer);
-    group.add(altar);
+    proceduralGroup.add(altar);
   } else if (room.archetype === 'bedroom') {
     // 1999 Iron-frame single bed with faded folded quilt
     const bed = new THREE.Group();
@@ -1054,7 +1167,7 @@ export function createRoomFurnitureGroup(
     headboard.castShadow = true;
     headboard.receiveShadow = true;
     bed.add(frame, mattress, quilt, headboard);
-    group.add(bed);
+    proceduralGroup.add(bed);
   } else if (room.archetype === 'room_404') {
     // Iconic Room 404 Interior: Charred table, vintage glowing red-dial radio, pair of red cloth shoes, burnt ledger!
     const shrine = new THREE.Group();
@@ -1090,9 +1203,11 @@ export function createRoomFurnitureGroup(
     shoeR.rotation.y = 0.14;
     [radio, dial, redBoard, shoeL, shoeR].forEach(markNoShadowCast);
     shrine.add(table, radio, dial, redBoard, shoeL, shoeR);
-    group.add(shrine);
+    proceduralGroup.add(shrine);
+  } else if (floorNumber === 1 && mountedGlbCount > 0) {
+    // 1F 101 storage room uses antique Chinese GLB shelf cabinet, armchair & stool
   } else {
-    // Storage: stacked wooden crates & coal briquette bins
+    // Storage: stacked wooden crates & coal briquette bins (2F-7F & 1F procedural fallback)
     const stack = new THREE.Group();
     stack.position.set(anchor2.x, 0, anchor2.z);
     const crate1 = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.54, 0.62), woodDark);
@@ -1109,13 +1224,37 @@ export function createRoomFurnitureGroup(
     drum.castShadow = true;
     drum.receiveShadow = true;
     stack.add(crate1, crate2, drum);
-    group.add(stack);
+    proceduralGroup.add(stack);
   }
 
-  mergeStaticSubtreeMeshes(group);
+  if (proceduralGroup.children.length > 0) {
+    mergeStaticSubtreeMeshes(proceduralGroup);
+    group.add(proceduralGroup);
+  }
+  if (glbGroup.children.length > 0) {
+    group.add(glbGroup);
+  }
+
+  // Dispose any unused shared procedural materials allocated above so there is zero leak on 1F GLB rooms
+  const usedProceduralMats = new Set<THREE.Material>();
+  proceduralGroup.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      if (Array.isArray(obj.material)) {
+        obj.material.forEach((m) => usedProceduralMats.add(m));
+      } else if (obj.material) {
+        usedProceduralMats.add(obj.material);
+      }
+    }
+  });
+  for (const mat of [woodDark, steelMat, porcelainMat, clothMat, redClothMat]) {
+    if (!usedProceduralMats.has(mat)) {
+      mat.dispose();
+    }
+  }
 
   return {
     group,
+    lanternGlowMat,
     dispose: () => disposeObjectTree(group),
   };
 }

@@ -21,6 +21,7 @@ import {
   type DoorLeafGeometry,
 } from './doorGeometry';
 import { FLOOR_BLUEPRINTS, type DoorBlueprint, type FloorBlueprint } from './floorBlueprints';
+import { buildFloor1FurnitureColliders } from './floorFurnitureLayout';
 
 export const CELL_SIZE = 3.2;
 export const GRID_COLS = 11;
@@ -1381,6 +1382,9 @@ export function buildActiveFloorColliders(
 ): Aabb2D[] {
   const result: Aabb2D[] = [...floor.staticWallColliders];
   result.push(...buildRoomFurnitureColliders(floor.rooms));
+  if (floor.floorNumber === 1) {
+    result.push(...buildFloor1FurnitureColliders());
+  }
   for (let i = 0; i < floor.doors.length; i++) {
     const d = floor.doors[i];
     const angle =

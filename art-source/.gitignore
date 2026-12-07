@@ -4,11 +4,12 @@
 *.blend2
 *.blend[0-9]*
 
-# 中间导出（运行时 glb 由脚本导出到 public/models/）
+# 中间导出与本地原始备份（运行时 glb 由脚本导出到 public/models/）
 exports/*.glb
 exports/*.gltf
 exports/*.fbx
 exports/*.bin
+backups/*.glb
 
 # 贴图工程文件
 textures/*.psd

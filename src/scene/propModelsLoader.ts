@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { FurnitureKind } from '../utils/floorFurnitureLayout';
 
 export interface PropModelTemplates {
   doorWood: THREE.Group | null;
@@ -8,9 +9,19 @@ export interface PropModelTemplates {
   meterBox: THREE.Group | null;
   lamp: THREE.Group | null;
   breaker: THREE.Group | null;
-  /** Deduplicated textures across all loaded GLB prop templates for VRAM pre-upload. */
+  furnLuohanBed: THREE.Group | null;
+  furnConsoleTable: THREE.Group | null;
+  furnDesk: THREE.Group | null;
+  furnShelfCabinet: THREE.Group | null;
+  furnArmchair: THREE.Group | null;
+  furnTeaTable: THREE.Group | null;
+  furnStool: THREE.Group | null;
+  furnScreen: THREE.Group | null;
+  furnRug: THREE.Group | null;
+  furnLantern: THREE.Group | null;
+  /** Deduplicated textures across all loaded GLB prop & furniture templates for VRAM pre-upload. */
   textures: readonly THREE.Texture[];
-  /** Number of GLB prop templates successfully loaded (0..7). */
+  /** Number of GLB prop & furniture templates successfully loaded (0..PROP_MODEL_TOTAL_COUNT). */
   loadedCount: number;
   /** Disposes all shared geometries, materials, and textures owned by the templates. */
   dispose: () => void;
@@ -24,11 +35,47 @@ const PROP_MODEL_FILES = {
   meterBox: 'prop_meterbox_90s.glb',
   lamp: 'prop_lamp_90s.glb',
   breaker: 'prop_breaker_90s.glb',
+  furnLuohanBed: 'furn_luohan_bed.glb',
+  furnConsoleTable: 'furn_console_table.glb',
+  furnDesk: 'furn_desk.glb',
+  furnShelfCabinet: 'furn_shelf_cabinet.glb',
+  furnArmchair: 'furn_armchair.glb',
+  furnTeaTable: 'furn_tea_table.glb',
+  furnStool: 'furn_stool.glb',
+  furnScreen: 'furn_screen.glb',
+  furnRug: 'furn_rug.glb',
+  furnLantern: 'furn_lantern.glb',
 } as const;
 
 type PropModelKey = keyof typeof PROP_MODEL_FILES;
 
 export const PROP_MODEL_TOTAL_COUNT = Object.keys(PROP_MODEL_FILES).length;
+
+const FURNITURE_KIND_TO_TEMPLATE_KEY: Readonly<Record<FurnitureKind, PropModelKey>> = {
+  furn_luohan_bed: 'furnLuohanBed',
+  furn_console_table: 'furnConsoleTable',
+  furn_desk: 'furnDesk',
+  furn_shelf_cabinet: 'furnShelfCabinet',
+  furn_armchair: 'furnArmchair',
+  furn_tea_table: 'furnTeaTable',
+  furn_stool: 'furnStool',
+  furn_screen: 'furnScreen',
+  furn_rug: 'furnRug',
+  furn_lantern: 'furnLantern',
+};
+
+/**
+ * Resolves the shared GLB template Group for a 1F antique furniture kind,
+ * or returns null when unavailable (allowing clean procedural fallback).
+ */
+export function getFurnitureTemplate(
+  templates: PropModelTemplates | null | undefined,
+  kind: FurnitureKind
+): THREE.Group | null {
+  if (!templates) return null;
+  const key = FURNITURE_KIND_TO_TEMPLATE_KEY[kind];
+  return templates[key] ?? null;
+}
 
 /**
  * Returns true if the geometry belongs to a shared GLB prop template and must NOT
@@ -157,7 +204,11 @@ function prepareTemplateScene(
   sharedMaterials: Set<THREE.Material>,
   textureSet: Set<THREE.Texture>
 ): THREE.Group {
-  const forceDoubleSide = key === 'wardrobeWood' || key === 'lockerIron';
+  const forceDoubleSide =
+    key === 'wardrobeWood' ||
+    key === 'lockerIron' ||
+    key === 'furnScreen' ||
+    key === 'furnLantern';
 
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
@@ -193,7 +244,7 @@ function prepareTemplateScene(
 }
 
 /**
- * Loads all 7 1990s high-detail GLB architectural props in parallel.
+ * Loads all 7 1990s high-detail GLB architectural props and 10 1F antique Chinese furniture GLBs in parallel.
  * Returns null in non-browser (Node/tsx) environments. Individual missing/failed GLBs
  * resolve to null so each prop constructor cleanly falls back to its procedural mesh.
  */
@@ -251,6 +302,16 @@ export async function loadPropModelTemplates(
     meterBox: byKey.meterBox,
     lamp: byKey.lamp,
     breaker: byKey.breaker,
+    furnLuohanBed: byKey.furnLuohanBed,
+    furnConsoleTable: byKey.furnConsoleTable,
+    furnDesk: byKey.furnDesk,
+    furnShelfCabinet: byKey.furnShelfCabinet,
+    furnArmchair: byKey.furnArmchair,
+    furnTeaTable: byKey.furnTeaTable,
+    furnStool: byKey.furnStool,
+    furnScreen: byKey.furnScreen,
+    furnRug: byKey.furnRug,
+    furnLantern: byKey.furnLantern,
     textures,
     loadedCount,
     dispose: () => {

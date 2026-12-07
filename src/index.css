@@ -722,3 +722,86 @@ body[data-state='playing']
   0%, 100% { box-shadow: 0 0 0 rgba(226, 184, 87, 0); }
   50% { box-shadow: 0 0 24px rgba(226, 184, 87, 0.48); }
 }
+
+/* ==========================================================================
+   Wardrobe organic eye-shaped peek aperture (zero backdrop-filter over WebGL)
+   --------------------------------------------------------------------------
+   Outer .wardrobe-eye-squint smoothly narrows scaleY when holding breath
+   ([Space]); inner .wardrobe-eye-aperture carries an oversized SVG almond
+   eyelid feather mask + subtle vertical breathing pulse with zero edge gaps.
+   Animations stay off while hidden (opacity: 0) and under reduced motion.
+   ========================================================================== */
+.wardrobe-eye-squint {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+  transform: scaleY(1);
+  transition: transform 280ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  will-change: transform;
+}
+
+.wardrobe-eye-squint-holding {
+  transform: scaleY(0.8);
+}
+
+.wardrobe-eye-aperture {
+  position: absolute;
+  left: -10%;
+  top: -25%;
+  width: 120%;
+  height: 150%;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+.wardrobe-eye-aperture-calm {
+  animation: wardrobeEyeCalmBreath 4.4s ease-in-out infinite;
+}
+
+.wardrobe-eye-aperture-holding {
+  animation: wardrobeEyeHoldPulse 1.85s ease-in-out infinite;
+}
+
+.wardrobe-eye-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 46% 44% at 50% 49%,
+    rgba(0, 0, 0, 0) 40%,
+    rgba(2, 1, 2, 0.46) 72%,
+    rgba(1, 1, 1, 0.96) 100%
+  );
+  opacity: 0.78;
+  transition: opacity 280ms ease-out;
+}
+
+.wardrobe-eye-vignette-holding {
+  opacity: 1;
+}
+
+@keyframes wardrobeEyeCalmBreath {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.972);
+  }
+}
+
+@keyframes wardrobeEyeHoldPulse {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.962);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wardrobe-eye-aperture-calm,
+  .wardrobe-eye-aperture-holding {
+    animation: none;
+  }
+}

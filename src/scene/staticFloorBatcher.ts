@@ -93,6 +93,57 @@ function scaleFloorPlaneUVs(geo: THREE.PlaneGeometry, width: number, depth: numb
   uv.needsUpdate = true;
 }
 
+function scaleCeilingPlaneUVs(geo: THREE.PlaneGeometry, width: number, depth: number): void {
+  const uv = geo.attributes.uv;
+  const rx = Math.max(0.25, width / 3.2);
+  const ry = Math.max(0.25, depth / 3.2);
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * rx, uv.getY(i) * ry);
+  }
+  uv.needsUpdate = true;
+}
+
+/**
+ * Maps door lintel UVs proportionally in world meters onto the seamless 2D-tileable plaster map
+ * so narrow doorway headers and soffits match adjacent 3D wall grain with zero stretching or bleed.
+ */
+function scaleLintelBoxUVs(
+  geo: THREE.BoxGeometry,
+  totalLength: number,
+  height: number,
+  thickness: number,
+  metersPerTile = 3.2
+): void {
+  const uv = geo.attributes.uv;
+  const repeatMain = Math.max(0.2, totalLength / metersPerTile);
+  const repeatHeight = Math.max(0.15, height / metersPerTile);
+  const repeatCap = Math.max(0.08, thickness / metersPerTile);
+
+  // End caps (+X/-X: indices 0..7)
+  for (let i = 0; i < 8; i++) {
+    uv.setXY(i, uv.getX(i) * repeatCap, uv.getY(i) * repeatHeight);
+  }
+  // Top & doorway soffit underside (+Y/-Y: indices 8..15)
+  for (let i = 8; i < 16; i++) {
+    uv.setXY(i, uv.getX(i) * repeatMain, uv.getY(i) * repeatCap);
+  }
+  // Front & back faces (+Z/-Z: indices 16..23)
+  for (let i = 16; i < 24; i++) {
+    uv.setXY(i, uv.getX(i) * repeatMain, uv.getY(i) * repeatHeight);
+  }
+  uv.needsUpdate = true;
+}
+
+function scaleParapetBoxUVs(geo: THREE.BoxGeometry, totalLength: number, height: number): void {
+  const uv = geo.attributes.uv;
+  const repX = Math.max(0.4, totalLength / 2.4);
+  const repY = Math.max(0.25, height / 1.8);
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * repX, uv.getY(i) * repY);
+  }
+  uv.needsUpdate = true;
+}
+
 interface WallShellPlacement {
   matrix: THREE.Matrix4;
   colorHex: number;
@@ -293,11 +344,12 @@ export function buildBatchedFloorArchitecture(
 
       if (slab.hasCeiling) {
         const cGeo = new THREE.PlaneGeometry(slab.width, slab.depth);
+        scaleCeilingPlaneUVs(cGeo, slab.width, slab.depth);
         euler.set(Math.PI / 2, 0, 0);
         quat.setFromEuler(euler);
         pos.set(slab.centerX, FLOOR_HEIGHT, slab.centerZ);
         matrix.compose(pos, quat, oneScale);
-        pushToBucket('ceiling', materials.ceilMat, false, false, bakeToMergedGeo(cGeo, matrix));
+        pushToBucket('ceiling', materials.ceilMat, false, true, bakeToMergedGeo(cGeo, matrix));
 
         if (floorData.openSky && slab.isRoom) {
           const capGeo = new THREE.BoxGeometry(slab.width + 0.14, 0.14, slab.depth + 0.14);
@@ -354,17 +406,13 @@ export function buildBatchedFloorArchitecture(
       }
 
       const wGeo = new THREE.BoxGeometry(len + thick, seg.height, thick);
-      // Photo plaster tiles are square: corridor walls use one 3.2 m tile per floor height.
-      scaleWallBoxUVs(wGeo, len + thick, thick, seg.wallTheme === 'corridor' ? 3.2 : 2.2);
-
-      if (seg.isParapet || seg.isLintel) {
-        const uv = wGeo.attributes.uv;
-        const repX = Math.max(0.4, len / 2.4);
-        const repY = Math.max(0.25, seg.height / 1.8);
-        for (let i = 0; i < uv.count; i++) {
-          uv.setXY(i, uv.getX(i) * repX, uv.getY(i) * repY);
-        }
-        uv.needsUpdate = true;
+      if (seg.isLintel) {
+        scaleLintelBoxUVs(wGeo, len + thick, seg.height, thick, seg.wallTheme === 'corridor' ? 3.2 : 2.2);
+      } else if (seg.isParapet) {
+        scaleParapetBoxUVs(wGeo, len + thick, seg.height);
+      } else {
+        // Photo plaster tiles are square: corridor walls use one 3.2 m tile per floor height.
+        scaleWallBoxUVs(wGeo, len + thick, thick, seg.wallTheme === 'corridor' ? 3.2 : 2.2);
       }
 
       const wallCast = !seg.isParapet && !isSoftwareGl;
@@ -541,11 +589,12 @@ export async function buildBatchedFloorArchitectureAsync(
 
     if (slab.hasCeiling) {
       const cGeo = new THREE.PlaneGeometry(slab.width, slab.depth);
+      scaleCeilingPlaneUVs(cGeo, slab.width, slab.depth);
       euler.set(Math.PI / 2, 0, 0);
       quat.setFromEuler(euler);
       pos.set(slab.centerX, FLOOR_HEIGHT, slab.centerZ);
       matrix.compose(pos, quat, oneScale);
-      pushToBucket('ceiling', materials.ceilMat, false, false, bakeToMergedGeo(cGeo, matrix));
+      pushToBucket('ceiling', materials.ceilMat, false, true, bakeToMergedGeo(cGeo, matrix));
 
       if (floorData.openSky && slab.isRoom) {
         const capGeo = new THREE.BoxGeometry(slab.width + 0.14, 0.14, slab.depth + 0.14);
@@ -605,17 +654,13 @@ export async function buildBatchedFloorArchitectureAsync(
     }
 
     const wGeo = new THREE.BoxGeometry(len + thick, seg.height, thick);
-    // Photo plaster tiles are square: corridor walls use one 3.2 m tile per floor height.
-    scaleWallBoxUVs(wGeo, len + thick, thick, seg.wallTheme === 'corridor' ? 3.2 : 2.2);
-
-    if (seg.isParapet || seg.isLintel) {
-      const uv = wGeo.attributes.uv;
-      const repX = Math.max(0.4, len / 2.4);
-      const repY = Math.max(0.25, seg.height / 1.8);
-      for (let i = 0; i < uv.count; i++) {
-        uv.setXY(i, uv.getX(i) * repX, uv.getY(i) * repY);
-      }
-      uv.needsUpdate = true;
+    if (seg.isLintel) {
+      scaleLintelBoxUVs(wGeo, len + thick, seg.height, thick, seg.wallTheme === 'corridor' ? 3.2 : 2.2);
+    } else if (seg.isParapet) {
+      scaleParapetBoxUVs(wGeo, len + thick, seg.height);
+    } else {
+      // Photo plaster tiles are square: corridor walls use one 3.2 m tile per floor height.
+      scaleWallBoxUVs(wGeo, len + thick, thick, seg.wallTheme === 'corridor' ? 3.2 : 2.2);
     }
 
     const wallCast = !seg.isParapet && !isSoftwareGl;

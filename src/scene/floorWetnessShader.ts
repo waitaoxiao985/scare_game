@@ -161,10 +161,12 @@ export function applyWorldSpaceWetnessShader(
           vec2 cellUv = fract(wetCoord * 1.35) - 0.5;
           float rnd = wetHash21(cellId);
           float phase = fract(uWetTime * (0.85 + rnd * 0.45) + rnd * 6.283);
-          float distR = length(cellUv - (vec2(rnd, fract(rnd * 17.3)) - 0.5) * 0.32);
+          vec2 rippleOffset = cellUv - (vec2(rnd, fract(rnd * 17.3)) - 0.5) * 0.32;
+          float distR = length(rippleOffset);
           float ring = sin((distR - phase * 0.48) * 44.0) * exp(-distR * 8.5) * (1.0 - phase);
-          vec2 dir = normalize(cellUv + vec2(0.0001));
-          flatWaterNormal = normalize(flatWaterNormal + vec3(dir.x, dir.y, 0.0) * ring * 0.055 * uRippleStrength);
+          vec2 dir = normalize(rippleOffset + vec2(0.0001));
+          vec3 rippleDirView = normalize((viewMatrix * vec4(dir.x, 0.0, dir.y, 0.0)).xyz);
+          flatWaterNormal = normalize(flatWaterNormal + rippleDirView * ring * 0.055 * uRippleStrength);
         }
         normal = normalize(mix(normal, flatWaterNormal, puddleCore * 0.92));`
       );
