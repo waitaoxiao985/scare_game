@@ -19,6 +19,7 @@ const {
   buildSwapScript,
   buildInstallerUpgradeScript,
   buildInstallerWshScript,
+  buildInstallerProgressHta,
   buildInstallerCmdScript,
 } = require('./updateSwapScript.cjs');
 
@@ -281,6 +282,7 @@ check(
 
 const wshSuccessScriptPath = path.join(dir, 'apply-installer-wsh-success.js');
 const wshSuccessResultPath = path.join(dir, 'apply-result-wsh-success.txt');
+const wshSuccessProgressPath = path.join(dir, 'update-progress-wsh-success.txt');
 const wshSuccessLogPath = path.join(dir, 'update-wsh-success.log');
 const wshSuccessMarker = path.join(dir, 'wsh-success-relaunched.txt');
 const wshFakeTarget = path.join(dir, 'fake-relaunch-wsh.cmd');
@@ -290,6 +292,7 @@ fs.writeFileSync(
   'ascii',
 );
 fs.rmSync(wshSuccessMarker, { force: true });
+fs.rmSync(wshSuccessProgressPath, { force: true });
 fs.writeFileSync(
   wshSuccessScriptPath,
   buildInstallerWshScript({
@@ -310,6 +313,8 @@ runWshDetached(wshSuccessScriptPath, {
   XFL_TARGET: wshFakeTarget,
   XFL_LOG: wshSuccessLogPath,
   XFL_RESULT: wshSuccessResultPath,
+  XFL_PROGRESS_FILE: wshSuccessProgressPath,
+  XFL_SHOW_PROGRESS: '0',
   XFL_RELAUNCH: '1',
   XFL_MARKER: wshSuccessMarker,
 });
@@ -317,6 +322,9 @@ const wshSuccessDone = waitForFile(wshSuccessResultPath, 10000);
 const wshSuccessRelaunched = waitForFile(wshSuccessMarker, 5000);
 const wshSuccessResult = fs.existsSync(wshSuccessResultPath)
   ? fs.readFileSync(wshSuccessResultPath, 'utf8')
+  : '<missing>';
+const wshSuccessProgress = fs.existsSync(wshSuccessProgressPath)
+  ? fs.readFileSync(wshSuccessProgressPath, 'utf8')
   : '<missing>';
 const wshSuccessLog = fs.existsSync(wshSuccessLogPath)
   ? fs.readFileSync(wshSuccessLogPath, 'utf8')
@@ -331,12 +339,21 @@ check(
   wshSuccessRelaunched && /fallback relaunch triggered/.test(wshSuccessLog),
   `marker=${wshSuccessRelaunched} log=${wshSuccessLog.replace(/\s+/g, ' ')}`,
 );
+check(
+  'WSH 助手成功时将进度文件推进至 stage=done / 100% / done=1',
+  /^stage=done$/m.test(wshSuccessProgress) &&
+    /^percent=100$/m.test(wshSuccessProgress) &&
+    /^done=1$/m.test(wshSuccessProgress),
+  `progress=${wshSuccessProgress.replace(/\s+/g, ' ')}`,
+);
 
 const wshFailScriptPath = path.join(dir, 'apply-installer-wsh-fail.js');
 const wshFailResultPath = path.join(dir, 'apply-result-wsh-fail.txt');
+const wshFailProgressPath = path.join(dir, 'update-progress-wsh-fail.txt');
 const wshFailLogPath = path.join(dir, 'update-wsh-fail.log');
 const wshFailMarker = path.join(dir, 'wsh-fail-relaunched.txt');
 fs.rmSync(wshFailMarker, { force: true });
+fs.rmSync(wshFailProgressPath, { force: true });
 fs.writeFileSync(
   wshFailScriptPath,
   buildInstallerWshScript({
@@ -353,6 +370,8 @@ runWshDetached(wshFailScriptPath, {
   XFL_TARGET: wshFakeTarget,
   XFL_LOG: wshFailLogPath,
   XFL_RESULT: wshFailResultPath,
+  XFL_PROGRESS_FILE: wshFailProgressPath,
+  XFL_SHOW_PROGRESS: '0',
   XFL_RELAUNCH: '1',
   XFL_MARKER: wshFailMarker,
 });
@@ -360,6 +379,9 @@ const wshFailDone = waitForFile(wshFailResultPath, 10000);
 const wshFailRelaunched = waitForFile(wshFailMarker, 5000);
 const wshFailResult = fs.existsSync(wshFailResultPath)
   ? fs.readFileSync(wshFailResultPath, 'utf8')
+  : '<missing>';
+const wshFailProgress = fs.existsSync(wshFailProgressPath)
+  ? fs.readFileSync(wshFailProgressPath, 'utf8')
   : '<missing>';
 const wshFailLog = fs.existsSync(wshFailLogPath)
   ? fs.readFileSync(wshFailLogPath, 'utf8')
@@ -372,6 +394,37 @@ check(
     wshFailRelaunched &&
     /installer exit code 1/.test(wshFailLog),
   `result=${wshFailResult.replace(/\s+/g, ' ')} relaunched=${wshFailRelaunched} log=${wshFailLog.replace(/\s+/g, ' ')}`,
+);
+check(
+  'WSH 助手失败时进度文件记录 stage=failed / code=1 / done=1',
+  /^stage=failed$/m.test(wshFailProgress) &&
+    /^code=1$/m.test(wshFailProgress) &&
+    /^done=1$/m.test(wshFailProgress),
+  `progress=${wshFailProgress.replace(/\s+/g, ' ')}`,
+);
+
+// 原生 GUI 安装进度浮窗（mshta.exe HTA）内容校验
+const progressHtaHtml = buildInstallerProgressHta({
+  progressFilePath: wshSuccessProgressPath,
+  targetVersion: '2.13.9',
+  direction: 'upgrade',
+});
+check(
+  'GUI 安装进度浮窗 HTA 包含 UTF-8 BOM、HTA 声明、目标版本号与自动关闭逻辑',
+  progressHtaHtml.startsWith('\uFEFF') &&
+    progressHtaHtml.includes('<HTA:APPLICATION') &&
+    progressHtaHtml.includes('正在更新至 v2.13.9') &&
+    progressHtaHtml.includes('window.close()') &&
+    progressHtaHtml.includes(JSON.stringify(wshSuccessProgressPath)),
+);
+const rollbackHtaHtml = buildInstallerProgressHta({
+  progressFilePath: wshFailProgressPath,
+  targetVersion: '2.13.8',
+  direction: 'rollback',
+});
+check(
+  'GUI 回滚进度浮窗 HTA 显示回滚文案',
+  rollbackHtaHtml.includes('正在回滚至 v2.13.8'),
 );
 
 if (failures.length > 0) {

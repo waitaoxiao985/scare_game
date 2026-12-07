@@ -29,7 +29,11 @@ const {
   requiresMandatoryUpdate,
   formatBytes,
 } = require('./updateManifest.cjs');
-const { buildSwapScript, buildInstallerWshScript } = require('./updateSwapScript.cjs');
+const {
+  buildSwapScript,
+  buildInstallerWshScript,
+  buildInstallerProgressHta,
+} = require('./updateSwapScript.cjs');
 const {
   parseBlockmapBuffer,
   downloadDifferential,
@@ -1519,14 +1523,17 @@ function relaunchViaScript(targetExe, newExe) {
   child.unref();
 }
 
-function runInstallerSilentAndRelaunch(installerExe, targetExe) {
+function runInstallerSilentAndRelaunch(installerExe, targetExe, meta = {}) {
   const dir = path.dirname(installerExe);
   const scriptName = 'apply-installer-update.js';
   const scriptPath = path.join(dir, scriptName);
+  const progressPath = path.join(dir, 'update-progress.txt');
+  const progressHtaPath = path.join(dir, 'update-progress.hta');
   const logPath = path.join(dir, 'update.log');
   const resultPath = path.join(dir, APPLY_RESULT_FILE);
   try {
     fs.rmSync(resultPath, { force: true });
+    fs.rmSync(progressPath, { force: true });
   } catch {
     /* ignore */
   }
@@ -1534,6 +1541,15 @@ function runInstallerSilentAndRelaunch(installerExe, targetExe) {
   removeFileSafe(path.join(dir, 'apply-installer-update.cmd'));
   try {
     fs.writeFileSync(scriptPath, buildInstallerWshScript(), 'ascii');
+    fs.writeFileSync(
+      progressHtaPath,
+      buildInstallerProgressHta({
+        progressFilePath: progressPath,
+        targetVersion: meta.version || '',
+        direction: meta.direction === 'rollback' ? 'rollback' : 'upgrade',
+      }),
+      'utf8',
+    );
     const wscriptExe = path.join(
       process.env.SystemRoot || 'C:\\Windows',
       'System32',
@@ -1554,6 +1570,9 @@ function runInstallerSilentAndRelaunch(installerExe, targetExe) {
           XFL_TARGET: targetExe,
           XFL_LOG: logPath,
           XFL_RESULT: resultPath,
+          XFL_PROGRESS_FILE: progressPath,
+          XFL_PROGRESS_HTA: progressHtaPath,
+          XFL_SHOW_PROGRESS: '1',
           XFL_RELAUNCH: '1',
           XINGFULI_INSTALL_DIR: path.dirname(targetExe),
         },
@@ -1600,7 +1619,12 @@ function applyRollback() {
       sha256: previous.sha256 || '',
     },
   });
-  if (!runInstallerSilentAndRelaunch(downloadedPath, process.execPath)) {
+  if (
+    !runInstallerSilentAndRelaunch(downloadedPath, process.execPath, {
+      version: previous.version,
+      direction: 'rollback',
+    })
+  ) {
     removeFileSafe(path.join(updatesDir(), APPLY_INTENT_FILE));
     return setState({
       stage: 'error',
@@ -1645,7 +1669,12 @@ function applyUpdate() {
             sha256: (pending && pending.asset && pending.asset.sha256) || '',
           },
         });
-        if (!runInstallerSilentAndRelaunch(downloadedPath, process.execPath)) {
+        if (
+          !runInstallerSilentAndRelaunch(downloadedPath, process.execPath, {
+            version: pending && pending.version,
+            direction: 'upgrade',
+          })
+        ) {
           removeFileSafe(path.join(updatesDir(), APPLY_INTENT_FILE));
           return setState({
             stage: 'error',
