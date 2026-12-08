@@ -50,6 +50,13 @@ export interface LocationTelemetryPayload {
   isAtStairwell: boolean;
 }
 
+export interface FakeDoorImpulseEvent {
+  seq: number;
+  unitSuffix: string;
+  kind: 'rattle' | 'knock_back' | 'door_thud' | 'scratch';
+  cameraShake?: number;
+}
+
 export interface Corridor3DSceneProps {
   paused: boolean;
   /** Suspends render loop after prewarm completes (used while OpeningIntroOverlay covers viewport) */
@@ -101,6 +108,8 @@ export interface Corridor3DSceneProps {
   stairDoorToggleTick?: number;
   /** 玩家站到了某扇关闭的楼梯门/单元门前（'out'），或离开（null）。 */
   onNearbyStairDoorChange?: (side: 'out' | null) => void;
+  /** Optional physical door-leaf vibration & micro-shake for wall-mounted fake wooden doors. */
+  fakeDoorImpulse?: FakeDoorImpulseEvent | null;
   /** Triggers a scripted pursuing ghost spawn whenever `tick` increments */
   scriptedPursuitSpawn?: { tick: number; x: number; z: number } | null;
   collectedNoteIds?: readonly string[];

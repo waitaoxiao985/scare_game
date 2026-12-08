@@ -19,6 +19,17 @@ export interface PropModelTemplates {
   furnScreen: THREE.Group | null;
   furnRug: THREE.Group | null;
   furnLantern: THREE.Group | null;
+  washroomSink: THREE.Group | null;
+  transformer: THREE.Group | null;
+  mailbox: THREE.Group | null;
+  dutyDeskSet: THREE.Group | null;
+  furnTofuStove: THREE.Group | null;
+  furnStoneMill: THREE.Group | null;
+  furnTvCabinet: THREE.Group | null;
+  furnBathPool: THREE.Group | null;
+  furnSewingMachine: THREE.Group | null;
+  furnBookshelfRadio: THREE.Group | null;
+  furnCorridorClutter: THREE.Group | null;
   /** Deduplicated textures across all loaded GLB prop & furniture templates for VRAM pre-upload. */
   textures: readonly THREE.Texture[];
   /** Number of GLB prop & furniture templates successfully loaded (0..PROP_MODEL_TOTAL_COUNT). */
@@ -45,6 +56,17 @@ const PROP_MODEL_FILES = {
   furnScreen: 'furn_screen.glb',
   furnRug: 'furn_rug.glb',
   furnLantern: 'furn_lantern.glb',
+  washroomSink: 'prop_washroom_sink_90s.glb',
+  transformer: 'prop_transformer_90s.glb',
+  mailbox: 'prop_mailbox_90s.glb',
+  dutyDeskSet: 'prop_duty_desk_set_90s.glb',
+  furnTofuStove: 'prop_tofu_stove_90s.glb',
+  furnStoneMill: 'prop_stone_mill_90s.glb',
+  furnTvCabinet: 'prop_tv_cabinet_90s.glb',
+  furnBathPool: 'prop_bath_pool_90s.glb',
+  furnSewingMachine: 'prop_sewing_machine_90s.glb',
+  furnBookshelfRadio: 'prop_bookshelf_radio_90s.glb',
+  furnCorridorClutter: 'prop_corridor_clutter_90s.glb',
 } as const;
 
 type PropModelKey = keyof typeof PROP_MODEL_FILES;
@@ -62,6 +84,13 @@ const FURNITURE_KIND_TO_TEMPLATE_KEY: Readonly<Record<FurnitureKind, PropModelKe
   furn_screen: 'furnScreen',
   furn_rug: 'furnRug',
   furn_lantern: 'furnLantern',
+  furn_tofu_stove: 'furnTofuStove',
+  furn_stone_mill: 'furnStoneMill',
+  furn_tv_cabinet: 'furnTvCabinet',
+  furn_bath_pool: 'furnBathPool',
+  furn_sewing_machine: 'furnSewingMachine',
+  furn_bookshelf_radio: 'furnBookshelfRadio',
+  furn_corridor_clutter: 'furnCorridorClutter',
 };
 
 /**
@@ -244,7 +273,7 @@ function prepareTemplateScene(
 }
 
 /**
- * Loads all 7 1990s high-detail GLB architectural props and 10 1F antique Chinese furniture GLBs in parallel.
+ * Loads all 11 1990s high-detail GLB architectural/equipment props and 10 1F antique Chinese furniture GLBs in parallel.
  * Returns null in non-browser (Node/tsx) environments. Individual missing/failed GLBs
  * resolve to null so each prop constructor cleanly falls back to its procedural mesh.
  */
@@ -263,6 +292,20 @@ export async function loadPropModelTemplates(
     return null;
   }
 
+  // Optional MeshoptDecoder support for EXT_meshopt_compression GLBs (graceful fallback if unavailable)
+  let meshoptDecoder: unknown = null;
+  try {
+    const meshoptMod = await import('three/examples/jsm/libs/meshopt_decoder.module.js');
+    if (meshoptMod?.MeshoptDecoder) {
+      if (meshoptMod.MeshoptDecoder.ready) {
+        await meshoptMod.MeshoptDecoder.ready;
+      }
+      meshoptDecoder = meshoptMod.MeshoptDecoder;
+    }
+  } catch (err) {
+    console.warn('[propModels] MeshoptDecoder unavailable, loading uncompressed GLBs only:', err);
+  }
+
   const sharedGeometries = new Set<THREE.BufferGeometry>();
   const sharedMaterials = new Set<THREE.Material>();
   const textureSet = new Set<THREE.Texture>();
@@ -273,6 +316,9 @@ export async function loadPropModelTemplates(
       const url = `${baseUrl}${PROP_MODEL_FILES[key]}`;
       try {
         const loader = new GLTFLoaderCtor();
+        if (meshoptDecoder && typeof loader.setMeshoptDecoder === 'function') {
+          loader.setMeshoptDecoder(meshoptDecoder as Parameters<typeof loader.setMeshoptDecoder>[0]);
+        }
         const gltf = await loader.loadAsync(url);
         const prepared = prepareTemplateScene(
           gltf.scene,
@@ -312,6 +358,17 @@ export async function loadPropModelTemplates(
     furnScreen: byKey.furnScreen,
     furnRug: byKey.furnRug,
     furnLantern: byKey.furnLantern,
+    washroomSink: byKey.washroomSink,
+    transformer: byKey.transformer,
+    mailbox: byKey.mailbox,
+    dutyDeskSet: byKey.dutyDeskSet,
+    furnTofuStove: byKey.furnTofuStove,
+    furnStoneMill: byKey.furnStoneMill,
+    furnTvCabinet: byKey.furnTvCabinet,
+    furnBathPool: byKey.furnBathPool,
+    furnSewingMachine: byKey.furnSewingMachine,
+    furnBookshelfRadio: byKey.furnBookshelfRadio,
+    furnCorridorClutter: byKey.furnCorridorClutter,
     textures,
     loadedCount,
     dispose: () => {

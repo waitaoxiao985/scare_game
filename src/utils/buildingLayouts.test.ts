@@ -31,7 +31,7 @@ function isWalkable(ch: string | undefined): boolean {
 }
 
 function isRoomChar(ch: string | undefined): boolean {
-  return Boolean(ch && ch >= 'A' && ch <= 'E');
+  return Boolean(ch && ch >= 'A' && ch <= 'Z' && ch !== 'S' && ch !== 'X' && ch !== 'V');
 }
 
 function doorEdgeKey(c1: number, r1: number, c2: number, r2: number): string {
@@ -41,13 +41,15 @@ function doorEdgeKey(c1: number, r1: number, c2: number, r2: number): string {
 }
 
 /**
- * BFS over the compiled 11x11 grid from spawn cell, respecting room boundaries and locked doors.
+ * BFS over the compiled variable-size grid from spawn cell, respecting room boundaries and locked doors.
  */
 function bfsReachableCells(
   floor: CompiledFloorData,
   unlockedKeyIds: ReadonlySet<string>
 ): Set<string> {
-  const start = worldToCell(floor.spawn.x, floor.spawn.z);
+  const cols = floor.gridCols;
+  const rows = floor.gridRows;
+  const start = worldToCell(floor.spawn.x, floor.spawn.z, cols, rows);
   const visited = new Set<string>();
   const queue: [number, number][] = [[start.col, start.row]];
   visited.add(`${start.col},${start.row}`);
@@ -56,12 +58,12 @@ function bfsReachableCells(
   const doorByEdge = new Map<string, (typeof floor.doors)[number]>();
   for (const d of floor.doors) {
     if (d.orientation === 'horizontal') {
-      const cA = worldToCell(d.x, d.z - CELL_SIZE * 0.5);
-      const cB = worldToCell(d.x, d.z + CELL_SIZE * 0.5);
+      const cA = worldToCell(d.x, d.z - CELL_SIZE * 0.5, cols, rows);
+      const cB = worldToCell(d.x, d.z + CELL_SIZE * 0.5, cols, rows);
       doorByEdge.set(doorEdgeKey(cA.col, cA.row, cB.col, cB.row), d);
     } else {
-      const cA = worldToCell(d.x - CELL_SIZE * 0.5, d.z);
-      const cB = worldToCell(d.x + CELL_SIZE * 0.5, d.z);
+      const cA = worldToCell(d.x - CELL_SIZE * 0.5, d.z, cols, rows);
+      const cB = worldToCell(d.x + CELL_SIZE * 0.5, d.z, cols, rows);
       doorByEdge.set(doorEdgeKey(cA.col, cA.row, cB.col, cB.row), d);
     }
   }
@@ -81,7 +83,7 @@ function bfsReachableCells(
     for (const [dc, dr] of dirs) {
       const nc = c + dc;
       const nr = r + dr;
-      if (nc < 0 || nc >= GRID_COLS || nr < 0 || nr >= GRID_ROWS) continue;
+      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
       const nKey = `${nc},${nr}`;
       if (visited.has(nKey)) continue;
 
@@ -106,14 +108,14 @@ function bfsReachableCells(
   return visited;
 }
 
-test('all 7 floors compile with completely distinct topologies and 3–5 enterable rooms each', () => {
+test('all 7 floors compile with completely distinct topologies and 3–8 enterable rooms each', () => {
   const signatures = new Set<string>();
   for (let f = 1; f <= 7; f++) {
     const floor = compileFloorLayout(f);
     assert.equal(floor.floorNumber, f);
     assert.ok(
-      floor.rooms.length >= 3 && floor.rooms.length <= 5,
-      `Floor ${f} should have 3..5 rooms, got ${floor.rooms.length}`
+      floor.rooms.length >= 3 && floor.rooms.length <= 8,
+      `Floor ${f} should have 3..8 rooms, got ${floor.rooms.length}`
     );
     assert.ok(floor.slabs.length >= 30, `Floor ${f} should be large, got ${floor.slabs.length} slabs`);
     assert.ok(floor.doors.length >= floor.rooms.length, `Floor ${f} missing doors for rooms`);
@@ -146,7 +148,7 @@ test('all 7 floors compile with completely distinct topologies and 3–5 enterab
     const floor = compileFloorLayout(f);
     const fx = floor.spawn.x - Math.sin(floor.spawn.yaw) * 3.2;
     const fz = floor.spawn.z - Math.cos(floor.spawn.yaw) * 3.2;
-    const ahead = worldToCell(fx, fz);
+    const ahead = worldToCell(fx, fz, floor.gridCols, floor.gridRows);
     const ch = floor.grid[ahead.row]?.[ahead.col];
     assert.notEqual(
       ch,
@@ -164,7 +166,7 @@ test('two-phase BFS verifies every key is reachable unlocked and every room/mete
     const unlockedSet = new Set<string>();
     const phaseA = bfsReachableCells(floor, unlockedSet);
     for (const k of floor.keys) {
-      const kc = worldToCell(k.x, k.z);
+      const kc = worldToCell(k.x, k.z, floor.gridCols, floor.gridRows);
       assert.equal(
         phaseA.has(`${kc.col},${kc.row}`),
         true,
@@ -191,7 +193,7 @@ test('two-phase BFS verifies every key is reachable unlocked and every room/mete
     );
 
     for (const m of floor.meters) {
-      const mc = worldToCell(m.interactX, m.interactZ);
+      const mc = worldToCell(m.interactX, m.interactZ, floor.gridCols, floor.gridRows);
       assert.equal(
         phaseB.has(`${mc.col},${mc.row}`),
         true,
@@ -200,7 +202,7 @@ test('two-phase BFS verifies every key is reachable unlocked and every room/mete
     }
 
     if (floor.breaker) {
-      const bc = worldToCell(floor.breaker.interactX, floor.breaker.interactZ);
+      const bc = worldToCell(floor.breaker.interactX, floor.breaker.interactZ, floor.gridCols, floor.gridRows);
       assert.equal(
         phaseB.has(`${bc.col},${bc.row}`),
         true,
@@ -209,7 +211,7 @@ test('two-phase BFS verifies every key is reachable unlocked and every room/mete
     }
 
     for (const w of floor.wardrobes) {
-      const wc = worldToCell(w.interactX, w.interactZ);
+      const wc = worldToCell(w.interactX, w.interactZ, floor.gridCols, floor.gridRows);
       assert.equal(
         phaseB.has(`${wc.col},${wc.row}`),
         true,
@@ -557,7 +559,7 @@ test('detectFloorLocationName and clampToCompiledFloor resolve accurate room nam
   assert.ok(loc.label.includes('404'));
 
   const clamped = clampToCompiledFloor(f6, 999, -999);
-  const cell = worldToCell(clamped.x, clamped.z);
+  const cell = worldToCell(clamped.x, clamped.z, f6.gridCols, f6.gridRows);
   const sw = f6.stairwell;
   const onBaySlab =
     Math.abs(clamped.x - sw.bayCenterX) <= sw.bayWidth / 2 &&
@@ -567,8 +569,8 @@ test('detectFloorLocationName and clampToCompiledFloor resolve accurate room nam
   if (!onBaySlab) {
     assert.ok(
       Math.hypot(
-        clamped.x - cellToWorld(cell.col, cell.row).x,
-        clamped.z - cellToWorld(cell.col, cell.row).z
+        clamped.x - cellToWorld(cell.col, cell.row, f6.gridCols, f6.gridRows).x,
+        clamped.z - cellToWorld(cell.col, cell.row, f6.gridCols, f6.gridRows).z
       ) <= CELL_SIZE
     );
   }
@@ -581,7 +583,7 @@ test('every floor has a real stairwell annex behind a constant-closed fire door 
     assert.equal(floor.grid[sw.row][sw.col], 'X');
 
     // Door plane sits exactly on the 'X' cell's annex edge
-    const cellC = cellToWorld(sw.col, sw.row);
+    const cellC = cellToWorld(sw.col, sw.row, floor.gridCols, floor.gridRows);
     assert.ok(Math.abs(sw.doorX - (cellC.x + sw.dirX * CELL_SIZE * 0.5)) < 0.01);
     assert.ok(Math.abs(sw.doorZ - (cellC.z + sw.dirZ * CELL_SIZE * 0.5)) < 0.01);
 
@@ -745,7 +747,7 @@ test('1F–7F each include a corridor iron storage wardrobe (roomKey === "") wit
     const openColliders = buildActiveFloorColliders(floor, allOpen, null);
 
     for (const w of corridorWardrobes) {
-      const cell = worldToCell(w.x, w.z);
+      const cell = worldToCell(w.x, w.z, floor.gridCols, floor.gridRows);
       const ch = floor.grid[cell.row]?.[cell.col];
       assert.equal(
         ch,
@@ -781,6 +783,64 @@ test('1F–7F each include a corridor iron storage wardrobe (roomKey === "") wit
         `Floor ${f} corridor wardrobe ${w.id} interact corridor clearance is too tight`
       );
     }
+  }
+});
+
+test('variable-grid upgrade keeps 1F & 3F–7F at 11x11 while 2F compiles as a 13x13 8-room floor with deepened 2-key chain', () => {
+  assert.equal(GRID_COLS, 11);
+  assert.equal(GRID_ROWS, 11);
+
+  for (const f of [1, 3, 4, 5, 6, 7]) {
+    const floor = compileFloorLayout(f);
+    assert.equal(floor.gridCols, 11, `Floor ${f} gridCols should stay 11`);
+    assert.equal(floor.gridRows, 11, `Floor ${f} gridRows should stay 11`);
+  }
+
+  const f2 = compileFloorLayout(2);
+  assert.equal(f2.gridCols, 13);
+  assert.equal(f2.gridRows, 13);
+  assert.equal(f2.grid.length, 13);
+  assert.ok(f2.grid.every((row) => row.length === 13));
+
+  // Center of 13x13 grid (6,6) maps to world (0,0)
+  assert.deepEqual(cellToWorld(6, 6, 13, 13), { x: 0, z: 0 });
+  assert.deepEqual(worldToCell(0, 0, 13, 13), { col: 6, row: 6 });
+
+  // 8 enterable rooms A..H
+  assert.deepEqual(
+    f2.rooms.map((r) => r.key),
+    ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
+  );
+
+  // 5 meters keeping exact ruleEngine / legacy IDs
+  assert.deepEqual(
+    f2.meters.map((m) => m.id).sort(),
+    ['meter-2f-203', 'meter-2f-204', 'meter-2f-205', 'meter-2f-elec', 'meter-2f-north']
+  );
+
+  // 2 keys & 1 breaker & 5 wardrobes & 8 batteries & 5 fake resident doors & 7+ diegetic signs
+  assert.deepEqual(
+    f2.keys.map((k) => k.id).sort(),
+    ['key-2f-203', 'key-2f-elec']
+  );
+  assert.equal(f2.breaker?.id, 'breaker-2f');
+  assert.equal(f2.breaker?.roomKey, 'H');
+  assert.equal(f2.wardrobes.length, 5);
+  assert.equal(f2.batteries.length, 8);
+  assert.equal(f2.residentDoors.length, 5);
+  assert.ok(f2.signs.filter((s) => s.kind !== 'room_plaque').length >= 6);
+  assert.equal(f2.storyNotePos?.roomLabel, '203 偷电改线厨房');
+
+  // Dual-door rooms E & G, inner door B, locked doors D & H
+  assert.equal(f2.doors.filter((d) => d.roomKey === 'E').length, 2);
+  assert.equal(f2.doors.filter((d) => d.roomKey === 'G').length, 2);
+  assert.equal(f2.doors.find((d) => d.roomKey === 'D')?.lockedByKeyId, 'key-2f-203');
+  assert.equal(f2.doors.find((d) => d.roomKey === 'H')?.lockedByKeyId, 'key-2f-elec');
+
+  // Verify detectFloorLocationName works across all 8 rooms on 13x13 2F
+  for (const room of f2.rooms) {
+    const loc = detectFloorLocationName(f2, room.centerX, room.centerZ);
+    assert.equal(loc.roomKey, room.key, `detectFloorLocationName mismatch for 2F room ${room.key}`);
   }
 });
 

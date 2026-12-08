@@ -2,6 +2,47 @@ import * as THREE from 'three';
 
 export type ResidentUnitId = '101' | '102' | '103' | '104' | '105' | '106' | '107';
 
+export type KoupiDecalKind = '疏通' | '开锁' | '办证' | '家电';
+
+export interface CorridorDecalTextures {
+  fuNormal: THREE.Texture;
+  fuInverted: THREE.Texture;
+  fuBlood: THREE.Texture;
+  fuMourning: THREE.Texture;
+  chunlianFaded: THREE.Texture;
+  chunlianMourning: THREE.Texture;
+  chunlianBlood: THREE.Texture;
+  posterSafetyNormal: THREE.Texture;
+  posterSafetyBurnt: THREE.Texture;
+  noticeNormal: THREE.Texture;
+  noticeFakeBlackstamp: THREE.Texture;
+  koupi: Record<KoupiDecalKind, THREE.Texture>;
+}
+
+const DECAL_URLS = {
+  doorplate404: new URL('../assets/textures/decals/doorplate_404.png', import.meta.url).href,
+  doorplate101: new URL('../assets/textures/decals/doorplate_101.png', import.meta.url).href,
+  doorplate102: new URL('../assets/textures/decals/doorplate_102.png', import.meta.url).href,
+  doorplate103: new URL('../assets/textures/decals/doorplate_103.png', import.meta.url).href,
+  doorplate104: new URL('../assets/textures/decals/doorplate_104.png', import.meta.url).href,
+  chunlianNormal: new URL('../assets/textures/decals/chunlian_normal.png', import.meta.url).href,
+  chunlianFaded: new URL('../assets/textures/decals/chunlian_faded.png', import.meta.url).href,
+  chunlianMourning: new URL('../assets/textures/decals/chunlian_mourning.png', import.meta.url).href,
+  chunlianBlood: new URL('../assets/textures/decals/chunlian_blood.png', import.meta.url).href,
+  fuNormal: new URL('../assets/textures/decals/fu_normal.png', import.meta.url).href,
+  fuInverted: new URL('../assets/textures/decals/fu_inverted.png', import.meta.url).href,
+  fuBlood: new URL('../assets/textures/decals/fu_blood.png', import.meta.url).href,
+  fuMourning: new URL('../assets/textures/decals/fu_mourning.png', import.meta.url).href,
+  posterSafetyNormal: new URL('../assets/textures/decals/poster_safety_normal.png', import.meta.url).href,
+  posterSafetyBurnt: new URL('../assets/textures/decals/poster_safety_burnt.png', import.meta.url).href,
+  noticeNormal: new URL('../assets/textures/decals/notice_normal.png', import.meta.url).href,
+  noticeFakeBlackstamp: new URL('../assets/textures/decals/notice_fake_blackstamp.png', import.meta.url).href,
+  koupiDredge: new URL('../assets/textures/decals/koupi_疏通.png', import.meta.url).href,
+  koupiUnlock: new URL('../assets/textures/decals/koupi_开锁.png', import.meta.url).href,
+  koupiCert: new URL('../assets/textures/decals/koupi_办证.png', import.meta.url).href,
+  koupiAppliance: new URL('../assets/textures/decals/koupi_家电.png', import.meta.url).href,
+} as const;
+
 export interface CorridorTextureSet {
   terrazzoMap: THREE.CanvasTexture;
   terrazzoBump: THREE.CanvasTexture;
@@ -12,8 +53,8 @@ export interface CorridorTextureSet {
   wallRoughnessMap: THREE.Texture;
   wallNormalMap: THREE.Texture;
   hazardSignMap: THREE.CanvasTexture;
-  coupletMap: THREE.CanvasTexture;
-  doorPlaqueMap: THREE.CanvasTexture;
+  coupletMap: THREE.Texture;
+  doorPlaqueMap: THREE.Texture;
   contactShadowMap: THREE.CanvasTexture;
   bulletinBoardMap: THREE.CanvasTexture;
   stairStencilMap: THREE.CanvasTexture;
@@ -32,7 +73,9 @@ export interface CorridorTextureSet {
   roomTileMap: THREE.CanvasTexture;
   roomPlasterMap: THREE.CanvasTexture;
   roomBurntMap: THREE.CanvasTexture;
-  unitPlaques: Record<ResidentUnitId, THREE.CanvasTexture>;
+  unitPlaques: Record<ResidentUnitId, THREE.Texture>;
+  decals: CorridorDecalTextures;
+  ready?: Promise<void>;
   allTextures: readonly THREE.Texture[];
   dispose: () => void;
 }
@@ -653,72 +696,139 @@ export function createCorridorTextures(
   hazardSignMap.colorSpace = THREE.SRGBColorSpace;
   hazardSignMap.anisotropy = maxAnisotropy;
 
-  // 4. Faded Red Spring Festival Couplet
-  const [cCanvas, cCtx] = createCanvas(64, 256);
-  cCtx.fillStyle = '#8b241d';
-  cCtx.fillRect(0, 0, 64, 256);
-  cCtx.fillStyle = 'rgba(20, 14, 10, 0.25)';
-  cCtx.fillRect(0, 0, 64, 18);
-  cCtx.fillRect(0, 224, 64, 32);
-  cCtx.fillStyle = '#1a1410';
-  cCtx.font = 'bold 34px serif';
-  cCtx.textAlign = 'center';
-  ['平', '安', '顺', '遂', '夜', '宁'].forEach((ch, idx) => {
-    cCtx.fillText(ch, 32, 46 + idx * 36);
-  });
+  const decalPending: Promise<void>[] = [];
+  const decalLoader = typeof window !== 'undefined' ? new THREE.TextureLoader() : null;
+  const loadDecalTex = (
+    url: string,
+    onLoaded?: (tex: THREE.Texture) => void
+  ): THREE.Texture => {
+    if (!decalLoader) {
+      const stub = new THREE.Texture();
+      stub.colorSpace = THREE.SRGBColorSpace;
+      stub.anisotropy = maxAnisotropy;
+      return stub;
+    }
+    let resolveLoad!: () => void;
+    decalPending.push(
+      new Promise<void>((res) => {
+        resolveLoad = res;
+      })
+    );
+    const tex = decalLoader.load(
+      url,
+      (loaded) => {
+        loaded.colorSpace = THREE.SRGBColorSpace;
+        loaded.anisotropy = maxAnisotropy;
+        loaded.needsUpdate = true;
+        onLoaded?.(loaded);
+        resolveLoad();
+      },
+      undefined,
+      () => {
+        resolveLoad();
+      }
+    );
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAnisotropy;
+    return tex;
+  };
 
-  const coupletMap = new THREE.CanvasTexture(cCanvas);
-  coupletMap.colorSpace = THREE.SRGBColorSpace;
-  coupletMap.anisotropy = maxAnisotropy;
+  // 4. Spring Festival Couplet (normal decal PNG)
+  const coupletMap = loadDecalTex(DECAL_URLS.chunlianNormal);
 
-  // 5. Enamel Door Plaques (404 + 101..107)
-  const doorPlaqueMap = buildEnamelPlaqueTexture('404', maxAnisotropy, '#d4bc80');
-  const unitPlaques: Record<ResidentUnitId, THREE.CanvasTexture> = {
-    '101': buildEnamelPlaqueTexture('101', maxAnisotropy, '#9eb59c'),
-    '102': buildEnamelPlaqueTexture('102', maxAnisotropy, '#9eb59c'),
-    '103': buildEnamelPlaqueTexture('103', maxAnisotropy, '#9eb59c'),
-    '104': buildEnamelPlaqueTexture('104', maxAnisotropy, '#9eb59c'),
+  // 5. Enamel Door Plaques (404 sealed decal + 101..104 decals, 105..107 procedural fallback)
+  const doorPlaqueMap = loadDecalTex(DECAL_URLS.doorplate404);
+  const unitPlaques: Record<ResidentUnitId, THREE.Texture> = {
+    '101': loadDecalTex(DECAL_URLS.doorplate101),
+    '102': loadDecalTex(DECAL_URLS.doorplate102),
+    '103': loadDecalTex(DECAL_URLS.doorplate103),
+    '104': loadDecalTex(DECAL_URLS.doorplate104),
     '105': buildEnamelPlaqueTexture('105', maxAnisotropy, '#9eb59c'),
     '106': buildEnamelPlaqueTexture('106', maxAnisotropy, '#9eb59c'),
     '107': buildEnamelPlaqueTexture('107', maxAnisotropy, '#9eb59c'),
   };
 
-  // 6. 1999 Residential Bulletin Board Texture
-  const [bCanvas, bCtx] = createCanvas(256, 176);
-  bCtx.fillStyle = '#1a3827';
-  bCtx.fillRect(0, 0, 256, 176);
-  bCtx.fillStyle = '#8b231d';
-  bCtx.fillRect(0, 0, 256, 32);
-  bCtx.fillStyle = '#f2e6c6';
-  bCtx.font = 'bold 16px serif';
-  bCtx.textAlign = 'center';
-  bCtx.fillText('幸福里 4 号楼 物业通知栏', 128, 22);
+  // 6. 1999 Residential Bulletin Board Texture (512x352 crisp backing + notice_normal.png left slot)
+  const [bCanvas, bCtx] = createCanvas(512, 352);
+  const drawBulletinBackdrop = (noticeImg?: CanvasImageSource | null) => {
+    bCtx.save();
+    bCtx.scale(2, 2);
+    bCtx.fillStyle = '#1a3827';
+    bCtx.fillRect(0, 0, 256, 176);
+    bCtx.fillStyle = '#8b231d';
+    bCtx.fillRect(0, 0, 256, 32);
+    bCtx.fillStyle = '#f2e6c6';
+    bCtx.font = 'bold 16px serif';
+    bCtx.textAlign = 'center';
+    bCtx.fillText('幸福里 4 号楼 物业通知栏', 128, 22);
 
-  const notices = [
-    { x: 14, y: 44, w: 102, h: 114, bg: '#dfd4b2', title: '夜间抄表须知' },
-    { x: 132, y: 46, w: 108, h: 56, bg: '#e6c8a8', title: '停水检修公告' },
-    { x: 136, y: 110, w: 102, h: 50, bg: '#d4d9c8', title: '切勿直视拐角' },
-  ];
-  notices.forEach((n) => {
-    bCtx.fillStyle = n.bg;
-    bCtx.fillRect(n.x, n.y, n.w, n.h);
-    bCtx.fillStyle = '#25211c';
-    bCtx.font = 'bold 12px sans-serif';
-    bCtx.textAlign = 'left';
-    bCtx.fillText(n.title, n.x + 8, n.y + 20);
-    bCtx.fillStyle = 'rgba(42, 38, 32, 0.55)';
-    for (let line = 0; line < Math.floor((n.h - 28) / 11); line++) {
-      bCtx.fillRect(n.x + 8, n.y + 30 + line * 11, n.w - 20 - (line % 2) * 14, 3);
+    if (noticeImg) {
+      bCtx.drawImage(noticeImg, 14, 40, 94, 125);
+    } else {
+      bCtx.fillStyle = '#dfd4b2';
+      bCtx.fillRect(14, 40, 94, 125);
     }
+    // Red thumbtack above left notice
     bCtx.fillStyle = '#a8231c';
     bCtx.beginPath();
-    bCtx.arc(n.x + n.w / 2, n.y + 6, 3, 0, Math.PI * 2);
+    bCtx.arc(14 + 47, 45, 3, 0, Math.PI * 2);
     bCtx.fill();
-  });
+
+    const sideNotices = [
+      { x: 126, y: 44, w: 114, h: 58, bg: '#e6c8a8', title: '停水检修公告' },
+      { x: 130, y: 110, w: 108, h: 52, bg: '#d4d9c8', title: '切勿直视拐角' },
+    ];
+    sideNotices.forEach((n) => {
+      bCtx.fillStyle = n.bg;
+      bCtx.fillRect(n.x, n.y, n.w, n.h);
+      bCtx.fillStyle = '#25211c';
+      bCtx.font = 'bold 12px sans-serif';
+      bCtx.textAlign = 'left';
+      bCtx.fillText(n.title, n.x + 8, n.y + 20);
+      bCtx.fillStyle = 'rgba(42, 38, 32, 0.55)';
+      for (let line = 0; line < Math.floor((n.h - 28) / 11); line++) {
+        bCtx.fillRect(n.x + 8, n.y + 30 + line * 11, n.w - 20 - (line % 2) * 14, 3);
+      }
+      bCtx.fillStyle = '#a8231c';
+      bCtx.beginPath();
+      bCtx.arc(n.x + n.w / 2, n.y + 6, 3, 0, Math.PI * 2);
+      bCtx.fill();
+    });
+    bCtx.restore();
+  };
+  drawBulletinBackdrop(null);
 
   const bulletinBoardMap = new THREE.CanvasTexture(bCanvas);
   bulletinBoardMap.colorSpace = THREE.SRGBColorSpace;
   bulletinBoardMap.anisotropy = maxAnisotropy;
+
+  const noticeNormal = loadDecalTex(DECAL_URLS.noticeNormal, (loaded) => {
+    const img = loaded.image as CanvasImageSource | undefined;
+    if (img) {
+      drawBulletinBackdrop(img);
+      bulletinBoardMap.needsUpdate = true;
+    }
+  });
+
+  const decals: CorridorDecalTextures = {
+    fuNormal: loadDecalTex(DECAL_URLS.fuNormal),
+    fuInverted: loadDecalTex(DECAL_URLS.fuInverted),
+    fuBlood: loadDecalTex(DECAL_URLS.fuBlood),
+    fuMourning: loadDecalTex(DECAL_URLS.fuMourning),
+    chunlianFaded: loadDecalTex(DECAL_URLS.chunlianFaded),
+    chunlianMourning: loadDecalTex(DECAL_URLS.chunlianMourning),
+    chunlianBlood: loadDecalTex(DECAL_URLS.chunlianBlood),
+    posterSafetyNormal: loadDecalTex(DECAL_URLS.posterSafetyNormal),
+    posterSafetyBurnt: loadDecalTex(DECAL_URLS.posterSafetyBurnt),
+    noticeNormal,
+    noticeFakeBlackstamp: loadDecalTex(DECAL_URLS.noticeFakeBlackstamp),
+    koupi: {
+      疏通: loadDecalTex(DECAL_URLS.koupiDredge),
+      开锁: loadDecalTex(DECAL_URLS.koupiUnlock),
+      办证: loadDecalTex(DECAL_URLS.koupiCert),
+      家电: loadDecalTex(DECAL_URLS.koupiAppliance),
+    },
+  };
 
   // 7. Stairwell 2F Concrete Stencil Sign
   const [stCanvas, stCtx] = createCanvas(256, 96);
@@ -1562,6 +1672,8 @@ export function createCorridorTextures(
     roomPlasterMap,
     roomBurntMap,
     unitPlaques,
+    decals,
+    ready: decalPending.length > 0 ? Promise.all(decalPending).then(() => undefined) : Promise.resolve(),
     allTextures: [
       terrazzoMap,
       terrazzoBump,
@@ -1593,6 +1705,21 @@ export function createCorridorTextures(
       roomPlasterMap,
       roomBurntMap,
       ...(Object.keys(unitPlaques) as ResidentUnitId[]).map((k) => unitPlaques[k]),
+      decals.fuNormal,
+      decals.fuInverted,
+      decals.fuBlood,
+      decals.fuMourning,
+      decals.chunlianFaded,
+      decals.chunlianMourning,
+      decals.chunlianBlood,
+      decals.posterSafetyNormal,
+      decals.posterSafetyBurnt,
+      decals.noticeNormal,
+      decals.noticeFakeBlackstamp,
+      decals.koupi['疏通'],
+      decals.koupi['开锁'],
+      decals.koupi['办证'],
+      decals.koupi['家电'],
     ],
     dispose: () => {
       terrazzoMap.dispose();
@@ -1625,6 +1752,21 @@ export function createCorridorTextures(
       roomPlasterMap.dispose();
       roomBurntMap.dispose();
       (Object.keys(unitPlaques) as ResidentUnitId[]).forEach((k) => unitPlaques[k].dispose());
+      decals.fuNormal.dispose();
+      decals.fuInverted.dispose();
+      decals.fuBlood.dispose();
+      decals.fuMourning.dispose();
+      decals.chunlianFaded.dispose();
+      decals.chunlianMourning.dispose();
+      decals.chunlianBlood.dispose();
+      decals.posterSafetyNormal.dispose();
+      decals.posterSafetyBurnt.dispose();
+      decals.noticeNormal.dispose();
+      decals.noticeFakeBlackstamp.dispose();
+      decals.koupi['疏通'].dispose();
+      decals.koupi['开锁'].dispose();
+      decals.koupi['办证'].dispose();
+      decals.koupi['家电'].dispose();
     },
   };
 }

@@ -160,6 +160,8 @@ export interface ResidentDoorAnchor {
   /** Standing point directly in front of the door */
   x: number;
   z: number;
+  /** Optional wall cardinal on which a sealed non-enterable resident iron door is mounted */
+  wall?: 'N' | 'S' | 'E' | 'W';
 }
 
 /**

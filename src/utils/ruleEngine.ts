@@ -332,13 +332,141 @@ export function evaluateMeterJudgment(
   };
 }
 
+export type DoorKnockKind =
+  | 'cough_verified'
+  | 'slam_404'
+  | 'peephole_stare'
+  | 'scratching'
+  | 'silence'
+  | 'knock_back'
+  | 'door_thud'
+  | 'footsteps_retreat'
+  | 'radio_cutoff'
+  | 'deadbolt_lock';
+
+export type DoorVisualImpulseKind = 'none' | 'rattle' | 'knock_back' | 'door_thud' | 'scratch';
+
 export interface DoorKnockResult {
-  kind: 'cough_verified' | 'slam_404' | 'peephole_stare' | 'scratching' | 'silence';
+  kind: DoorKnockKind;
   doorLabel: string;
   message: string;
   stressDelta: number;
   anomalyIdToUnlock: number | null;
   verifiedBlackout: boolean;
+  /** Delay (ms) after the player's own 3 knocks before the behind-door sound/reaction hits. */
+  delayMs?: number;
+  /** Physical door-leaf micro-vibration pattern to play on wall-mounted fake doors. */
+  doorImpulse?: DoorVisualImpulseKind;
+  /** Optional subtle camera shake intensity (0..1) on heavy behind-door thuds. */
+  cameraShake?: number;
+}
+
+export interface EvaluateDoorKnockOptions {
+  /** True for non-enterable wall-mounted fake wooden doors (e.g. 1F 103–106). */
+  isFakeDoor?: boolean;
+  /** Zero-based count of prior knocks on this specific door during the current floor visit. */
+  knockCount?: number;
+}
+
+export const FAKE_DOOR_REACTION_POOL = [
+  'knock_back',
+  'footsteps_retreat',
+  'radio_cutoff',
+  'door_thud',
+  'scratching',
+  'deadbolt_lock',
+] as const;
+
+export type FakeDoorReactionKind = (typeof FAKE_DOOR_REACTION_POOL)[number];
+
+/**
+ * Formats the grounded 1999 toast when the player presses [E] trying to push open a disguised fake wooden door.
+ */
+export function formatFakeDoorLockedMessage(
+  unitSuffix: ResidentDoorAnchor['unitSuffix'],
+  floorNumber: number,
+  alreadyTried: boolean
+): string {
+  const doorLabel = formatDoorLabel(unitSuffix, floorNumber);
+  if (alreadyTried) {
+    return `${doorLabel} 还是从里头死死反锁着，铜把手拧到底也纹丝不动。可以按 [R] 敲门听听动静。`;
+  }
+  return `${doorLabel} 的红漆木门从里头反锁了，推不动——可以按 [R] 敲门试试。`;
+}
+
+function buildFakeDoorReaction(
+  kind: FakeDoorReactionKind,
+  doorLabel: string
+): DoorKnockResult {
+  switch (kind) {
+    case 'knock_back':
+      return {
+        kind: 'knock_back',
+        doorLabel,
+        message: `你敲了三下 ${doorLabel}。静了一秒多，门板里侧紧贴着门，缓缓回敲了三下更沉的闷响。`,
+        stressDelta: 0.11,
+        anomalyIdToUnlock: null,
+        verifiedBlackout: false,
+        delayMs: 1180,
+        doorImpulse: 'knock_back',
+      };
+    case 'footsteps_retreat':
+      return {
+        kind: 'footsteps_retreat',
+        doorLabel,
+        message: `敲门声刚落，${doorLabel} 门后骤然响起一阵仓促的拖鞋摩擦声——刚才有人一直贴着门缝站着，此刻急步退进了里屋。`,
+        stressDelta: 0.08,
+        anomalyIdToUnlock: null,
+        verifiedBlackout: false,
+        delayMs: 440,
+        doorImpulse: 'none',
+      };
+    case 'radio_cutoff':
+      return {
+        kind: 'radio_cutoff',
+        doorLabel,
+        message: `指节刚碰上 ${doorLabel} 木门，门缝里若有若无的老广播沙沙声「咔哒」一下被掐断，屋里顿时死寂。`,
+        stressDelta: 0.07,
+        anomalyIdToUnlock: null,
+        verifiedBlackout: false,
+        delayMs: 360,
+        doorImpulse: 'none',
+      };
+    case 'door_thud':
+      return {
+        kind: 'door_thud',
+        doorLabel,
+        message: `${doorLabel} 门内先漏出一声压抑的冷喘，紧接着整扇木门被从里头狠狠撞震了一下！门板仍在发颤。`,
+        stressDelta: 0.14,
+        anomalyIdToUnlock: null,
+        verifiedBlackout: false,
+        delayMs: 560,
+        doorImpulse: 'door_thud',
+        cameraShake: 0.38,
+      };
+    case 'scratching':
+      return {
+        kind: 'scratching',
+        doorLabel,
+        message: `${doorLabel} 门后无人应声，片刻后只剩指甲一下一下刮过旧木漆的沙哑声响——从里面。`,
+        stressDelta: 0.09,
+        anomalyIdToUnlock: null,
+        verifiedBlackout: false,
+        delayMs: 680,
+        doorImpulse: 'scratch',
+      };
+    case 'deadbolt_lock':
+      return {
+        kind: 'deadbolt_lock',
+        doorLabel,
+        message: `你轻叩了三下 ${doorLabel} 木门，里头没人说话，只冷不丁传来「咔嚓」一声——里面的插销又落了一道。`,
+        stressDelta: 0.06,
+        anomalyIdToUnlock: null,
+        verifiedBlackout: false,
+        delayMs: 760,
+        doorImpulse: 'rattle',
+      };
+  }
 }
 
 /**
@@ -348,7 +476,8 @@ export function evaluateDoorKnock(
   unitSuffix: ResidentDoorAnchor['unitSuffix'],
   floorNumber: number,
   blackoutTargetUnit: ResidentDoorAnchor['unitSuffix'] | null,
-  alreadyVerifiedBlackout: boolean
+  alreadyVerifiedBlackout: boolean,
+  options?: EvaluateDoorKnockOptions
 ): DoorKnockResult {
   const doorLabel = formatDoorLabel(unitSuffix, floorNumber);
 
@@ -360,6 +489,8 @@ export function evaluateDoorKnock(
       stressDelta: 0.34,
       anomalyIdToUnlock: 4,
       verifiedBlackout: false,
+      doorImpulse: 'door_thud',
+      cameraShake: 0.55,
     };
   }
 
@@ -371,7 +502,17 @@ export function evaluateDoorKnock(
       stressDelta: -0.18,
       anomalyIdToUnlock: 12,
       verifiedBlackout: true,
+      delayMs: 360,
+      doorImpulse: 'none',
     };
+  }
+
+  if (options?.isFakeDoor) {
+    const unitNum = Number.parseInt(unitSuffix, 10);
+    const baseOffset = Number.isFinite(unitNum) ? Math.max(0, unitNum - 3) : 0;
+    const knockCount = Math.max(0, Math.floor(options.knockCount ?? 0));
+    const idx = (baseOffset + floorNumber - 1 + knockCount) % FAKE_DOOR_REACTION_POOL.length;
+    return buildFakeDoorReaction(FAKE_DOOR_REACTION_POOL[idx], doorLabel);
   }
 
   if (unitSuffix === '01' && floorNumber >= 2) {
@@ -393,13 +534,15 @@ export function evaluateDoorKnock(
       stressDelta: 0.1,
       anomalyIdToUnlock: null,
       verifiedBlackout: false,
+      delayMs: 620,
+      doorImpulse: 'scratch',
     };
   }
 
   return {
     kind: 'silence',
     doorLabel,
-    message: `你轻叩了三下 ${doorLabel} 防盗门，铁栅回响空洞，门内死寂无声。`,
+    message: `你轻叩了三下 ${doorLabel} 木门，门板回响空洞，门内死寂无声。`,
     stressDelta: 0.02,
     anomalyIdToUnlock: null,
     verifiedBlackout: false,

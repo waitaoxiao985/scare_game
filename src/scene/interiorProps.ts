@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import {
+  CELL_SIZE,
   DOOR_HEIGHT,
   DOOR_WIDTH,
   type CompiledBreakerSpec,
   type CompiledDoorSpec,
+  type CompiledFloorData,
   type CompiledKeySpec,
   type CompiledRoomInfo,
   type CompiledSignSpec,
@@ -79,27 +81,101 @@ export interface InteractiveDoorRig {
   dispose: () => void;
 }
 
+function hashDoorKey(key: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+
+function resolveDoorDecalTextures(
+  floorNumber: number,
+  isDoor404: boolean,
+  seedKey: string,
+  textures: CorridorTextureSet
+): { coupletTex: THREE.Texture; fuTex: THREE.Texture } {
+  if (isDoor404) {
+    return {
+      coupletTex: textures.decals.chunlianBlood,
+      fuTex: textures.decals.fuBlood,
+    };
+  }
+  if (floorNumber === 5) {
+    return {
+      coupletTex: textures.decals.chunlianMourning,
+      fuTex: textures.decals.fuMourning,
+    };
+  }
+  const h = hashDoorKey(`${floorNumber}:${seedKey}`);
+  if (floorNumber <= 2) {
+    return {
+      coupletTex: textures.coupletMap,
+      fuTex: h % 3 === 0 ? textures.decals.fuInverted : textures.decals.fuNormal,
+    };
+  }
+  return {
+    coupletTex: textures.decals.chunlianFaded,
+    fuTex: h % 2 === 0 ? textures.decals.fuInverted : textures.decals.fuNormal,
+  };
+}
+
 function attachDoorCoupletsAndPadlock(
   spec: CompiledDoorSpec,
   textures: CorridorTextureSet,
   group: THREE.Group,
   leafPivot: THREE.Group,
-  leafW: number
+  leafW: number,
+  floorNumber = 1,
+  usingGlb = false
 ): THREE.Group | null {
-  // Iconic Room 404 faded red couplets on corridor side
-  if (spec.isDoor404) {
+  const isResidentialDoor = !spec.isIron && /\d{3}/.test(spec.plaqueCode);
+
+  // Room 404 & residential doors: corridor-side Spring Festival / mourning couplets + center-upper Fu decal
+  if (spec.isDoor404 || isResidentialDoor) {
+    const { coupletTex, fuTex } = resolveDoorDecalTextures(
+      floorNumber,
+      Boolean(spec.isDoor404),
+      spec.id,
+      textures
+    );
+
     const coupletMat = new THREE.MeshStandardMaterial({
-      map: textures.coupletMap,
+      map: coupletTex,
+      transparent: true,
+      alphaTest: 0.3,
       roughness: 0.9,
       metalness: 0,
+      side: THREE.DoubleSide,
     });
-    const leftC = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 1.28), coupletMat);
+    const coupletGeo = new THREE.PlaneGeometry(0.22, 1.28);
+    const leftC = new THREE.Mesh(coupletGeo, coupletMat);
     leftC.position.set(-DOOR_WIDTH / 2 - 0.16, 1.46, 0.13);
-    const rightC = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 1.28), coupletMat);
+    leftC.receiveShadow = true;
+    const rightC = new THREE.Mesh(coupletGeo, coupletMat);
     rightC.position.set(DOOR_WIDTH / 2 + 0.16, 1.46, 0.13);
+    rightC.receiveShadow = true;
     markNoShadowCast(leftC);
     markNoShadowCast(rightC);
     group.add(leftC, rightC);
+
+    const fuMat = new THREE.MeshStandardMaterial({
+      map: fuTex,
+      transparent: true,
+      alphaTest: 0.3,
+      roughness: 0.9,
+      metalness: 0,
+      side: THREE.DoubleSide,
+    });
+    const fuMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), fuMat);
+    const fuX = usingGlb ? (DOOR_WIDTH - 0.14) / 2 : leafW / 2;
+    const fuY = spec.isIron || spec.isDoor404 ? 1.78 : 1.88;
+    const fuZ = usingGlb ? 0.031 : spec.isIron || spec.isDoor404 ? 0.064 : 0.046;
+    fuMesh.position.set(fuX, fuY, fuZ);
+    fuMesh.receiveShadow = true;
+    markNoShadowCast(fuMesh);
+    leafPivot.add(fuMesh);
   }
 
   // Heavy iron chain & brass padlock shown while locked
@@ -138,7 +214,8 @@ export function createInteractiveDoorGroup(
   spec: CompiledDoorSpec,
   textures: CorridorTextureSet,
   _maxAnisotropy: number,
-  templates?: PropModelTemplates | null
+  templates?: PropModelTemplates | null,
+  floorNumber = 1
 ): InteractiveDoorRig {
   const group = new THREE.Group();
   group.position.set(spec.x, 0, spec.z);
@@ -174,7 +251,15 @@ export function createInteractiveDoorGroup(
       configureDoorShadows(modelRoot);
       configureDoorShadows(leafPivot);
 
-      const padlockGroup = attachDoorCoupletsAndPadlock(spec, textures, group, leafPivot, leafW);
+      const padlockGroup = attachDoorCoupletsAndPadlock(
+        spec,
+        textures,
+        group,
+        leafPivot,
+        leafW,
+        floorNumber,
+        true
+      );
 
       return {
         spec,
@@ -291,7 +376,15 @@ export function createInteractiveDoorGroup(
   markNoShadowCast(knobBack);
   leafPivot.add(handlePlate, knobFront, knobBack);
 
-  const padlockGroup = attachDoorCoupletsAndPadlock(spec, textures, group, leafPivot, leafW);
+  const padlockGroup = attachDoorCoupletsAndPadlock(
+    spec,
+    textures,
+    group,
+    leafPivot,
+    leafW,
+    floorNumber,
+    false
+  );
 
   // Batch static frame & door leaf sub-parts into minimal draw calls
   mergeStaticSubtreeMeshes(group, { skipObjects: new Set([leafPivot]) });
@@ -895,18 +988,18 @@ export function createRoomFurnitureGroup(
   const proceduralGroup = new THREE.Group();
   proceduralGroup.name = `RoomFurnitureProc_${room.key}`;
 
-  const floor1Placements = getFloorFurniturePlacements(floorNumber, room.key);
+  const floorPlacements = getFloorFurniturePlacements(floorNumber, room.key);
   let mountedGlbCount = 0;
   let mountedDeskPlacement: FloorFurniturePlacement | null = null;
   let lanternGlowMat: THREE.MeshStandardMaterial | null = null;
 
-  for (let i = 0; i < floor1Placements.length; i++) {
-    const p = floor1Placements[i];
+  for (let i = 0; i < floorPlacements.length; i++) {
+    const p = floorPlacements[i];
     const tpl = getFurnitureTemplate(templates, p.kind);
     if (!tpl) continue;
 
     const instance = tpl.clone(true);
-    instance.name = `Furn1F_${p.id}`;
+    instance.name = `Furn${floorNumber}F_${p.id}`;
     instance.position.set(p.x, p.y, p.z);
     instance.rotation.y = p.rotY;
     instance.traverse((obj) => {
@@ -980,11 +1073,29 @@ export function createRoomFurnitureGroup(
 
   if (room.archetype === 'duty_office') {
     if (mountedDeskPlacement) {
-      // 1F GLB desk replaces the procedural desk box; perch banker lamp, thermos & ledger on desktop
-      const desktopProps = buildDutyDesktopProps(steelMat, mountedDeskPlacement.desktopTopY ?? 0.77);
-      desktopProps.position.set(mountedDeskPlacement.x, mountedDeskPlacement.y, mountedDeskPlacement.z);
-      desktopProps.rotation.y = mountedDeskPlacement.rotY;
-      proceduralGroup.add(desktopProps);
+      if (templates?.dutyDeskSet) {
+        const deskSet = templates.dutyDeskSet.clone(true);
+        deskSet.name = `EquipGLB_DutyDeskSet_${room.key}`;
+        deskSet.position.set(
+          mountedDeskPlacement.x,
+          mountedDeskPlacement.desktopTopY ?? 0.76,
+          mountedDeskPlacement.z
+        );
+        deskSet.rotation.y = mountedDeskPlacement.rotY;
+        deskSet.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh)) return;
+          obj.receiveShadow = true;
+          obj.castShadow = false;
+          obj.userData.noShadowCast = true;
+        });
+        glbGroup.add(deskSet);
+      } else {
+        // 1F GLB desk replaces the procedural desk box; perch banker lamp, thermos & ledger on desktop
+        const desktopProps = buildDutyDesktopProps(steelMat, mountedDeskPlacement.desktopTopY ?? 0.77);
+        desktopProps.position.set(mountedDeskPlacement.x, mountedDeskPlacement.y, mountedDeskPlacement.z);
+        desktopProps.rotation.y = mountedDeskPlacement.rotY;
+        proceduralGroup.add(desktopProps);
+      }
     } else {
       // 1999 Night-Duty Desk + Green Banker Lamp + Stacked Meter Ledgers (procedural fallback / 2F-7F)
       const desk = new THREE.Group();
@@ -1004,8 +1115,8 @@ export function createRoomFurnitureGroup(
       proceduralGroup.add(desk);
     }
   } else if (room.archetype === 'living_room') {
-    if (floorNumber === 1 && mountedGlbCount > 0) {
-      // 1F 102 living_room uses the full antique Chinese GLB parlor ensemble instead of the CRT box
+    if (mountedGlbCount > 0) {
+      // Curated GLB living room / parlor ensemble replaces the procedural CRT box
     } else {
       // 1999 21-inch CRT TV on wooden cabinet + low tea table (2F-7F & 1F procedural fallback)
       const tvGroup = new THREE.Group();
@@ -1042,73 +1153,126 @@ export function createRoomFurnitureGroup(
       proceduralGroup.add(tvGroup);
     }
   } else if (room.archetype === 'kitchen') {
-    // Concrete tiled stove counter + iron wok + enamel basin
-    const stove = new THREE.Group();
-    stove.position.set(anchor.x, 0, anchor.z);
-    const counter = new THREE.Mesh(
-      new THREE.BoxGeometry(1.12, 0.78, 0.58),
-      new THREE.MeshStandardMaterial({ map: textures.roomTileMap, roughness: 0.65 })
-    );
-    counter.position.y = 0.39;
-    counter.castShadow = true;
-    counter.receiveShadow = true;
-    const wok = new THREE.Mesh(
-      new THREE.SphereGeometry(0.22, 12, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
-      new THREE.MeshStandardMaterial({ color: 0x191b1a, roughness: 0.48, metalness: 0.72, side: THREE.DoubleSide })
-    );
-    wok.position.set(-0.22, 0.92, 0);
-    const basin = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.14, 0.11, 12),
-      porcelainMat
-    );
-    basin.position.set(0.26, 0.84, 0.02);
-    [wok, basin].forEach(markNoShadowCast);
-    stove.add(counter, wok, basin);
-    proceduralGroup.add(stove);
+    if (mountedGlbCount > 0) {
+      // Curated GLB kitchen props (e.g. 2F 203 brick tofu stove) replace the procedural stove box
+    } else {
+      // Concrete tiled stove counter + iron wok + enamel basin
+      const stove = new THREE.Group();
+      stove.position.set(anchor.x, 0, anchor.z);
+      const counter = new THREE.Mesh(
+        new THREE.BoxGeometry(1.12, 0.78, 0.58),
+        new THREE.MeshStandardMaterial({ map: textures.roomTileMap, roughness: 0.65 })
+      );
+      counter.position.y = 0.39;
+      counter.castShadow = true;
+      counter.receiveShadow = true;
+      const wok = new THREE.Mesh(
+        new THREE.SphereGeometry(0.22, 12, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
+        new THREE.MeshStandardMaterial({ color: 0x191b1a, roughness: 0.48, metalness: 0.72, side: THREE.DoubleSide })
+      );
+      wok.position.set(-0.22, 0.92, 0);
+      const basin = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.14, 0.11, 12),
+        porcelainMat
+      );
+      basin.position.set(0.26, 0.84, 0.02);
+      [wok, basin].forEach(markNoShadowCast);
+      stove.add(counter, wok, basin);
+      proceduralGroup.add(stove);
+    }
   } else if (room.archetype === 'bathroom') {
-    // Concrete public bath trough + rusted pipes + wooden duckboard
-    const bath = new THREE.Group();
-    bath.position.set(furnitureAnchor.x, 0, furnitureAnchor.z);
-    const tub = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.58, 0.66), porcelainMat);
-    tub.position.y = 0.29;
-    tub.castShadow = true;
-    tub.receiveShadow = true;
-    const water = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.04, 0.52),
-      new THREE.MeshStandardMaterial({ color: 0x182622, roughness: 0.12, metalness: 0.2 })
-    );
-    water.rotation.x = -Math.PI / 2;
-    water.position.y = 0.59;
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 2.2, 8), steelMat);
-    pipe.position.set(-0.48, 1.1, -0.24);
-    [water, pipe].forEach(markNoShadowCast);
-    bath.add(tub, water, pipe);
-    proceduralGroup.add(bath);
+    if (templates?.washroomSink) {
+      const sinkGlb = templates.washroomSink.clone(true);
+      sinkGlb.name = `EquipGLB_WashroomSink_${room.key}`;
+      sinkGlb.position.set(furnitureAnchor.x, 0, furnitureAnchor.z);
+      sinkGlb.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.receiveShadow = true;
+        obj.castShadow = true;
+      });
+      glbGroup.add(sinkGlb);
+    } else {
+      // Concrete public washroom trough + rusted faucets + vertical standpipes + galvanized mop bucket
+      const bath = new THREE.Group();
+      bath.position.set(furnitureAnchor.x, 0, furnitureAnchor.z);
+      const tub = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.58, 0.66), porcelainMat);
+      tub.position.y = 0.29;
+      tub.castShadow = true;
+      tub.receiveShadow = true;
+      const water = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.04, 0.52),
+        new THREE.MeshStandardMaterial({ color: 0x182622, roughness: 0.12, metalness: 0.2 })
+      );
+      water.rotation.x = -Math.PI / 2;
+      water.position.y = 0.59;
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 2.2, 8), steelMat);
+      pipe.position.set(-0.48, 1.1, -0.24);
+      [water, pipe].forEach(markNoShadowCast);
+      bath.add(tub, water, pipe);
+      if (floorNumber === 1) {
+        // 1990s 筒子楼一层公共水房：三连生锈铁水龙头 + 瓷砖挡水板 + 竖向供水立管 + 铁皮拖把桶
+        const splash = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.62, 0.05), porcelainMat);
+        splash.position.set(0, 0.88, -0.31);
+        splash.receiveShadow = true;
+        markNoShadowCast(splash);
+        const horizPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.16, 8), steelMat);
+        horizPipe.rotation.z = Math.PI / 2;
+        horizPipe.position.set(0, 0.96, -0.27);
+        markNoShadowCast(horizPipe);
+        bath.add(splash, horizPipe);
+        for (const fx of [-0.36, 0, 0.36]) {
+          const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.14, 6), steelMat);
+          spout.rotation.x = Math.PI / 2;
+          spout.position.set(fx, 0.94, -0.2);
+          const knob = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.018, 0.02), steelMat);
+          knob.position.set(fx, 0.99, -0.22);
+          [spout, knob].forEach(markNoShadowCast);
+          bath.add(spout, knob);
+        }
+        const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.12, 0.3, 10), steelMat);
+        bucket.position.set(0.46, 0.15, 0.52);
+        markNoShadowCast(bucket);
+        bath.add(bucket);
+      }
+      proceduralGroup.add(bath);
+    }
   } else if (room.archetype === 'electrical' || room.archetype === 'rooftop_pump') {
-    // High-voltage transformer cabinet / blue iron water pump drum (kept on 1F alongside GLB workbench)
-    const equip = new THREE.Group();
-    equip.position.set(furnitureAnchor.x, 0, furnitureAnchor.z);
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.42, 0.58), steelMat);
-    cab.position.y = 0.71;
-    cab.castShadow = true;
-    cab.receiveShadow = true;
-    const coil = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.22, 0.72, 12),
-      new THREE.MeshStandardMaterial({ color: 0x204736, roughness: 0.52, metalness: 0.62 })
-    );
-    coil.rotation.z = Math.PI / 2;
-    coil.position.set(0, 1.56, 0);
-    coil.castShadow = true;
-    coil.receiveShadow = true;
-    const gauge = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08, 0.08, 0.04, 12),
-      new THREE.MeshStandardMaterial({ color: 0xe8e0c8, emissive: 0x262116, emissiveIntensity: 0.35 })
-    );
-    gauge.rotation.x = Math.PI / 2;
-    gauge.position.set(0, 1.12, 0.3);
-    markNoShadowCast(gauge);
-    equip.add(cab, coil, gauge);
-    proceduralGroup.add(equip);
+    if (room.archetype === 'electrical' && templates?.transformer) {
+      const transformerGlb = templates.transformer.clone(true);
+      transformerGlb.name = `EquipGLB_Transformer_${room.key}`;
+      transformerGlb.position.set(furnitureAnchor.x, 0, furnitureAnchor.z);
+      transformerGlb.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.receiveShadow = true;
+        obj.castShadow = true;
+      });
+      glbGroup.add(transformerGlb);
+    } else {
+      // High-voltage transformer cabinet / blue iron water pump drum (kept on 1F alongside GLB workbench)
+      const equip = new THREE.Group();
+      equip.position.set(furnitureAnchor.x, 0, furnitureAnchor.z);
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.42, 0.58), steelMat);
+      cab.position.y = 0.71;
+      cab.castShadow = true;
+      cab.receiveShadow = true;
+      const coil = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.22, 0.72, 12),
+        new THREE.MeshStandardMaterial({ color: 0x204736, roughness: 0.52, metalness: 0.62 })
+      );
+      coil.rotation.z = Math.PI / 2;
+      coil.position.set(0, 1.56, 0);
+      coil.castShadow = true;
+      coil.receiveShadow = true;
+      const gauge = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, 0.04, 12),
+        new THREE.MeshStandardMaterial({ color: 0xe8e0c8, emissive: 0x262116, emissiveIntensity: 0.35 })
+      );
+      gauge.rotation.x = Math.PI / 2;
+      gauge.position.set(0, 1.12, 0.3);
+      markNoShadowCast(gauge);
+      equip.add(cab, coil, gauge);
+      proceduralGroup.add(equip);
+    }
   } else if (room.archetype === 'mourning_hall') {
     // 501 Mourning Altar with white cloth, brass censer, two flickering red/white candles & funeral wreath ring
     const altar = new THREE.Group();
@@ -1146,8 +1310,8 @@ export function createRoomFurnitureGroup(
     });
     altar.add(table, drape, tablet, censer);
     proceduralGroup.add(altar);
-  } else if (room.archetype === 'bedroom') {
-    // 1999 Iron-frame single bed with faded folded quilt
+  } else if (room.archetype === 'bedroom' && mountedGlbCount === 0) {
+    // 1999 Iron-frame single bed with faded folded quilt (skipped when curated GLB Luohan bed is mounted)
     const bed = new THREE.Group();
     bed.position.set(furnitureAnchor.x, 0, furnitureAnchor.z);
     const frame = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.36, 1.48), steelMat);
@@ -1204,8 +1368,8 @@ export function createRoomFurnitureGroup(
     [radio, dial, redBoard, shoeL, shoeR].forEach(markNoShadowCast);
     shrine.add(table, radio, dial, redBoard, shoeL, shoeR);
     proceduralGroup.add(shrine);
-  } else if (floorNumber === 1 && mountedGlbCount > 0) {
-    // 1F 101 storage room uses antique Chinese GLB shelf cabinet, armchair & stool
+  } else if (mountedGlbCount > 0) {
+    // Curated GLB room ensemble replaces procedural storage crates
   } else {
     // Storage: stacked wooden crates & coal briquette bins (2F-7F & 1F procedural fallback)
     const stack = new THREE.Group();
@@ -1256,5 +1420,451 @@ export function createRoomFurnitureGroup(
     group,
     lanternGlowMat,
     dispose: () => disposeObjectTree(group),
+  };
+}
+
+/**
+ * Authentic 1990s Chinese 筒子楼 1F foyer dressing:
+ * - Foyer 12-slot galvanized steel mailbox bank & yellowed notice board (`prop_mailbox_90s.glb`)
+ * (Wall-mounted fake resident doors across all floors are built by `createWallMountedFakeDoors`.)
+ * Shared GLB templates stay inside a dedicated `glbGroup` excluded from `mergeStaticSubtreeMeshes`.
+ */
+export function createFloor1TenementProps(
+  _floorData: CompiledFloorData,
+  textures: CorridorTextureSet,
+  templates?: PropModelTemplates | null
+): { group: THREE.Group; dispose: () => void } {
+  const group = new THREE.Group();
+  group.name = 'Floor1TenementProps';
+  const glbGroup = new THREE.Group();
+  glbGroup.name = 'Floor1TenementGLB';
+  const batchGroup = new THREE.Group();
+
+  const frameSteelMat = new THREE.MeshStandardMaterial({
+    color: 0x2c3430,
+    roughness: 0.62,
+    metalness: 0.58,
+  });
+  const mailboxMat = new THREE.MeshStandardMaterial({
+    color: 0x455249,
+    roughness: 0.58,
+    metalness: 0.52,
+  });
+  const slotDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x101412,
+    roughness: 0.9,
+  });
+  const stampRedMat = new THREE.MeshStandardMaterial({
+    color: 0xc22b23,
+    roughness: 0.86,
+  });
+  const noticePaperMat = new THREE.MeshStandardMaterial({
+    color: 0xc9be99,
+    roughness: 0.92,
+  });
+  const crateWoodMat = new THREE.MeshStandardMaterial({
+    map: textures.roomWoodMap,
+    color: 0x5c422c,
+    roughness: 0.88,
+  });
+
+  // 1. Foyer East-Wall 12-Slot Steel Mailbox Bank + Yellowed Community Notice Board
+  if (templates?.mailbox) {
+    const mbGlb = templates.mailbox.clone(true);
+    mbGlb.name = 'TenementGLB_MailboxBank';
+    mbGlb.position.set(1.44, 0, 6.4);
+    mbGlb.rotation.y = -Math.PI / 2; // Flush on East wall of spawn foyer (5,7), facing West (Z=0 back against wall)
+    mbGlb.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.receiveShadow = true;
+      obj.castShadow = false;
+      obj.userData.noShadowCast = true;
+    });
+    glbGroup.add(mbGlb);
+  } else {
+    const mb = new THREE.Group();
+    mb.position.set(1.44, 0, 6.4);
+    mb.rotation.y = -Math.PI / 2; // Flush on East wall of spawn foyer (5,7), facing West
+    const cabinet = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.82, 0.2), mailboxMat);
+    cabinet.position.set(0, 1.38, 0.1);
+    cabinet.receiveShadow = true;
+    markNoShadowCast(cabinet);
+    mb.add(cabinet);
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 4; col++) {
+        const sx = -0.42 + col * 0.28;
+        const sy = 1.62 - row * 0.24;
+        const doorFace = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, 0.02), frameSteelMat);
+        doorFace.position.set(sx, sy, 0.205);
+        const slit = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.022, 0.015), slotDarkMat);
+        slit.position.set(sx, sy + 0.055, 0.215);
+        markNoShadowCast(doorFace);
+        markNoShadowCast(slit);
+        mb.add(doorFace, slit);
+      }
+    }
+    // Yellowed 1999 demolition notice sheet above mailbox bank
+    const noticeFrame = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.56, 0.03), crateWoodMat);
+    noticeFrame.position.set(0, 2.18, 0.02);
+    const noticeSheet = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.46, 0.01), noticePaperMat);
+    noticeSheet.position.set(0, 2.18, 0.04);
+    const stamp = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.008), stampRedMat);
+    stamp.position.set(0.26, 2.04, 0.048);
+    [noticeFrame, noticeSheet, stamp].forEach(markNoShadowCast);
+    mb.add(noticeFrame, noticeSheet, stamp);
+    batchGroup.add(mb);
+  }
+
+  if (batchGroup.children.length > 0) {
+    mergeStaticSubtreeMeshes(batchGroup);
+    group.add(batchGroup);
+  }
+  if (glbGroup.children.length > 0) {
+    group.add(glbGroup);
+  }
+
+  // Dispose any unused fallback procedural materials when GLBs are loaded
+  const usedMats = new Set<THREE.Material>();
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      if (Array.isArray(obj.material)) {
+        obj.material.forEach((m) => usedMats.add(m));
+      } else if (obj.material) {
+        usedMats.add(obj.material);
+      }
+    }
+  });
+  for (const mat of [
+    frameSteelMat,
+    mailboxMat,
+    slotDarkMat,
+    stampRedMat,
+    noticePaperMat,
+    crateWoodMat,
+  ]) {
+    if (!usedMats.has(mat)) {
+      mat.dispose();
+    }
+  }
+
+  return {
+    group,
+    dispose: () => {
+      disposeObjectTree(group);
+    },
+  };
+}
+
+export interface Floor2CorridorCullItem {
+  group: THREE.Group;
+  cx: number;
+  cz: number;
+  radius: number;
+}
+
+/**
+ * Mounts 2F corridor clutter GLB clusters (`roomKey === ''` in `FLOOR_2_FURNITURE_PLACEMENTS`).
+ * Shared GLB templates stay unmerged so `disposeObjectTree` preserves shared geometries/materials.
+ */
+export function createFloor2TenementProps(
+  templates?: PropModelTemplates | null
+): { group: THREE.Group; items: Floor2CorridorCullItem[]; dispose: () => void } {
+  const group = new THREE.Group();
+  group.name = 'Floor2TenementProps';
+  const items: Floor2CorridorCullItem[] = [];
+  const corridorPlacements = getFloorFurniturePlacements(2, '');
+
+  for (let i = 0; i < corridorPlacements.length; i++) {
+    const p = corridorPlacements[i];
+    const tpl = getFurnitureTemplate(templates, p.kind);
+    if (!tpl) continue;
+    const instance = tpl.clone(true);
+    instance.name = `Furn2F_Corridor_${p.id}`;
+    instance.position.set(p.x, p.y, p.z);
+    instance.rotation.y = p.rotY;
+    instance.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.receiveShadow = true;
+      if (!p.castShadow) {
+        obj.castShadow = false;
+        obj.userData.noShadowCast = true;
+      } else {
+        obj.castShadow = true;
+      }
+    });
+    group.add(instance);
+    const radius = p.footprint
+      ? Math.hypot(p.footprint.halfW, p.footprint.halfD)
+      : 1.0;
+    items.push({ group: instance, cx: p.x, cz: p.z, radius });
+  }
+
+  return {
+    group,
+    items,
+    dispose: () => {
+      disposeObjectTree(group);
+    },
+  };
+}
+
+export interface WallMountedFakeDoorRig {
+  unitSuffix: string;
+  group: THREE.Group;
+  leafPivot: THREE.Group;
+  baseLeafZ: number;
+  baseLeafRotY: number;
+}
+
+/**
+ * Floor-agnostic builder for non-enterable ("fake") resident doors mounted on solid corridor walls
+ * (`residentDoors` entries carrying a `wall` cardinal direction).
+ *
+ * Intentionally reuses the exact same 1990s reddish-brown wooden residential door (`prop_door_wood.glb`)
+ * and side-mounted illuminated enamel room plaque (`103 室`, `104 室`, …) as real enterable doors,
+ * with zero red X seals — visually indistinguishable until the player tries [E] or knocks with [R].
+ */
+export function createWallMountedFakeDoors(
+  floorData: CompiledFloorData,
+  maxAnisotropy: number,
+  templates?: PropModelTemplates | null,
+  textures?: CorridorTextureSet
+): {
+  group: THREE.Group;
+  rigs: Map<string, WallMountedFakeDoorRig>;
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  group.name = `WallMountedFakeDoors_${floorData.floorNumber}F`;
+  const rigs = new Map<string, WallMountedFakeDoorRig>();
+  const ownedTextures: THREE.Texture[] = [];
+
+  const wallAnchors = floorData.residentDoors.filter((anchor) => {
+    if (!anchor.wall) return false;
+    // Never duplicate over an already-interactive real door at the same location
+    return !floorData.doors.some((d) => Math.hypot(d.x - anchor.x, d.z - anchor.z) < 1.35);
+  });
+
+  if (wallAnchors.length === 0) {
+    return { group, rigs, dispose: () => {} };
+  }
+
+  const halfCell = CELL_SIZE * 0.5;
+  const leafW = DOOR_WIDTH - 0.22;
+  // Wall inner surface lies at `halfCell - 0.12`. Placing the door root at `halfCell - 0.145`
+  // keeps `DoorLeafPivot` (z = -0.02) proud of the solid plaster wall with zero Z-fighting while
+  // letting the outer wooden frame jambs sit cleanly against the corridor wall.
+  const inset = halfCell - 0.145;
+
+  const fallbackFrameMat = new THREE.MeshStandardMaterial({
+    color: 0x3b2619,
+    roughness: 0.72,
+    metalness: 0.12,
+  });
+  const fallbackLeafMat = new THREE.MeshStandardMaterial({
+    color: 0x563522,
+    roughness: 0.78,
+    metalness: 0.08,
+  });
+  const fallbackTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x3e2517,
+    roughness: 0.68,
+    metalness: 0.1,
+  });
+  const fallbackBrassMat = new THREE.MeshStandardMaterial({
+    color: 0xc9a554,
+    roughness: 0.32,
+    metalness: 0.84,
+  });
+
+  for (const anchor of wallAnchors) {
+    let dx = anchor.x;
+    let dz = anchor.z;
+    let rotY = 0;
+    if (anchor.wall === 'N') {
+      dz -= inset;
+      rotY = 0;
+    } else if (anchor.wall === 'S') {
+      dz += inset;
+      rotY = Math.PI;
+    } else if (anchor.wall === 'W') {
+      dx -= inset;
+      rotY = Math.PI / 2;
+    } else {
+      dx += inset;
+      rotY = -Math.PI / 2;
+    }
+
+    const doorGroup = new THREE.Group();
+    doorGroup.name = `FakeWoodDoor_${floorData.floorNumber}${anchor.unitSuffix}`;
+    doorGroup.position.set(dx, 0, dz);
+    doorGroup.rotation.y = rotY;
+
+    let leafPivot: THREE.Group;
+
+    if (templates?.doorWood) {
+      const modelRoot = templates.doorWood.clone(true);
+      const extractedPivot = extractPivotGroup(modelRoot, 'DoorLeafPivot', doorGroup);
+      if (extractedPivot) {
+        extractedPivot.position.x = -leafW / 2;
+        extractedPivot.scale.x = leafW / (DOOR_WIDTH - 0.14);
+        extractedPivot.rotation.y = 0;
+        leafPivot = extractedPivot;
+      } else {
+        leafPivot = new THREE.Group();
+        doorGroup.add(leafPivot);
+      }
+      doorGroup.add(modelRoot);
+      doorGroup.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.receiveShadow = true;
+        obj.castShadow = false;
+        obj.userData.noShadowCast = true;
+      });
+    } else {
+      // Procedural reddish-brown wooden residential door fallback (matching createInteractiveDoorGroup)
+      const jambGeo = new THREE.BoxGeometry(0.11, DOOR_HEIGHT, 0.18);
+      const leftJamb = new THREE.Mesh(jambGeo, fallbackFrameMat);
+      leftJamb.position.set(-DOOR_WIDTH / 2 + 0.055, DOOR_HEIGHT / 2, 0.02);
+      const rightJamb = new THREE.Mesh(jambGeo, fallbackFrameMat);
+      rightJamb.position.set(DOOR_WIDTH / 2 - 0.055, DOOR_HEIGHT / 2, 0.02);
+      const topFrame = new THREE.Mesh(new THREE.BoxGeometry(DOOR_WIDTH, 0.1, 0.19), fallbackFrameMat);
+      topFrame.position.set(0, DOOR_HEIGHT - 0.05, 0.02);
+      [leftJamb, rightJamb, topFrame].forEach((m) => {
+        m.receiveShadow = true;
+        markNoShadowCast(m);
+      });
+      doorGroup.add(leftJamb, rightJamb, topFrame);
+
+      const leafH = DOOR_HEIGHT - 0.09;
+      leafPivot = new THREE.Group();
+      leafPivot.position.set(-leafW / 2, 0, 0.02);
+      doorGroup.add(leafPivot);
+
+      const leafBody = new THREE.Mesh(new THREE.BoxGeometry(leafW, leafH, 0.055), fallbackLeafMat);
+      leafBody.position.set(leafW / 2, leafH / 2 + 0.02, 0);
+      leafBody.receiveShadow = true;
+      const upperPanel = new THREE.Mesh(new THREE.BoxGeometry(leafW - 0.22, 0.78, 0.072), fallbackTrimMat);
+      upperPanel.position.set(leafW / 2, 1.62, 0);
+      const lowerPanel = new THREE.Mesh(new THREE.BoxGeometry(leafW - 0.22, 0.72, 0.072), fallbackTrimMat);
+      lowerPanel.position.set(leafW / 2, 0.64, 0);
+      const peephole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.06, 10), fallbackBrassMat);
+      peephole.rotation.x = Math.PI / 2;
+      peephole.position.set(leafW / 2, 1.56, 0.01);
+      const handlePlate = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.2, 0.045), fallbackBrassMat);
+      handlePlate.position.set(leafW - 0.12, 1.05, 0.02);
+      const knobFront = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.12, 8), fallbackBrassMat);
+      knobFront.rotation.z = Math.PI / 2;
+      knobFront.position.set(leafW - 0.17, 1.05, 0.068);
+      [leafBody, upperPanel, lowerPanel, peephole, handlePlate, knobFront].forEach(markNoShadowCast);
+      leafPivot.add(leafBody, upperPanel, lowerPanel, peephole, handlePlate, knobFront);
+    }
+
+    // Identical side-mounted illuminated enamel room plaque (`103 室`..`106 室`) matching real enterable doors
+    const plaqueText =
+      anchor.unitSuffix === '404'
+        ? '404 室'
+        : `${floorData.floorNumber}${anchor.unitSuffix} 室`;
+    const is404 = anchor.unitSuffix === '404';
+    const plaqueTex = createDynamicPlaqueTexture(plaqueText, maxAnisotropy, is404);
+    ownedTextures.push(plaqueTex);
+    const plaqueMat = new THREE.MeshStandardMaterial({
+      map: plaqueTex,
+      emissive: is404 ? 0xff7060 : 0xdcebd8,
+      emissiveMap: plaqueTex,
+      emissiveIntensity: is404 ? 0.78 : 0.46,
+      roughness: 0.42,
+      metalness: 0.22,
+    });
+    const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.24, 0.026), plaqueMat);
+    // Wall surface sits at local z = -0.025 relative to doorGroup; x = 0.90 leaves a crisp gap beside the wooden doorframe
+    plaque.position.set(0.9, 1.74, -0.011);
+    markNoShadowCast(plaque);
+    doorGroup.add(plaque);
+
+    if (textures) {
+      const { coupletTex, fuTex } = resolveDoorDecalTextures(
+        floorData.floorNumber,
+        is404,
+        `fake-${anchor.unitSuffix}`,
+        textures
+      );
+      const usingGlb = Boolean(templates?.doorWood);
+      const fuMat = new THREE.MeshStandardMaterial({
+        map: fuTex,
+        transparent: true,
+        alphaTest: 0.3,
+        roughness: 0.9,
+        metalness: 0,
+        side: THREE.DoubleSide,
+      });
+      const fuMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), fuMat);
+      fuMesh.position.set(
+        usingGlb ? (DOOR_WIDTH - 0.14) / 2 : leafW / 2,
+        1.88,
+        usingGlb ? 0.031 : 0.046
+      );
+      fuMesh.receiveShadow = true;
+      markNoShadowCast(fuMesh);
+      leafPivot.add(fuMesh);
+
+      if (
+        is404 ||
+        floorData.floorNumber === 5 ||
+        hashDoorKey(`${floorData.floorNumber}:${anchor.unitSuffix}`) % 2 === 0
+      ) {
+        const coupletMat = new THREE.MeshStandardMaterial({
+          map: coupletTex,
+          transparent: true,
+          alphaTest: 0.3,
+          roughness: 0.9,
+          metalness: 0,
+          side: THREE.DoubleSide,
+        });
+        const coupletGeo = new THREE.PlaneGeometry(0.22, 1.28);
+        const leftC = new THREE.Mesh(coupletGeo, coupletMat);
+        leftC.position.set(-DOOR_WIDTH / 2 - 0.16, 1.46, -0.008);
+        leftC.receiveShadow = true;
+        const rightC = new THREE.Mesh(coupletGeo, coupletMat);
+        rightC.position.set(DOOR_WIDTH / 2 + 0.16, 1.46, -0.008);
+        rightC.receiveShadow = true;
+        markNoShadowCast(leftC);
+        markNoShadowCast(rightC);
+        doorGroup.add(leftC, rightC);
+      }
+    }
+
+    group.add(doorGroup);
+    rigs.set(anchor.unitSuffix, {
+      unitSuffix: anchor.unitSuffix,
+      group: doorGroup,
+      leafPivot,
+      baseLeafZ: leafPivot.position.z,
+      baseLeafRotY: leafPivot.rotation.y,
+    });
+  }
+
+  // Dispose unused fallback procedural materials when GLBs are loaded
+  const usedMats = new Set<THREE.Material>();
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      if (Array.isArray(obj.material)) {
+        obj.material.forEach((m) => usedMats.add(m));
+      } else if (obj.material) {
+        usedMats.add(obj.material);
+      }
+    }
+  });
+  for (const mat of [fallbackFrameMat, fallbackLeafMat, fallbackTrimMat, fallbackBrassMat]) {
+    if (!usedMats.has(mat)) mat.dispose();
+  }
+
+  return {
+    group,
+    rigs,
+    dispose: () => {
+      disposeObjectTree(group);
+      for (const tex of ownedTextures) tex.dispose();
+    },
   };
 }

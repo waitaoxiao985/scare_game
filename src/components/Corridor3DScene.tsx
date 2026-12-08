@@ -50,7 +50,7 @@ import {
   FIRE_DOOR_SWING_RADIANS,
   type FireDoorTransitionRig,
 } from '../scene/fireDoorTransition';
-import { createStairwellAssemblyGroup } from '../scene/floorProps';
+import { createFloorWallDecalsGroup, createStairwellAssemblyGroup } from '../scene/floorProps';
 import { createFloorEnvironmentRig, type FloorEnvironmentRig } from '../scene/folkloreEnvironmentRig';
 import { computeThemeFogScale, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
 import {
@@ -77,17 +77,22 @@ import {
 import {
   createCircuitBreakerGroup,
   createDiegeticSignGroup,
+  createFloor1TenementProps,
+  createFloor2TenementProps,
   createInteractiveDoorGroup,
   createKeyPickupGroup,
   createRoomFurnitureGroup,
+  createWallMountedFakeDoors,
   createWardrobeGroup,
   disposeObjectTree,
   type CircuitBreakerRig,
   type DiegeticSignRig,
   type InteractiveDoorRig,
   type KeyPickupRig,
+  type WallMountedFakeDoorRig,
   type WardrobeRig,
 } from '../scene/interiorProps';
+import { getFloorFurniturePlacements } from '../utils/floorFurnitureLayout';
 import {
   BATTERY_CONFIG,
   computeFlashlightOutput,
@@ -97,6 +102,7 @@ import {
 import {
   buildActiveFloorColliders,
   buildDoorLeafColliders,
+  CELL_SIZE,
   clampToCompiledFloor,
   compileFloorLayout,
   compiledDoorGeometry,
@@ -309,6 +315,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   onDoorTransitionComplete,
   stairDoorToggleTick = 0,
   onNearbyStairDoorChange,
+  fakeDoorImpulse = null,
   scriptedPursuitSpawn = null,
   collectedNoteIds = [],
   activeTaboo = null,
@@ -388,6 +395,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     onDoorTransitionComplete,
     stairDoorToggleTick,
     onNearbyStairDoorChange,
+    fakeDoorImpulse,
     scriptedPursuitSpawn,
     collectedNoteSet: new Set(collectedNoteIds),
     activeTaboo,
@@ -496,6 +504,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.onDoorTransitionComplete = onDoorTransitionComplete;
   propsRef.current.stairDoorToggleTick = stairDoorToggleTick;
   propsRef.current.onNearbyStairDoorChange = onNearbyStairDoorChange;
+  propsRef.current.fakeDoorImpulse = fakeDoorImpulse;
   propsRef.current.scriptedPursuitSpawn = scriptedPursuitSpawn;
   propsRef.current.activeTaboo = activeTaboo;
   propsRef.current.stompTimestamp = stompTimestamp;
@@ -787,6 +796,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       document.body.dataset.propModelsGlb = `${propModels?.loadedCount ?? 0}/${PROP_MODEL_TOTAL_COUNT}`;
       const textures = createCorridorTextures(maxAnisotropy, wallSurface);
       cleanupStack.push(() => textures.dispose());
+      if (textures.ready) {
+        await textures.ready;
+        if (disposed) return;
+      }
       const ceilMaps = wallSurface ? createCeilingPlasterMaps(wallSurface, maxAnisotropy) : null;
       if (ceilMaps) {
         cleanupStack.push(() => {
@@ -961,6 +974,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     scene.add(floorRootGroup);
 
     let doorRigs: (InteractiveDoorRig & { currentAngle: number })[] = [];
+    let fakeDoorRigs = new Map<string, WallMountedFakeDoorRig>();
     let wardrobeRigs: (WardrobeRig & { openAmount: number })[] = [];
     let breakerRig: (CircuitBreakerRig & { leverAngle: number }) | null = null;
     let keyRigs: KeyPickupRig[] = [];
@@ -978,6 +992,17 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     }[] = [];
     let pooledLightSlotsDirty = true;
     let batteryPickups: { spec: BatteryPickupSpec; rig: ReturnType<typeof createBatteryPickupGroup>; hoverScale: number }[] = [];
+    let roomFurnitureCullTargets: {
+      roomKey: string;
+      group: THREE.Group;
+      cx: number;
+      cz: number;
+      radius: number;
+      minX: number;
+      maxX: number;
+      minZ: number;
+      maxZ: number;
+    }[] = [];
     let floorDisposers: (() => void)[] = [];
     // Real, persistent stairwell fire door (constant-closed prop) + 1F unit entrance door
     // + the cold stairwell window light. All floor-bound; reset on every swap.
@@ -1009,6 +1034,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       floorRootGroup.clear();
 
       doorRigs = [];
+      fakeDoorRigs.clear();
       wardrobeRigs = [];
       breakerRig = null;
       keyRigs = [];
@@ -1017,6 +1043,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       lampRigs = [];
       pooledLightSlotsDirty = true;
       batteryPickups = [];
+      roomFurnitureCullTargets = [];
       stairDoorRig = null;
       entranceDoorRig = null;
       stairColdLight = null;
@@ -1150,7 +1177,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       // 4. Interactive Hinged Room / Iron / 404 Doors
       for (let i = 0; i < floorData.doors.length; i++) {
         const dSpec = floorData.doors[i];
-        const rig = createInteractiveDoorGroup(dSpec, textures, maxAnisotropy, propModels);
+        const rig = createInteractiveDoorGroup(
+          dSpec,
+          textures,
+          maxAnisotropy,
+          propModels,
+          floorData.floorNumber
+        );
         enablePropShadows(rig.group);
         floorRootGroup.add(rig.group);
         doorRigs.push({ ...rig, currentAngle: 0 });
@@ -1211,19 +1244,101 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       await yieldSlice();
       if (!stillValid()) return false;
 
-      // 9. Curated 1999 Room Interior Furniture Ensembles (1F mounts antique Chinese GLB furniture)
-      let roomCLanternGlowMat: THREE.MeshStandardMaterial | null = null;
+      // 9. Curated 1999 Room Interior Furniture Ensembles (1F & 2F mount curated GLB furniture)
+      let roomLanternGlowMat: THREE.MeshStandardMaterial | null = null;
+      let roomLanternKey: string | null = null;
       for (let i = 0; i < floorData.rooms.length; i++) {
         const roomInfo = floorData.rooms[i];
         const furn = createRoomFurnitureGroup(roomInfo, textures, floorData.floorNumber, propModels);
-        if (floorData.floorNumber === 1 && roomInfo.key === 'C' && furn.lanternGlowMat) {
-          roomCLanternGlowMat = furn.lanternGlowMat;
+        if (floorData.floorNumber === 1 && furn.lanternGlowMat) {
+          roomLanternGlowMat = furn.lanternGlowMat;
+          roomLanternKey = roomInfo.key;
         }
         enablePropShadows(furn.group);
         floorRootGroup.add(furn.group);
         floorDisposers.push(furn.dispose);
+        if (roomInfo.cells.length > 0) {
+          const halfCell = CELL_SIZE * 0.5;
+          let rMinX = Infinity;
+          let rMaxX = -Infinity;
+          let rMinZ = Infinity;
+          let rMaxZ = -Infinity;
+          let maxDist = CELL_SIZE * 0.75;
+          for (let c = 0; c < roomInfo.cells.length; c++) {
+            const cell = roomInfo.cells[c];
+            rMinX = Math.min(rMinX, cell.x - halfCell);
+            rMaxX = Math.max(rMaxX, cell.x + halfCell);
+            rMinZ = Math.min(rMinZ, cell.z - halfCell);
+            rMaxZ = Math.max(rMaxZ, cell.z + halfCell);
+            const d = Math.hypot(cell.x - roomInfo.centerX, cell.z - roomInfo.centerZ) + CELL_SIZE * 0.75;
+            if (d > maxDist) maxDist = d;
+          }
+          roomFurnitureCullTargets.push({
+            roomKey: roomInfo.key,
+            group: furn.group,
+            cx: roomInfo.centerX,
+            cz: roomInfo.centerZ,
+            radius: maxDist,
+            minX: rMinX,
+            maxX: rMaxX,
+            minZ: rMinZ,
+            maxZ: rMaxZ,
+          });
+        }
         await yieldSlice();
         if (!stillValid()) return false;
+      }
+
+      if (floorData.floorNumber === 1) {
+        const tenementProps = createFloor1TenementProps(floorData, textures, propModels);
+        floorRootGroup.add(tenementProps.group);
+        floorDisposers.push(tenementProps.dispose);
+      } else if (floorData.floorNumber === 2) {
+        const floor2Props = createFloor2TenementProps(propModels);
+        if (floor2Props.items.length > 0) {
+          enablePropShadows(floor2Props.group);
+          floorRootGroup.add(floor2Props.group);
+          floorDisposers.push(floor2Props.dispose);
+          for (let i = 0; i < floor2Props.items.length; i++) {
+            const item = floor2Props.items[i];
+            const pad = item.radius + 0.5;
+            roomFurnitureCullTargets.push({
+              roomKey: '',
+              group: item.group,
+              cx: item.cx,
+              cz: item.cz,
+              radius: item.radius,
+              minX: item.cx - pad,
+              maxX: item.cx + pad,
+              minZ: item.cz - pad,
+              maxZ: item.cz + pad,
+            });
+          }
+        } else {
+          floor2Props.dispose();
+        }
+      }
+
+      const fakeDoorsBuilt = createWallMountedFakeDoors(
+        floorData,
+        maxAnisotropy,
+        propModels,
+        textures
+      );
+      if (fakeDoorsBuilt.rigs.size > 0) {
+        floorRootGroup.add(fakeDoorsBuilt.group);
+        floorDisposers.push(fakeDoorsBuilt.dispose);
+        for (const [suffix, rig] of fakeDoorsBuilt.rigs.entries()) {
+          fakeDoorRigs.set(suffix, rig);
+        }
+      }
+
+      const wallDecalsBuilt = createFloorWallDecalsGroup(floorData, textures);
+      if (wallDecalsBuilt.group.children.length > 0) {
+        floorRootGroup.add(wallDecalsBuilt.group);
+        floorDisposers.push(wallDecalsBuilt.dispose);
+      } else {
+        wallDecalsBuilt.dispose();
       }
 
       emit(75, '安装集中电表箱与旋转铝盘');
@@ -1250,14 +1365,21 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       if (!stillValid()) return false;
 
       // 11. Overhead Ceiling Lamps (Visual Bulbs — illuminated by 4-PointLight dynamic pool)
+      const f1LanternPlacement =
+        floorData.floorNumber === 1
+          ? getFloorFurniturePlacements(1).find((p) => p.kind === 'furn_lantern') ?? null
+          : null;
+      const f1LanternRoom =
+        f1LanternPlacement && roomLanternKey
+          ? floorData.rooms.find((r) => r.key === roomLanternKey) ?? null
+          : null;
       for (const lSpec of floorData.lamps) {
-        // On 1F Room C (102 老式客厅), replace clashing bare white ceiling bulbs with the antique Chinese lantern
+        // On 1F parlor room with the antique Chinese lantern, skip clashing bare white ceiling bulbs
         if (
-          floorData.floorNumber === 1 &&
-          lSpec.x >= -14.4 &&
-          lSpec.x <= -8.0 &&
-          lSpec.z >= -14.4 &&
-          lSpec.z <= -8.0
+          f1LanternRoom &&
+          f1LanternRoom.cells.some(
+            (c) => Math.abs(lSpec.x - c.x) <= CELL_SIZE * 0.55 && Math.abs(lSpec.z - c.z) <= CELL_SIZE * 0.55
+          )
         ) {
           continue;
         }
@@ -1267,22 +1389,22 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         floorRootGroup.add(rig.group);
         lampRigs.push({ ...lSpec, rig });
       }
-      if (floorData.floorNumber === 1) {
+      if (floorData.floorNumber === 1 && f1LanternPlacement) {
         const lanternMat =
-          roomCLanternGlowMat ??
+          roomLanternGlowMat ??
           new THREE.MeshStandardMaterial({
             color: 0xffd28a,
             emissive: 0xe8832a,
             emissiveIntensity: 1.05,
             roughness: 0.72,
           });
-        if (!roomCLanternGlowMat) {
+        if (!roomLanternGlowMat) {
           floorDisposers.push(() => lanternMat.dispose());
         }
         lampRigs.push({
-          id: 'lamp-1f-roomC-lantern',
-          x: -11.75,
-          z: -10.35,
+          id: 'lamp-1f-parlor-lantern',
+          x: f1LanternPlacement.x,
+          z: f1LanternPlacement.z,
           isRoom: true,
           isStairwell: false,
           isLantern: true,
@@ -1625,6 +1747,33 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     }
     document.body.dataset.postPipeline = composer ? 'composer' : 'direct';
 
+      const ROOM_FURNITURE_CULL_DIST = 24;
+      const updateRoomFurnitureCulling = (px: number, pz: number) => {
+        for (let i = 0; i < roomFurnitureCullTargets.length; i++) {
+          const entry = roomFurnitureCullTargets[i];
+          const inRoom =
+            px >= entry.minX &&
+            px <= entry.maxX &&
+            pz >= entry.minZ &&
+            pz <= entry.maxZ;
+          if (inRoom) {
+            if (!entry.group.visible) entry.group.visible = true;
+            continue;
+          }
+          const distToBounds = Math.max(
+            0,
+            Math.hypot(px - entry.cx, pz - entry.cz) - entry.radius
+          );
+          const threshold = entry.group.visible
+            ? ROOM_FURNITURE_CULL_DIST + 1.0
+            : ROOM_FURNITURE_CULL_DIST;
+          const shouldShow = distToBounds <= threshold;
+          if (entry.group.visible !== shouldShow) {
+            entry.group.visible = shouldShow;
+          }
+        }
+      };
+
       const renderFrame = () => {
       if (composer && getGraphicsQualityPreset(appliedQuality).enablePostProcessing) {
         composer.render();
@@ -1745,6 +1894,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       // freeze the shadow map instead (see the render loop's `shadowMap.autoUpdate`).
       flashlight.castShadow = !isSoftwareGl;
       flashlight.shadow.needsUpdate = true;
+
+      // Ensure all room furniture groups are visible during shader precompilation so no room
+      // GLB shader compiles cold on first approach.
+      for (let i = 0; i < roomFurnitureCullTargets.length; i++) {
+        roomFurnitureCullTargets[i].group.visible = true;
+      }
 
       // Compile in small chunks. `compileAsync` still runs a synchronous `compile()` pass first
       // (program creation blocks), so each chunk must stay small: we compile the floor's prop
@@ -2169,12 +2324,21 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let lastScriptedPursuitTick = propsRef.current.scriptedPursuitSpawn?.tick ?? 0;
     let lastGhostTelemetryPush = 0;
     let ghostSnapCount = 0;
+    let ghostBlinkFlickerTimer = 0;
     let ambientAdaptSmooth = 0;
     let lastHidingWardrobeId: string | null = propsRef.current.hidingWardrobeId;
     let savedPreHidePos: { x: number; z: number } | null = null;
     let lastPowerRestoredState = propsRef.current.powerRestored;
     let wardrobeStalkWeight = 0;
     let hitShakeState: HitShakeRuntimeState = createHitShakeState();
+    let lastFakeDoorImpulseSeq = 0;
+    let activeFakeDoorImpulse: {
+      unitSuffix: string;
+      kind: 'rattle' | 'knock_back' | 'door_thud' | 'scratch';
+      elapsedSec: number;
+      durationSec: number;
+      cameraShake: number;
+    } | null = null;
     let breachedWardrobeId: string | null = null;
     let lastFlashOnInWardrobe = propsRef.current.flashlightOn;
     let prologueScareElapsed = 0;
@@ -3046,7 +3210,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             savedPreHidePos = null;
             lastHidingWardrobeId = null;
             wardrobeStalkWeight = 0;
+            ghostBlinkFlickerTimer = 0;
             hitShakeState = createHitShakeState();
+            activeFakeDoorImpulse = null;
             breachedWardrobeId = null;
             lastFlashOnInWardrobe = propsRef.current.flashlightOn;
             ghostState = createInitialGhostState(getInitialGhostCooldownSec(nextFloorData.floorNumber));
@@ -3704,6 +3870,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         }
         const ghostSignals = normalizeGhostStepSignals(ghostStep);
         const ghostMode = ghostSignals.mode;
+        if (!freezeAmbientGhost && ghostStep.justBlinkVanished) {
+          ghostBlinkFlickerTimer = 0.12;
+          ambientAudio.playGhostBlinkVanish();
+        } else if (ghostBlinkFlickerTimer > 0) {
+          ghostBlinkFlickerTimer = Math.max(0, ghostBlinkFlickerTimer - dt);
+        }
         const ghostVisible = ghostMode !== 'hidden' && ghostState.opacity > 0.03;
         const isWardrobeStalking =
           Boolean(hidingWardrobe) && ghostMode === 'wardrobe_stalk' && ghostVisible;
@@ -4325,19 +4497,108 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           hidingWardrobe ? wardrobeStalkWeight : 0,
           prefersReducedMotion
         );
+        // Step physical vibration on wall-mounted fake wooden doors ([E] locked rattle / [R] knock reactions)
+        const incomingFakeImpulse = propsRef.current.fakeDoorImpulse;
+        if (incomingFakeImpulse && incomingFakeImpulse.seq !== lastFakeDoorImpulseSeq) {
+          lastFakeDoorImpulseSeq = incomingFakeImpulse.seq;
+          if (activeFakeDoorImpulse) {
+            const prevRig = fakeDoorRigs.get(activeFakeDoorImpulse.unitSuffix);
+            if (prevRig) {
+              prevRig.leafPivot.rotation.y = prevRig.baseLeafRotY;
+              prevRig.leafPivot.position.z = prevRig.baseLeafZ;
+            }
+          }
+          const durationSec =
+            incomingFakeImpulse.kind === 'knock_back'
+              ? 1.22
+              : incomingFakeImpulse.kind === 'door_thud'
+                ? 0.62
+                : incomingFakeImpulse.kind === 'scratch'
+                  ? 1.24
+                  : 0.28;
+          activeFakeDoorImpulse = {
+            unitSuffix: incomingFakeImpulse.unitSuffix,
+            kind: incomingFakeImpulse.kind,
+            elapsedSec: 0,
+            durationSec,
+            cameraShake: incomingFakeImpulse.cameraShake ?? 0,
+          };
+        }
+
+        let fakeDoorCamShakeAmp = 0;
+        if (activeFakeDoorImpulse) {
+          activeFakeDoorImpulse.elapsedSec += dt;
+          const t = activeFakeDoorImpulse.elapsedSec;
+          const rig = fakeDoorRigs.get(activeFakeDoorImpulse.unitSuffix);
+          if (t >= activeFakeDoorImpulse.durationSec) {
+            if (rig) {
+              rig.leafPivot.rotation.y = rig.baseLeafRotY;
+              rig.leafPivot.position.z = rig.baseLeafZ;
+            }
+            activeFakeDoorImpulse = null;
+          } else {
+            let rotOff = 0;
+            let zOff = 0;
+            if (activeFakeDoorImpulse.kind === 'rattle') {
+              const env = Math.max(0, 1 - t / 0.28);
+              rotOff = Math.sin(t * 54) * 0.012 * env;
+              zOff = Math.sin(t * 62) * 0.005 * env;
+            } else if (activeFakeDoorImpulse.kind === 'knock_back') {
+              const beats = [0, 0.42, 0.86];
+              for (let b = 0; b < beats.length; b++) {
+                const dtBeat = t - beats[b];
+                if (dtBeat >= 0 && dtBeat < 0.2) {
+                  const env = Math.exp(-dtBeat * 18);
+                  rotOff += Math.sin(dtBeat * 46) * 0.015 * env;
+                  zOff += Math.sin(dtBeat * 34) * 0.009 * env;
+                }
+              }
+            } else if (activeFakeDoorImpulse.kind === 'door_thud') {
+              const dtHit = t - 0.24;
+              if (dtHit >= 0 && dtHit < 0.36) {
+                const env = Math.exp(-dtHit * 11);
+                rotOff = Math.sin(dtHit * 58) * 0.032 * env;
+                zOff = Math.sin(dtHit * 44) * 0.016 * env;
+                if (!prefersReducedMotion && activeFakeDoorImpulse.cameraShake > 0) {
+                  fakeDoorCamShakeAmp = activeFakeDoorImpulse.cameraShake * env;
+                }
+              }
+            } else if (activeFakeDoorImpulse.kind === 'scratch') {
+              const scrapes = [0, 0.44, 0.88];
+              for (let s = 0; s < scrapes.length; s++) {
+                const dtScrape = t - scrapes[s];
+                if (dtScrape >= 0 && dtScrape < 0.28) {
+                  const env = Math.sin((dtScrape / 0.28) * Math.PI);
+                  rotOff += Math.sin(dtScrape * 78) * 0.004 * env;
+                  zOff += Math.sin(dtScrape * 92) * 0.002 * env;
+                }
+              }
+            }
+            if (rig) {
+              rig.leafPivot.rotation.y = rig.baseLeafRotY + rotOff;
+              rig.leafPivot.position.z = rig.baseLeafZ + zOff;
+            }
+          }
+        }
+
         const gazeShake = prefersReducedMotion ? 0 : ghostStep.gazeIntensity * 0.012;
         const shakeAmp = prefersReducedMotion ? 0 : triggerTrauma * triggerTrauma;
         const shakeYaw =
           shakeAmp * Math.sin(elapsed * 54) * 0.065 +
           Math.sin(elapsed * 47) * gazeShake +
+          Math.sin(elapsed * 63) * fakeDoorCamShakeAmp * 0.038 +
           hitShake.yaw;
         const shakePitch =
           shakeAmp * Math.cos(elapsed * 61) * 0.048 +
           Math.cos(elapsed * 53) * gazeShake +
+          Math.cos(elapsed * 57) * fakeDoorCamShakeAmp * 0.028 +
           stalkCam.pitchOffset +
           hitShake.pitch;
         const shakeRoll =
-          shakeAmp * Math.sin(elapsed * 43) * 0.055 + stalkCam.rollOffset + hitShake.roll;
+          shakeAmp * Math.sin(elapsed * 43) * 0.055 +
+          Math.sin(elapsed * 49) * fakeDoorCamShakeAmp * 0.032 +
+          stalkCam.rollOffset +
+          hitShake.roll;
         const bobY = prefersReducedMotion || hidingWardrobe || isPrologueJumpScare || isDeathScare || doorFxActive ? 0 : Math.sin(camState.walkPhase) * 0.024;
         const eyeY =
           scareEyeYOverride !== null
@@ -4466,6 +4727,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         flashlightSpill.position.copy(_lensWorldPos);
         flashlightSpill.target.position.copy(_flashTarget);
 
+        const ghostBlinkDim = ghostBlinkFlickerTimer > 0 ? 0.18 : 1;
         const ghostFlashFlicker =
           ghostStep.justFlickerStepped || (ghostStep.gazeIntensity > 0.65 && Math.sin(elapsed * 41) > 0.88)
             ? 0.62
@@ -4473,7 +4735,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const flashFlicker =
           ((triggerId === 'opera_whisper_flicker' || triggerId === 'door_404_hands') && triggerStrobe > 0.35
             ? 0.36
-            : 1) * ghostFlashFlicker;
+            : 1) *
+          ghostFlashFlicker *
+          ghostBlinkDim;
 
         // Smooth incandescent afterglow: the filament cools over ~360ms while retaining the beam
         // shape it had at the moment of switching off. Previously this multiplied the live (already
@@ -5009,12 +5273,14 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           for (const anchor of activeFloor.residentDoors) {
             if (Math.hypot(anchor.x - camState.x, anchor.z - camState.z) > 2.35) continue;
             let matchedDoor: CompiledDoorSpec | null = null;
-            let bestDoorDist = 1.65;
-            for (const door of activeFloor.doors) {
-              const d = Math.hypot(door.x - anchor.x, door.z - anchor.z);
-              if (d < bestDoorDist) {
-                bestDoorDist = d;
-                matchedDoor = door;
+            if (!anchor.wall) {
+              let bestDoorDist = 1.65;
+              for (const door of activeFloor.doors) {
+                const d = Math.hypot(door.x - anchor.x, door.z - anchor.z);
+                if (d < bestDoorDist) {
+                  bestDoorDist = d;
+                  matchedDoor = door;
+                }
               }
             }
             if (matchedDoor) {
@@ -5039,6 +5305,34 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
                   2.34,
                   0.09
                 ),
+              });
+            } else if (anchor.wall) {
+              // Wall-mounted disguised wooden fake door panel (e.g. 1F 103–106): exact physical 1.12m × 2.22m door surface
+              const inset = CELL_SIZE * 0.5 - 0.145;
+              const isNS = anchor.wall === 'N' || anchor.wall === 'S';
+              const doorX =
+                anchor.wall === 'W' ? anchor.x - inset : anchor.wall === 'E' ? anchor.x + inset : anchor.x;
+              const doorZ =
+                anchor.wall === 'N' ? anchor.z - inset : anchor.wall === 'S' ? anchor.z + inset : anchor.z;
+              const halfX = isNS ? 0.56 : 0.16;
+              const halfZ = isNS ? 0.16 : 0.56;
+              residentTargets.push({
+                id: anchor.unitSuffix,
+                kind: 'residentDoor',
+                x: doorX,
+                y: 1.12,
+                z: doorZ,
+                distanceX: doorX,
+                distanceZ: doorZ,
+                maxDistance: 2.45,
+                bounds: {
+                  minX: doorX - halfX,
+                  maxX: doorX + halfX,
+                  minY: 0,
+                  maxY: 2.24,
+                  minZ: doorZ - halfZ,
+                  maxZ: doorZ + halfZ,
+                },
               });
             } else {
               residentTargets.push({
@@ -5425,6 +5719,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           pooledLights[i].intensity *= pooledLightSlots[i].fade;
         }
 
+        // 女鬼闪现消失瞬间：~0.12s 压暗走廊池化灯制造电流瞬断闪烁，计时归零即刻恢复
+        if (ghostBlinkFlickerTimer > 0) {
+          for (const pl of pooledLights) pl.intensity *= 0.18;
+        }
+
         // 推门演出期间：楼体灯 / 灯泡辉光 / 环境半球光全部让位给门景，
         // 只留绿牌、门面补光与门缝光带；演出结束后下一帧自动恢复。
         if (doorFxActive) {
@@ -5487,6 +5786,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       // and is exactly what made the first frame after the curtain freeze — and (c) waste
       // the GPU on a frame nobody can see. The swap task paints the settled frame itself.
       if (!floorSwapInFlight) {
+        updateRoomFurnitureCulling(camState.x, camState.z);
         renderFrame();
 
         // Adaptive DPR drop protection: gently steps down pixel ratio if sustained <40 FPS,

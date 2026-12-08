@@ -51,6 +51,8 @@ export interface GhostNavDoor {
 }
 
 export interface GhostNavFloor {
+  gridCols?: number;
+  gridRows?: number;
   grid: readonly string[];
   doors: readonly GhostNavDoor[];
 }
@@ -178,6 +180,8 @@ export interface GhostStepOutput {
   justFlickerStepped: boolean;
   /** True on the exact tick the flashlight beam first sweeps across the ghost -> head-snap reaction */
   justLitSnap: boolean;
+  /** True on the exact tick a visible ghost instantaneously blink-vanishes into retreating */
+  justBlinkVanished?: boolean;
   /** True on the exact tick a pursuing ghost catches the player outside a wardrobe (< 1.15m) */
   justCaughtPlayer?: boolean;
   /** True on the exact tick a stalking ghost breaches the wardrobe due to unheld breath (> 0.45s) */
@@ -289,7 +293,7 @@ export const GHOST_CONFIG = {
   cooldownMaxSec: 32.0,
   peekDurationSec: 6.2,
   flickerDurationSec: 7.0,
-  retreatDurationSec: 0.65,
+  retreatDurationSec: 0.14,
   minSpawnDist: 3.1,
   maxSpawnDist: 12.8,
   closeSpookDist: 2.15,
@@ -700,7 +704,7 @@ function isNavWalkable(ch: string | undefined): boolean {
 }
 
 function isNavRoom(ch: string | undefined): boolean {
-  return Boolean(ch && ch >= 'A' && ch <= 'E');
+  return Boolean(ch && ch >= 'A' && ch <= 'Z' && ch !== 'S' && ch !== 'X' && ch !== 'V');
 }
 
 function navEdgeKey(c1: number, r1: number, c2: number, r2: number): string {
@@ -758,8 +762,8 @@ export function findGhostGridPath(
   }[];
   reachedTarget: boolean;
 } {
-  const rows = navFloor.grid.length;
-  const cols = rows > 0 ? navFloor.grid[0].length : 0;
+  const rows = navFloor.gridRows ?? navFloor.grid.length;
+  const cols = navFloor.gridCols ?? (rows > 0 ? navFloor.grid[0].length : 0);
   if (rows === 0 || cols === 0) {
     return { waypoints: [{ x: targetX, z: targetZ }], reachedTarget: true };
   }
@@ -1330,6 +1334,8 @@ function enterPursuingState(
 function enterRetreatingState(next: GhostRuntimeState, keepAnchor = false): void {
   next.mode = 'retreating';
   if (!keepAnchor) next.anchorId = null;
+  next.opacity = 0;
+  next.peekAmount = 0;
   next.timerSec = GHOST_CONFIG.retreatDurationSec;
   next.elapsedInModeSec = 0;
   next.beamLitAccumSec = 0;
@@ -1360,6 +1366,8 @@ export function stepGhostBehavior(
   const isPlayerSprinting = Boolean(input.isPlayerSprinting);
   const isHoldingBreath = Boolean(input.isHoldingBreath);
   const flashEffectiveOn = input.flashlightOn && input.batteryPercent > 0;
+  const wasVisibleBeforeStep =
+    prev.mode !== 'hidden' && prev.mode !== 'retreating' && prev.opacity > 0;
   let justManifested = false;
   let justFlickerStepped = false;
   let justCaughtPlayer = false;
@@ -1686,18 +1694,11 @@ export function stepGhostBehavior(
       }
     }
   } else if (next.mode === 'retreating') {
+    // Instant hard-cut blink vanish: stay completely invisible at 0 opacity without sliding back
     next.timerSec -= dt;
-    const t = Math.max(0, next.timerSec / GHOST_CONFIG.retreatDurationSec);
-    next.opacity = Number((t * 0.92).toFixed(3));
-    if (next.anchorId) {
-      const anchor = cornerAnchors.find((a) => a.id === next.anchorId);
-      if (anchor) {
-        next.peekAmount = t;
-        next.x = anchor.hideX + (anchor.peekX - anchor.hideX) * t;
-        next.z = anchor.hideZ + (anchor.peekZ - anchor.hideZ) * t;
-      }
-    }
-    if (next.timerSec <= 0) {
+    next.opacity = 0;
+    next.peekAmount = 0;
+    if (next.timerSec <= 1e-6) {
       next.mode = 'hidden';
       next.opacity = 0;
       next.peekAmount = 0;
@@ -1708,11 +1709,19 @@ export function stepGhostBehavior(
       next.wardrobeSniffSec = 0;
       next.unheldBreathSec = 0;
       next.stalkWardrobe = null;
+      next.stalkWardrobeId = null;
+      clearGhostDoorState(next);
       const span = GHOST_CONFIG.cooldownMaxSec - GHOST_CONFIG.cooldownMinSec;
       next.timerSec = GHOST_CONFIG.cooldownMinSec + rng() * span;
       next.elapsedInModeSec = 0;
     }
   }
+
+  const justBlinkVanished =
+    wasVisibleBeforeStep &&
+    next.mode === 'retreating' &&
+    !justCaughtPlayer &&
+    !justBreachedWardrobe;
 
   const gaze = isPlayerHidden
     ? { gazeIntensity: 0, distance: Math.hypot(next.x - input.playerX, next.z - input.playerZ), alignedDot: -1, hasLos: false }
@@ -1780,6 +1789,7 @@ export function stepGhostBehavior(
     justManifested,
     justFlickerStepped,
     justLitSnap,
+    justBlinkVanished,
     justCaughtPlayer,
     justBreachedWardrobe,
     requestDoorOpenId,

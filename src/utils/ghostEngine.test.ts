@@ -632,3 +632,160 @@ test('pursuing ghost switches to wardrobe_stalk when player hides; holding breat
   assert.equal(didBreach, true, 'Exceeding 0.45s without holding breath must breach wardrobe');
 });
 
+test('entering retreating hard-cuts opacity to 0 with one-shot justBlinkVanished and enters hidden after 0.14s', () => {
+  assert.equal(GHOST_CONFIG.retreatDurationSec, 0.14);
+
+  // Corner peek with anchor: must vanish in place (no translucent fade, no sliding back to hideX/hideZ)
+  const anchor = GHOST_CORNER_ANCHORS[0];
+  const peeking: GhostRuntimeState = {
+    ...createInitialGhostState(0),
+    mode: 'corner_peek',
+    anchorId: anchor.id,
+    x: anchor.peekX,
+    z: anchor.peekZ,
+    yaw: anchor.faceYaw,
+    peekAmount: 1,
+    opacity: 0.95,
+    timerSec: 0.05,
+  };
+
+  // Timer expires -> instant blink-vanish into retreating
+  const vanishOut = stepGhostBehavior(peeking, {
+    playerX: 0,
+    playerZ: 2.0,
+    playerYaw: 0,
+    playerPitch: 0,
+    flashlightOn: true,
+    batteryPercent: 80,
+    corridorElapsedSec: 20,
+    dt: 0.08,
+    rng: () => 0.5,
+  });
+  assert.equal(vanishOut.state.mode, 'retreating');
+  assert.equal(vanishOut.state.opacity, 0);
+  assert.equal(vanishOut.state.peekAmount, 0);
+  assert.equal(vanishOut.state.timerSec, 0.14);
+  assert.equal(vanishOut.justBlinkVanished, true);
+  assert.equal(vanishOut.gazeIntensity, 0);
+  assert.equal(vanishOut.beamHitIntensity, 0);
+  const vanishX = vanishOut.state.x;
+  const vanishZ = vanishOut.state.z;
+
+  // Mid-retreat frame (0.07s): stays at opacity 0, no slide-back, justBlinkVanished is false
+  const midRetreat = stepGhostBehavior(vanishOut.state, {
+    playerX: 0,
+    playerZ: 2.0,
+    playerYaw: 0,
+    playerPitch: 0,
+    flashlightOn: true,
+    batteryPercent: 80,
+    corridorElapsedSec: 20.07,
+    dt: 0.07,
+    rng: () => 0.5,
+  });
+  assert.equal(midRetreat.state.mode, 'retreating');
+  assert.equal(midRetreat.state.opacity, 0);
+  assert.equal(midRetreat.justBlinkVanished, false);
+  assert.equal(midRetreat.state.x, vanishX);
+  assert.equal(midRetreat.state.z, vanishZ);
+
+  // Remaining 0.07s completes the 0.14s window -> enters hidden cooldown cleanly
+  const hiddenOut = stepGhostBehavior(midRetreat.state, {
+    playerX: 0,
+    playerZ: 2.0,
+    playerYaw: 0,
+    playerPitch: 0,
+    flashlightOn: true,
+    batteryPercent: 80,
+    corridorElapsedSec: 20.14,
+    dt: 0.07,
+    rng: () => 0.5,
+  });
+  assert.equal(hiddenOut.state.mode, 'hidden');
+  assert.equal(hiddenOut.state.opacity, 0);
+  assert.equal(hiddenOut.justBlinkVanished, false);
+  assert.ok(hiddenOut.state.timerSec >= GHOST_CONFIG.cooldownMinSec);
+
+  // Close approach during flicker_approach also triggers instant blink-vanish
+  const forced = createForcedAheadGhostState(0, 1.0, 0);
+  const spooked = stepGhostBehavior(forced, {
+    playerX: forced.x,
+    playerZ: forced.z + 1.0,
+    playerYaw: 0,
+    playerPitch: 0,
+    flashlightOn: true,
+    batteryPercent: 80,
+    corridorElapsedSec: 25,
+    dt: 0.05,
+    rng: () => 0.2,
+  });
+  assert.equal(spooked.state.mode, 'retreating');
+  assert.equal(spooked.state.opacity, 0);
+  assert.equal(spooked.justBlinkVanished, true);
+
+  // Lethal catch sets justCaughtPlayer without firing justBlinkVanished
+  const catching: GhostRuntimeState = {
+    ...createInitialGhostState(0),
+    mode: 'pursuing',
+    x: 0,
+    z: -0.5,
+    opacity: 0.98,
+    peekAmount: 1,
+    timerSec: 8,
+  };
+  const caughtOut = stepGhostBehavior(catching, {
+    playerX: 0,
+    playerZ: 0,
+    playerYaw: 0,
+    playerPitch: 0,
+    flashlightOn: false,
+    batteryPercent: 80,
+    corridorElapsedSec: 30,
+    dt: 0.05,
+  });
+  assert.equal(caughtOut.justCaughtPlayer, true);
+  assert.equal(caughtOut.state.mode, 'retreating');
+  assert.equal(caughtOut.state.opacity, 0);
+  assert.equal(caughtOut.justBlinkVanished, false);
+});
+
+test('findGhostGridPath navigates 2F 13x13 variable grid across multi-loop corridors and dual-door rooms', () => {
+  const f2 = compileFloorLayout(2);
+  assert.equal(f2.gridCols, 13);
+  assert.equal(f2.gridRows, 13);
+
+  const roomD = f2.rooms.find((r) => r.key === 'D')!;
+  const roomG = f2.rooms.find((r) => r.key === 'G')!;
+  const allOpen = new Set(f2.doors.map((d) => d.id));
+  const navFloor = {
+    gridCols: f2.gridCols,
+    gridRows: f2.gridRows,
+    grid: f2.grid,
+    doors: f2.doors,
+  };
+
+  // Corridor-to-corridor across full 13x13 span (spawn -> stairwell)
+  const corrPath = findGhostGridPath(
+    f2.spawn.x,
+    f2.spawn.z,
+    f2.stairExit.x,
+    f2.stairExit.z,
+    navFloor,
+    new Set()
+  );
+  assert.equal(corrPath.reachedTarget, true);
+  assert.ok(corrPath.waypoints.length >= 3);
+
+  // Through unlocked rooms (including dual-door E/G and inner locked D when open)
+  const roomPath = findGhostGridPath(
+    roomG.centerX,
+    roomG.centerZ,
+    roomD.centerX,
+    roomD.centerZ,
+    navFloor,
+    allOpen
+  );
+  assert.equal(roomPath.reachedTarget, true);
+  assert.ok(roomPath.waypoints.length >= 4);
+});
+

@@ -34,7 +34,7 @@ test('generateFloorEnvDetails produces restrained overhead cables, pipes, and co
     }
     for (const w of details.cobwebs) {
       assert.ok(w.y >= 2.55, `Floor ${f} cobweb ${w.id} mounted too low`);
-      const cell = worldToCell(w.x, w.z);
+      const cell = worldToCell(w.x, w.z, floor.gridCols, floor.gridRows);
       const slab = floor.slabs.find((s) => s.col === cell.col && s.row === cell.row);
       assert.ok(slab && slab.hasCeiling, `Floor ${f} cobweb ${w.id} must only exist in covered cells`);
     }

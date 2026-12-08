@@ -21,7 +21,10 @@ import {
   type DoorLeafGeometry,
 } from './doorGeometry';
 import { FLOOR_BLUEPRINTS, type DoorBlueprint, type FloorBlueprint } from './floorBlueprints';
-import { buildFloor1FurnitureColliders } from './floorFurnitureLayout';
+import {
+  computeFurniturePlacementAabb,
+  getFloorFurniturePlacements,
+} from './floorFurnitureLayout';
 
 export const CELL_SIZE = 3.2;
 export const GRID_COLS = 11;
@@ -318,25 +321,37 @@ export interface CompiledFloorData {
   ghostAnchors: readonly GhostCornerAnchor[];
   courtyardCells: readonly { col: number; row: number; x: number; z: number }[];
   /** Grid lookup for fast room/corridor naming & BFS validation */
+  gridCols: number;
+  gridRows: number;
   grid: readonly string[];
   cellNames: Record<string, string>;
 }
 
 // ---------- Coordinate & Wall-Mounting Helpers ----------
 
-export function cellToWorld(col: number, row: number): { x: number; z: number } {
+export function cellToWorld(
+  col: number,
+  row: number,
+  cols = GRID_COLS,
+  rows = GRID_ROWS
+): { x: number; z: number } {
   return {
-    x: Number(((col - (GRID_COLS - 1) / 2) * CELL_SIZE).toFixed(3)),
-    z: Number(((row - (GRID_ROWS - 1) / 2) * CELL_SIZE).toFixed(3)),
+    x: Number(((col - (cols - 1) / 2) * CELL_SIZE).toFixed(3)),
+    z: Number(((row - (rows - 1) / 2) * CELL_SIZE).toFixed(3)),
   };
 }
 
-export function worldToCell(x: number, z: number): { col: number; row: number } {
-  const col = Math.round(x / CELL_SIZE + (GRID_COLS - 1) / 2);
-  const row = Math.round(z / CELL_SIZE + (GRID_ROWS - 1) / 2);
+export function worldToCell(
+  x: number,
+  z: number,
+  cols = GRID_COLS,
+  rows = GRID_ROWS
+): { col: number; row: number } {
+  const col = Math.round(x / CELL_SIZE + (cols - 1) / 2);
+  const row = Math.round(z / CELL_SIZE + (rows - 1) / 2);
   return {
-    col: Math.max(0, Math.min(GRID_COLS - 1, col)),
-    row: Math.max(0, Math.min(GRID_ROWS - 1, row)),
+    col: Math.max(0, Math.min(cols - 1, col)),
+    row: Math.max(0, Math.min(rows - 1, row)),
   };
 }
 
@@ -345,7 +360,7 @@ function isWalkableChar(ch: string | undefined): boolean {
 }
 
 function isRoomChar(ch: string | undefined): boolean {
-  return Boolean(ch && ch >= 'A' && ch <= 'E');
+  return Boolean(ch && ch >= 'A' && ch <= 'Z' && ch !== 'S' && ch !== 'X' && ch !== 'V');
 }
 
 function mountOnCellWall(
@@ -353,9 +368,11 @@ function mountOnCellWall(
   row: number,
   wall: CardinalDir,
   wallInset = 0.14,
-  interactDist = 0.78
+  interactDist = 0.78,
+  cols = GRID_COLS,
+  rows = GRID_ROWS
 ): { x: number; z: number; rotY: number; interactX: number; interactZ: number } {
-  const c = cellToWorld(col, row);
+  const c = cellToWorld(col, row, cols, rows);
   const half = CELL_SIZE / 2;
   if (wall === 'N') {
     return {
@@ -449,6 +466,8 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
   if (cached) return cached;
 
   const bp = FLOOR_BLUEPRINTS[clamped - 1];
+  const gridRows = bp.grid.length;
+  const gridCols = gridRows > 0 ? bp.grid[0].length : GRID_COLS;
   const openSky = Boolean(bp.openSky);
   const slabs: CompiledSlabSpec[] = [];
   const walls: CompiledWallSpec[] = [];
@@ -468,15 +487,15 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
   const roomCellMap = new Map<string, { col: number; row: number; x: number; z: number }[]>();
 
   const gridChar = (c: number, r: number): string => {
-    if (r < 0 || r >= GRID_ROWS || c < 0 || c >= GRID_COLS) return '#';
+    if (r < 0 || r >= gridRows || c < 0 || c >= gridCols) return '#';
     return bp.grid[r][c] ?? '#';
   };
 
   // 1. Scan cells -> Slabs, Spawn, Stairwell, Courtyards, Room cell lists
-  for (let r = 0; r < GRID_ROWS; r++) {
-    for (let c = 0; c < GRID_COLS; c++) {
+  for (let r = 0; r < gridRows; r++) {
+    for (let c = 0; c < gridCols; c++) {
       const ch = gridChar(c, r);
-      const { x, z } = cellToWorld(c, r);
+      const { x, z } = cellToWorld(c, r, gridCols, gridRows);
 
       if (ch === 'V') {
         courtyardCells.push({ col: c, row: r, x, z });
@@ -585,10 +604,11 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     // Same zone walkable neighbors (corridor-corridor or same-room) -> open passage, no wall
     if (w1 && w2 && room1 === room2) return;
 
-    const p1 = cellToWorld(c1, r1);
+    const p1 = cellToWorld(c1, r1, gridCols, gridRows);
+    const p2 = cellToWorld(c2, r2, gridCols, gridRows);
     const isHorizontal = c1 === c2; // wall runs along X (between row r1 and r2)
-    const edgeMidX = isHorizontal ? p1.x : (p1.x + cellToWorld(c2, r2).x) / 2;
-    const edgeMidZ = isHorizontal ? (p1.z + cellToWorld(c2, r2).z) / 2 : p1.z;
+    const edgeMidX = isHorizontal ? p1.x : (p1.x + p2.x) / 2;
+    const edgeMidZ = isHorizontal ? (p1.z + p2.z) / 2 : p1.z;
 
     const x1 = isHorizontal ? edgeMidX - half : edgeMidX;
     const x2 = isHorizontal ? edgeMidX + half : edgeMidX;
@@ -820,8 +840,8 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     staticWallColliders.push(wallSpecToAabb(fullWall));
   };
 
-  for (let r = 0; r < GRID_ROWS; r++) {
-    for (let c = 0; c < GRID_COLS; c++) {
+  for (let r = 0; r < gridRows; r++) {
+    for (let c = 0; c < gridCols; c++) {
       processEdge(c, r, c, r - 1);
       processEdge(c, r, c, r + 1);
       processEdge(c, r, c - 1, r);
@@ -831,7 +851,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
 
   // 2b. Real stairwell annex bay behind the fire door: walkable concrete slab, enclosing
   // side/end walls, and an invisible stair-foot barricade (the flight itself is blocked).
-  const stairWorld = cellToWorld(stairCell.col, stairCell.row);
+  const stairWorld = cellToWorld(stairCell.col, stairCell.row, gridCols, gridRows);
   const [annexX, annexZ] = ANNEX_VECTORS[bp.stairAnnex];
   const stairRotY = Math.atan2(-annexX, -annexZ);
   const stairDoorX = Number((stairWorld.x + annexX * half).toFixed(3));
@@ -921,7 +941,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     const avgZ = cells.length > 0 ? cells.reduce((s, v) => s + v.z, 0) / cells.length : 0;
     const wardrobeCells = bp.wardrobes
       .filter((wardrobe) => wardrobe.roomKey === key)
-      .map((wardrobe) => cellToWorld(wardrobe.col, wardrobe.row));
+      .map((wardrobe) => cellToWorld(wardrobe.col, wardrobe.row, gridCols, gridRows));
     const needsClearAnchor =
       rbp.archetype === 'bathroom' ||
       rbp.archetype === 'electrical' ||
@@ -958,7 +978,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
 
   // 4. Compile Keys, Breaker, Meters, Wardrobes, Batteries, Note, Resident Doors, Signs
   const keys: CompiledKeySpec[] = bp.keys.map((k) => {
-    const c = cellToWorld(k.col, k.row);
+    const c = cellToWorld(k.col, k.row, gridCols, gridRows);
     return {
       id: k.id,
       label: k.label,
@@ -972,7 +992,15 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
 
   const breaker: CompiledBreakerSpec | null = bp.breaker
     ? (() => {
-        const m = mountOnCellWall(bp.breaker.col, bp.breaker.row, bp.breaker.wall, 0.16, 0.95);
+        const m = mountOnCellWall(
+          bp.breaker.col,
+          bp.breaker.row,
+          bp.breaker.wall,
+          0.16,
+          0.95,
+          gridCols,
+          gridRows
+        );
         return {
           id: bp.breaker.id,
           label: bp.breaker.label,
@@ -988,7 +1016,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     : null;
 
   const meters: MeterBoxSpec[] = bp.meters.map((m) => {
-    const mount = mountOnCellWall(m.col, m.row, m.wall, 0.15, 0.95);
+    const mount = mountOnCellWall(m.col, m.row, m.wall, 0.15, 0.95, gridCols, gridRows);
     const zone: FloorZoneId = m.roomKey ? 'ne_meter_wing' : 'main_corridor';
     return {
       id: m.id,
@@ -1006,7 +1034,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
 
   const wardrobes: CompiledWardrobeSpec[] = bp.wardrobes.map((w) => {
     // Wardrobe is 1.06m wide x 0.72m deep, flush against backWall
-    const mount = mountOnCellWall(w.col, w.row, w.backWall, 0.46, 1.32);
+    const mount = mountOnCellWall(w.col, w.row, w.backWall, 0.46, 1.32, gridCols, gridRows);
     const halfW = 0.52;
     const halfD = 0.36;
     const isNS = w.backWall === 'N' || w.backWall === 'S';
@@ -1144,7 +1172,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
   }
 
   const batteries: BatteryPickupSpec[] = bp.batteries.map((b) => {
-    const c = cellToWorld(b.col, b.row);
+    const c = cellToWorld(b.col, b.row, gridCols, gridRows);
     return {
       id: b.id,
       label: b.label,
@@ -1156,7 +1184,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
 
   const storyNotePos = bp.storyNoteCell
     ? (() => {
-        const c = cellToWorld(bp.storyNoteCell.col, bp.storyNoteCell.row);
+        const c = cellToWorld(bp.storyNoteCell.col, bp.storyNoteCell.row, gridCols, gridRows);
         return {
           x: Number((c.x - 0.32).toFixed(3)),
           z: Number((c.z + 0.24).toFixed(3)),
@@ -1166,17 +1194,18 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     : null;
 
   const residentDoors: ResidentDoorAnchor[] = bp.residentDoors.map((rd) => {
-    const c = cellToWorld(rd.col, rd.row);
+    const c = cellToWorld(rd.col, rd.row, gridCols, gridRows);
     return {
       unitSuffix: rd.unitSuffix,
       zone: 'main_corridor',
       x: c.x,
       z: c.z,
+      ...(rd.wall ? { wall: rd.wall } : {}),
     };
   });
 
   const signs: CompiledSignSpec[] = bp.signs.map((s) => {
-    const mount = mountOnCellWall(s.col, s.row, s.wall, 0.13, 0.8);
+    const mount = mountOnCellWall(s.col, s.row, s.wall, 0.13, 0.8, gridCols, gridRows);
     return {
       id: s.id,
       kind: s.kind,
@@ -1208,8 +1237,8 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
 
   // 5. Auto-generate Ghost Corner Peek Anchors at corridor T-junctions & L-turns
   const ghostAnchors: GhostCornerAnchor[] = [];
-  for (let r = 1; r < GRID_ROWS - 1; r++) {
-    for (let c = 1; c < GRID_COLS - 1; c++) {
+  for (let r = 1; r < gridRows - 1; r++) {
+    for (let c = 1; c < gridCols - 1; c++) {
       if (gridChar(c, r) !== '.') continue;
       const nOpen = gridChar(c, r - 1) === '.';
       const sOpen = gridChar(c, r + 1) === '.';
@@ -1218,7 +1247,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
       const openCount = Number(nOpen) + Number(sOpen) + Number(wOpen) + Number(eOpen);
       const isTurn = (nOpen || sOpen) && (wOpen || eOpen);
       if (isTurn && openCount >= 2 && ghostAnchors.length < 10) {
-        const pos = cellToWorld(c, r);
+        const pos = cellToWorld(c, r, gridCols, gridRows);
         const offsetDirX = wOpen ? -0.58 : 0.58;
         const offsetDirZ = nOpen ? -0.58 : 0.58;
         ghostAnchors.push({
@@ -1236,7 +1265,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     }
   }
 
-  const spawnWorld = cellToWorld(spawnCell.col, spawnCell.row);
+  const spawnWorld = cellToWorld(spawnCell.col, spawnCell.row, gridCols, gridRows);
 
   const stairLabel = clamped >= 7 ? '天台总表核结出口' : `${clamped + 1}F 楼梯间`;
   const faceYaw = Math.atan2(annexX, annexZ);
@@ -1337,6 +1366,8 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     lamps,
     ghostAnchors,
     courtyardCells,
+    gridCols,
+    gridRows,
     grid: bp.grid,
     cellNames,
   };
@@ -1353,7 +1384,7 @@ export function detectFloorLocationName(
   x: number,
   z: number
 ): { label: string; roomKey: string | null; isAtStairwell: boolean } {
-  const { col, row } = worldToCell(x, z);
+  const { col, row } = worldToCell(x, z, floor.gridCols, floor.gridRows);
   const ch = floor.grid[row]?.[col] ?? '#';
   const key = `${col},${row}`;
   const label = floor.cellNames[key] ?? `${floor.floorNumber}F 走廊`;
@@ -1381,9 +1412,11 @@ export function buildActiveFloorColliders(
   specialDoorAngles: SpecialDoorAngles = {}
 ): Aabb2D[] {
   const result: Aabb2D[] = [...floor.staticWallColliders];
-  result.push(...buildRoomFurnitureColliders(floor.rooms));
-  if (floor.floorNumber === 1) {
-    result.push(...buildFloor1FurnitureColliders());
+  result.push(...buildRoomFurnitureColliders(floor.rooms, floor.floorNumber));
+  const curatedPlacements = getFloorFurniturePlacements(floor.floorNumber);
+  for (let i = 0; i < curatedPlacements.length; i++) {
+    const aabb = computeFurniturePlacementAabb(curatedPlacements[i]);
+    if (aabb) result.push(aabb);
   }
   for (let i = 0; i < floor.doors.length; i++) {
     const d = floor.doors[i];
@@ -1500,7 +1533,10 @@ export function buildMeterDoorColliders(
   return colliders;
 }
 
-export function buildRoomFurnitureColliders(rooms: readonly CompiledRoomInfo[]): Aabb2D[] {
+export function buildRoomFurnitureColliders(
+  rooms: readonly CompiledRoomInfo[],
+  floorNumber = 0
+): Aabb2D[] {
   const colliders: Aabb2D[] = [];
   for (const room of rooms) {
     const originX = room.furnitureAnchorX;
@@ -1512,7 +1548,8 @@ export function buildRoomFurnitureColliders(rooms: readonly CompiledRoomInfo[]):
           ? [[-0.38, -0.29, 0.76, 0.58], [-0.36, -0.22, 0.72, 0.44]]
           : room.archetype === 'mourning_hall'
             ? [[-0.7, -0.33, 1.4, 0.66]]
-            : room.archetype === 'bedroom'
+            : room.archetype === 'bedroom' &&
+                getFloorFurniturePlacements(floorNumber, room.key).length === 0
               ? [[-0.56, -0.76, 1.12, 1.52]]
               : [];
     for (const [offsetX, offsetZ, width, depth] of boxesByArchetype) {

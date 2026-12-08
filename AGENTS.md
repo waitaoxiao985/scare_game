@@ -1,8 +1,13 @@
 # 《幸福里 404：夜间抄表守则》工程与多 Agent 协作规范
 
-> **所有 AI Agent（Claude / Gemini / Codex / DeepSeek / GLM / Qwen 等）开工前必读。**
-> 推荐阅读顺序：**本文件 → `docs/ARCHITECTURE.md`（系统架构与数据流）→ `docs/CODEBASE_MAP.md`（全仓文件与大文件精确行号）→ `docs/DEV_CONVENTIONS.md`（编码与 3D 规范）**。
-> 历史草稿已归档于 `docs/archive/`，**不是当前真相源**，常规开发无需阅读。
+> **所有 AI Agent（Claude Code / Codex / DeepSeek / Antigravity / GLM / Qwen 等）开工前必读。**
+> **上下文记忆单一真相源**：根目录的 `CONTEXT.md`、`TASKS.md`、`HANDOFF.md` 与 `docs/` 同名文件通过 **NTFS 硬链接**指向同一份物理文件（`docs/` 同时作为 Obsidian Vault）。
+
+## 0. 跨 Agent 交接与沟通铁律（最高优先级）
+1. **开场必读**：每次新会话开始，先读 `CONTEXT.md`、`TASKS.md`、`HANDOFF.md`（若需定位源码再查 `docs/ARCHITECTURE.md` 与 `docs/CODEBASE_MAP.md`）；历史草稿 `docs/archive/` 不是真相源，常规勿读。
+2. **收尾必更**：每次会话结束前，必须更新 `HANDOFF.md`（**严格 ≤ 300 字**，只写：做到哪了 / 改了哪些文件 / 下一步 / 卡点与失败尝试 / 已知 Bug）并同步更新 `TASKS.md`（`doing` / `todo` / `done`）。
+3. **沟通铁律**：**全程使用中文**与项目所有者沟通；**不要重复询问已经拍板定好的事**（技术栈、核心玩法、无地图设计、角色与结局等见 `CONTEXT.md`）。
+4. **防分叉编辑**：修改 `CONTEXT.md`、`TASKS.md`、`HANDOFF.md` 时请原地编辑（避免删旧重建破坏硬链接）；切换分支或发现两端不一致时，可用 `fsutil hardlink list` 检查并用 `HOW-TO-USE.md` 中的命令重建硬链接。
 
 ## 1. 常用命令速查（跨平台 / Windows PowerShell 友好）
 ```bash

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { CorridorTextureSet, ResidentUnitId } from './corridorTextures';
+import { worldToCell, type CompiledFloorData } from '../utils/buildingLayouts';
+import type { CorridorTextureSet, KoupiDecalKind, ResidentUnitId } from './corridorTextures';
 
 /**
  * Composite 8-part 1999 Residential Security Iron Door (Units 101..107).
@@ -187,10 +188,18 @@ export function createMailboxBankGroup(textures: CorridorTextureSet): THREE.Grou
   return group;
 }
 
+export interface BulletinBoardOptions {
+  showFakeNotice?: boolean;
+}
+
 /**
- * Composite 5-part 1999 Property Notice Bulletin Board mounted flush on foyer wall.
+ * Composite 5-part 1999 Property Notice Bulletin Board mounted flush on foyer wall,
+ * with a toggleable second-layer forged black-stamp notice behind the glass pane.
  */
-export function createBulletinBoardGroup(textures: CorridorTextureSet): THREE.Group {
+export function createBulletinBoardGroup(
+  textures: CorridorTextureSet,
+  options?: BulletinBoardOptions
+): THREE.Group {
   const group = new THREE.Group();
 
   const frameMat = new THREE.MeshStandardMaterial({
@@ -199,10 +208,18 @@ export function createBulletinBoardGroup(textures: CorridorTextureSet): THREE.Gr
     metalness: 0.08,
   });
   const boardMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
+    color: 0xd8d2c4,
     map: textures.bulletinBoardMap,
-    roughness: 0.72,
-    metalness: 0.04,
+    roughness: 0.82,
+    metalness: 0.02,
+  });
+  const fakeNoticeMat = new THREE.MeshStandardMaterial({
+    color: 0xd8d2c4,
+    map: textures.decals.noticeFakeBlackstamp,
+    roughness: 0.92,
+    metalness: 0,
+    transparent: true,
+    alphaTest: 0.3,
   });
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0xd8e2d8,
@@ -216,6 +233,10 @@ export function createBulletinBoardGroup(textures: CorridorTextureSet): THREE.Gr
   const back = new THREE.Mesh(new THREE.BoxGeometry(1.52, 1.06, 0.06), frameMat);
   const face = new THREE.Mesh(new THREE.PlaneGeometry(1.38, 0.92), boardMat);
   face.position.set(0, 0, 0.033);
+  const fakeNotice = new THREE.Mesh(new THREE.PlaneGeometry(0.51, 0.66), fakeNoticeMat);
+  fakeNotice.name = 'bulletin-fake-notice';
+  fakeNotice.position.set(-0.36, -0.076, 0.038);
+  fakeNotice.visible = Boolean(options?.showFakeNotice);
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.94), glassMat);
   glass.position.set(0, 0, 0.046);
   const topTrim = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.06, 0.09), frameMat);
@@ -223,7 +244,13 @@ export function createBulletinBoardGroup(textures: CorridorTextureSet): THREE.Gr
   const botTrim = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.06, 0.09), frameMat);
   botTrim.position.set(0, -0.52, 0.01);
 
-  group.add(back, face, glass, topTrim, botTrim);
+  for (const part of [back, face, fakeNotice, glass, topTrim, botTrim]) {
+    part.castShadow = false;
+    part.userData.noShadowCast = true;
+    if (part !== glass) part.receiveShadow = true;
+  }
+
+  group.add(back, face, fakeNotice, glass, topTrim, botTrim);
   return group;
 }
 
@@ -813,4 +840,239 @@ export function createWestVoidExtensionGroup(
   }
 
   return group;
+}
+
+interface CorridorWallSlot {
+  mx: number;
+  mz: number;
+  nx: number;
+  nz: number;
+  tx: number;
+  tz: number;
+  rotY: number;
+  len: number;
+  distSpawn: number;
+  wallTheme: string;
+}
+
+const KOUPI_KINDS: readonly KoupiDecalKind[] = ['疏通', '开锁', '办证', '家电'];
+
+function findUnobstructedWallSlots(floorData: CompiledFloorData): CorridorWallSlot[] {
+  const f = floorData.floorNumber;
+  const occupied: Array<{ x: number; z: number; r: number }> = [
+    ...floorData.doors.map((d) => ({ x: d.x, z: d.z, r: 1.5 })),
+    ...floorData.meters.map((m) => ({ x: m.x, z: m.z, r: 1.3 })),
+    ...floorData.wardrobes.map((w) => ({ x: w.x, z: w.z, r: 1.45 })),
+    ...floorData.signs.map((s) => ({ x: s.x, z: s.z, r: 1.35 })),
+    ...floorData.residentDoors.filter((rd) => rd.wall).map((rd) => ({ x: rd.x, z: rd.z, r: 1.65 })),
+    { x: floorData.stairwell.doorX, z: floorData.stairwell.doorZ, r: 1.75 },
+    ...(floorData.entranceDoor
+      ? [{ x: floorData.entranceDoor.x, z: floorData.entranceDoor.z, r: 1.75 }]
+      : []),
+    ...(floorData.breaker ? [{ x: floorData.breaker.x, z: floorData.breaker.z, r: 1.25 }] : []),
+    ...(f === 1 ? [{ x: 1.44, z: 6.4, r: 1.5 }] : []),
+  ];
+
+  const slots: CorridorWallSlot[] = [];
+  for (const w of floorData.walls) {
+    if (w.isParapet || w.isLintel || w.height < 2.5) continue;
+    const len = Math.hypot(w.x2 - w.x1, w.z2 - w.z1);
+    if (len < 1.6) continue;
+    const mx = (w.x1 + w.x2) * 0.5;
+    const mz = (w.z1 + w.z2) * 0.5;
+    const tx = (w.x2 - w.x1) / len;
+    const tz = (w.z2 - w.z1) / len;
+    for (const sign of [1, -1] as const) {
+      const nx = -tz * sign;
+      const nz = tx * sign;
+      const probe = worldToCell(
+        mx + nx * 0.9,
+        mz + nz * 0.9,
+        floorData.gridCols,
+        floorData.gridRows
+      );
+      const ch = floorData.grid[probe.row]?.[probe.col];
+      const isOpenCorridor = ch === '.' || (f === 1 && ch === 'S');
+      if (!isOpenCorridor) continue;
+
+      const wx = mx + nx * 0.145;
+      const wz = mz + nz * 0.145;
+      if (occupied.some((o) => Math.hypot(o.x - wx, o.z - wz) < o.r)) continue;
+
+      slots.push({
+        mx,
+        mz,
+        nx,
+        nz,
+        tx,
+        tz,
+        rotY: Math.atan2(nx, nz),
+        len,
+        distSpawn: Math.hypot(wx - floorData.spawn.x, wz - floorData.spawn.z),
+        wallTheme: w.wallTheme,
+      });
+    }
+  }
+
+  slots.sort((a, b) => a.distSpawn - b.distSpawn);
+  return slots;
+}
+
+/**
+ * Mounts floor-level 1999 bulletin board (showing black-stamp forged notice on 5F/6F),
+ * electrical safety posters (burnt variant on 6F near 603 fire origin), and
+ * deterministic "牛皮癣" wall stickers on unobstructed corridor wall surfaces.
+ */
+export function createFloorWallDecalsGroup(
+  floorData: CompiledFloorData,
+  textures: CorridorTextureSet
+): { group: THREE.Group; dispose: () => void } {
+  const group = new THREE.Group();
+  group.name = `FloorWallDecals_${floorData.floorNumber}F`;
+
+  const slots = findUnobstructedWallSlots(floorData);
+  const usedSlots: CorridorWallSlot[] = [];
+  const takeSlot = (predicate?: (s: CorridorWallSlot) => boolean): CorridorWallSlot | null => {
+    for (const s of slots) {
+      if (usedSlots.some((u) => Math.hypot(u.mx - s.mx, u.mz - s.mz) < 2.2)) continue;
+      if (!predicate || predicate(s)) {
+        usedSlots.push(s);
+        return s;
+      }
+    }
+    return null;
+  };
+
+  // 1. Property bulletin board near entrance/main corridor on every floor (5F & 6F show forged notice)
+  const boardSlot = takeSlot((s) => s.len >= 2.2) ?? takeSlot();
+  if (boardSlot) {
+    const showFakeNotice = floorData.floorNumber === 5 || floorData.floorNumber === 6;
+    const board = createBulletinBoardGroup(textures, { showFakeNotice });
+    board.position.set(
+      boardSlot.mx + boardSlot.nx * 0.155,
+      1.56,
+      boardSlot.mz + boardSlot.nz * 0.155
+    );
+    board.rotation.y = boardSlot.rotY;
+    group.add(board);
+  }
+
+  const sharedGeos: THREE.BufferGeometry[] = [];
+  const sharedMats: THREE.Material[] = [];
+
+  // 2. Electrical safety poster (6F burnt variant near 603 fire origin; normal on 1F/3F/4F)
+  const showBurntPoster = floorData.floorNumber === 6;
+  const showNormalPoster =
+    floorData.floorNumber === 1 || floorData.floorNumber === 3 || floorData.floorNumber === 4;
+  if (showBurntPoster || showNormalPoster) {
+    let posterSlot: CorridorWallSlot | null = null;
+    if (showBurntPoster) {
+      posterSlot =
+        takeSlot((s) => s.wallTheme === 'burnt') ??
+        takeSlot((s) => s.mx < 0 && s.mz < 0) ??
+        takeSlot();
+    } else {
+      posterSlot = takeSlot();
+    }
+    if (posterSlot) {
+      const posterGeo = new THREE.PlaneGeometry(0.48, 0.64);
+      const posterMat = new THREE.MeshStandardMaterial({
+        color: 0xbeb7a6,
+        map: showBurntPoster
+          ? textures.decals.posterSafetyBurnt
+          : textures.decals.posterSafetyNormal,
+        transparent: true,
+        alphaTest: 0.3,
+        roughness: 0.94,
+        metalness: 0,
+        side: THREE.DoubleSide,
+      });
+      sharedGeos.push(posterGeo);
+      sharedMats.push(posterMat);
+      const poster = new THREE.Mesh(posterGeo, posterMat);
+      poster.position.set(
+        posterSlot.mx + posterSlot.nx * 0.142,
+        1.58,
+        posterSlot.mz + posterSlot.nz * 0.142
+      );
+      poster.rotation.y = posterSlot.rotY;
+      poster.castShadow = false;
+      poster.receiveShadow = true;
+      poster.userData.noShadowCast = true;
+      group.add(poster);
+    }
+  }
+
+  // 3. Deterministic "牛皮癣" wall stickers (1–2 per floor)
+  const koupiCount = floorData.floorNumber === 7 ? 1 : 2;
+  const koupiGeo = new THREE.PlaneGeometry(0.28, 0.42);
+  let hasKoupi = false;
+  const koupiMats = new Map<KoupiDecalKind, THREE.MeshStandardMaterial>();
+  let seed = (floorData.floorNumber * 7919 + 19991127) >>> 0;
+  const nextRand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed;
+  };
+
+  for (let i = 0; i < koupiCount; i++) {
+    const slot = takeSlot();
+    if (!slot) break;
+    const h = nextRand();
+    const kind = KOUPI_KINDS[(h + floorData.floorNumber + i) % KOUPI_KINDS.length];
+    let mat = koupiMats.get(kind);
+    if (!mat) {
+      mat = new THREE.MeshStandardMaterial({
+        color: 0xbab3a0,
+        map: textures.decals.koupi[kind],
+        transparent: true,
+        alphaTest: 0.3,
+        roughness: 0.94,
+        metalness: 0,
+        side: THREE.DoubleSide,
+      });
+      koupiMats.set(kind, mat);
+      sharedMats.push(mat);
+    }
+    const along = (((h >> 4) % 5) - 2) * 0.24;
+    const yPos = 1.38 + (((h >> 8) % 5) - 2) * 0.06;
+    const tilt = (((h >> 12) % 7) - 3) * 0.022;
+    const sticker = new THREE.Mesh(koupiGeo, mat);
+    sticker.position.set(
+      slot.mx + slot.nx * 0.142 + slot.tx * along,
+      yPos,
+      slot.mz + slot.nz * 0.142 + slot.tz * along
+    );
+    sticker.rotation.y = slot.rotY;
+    sticker.rotation.z = tilt;
+    sticker.castShadow = false;
+    sticker.receiveShadow = true;
+    sticker.userData.noShadowCast = true;
+    group.add(sticker);
+    hasKoupi = true;
+  }
+
+  if (hasKoupi) {
+    sharedGeos.push(koupiGeo);
+  } else {
+    koupiGeo.dispose();
+  }
+
+  return {
+    group,
+    dispose: () => {
+      const disposedGeos = new Set<THREE.BufferGeometry>(sharedGeos);
+      const disposedMats = new Set<THREE.Material>(sharedMats);
+      group.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        if (obj.geometry) disposedGeos.add(obj.geometry);
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach((m) => disposedMats.add(m));
+        } else if (obj.material) {
+          disposedMats.add(obj.material);
+        }
+      });
+      disposedGeos.forEach((g) => g.dispose());
+      disposedMats.forEach((m) => m.dispose());
+    },
+  };
 }

@@ -793,6 +793,78 @@ class CorridorAmbientAudio {
     this.spawnNoiseBurst(ctx, now + 0.055, 0.32, 1180, 0.2);
   }
 
+  /**
+   * Brief (~110ms) high-voltage current cut + delicate high-frequency white-noise click cutoff
+   * when the ghost instantaneously blink-vanishes, evoking an old bulb flickering out as she evaporates.
+   */
+  public playGhostBlinkVanish(): void {
+    if (this.muted || this.masterVolume <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+
+    // 1. Short high-voltage ballast arc & sudden voltage sag cut (~95ms)
+    const arcOsc = ctx.createOscillator();
+    const arcFilter = ctx.createBiquadFilter();
+    const arcGain = ctx.createGain();
+    arcOsc.type = 'sawtooth';
+    arcOsc.frequency.setValueAtTime(1480, now);
+    arcOsc.frequency.exponentialRampToValueAtTime(165, now + 0.09);
+    arcFilter.type = 'bandpass';
+    arcFilter.frequency.setValueAtTime(2100, now);
+    arcFilter.frequency.exponentialRampToValueAtTime(680, now + 0.09);
+    arcFilter.Q.value = 1.8;
+    arcGain.gain.setValueAtTime(0.001, now);
+    arcGain.gain.linearRampToValueAtTime(0.16, now + 0.012);
+    arcGain.gain.setValueAtTime(0.13, now + 0.072);
+    arcGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.098);
+    arcOsc.connect(arcFilter);
+    arcFilter.connect(arcGain);
+    arcGain.connect(this.sfxGain);
+    arcOsc.start(now);
+    arcOsc.stop(now + 0.102);
+
+    // Subtle low-end mains-drop thump before instant silence
+    const sagOsc = ctx.createOscillator();
+    const sagGain = ctx.createGain();
+    sagOsc.type = 'triangle';
+    sagOsc.frequency.setValueAtTime(112, now);
+    sagOsc.frequency.exponentialRampToValueAtTime(42, now + 0.085);
+    sagGain.gain.setValueAtTime(0.12, now);
+    sagGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.092);
+    sagOsc.connect(sagGain);
+    sagGain.connect(this.sfxGain);
+    sagOsc.start(now);
+    sagOsc.stop(now + 0.096);
+
+    // 2. Delicate high-frequency white-noise filament crackle (0..32ms) + dry cutoff click (88..110ms)
+    const spawnHighCutClick = (start: number, duration: number, cutoffHz: number, peak: number): void => {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * duration));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = cutoffHz;
+      hp.Q.value = 0.9;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(peak, start);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      src.connect(hp);
+      hp.connect(g);
+      g.connect(this.sfxGain!);
+      src.start(start);
+    };
+
+    spawnHighCutClick(now, 0.032, 3800, 0.12);
+    spawnHighCutClick(now + 0.088, 0.022, 4600, 0.15);
+  }
+
   /** Three resonant knocks on a hollow 1999 iron security gate & wooden inner door. */
   public playKnockDoor(): void {
     if (this.muted) return;
@@ -843,6 +915,202 @@ class CorridorAmbientAudio {
       rasp.start(t);
       rasp.stop(t + 0.16);
     });
+  }
+
+  /** Dull wooden door-handle rattle when pressing [E] on a locked fake wooden residential door. */
+  public playWoodDoorLockedRattle(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    // Brass latch click + heavy hollow wood frame stop
+    [0, 0.11].forEach((offset, idx) => {
+      const t = now + offset;
+      this.spawnNoiseBurst(ctx, t, 0.04, 1450 - idx * 240, 0.18);
+      const wood = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      wood.type = 'triangle';
+      wood.frequency.setValueAtTime(145 - idx * 22, t);
+      wood.frequency.exponentialRampToValueAtTime(52, t + 0.09);
+      lp.type = 'lowpass';
+      lp.frequency.value = 420;
+      g.gain.setValueAtTime(0.28, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+      wood.connect(lp);
+      lp.connect(g);
+      g.connect(this.sfxGain!);
+      wood.start(t);
+      wood.stop(t + 0.11);
+    });
+  }
+
+  /** Three slower, deeper muffled knocks answering back from the inside of a wooden door. */
+  public playKnockBackBehindDoor(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    [0, 0.42, 0.86].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(132 - idx * 7, t);
+      osc.frequency.exponentialRampToValueAtTime(44, t + 0.13);
+      lp.type = 'lowpass';
+      lp.frequency.value = 340;
+      gain.gain.setValueAtTime(0.42, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(this.sfxGain!);
+      osc.start(t);
+      osc.stop(t + 0.17);
+      this.spawnNoiseBurst(ctx, t, 0.06, 380, 0.22);
+    });
+  }
+
+  /** Muffled low breath followed by a sudden heavy slam/thud against the inside of the wooden door. */
+  public playDoorThudBehindDoor(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    // Brief muffled breath right behind the peephole
+    this.spawnNoiseBurst(ctx, now, 0.24, 460, 0.14);
+    // Heavy hollow wooden door body impact 240ms later
+    const t = now + 0.24;
+    const thud = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(118, t);
+    thud.frequency.exponentialRampToValueAtTime(34, t + 0.26);
+    lp.type = 'lowpass';
+    lp.frequency.value = 280;
+    g.gain.setValueAtTime(0.58, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    thud.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxGain!);
+    thud.start(t);
+    thud.stop(t + 0.32);
+    // Secondary wood frame rattle
+    this.spawnNoiseBurst(ctx, t, 0.12, 420, 0.34);
+    this.spawnNoiseBurst(ctx, t + 0.08, 0.09, 680, 0.16);
+  }
+
+  /** Hurried muffled slippers/footsteps retreating away from the inside of the door. */
+  public playFootstepsRetreatBehindDoor(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const steps = [0, 0.19, 0.39, 0.62, 0.88];
+    steps.forEach((offset, idx) => {
+      const t = now + offset;
+      const decay = Math.max(0.22, 1 - idx * 0.18);
+      // Muffled sole shuffle + floor thump
+      this.spawnNoiseBurst(ctx, t, 0.085, 520 - idx * 35, 0.18 * decay);
+      const step = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      step.type = 'sine';
+      step.frequency.setValueAtTime(98 - idx * 5, t);
+      step.frequency.exponentialRampToValueAtTime(42, t + 0.075);
+      lp.type = 'lowpass';
+      lp.frequency.value = 260;
+      g.gain.setValueAtTime(0.22 * decay, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      step.connect(lp);
+      lp.connect(g);
+      g.connect(this.sfxGain!);
+      step.start(t);
+      step.stop(t + 0.1);
+    });
+  }
+
+  /** Faint muffled 1990s AM radio static/opera hum abruptly killed by a sharp switch click. */
+  public playRadioCutoffBehindDoor(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    // 0.48s of faint tinny AM static + thin high-pitched opera harmonic, abruptly gated off
+    this.spawnNoiseBurst(ctx, now, 0.46, 1380, 0.12);
+    const tone = ctx.createOscillator();
+    const bp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    tone.type = 'sawtooth';
+    tone.frequency.setValueAtTime(590, now);
+    tone.frequency.linearRampToValueAtTime(645, now + 0.24);
+    tone.frequency.linearRampToValueAtTime(610, now + 0.45);
+    bp.type = 'bandpass';
+    bp.frequency.value = 1150;
+    bp.Q.value = 4.5;
+    g.gain.setValueAtTime(0.055, now);
+    g.gain.setValueAtTime(0.055, now + 0.44);
+    g.gain.linearRampToValueAtTime(0.0001, now + 0.465);
+    tone.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxGain!);
+    tone.start(now);
+    tone.stop(now + 0.48);
+    // Sharp rotary/toggle radio switch click cutting the sound dead
+    this.spawnNoiseBurst(ctx, now + 0.47, 0.025, 2400, 0.24);
+  }
+
+  /** Dry fingernails slowly scraping down the painted wooden door leaf from inside. */
+  public playScratchBehindDoor(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    [0, 0.44, 0.88].forEach((offset, idx) => {
+      const t = now + offset;
+      this.spawnNoiseBurst(ctx, t, 0.28, 1650 + idx * 180, 0.14);
+      const rasp = ctx.createOscillator();
+      const bp = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      rasp.type = 'sawtooth';
+      rasp.frequency.setValueAtTime(420 + idx * 35, t);
+      rasp.frequency.linearRampToValueAtTime(280, t + 0.26);
+      bp.type = 'bandpass';
+      bp.frequency.value = 1480;
+      bp.Q.value = 5.5;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.075, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      rasp.connect(bp);
+      bp.connect(g);
+      g.connect(this.sfxGain!);
+      rasp.start(t);
+      rasp.stop(t + 0.3);
+    });
+  }
+
+  /** Cold metallic deadbolt/latch sliding shut from behind the door after a beat of silence. */
+  public playDeadboltClickBehindDoor(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    // Slide + solid bolt engagement clack
+    this.spawnNoiseBurst(ctx, now, 0.045, 2100, 0.16);
+    const clack = ctx.createOscillator();
+    const g = ctx.createGain();
+    clack.type = 'square';
+    clack.frequency.setValueAtTime(340, now + 0.06);
+    clack.frequency.exponentialRampToValueAtTime(125, now + 0.11);
+    g.gain.setValueAtTime(0.16, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.125);
+    clack.connect(g);
+    g.connect(this.sfxGain!);
+    clack.start(now + 0.06);
+    clack.stop(now + 0.13);
+    this.spawnNoiseBurst(ctx, now + 0.06, 0.04, 1750, 0.22);
   }
 
   /** Crisp pencil/pen checkmark scratch on wooden clipboard when signing a verified meter. */

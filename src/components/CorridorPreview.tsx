@@ -162,6 +162,7 @@ import {
   evaluateDoorKnock,
   evaluateEnding,
   evaluateMeterJudgment,
+  formatFakeDoorLockedMessage,
   isHiddenEndingSign,
   MASTER_METER_ID,
   OPERA_LOOK_DOWN_PITCH_RAD,
@@ -201,6 +202,7 @@ import type {
   DoorTransitionRuntime,
   FloorCurtainState,
 } from './corridorPreviewTypes';
+import type { FakeDoorImpulseEvent } from '../scene/corridorSceneTypes';
 import {
   Corridor3DScene,
   type ActiveHorrorTriggerState,
@@ -610,6 +612,17 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     collectedNoteIdsRef.current = collectedNoteIds;
   }, [collectedNoteIds]);
   const [nearbyDoorSuffix, setNearbyDoorSuffix] = useState<ResidentDoorAnchor['unitSuffix'] | null>(null);
+  const [triedFakeDoorSuffixes, setTriedFakeDoorSuffixes] = useState<string[]>([]);
+  const [fakeDoorImpulse, setFakeDoorImpulse] = useState<FakeDoorImpulseEvent | null>(null);
+  const fakeDoorImpulseSeqRef = useRef(0);
+  const fakeDoorKnockCountsRef = useRef<Record<string, number>>({});
+  const fakeDoorReactionTimersRef = useRef<number[]>([]);
+  useEffect(() => {
+    return () => {
+      for (const id of fakeDoorReactionTimersRef.current) window.clearTimeout(id);
+      fakeDoorReactionTimersRef.current = [];
+    };
+  }, []);
   const [activeTaboo, setActiveTaboo] = useState<ActiveRuleTaboo | null>(() => parseInitialTabooFromUrl());
   const [sprintStamina, setSprintStamina] = useState(100);
   const [isSprinting, setIsSprinting] = useState(false);
@@ -1481,6 +1494,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const nearbyInteractiveDoor = nearbyInteractiveDoorId
     ? activeFloor.doors.find((d) => d.id === nearbyInteractiveDoorId) ?? null
     : null;
+  const nearbyFakeDoorAnchor = useMemo(() => {
+    if (!nearbyDoorSuffix || nearbyInteractiveDoor) return null;
+    const anchor = activeFloor.residentDoors.find((d) => d.unitSuffix === nearbyDoorSuffix);
+    return anchor?.wall ? anchor : null;
+  }, [nearbyDoorSuffix, nearbyInteractiveDoor, activeFloor.residentDoors]);
   const nearbyKey = nearbyKeyId
     ? activeFloor.keys.find((k) => k.id === nearbyKeyId) ?? null
     : null;
@@ -2155,20 +2173,96 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     ]
   );
 
+  const triggerFakeDoorImpulse = useCallback(
+    (unitSuffix: string, kind: FakeDoorImpulseEvent['kind'], cameraShake?: number) => {
+      fakeDoorImpulseSeqRef.current += 1;
+      setFakeDoorImpulse({
+        seq: fakeDoorImpulseSeqRef.current,
+        unitSuffix,
+        kind,
+        cameraShake,
+      });
+    },
+    []
+  );
+
   const handleKnockDoor = useCallback(() => {
     if (!nearbyDoorSuffix || gameOverFiredRef.current || isSceneFrozen) return false;
+    const targetSuffix = nearbyDoorSuffix;
+    const matchedAnchor = activeFloor.residentDoors.find((d) => d.unitSuffix === targetSuffix);
+    const isFakeDoor = Boolean(matchedAnchor?.wall && !nearbyInteractiveDoor);
+    const knockCount = isFakeDoor ? (fakeDoorKnockCountsRef.current[targetSuffix] ?? 0) : 0;
+    if (isFakeDoor) {
+      fakeDoorKnockCountsRef.current[targetSuffix] = knockCount + 1;
+    }
+
     const res = evaluateDoorKnock(
-      nearbyDoorSuffix,
+      targetSuffix,
       floorNumber,
       floorScenario.blackoutTargetUnit,
-      blackoutVerified
+      blackoutVerified,
+      { isFakeDoor, knockCount }
     );
 
     ambientAudio.playKnockDoor();
+
+    const isDelayedAtmosphericReaction =
+      res.kind === 'knock_back' ||
+      res.kind === 'door_thud' ||
+      res.kind === 'footsteps_retreat' ||
+      res.kind === 'radio_cutoff' ||
+      res.kind === 'deadbolt_lock' ||
+      (res.kind === 'scratching' && Boolean(res.delayMs));
+
+    if (isDelayedAtmosphericReaction) {
+      setToast(`你轻叩了三下 ${res.doorLabel} 木门……`);
+      const timerId = window.setTimeout(() => {
+        fakeDoorReactionTimersRef.current = fakeDoorReactionTimersRef.current.filter(
+          (id) => id !== timerId
+        );
+        if (gameOverFiredRef.current) return;
+        switch (res.kind) {
+          case 'knock_back':
+            ambientAudio.playKnockBackBehindDoor();
+            break;
+          case 'door_thud':
+            ambientAudio.playDoorThudBehindDoor();
+            break;
+          case 'footsteps_retreat':
+            ambientAudio.playFootstepsRetreatBehindDoor();
+            break;
+          case 'radio_cutoff':
+            ambientAudio.playRadioCutoffBehindDoor();
+            break;
+          case 'scratching':
+            ambientAudio.playScratchBehindDoor();
+            break;
+          case 'deadbolt_lock':
+            ambientAudio.playDeadboltClickBehindDoor();
+            break;
+        }
+        if (res.doorImpulse && res.doorImpulse !== 'none') {
+          triggerFakeDoorImpulse(targetSuffix, res.doorImpulse, res.cameraShake);
+        }
+        if (res.anomalyIdToUnlock !== null) {
+          unlockAnomaly(res.anomalyIdToUnlock);
+        }
+        acuteStressRef.current = Math.max(0, Math.min(1, acuteStressRef.current + res.stressDelta));
+        recalcHeartbeat();
+        setToast(res.message);
+      }, res.delayMs ?? 520);
+      fakeDoorReactionTimersRef.current.push(timerId);
+      return true;
+    }
+
     if (res.kind === 'cough_verified') {
-      window.setTimeout(() => {
+      const coughTimer = window.setTimeout(() => {
+        fakeDoorReactionTimersRef.current = fakeDoorReactionTimersRef.current.filter(
+          (id) => id !== coughTimer
+        );
         ambientAudio.playCoughBehindDoor();
       }, 360);
+      fakeDoorReactionTimersRef.current.push(coughTimer);
       setBlackoutVerified(true);
       queueWalkie('blackout_ok', 1.5);
     } else if (res.kind === 'slam_404') {
@@ -2190,6 +2284,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     return true;
   }, [
     nearbyDoorSuffix,
+    nearbyInteractiveDoor,
+    activeFloor.residentDoors,
     isSceneFrozen,
     floorNumber,
     floorScenario.blackoutTargetUnit,
@@ -2197,6 +2293,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     unlockAnomaly,
     recalcHeartbeat,
     queueWalkie,
+    triggerFakeDoorImpulse,
   ]);
 
   // Ascend to the next floor with brief stairwell transition curtain, or finish on 7F with one of three endings.
@@ -2283,6 +2380,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       setNearbyMeterId(null);
       setNearbyNoteId(null);
       setNearbyDoorSuffix(null);
+      setTriedFakeDoorSuffixes([]);
+      setFakeDoorImpulse(null);
+      fakeDoorKnockCountsRef.current = {};
+      for (const id of fakeDoorReactionTimersRef.current) window.clearTimeout(id);
+      fakeDoorReactionTimersRef.current = [];
       locationLabelRef.current = nextCompiled.topologyTitle;
       setLocationInfo({
         label: nextCompiled.topologyTitle,
@@ -2332,6 +2434,17 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     if (throwNearbyBreaker()) return;
     if (interactNearbyMeter()) return;
     if (interactNearbyDoor()) return;
+    if (nearbyFakeDoorAnchor) {
+      const suffix = nearbyFakeDoorAnchor.unitSuffix;
+      const alreadyTried = triedFakeDoorSuffixes.includes(suffix);
+      ambientAudio.playWoodDoorLockedRattle();
+      triggerFakeDoorImpulse(suffix, 'rattle');
+      if (!alreadyTried) {
+        setTriedFakeDoorSuffixes((prev) => (prev.includes(suffix) ? prev : [...prev, suffix]));
+      }
+      setToast(formatFakeDoorLockedMessage(suffix, floorNumber, alreadyTried));
+      return;
+    }
     if (toggleHideInWardrobe()) return;
     if (nearbyStairDoor) {
       // 真实防火门：引擎把门扇推开（3.4s 后自动回弹），走进楼梯间后再按 E 上楼。
@@ -2370,6 +2483,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     throwNearbyBreaker,
     interactNearbyMeter,
     interactNearbyDoor,
+    nearbyFakeDoorAnchor,
+    triedFakeDoorSuffixes,
+    triggerFakeDoorImpulse,
     nearbyStairDoor,
     locationInfo.isAtStairwell,
     ascendGate.allowed,
@@ -3111,15 +3227,36 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     !isSceneFrozen && !showCriticalOverloadBar && activeTaboo !== null;
   const isLookingDownNow = cameraPitchRef.current <= OPERA_LOOK_DOWN_PITCH_RAD;
 
-  const nearbyDoorState: 'none' | 'open' | 'closed' | 'unlockable' | 'locked' = useMemo(() => {
-    if (!nearbyInteractiveDoor) return 'none';
-    if (openDoorIds.includes(nearbyInteractiveDoor.id)) return 'open';
-    const isUnlocked = unlockedDoorIds.includes(nearbyInteractiveDoor.id);
-    if (nearbyInteractiveDoor.lockedByKeyId && !isUnlocked) {
-      return collectedKeyIds.includes(nearbyInteractiveDoor.lockedByKeyId) ? 'unlockable' : 'locked';
+  const nearbyDoorState:
+    | 'none'
+    | 'open'
+    | 'closed'
+    | 'unlockable'
+    | 'locked'
+    | 'fake_disguised'
+    | 'fake_locked' = useMemo(() => {
+    if (nearbyInteractiveDoor) {
+      if (openDoorIds.includes(nearbyInteractiveDoor.id)) return 'open';
+      const isUnlocked = unlockedDoorIds.includes(nearbyInteractiveDoor.id);
+      if (nearbyInteractiveDoor.lockedByKeyId && !isUnlocked) {
+        return collectedKeyIds.includes(nearbyInteractiveDoor.lockedByKeyId) ? 'unlockable' : 'locked';
+      }
+      return 'closed';
     }
-    return 'closed';
-  }, [nearbyInteractiveDoor, openDoorIds, unlockedDoorIds, collectedKeyIds]);
+    if (nearbyFakeDoorAnchor) {
+      return triedFakeDoorSuffixes.includes(nearbyFakeDoorAnchor.unitSuffix)
+        ? 'fake_locked'
+        : 'fake_disguised';
+    }
+    return 'none';
+  }, [
+    nearbyInteractiveDoor,
+    nearbyFakeDoorAnchor,
+    triedFakeDoorSuffixes,
+    openDoorIds,
+    unlockedDoorIds,
+    collectedKeyIds,
+  ]);
 
   const shortInteractPrompt = useMemo(
     () =>
@@ -3298,6 +3435,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         onDoorTransitionComplete={handleDoorTransitionComplete}
         stairDoorToggleTick={stairDoorToggleTick}
         onNearbyStairDoorChange={(side) => setNearbyStairDoor(side === 'out')}
+        fakeDoorImpulse={fakeDoorImpulse}
         scriptedPursuitSpawn={prologuePursuitSpawn}
         flashlightOn={flashlightOn}
         openMeterIds={openMeterIds}

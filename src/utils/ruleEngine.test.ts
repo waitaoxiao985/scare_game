@@ -6,13 +6,16 @@ import {
   evaluateDoorKnock,
   evaluateEnding,
   evaluateMeterJudgment,
+  FAKE_DOOR_REACTION_POOL,
   findNearestResidentDoor,
+  formatFakeDoorLockedMessage,
   isHiddenEndingSign,
   MASTER_METER_ID,
   OPERA_LOOK_DOWN_PITCH_RAD,
   stepRuleTaboo,
   TRUE_ENDING_REQUIRED_NOTES,
 } from './ruleEngine';
+import { formatShortInteractPrompt } from './hudObjective';
 import {
   EMPTY_ARCHIVE_STATE,
   ENDING_KINDS,
@@ -322,4 +325,63 @@ test('stepRuleTaboo exempts red-light/opera violations while isHiding and resolv
   assert.equal(lastRes.taboo.phase, 'resolved');
   assert.equal(lastRes.anomalyIdToUnlock, 11);
 });
+
+test('fake wooden doors disguise [E] prompt and cycle all 6 behind-door knock reactions safely', () => {
+  // 1. HUD prompt before pressing [E] is 100% identical to a real closed enterable door
+  const basePromptInput = {
+    hidingWardrobe: false,
+    nearbyNote: false,
+    nearbyKey: false,
+    nearbyBattery: false,
+    nearbyBreakerUnpulled: false,
+    nearbyMeter: false,
+    nearbyWardrobe: false,
+    nearbyStairDoor: false,
+    isAtStairwell: false,
+    ascendAllowed: false,
+    floorNumber: 1,
+    maxFloor: 7,
+  } as const;
+  const realClosed = formatShortInteractPrompt({ ...basePromptInput, nearbyDoorState: 'closed' });
+  const fakeDisguised = formatShortInteractPrompt({
+    ...basePromptInput,
+    nearbyDoorState: 'fake_disguised',
+  });
+  assert.deepEqual(fakeDisguised, realClosed);
+
+  const fakeLocked = formatShortInteractPrompt({
+    ...basePromptInput,
+    nearbyDoorState: 'fake_locked',
+  });
+  assert.equal(fakeLocked?.verb, '已反锁');
+  assert.equal(fakeLocked?.note, '按 R 敲门');
+
+  // 2. First try vs repeat try locked messages mention knocking with [R]
+  assert.ok(formatFakeDoorLockedMessage('03', 1, false).includes('103'));
+  assert.ok(formatFakeDoorLockedMessage('03', 1, false).includes('[R]'));
+  assert.ok(formatFakeDoorLockedMessage('03', 1, true).includes('反锁'));
+
+  // 3. 1F's 4 fake doors (103–106) produce 4 distinct eerie reactions on first knock
+  const firstKinds = (['03', '04', '05', '06'] as const).map(
+    (suffix) => evaluateDoorKnock(suffix, 1, null, false, { isFakeDoor: true, knockCount: 0 }).kind
+  );
+  assert.equal(new Set(firstKinds).size, 4);
+
+  // 4. Knocking through 6 counts covers the entire 6-reaction pool with mild non-lethal tension
+  const seen = new Set<string>();
+  for (let i = 0; i < FAKE_DOOR_REACTION_POOL.length; i++) {
+    const res = evaluateDoorKnock('03', 1, null, false, { isFakeDoor: true, knockCount: i });
+    seen.add(res.kind);
+    assert.ok((res.delayMs ?? 0) >= 300);
+    assert.ok(res.stressDelta > 0 && res.stressDelta <= 0.2);
+    assert.equal(res.verifiedBlackout, false);
+  }
+  assert.equal(seen.size, FAKE_DOOR_REACTION_POOL.length);
+
+  // 5. Rule 5 blackout verification still takes priority over fake-door reactions
+  const verified = evaluateDoorKnock('03', 3, '03', false, { isFakeDoor: true, knockCount: 0 });
+  assert.equal(verified.kind, 'cough_verified');
+  assert.equal(verified.verifiedBlackout, true);
+});
+
 

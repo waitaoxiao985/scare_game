@@ -42,7 +42,7 @@ export interface ShortInteractPromptInput {
   nearbyBattery: boolean;
   nearbyBreakerUnpulled: boolean;
   nearbyMeter: boolean;
-  nearbyDoorState: 'none' | 'open' | 'closed' | 'unlockable' | 'locked';
+  nearbyDoorState: 'none' | 'open' | 'closed' | 'unlockable' | 'locked' | 'fake_disguised' | 'fake_locked';
   nearbyDoorRequiredKey?: string | null;
   nearbyWardrobe: boolean;
   nearbyStairDoor: boolean;
@@ -138,8 +138,11 @@ export function formatShortInteractPrompt(
     const note = input.nearbyDoorRequiredKey ? `需${input.nearbyDoorRequiredKey}` : '需钥匙';
     return { key: 'E', verb: '已上锁', note, label: `[E] 已上锁 · ${note}` };
   }
-  if (input.nearbyDoorState === 'closed') {
+  if (input.nearbyDoorState === 'closed' || input.nearbyDoorState === 'fake_disguised') {
     return { key: 'E', verb: '推门', label: '[E] 推门' };
+  }
+  if (input.nearbyDoorState === 'fake_locked') {
+    return { key: 'E', verb: '已反锁', note: '按 R 敲门', label: '[E] 已反锁 · 按 R 敲门' };
   }
   if (input.nearbyWardrobe) {
     return { key: 'E', verb: '躲入', label: '[E] 躲入' };
