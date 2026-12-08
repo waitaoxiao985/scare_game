@@ -121,9 +121,59 @@ function resolveDoorDecalTextures(
   };
 }
 
+/**
+ * Builds an illuminated enamel room-number plaque mounted directly on the corridor-facing
+ * upper-center of a door leaf (`leafPivot`), so the number swings cleanly with the door.
+ */
+function createDoorLeafPlaqueMesh(
+  plaqueText: string,
+  maxAnisotropy: number,
+  is404: boolean,
+  leafW: number,
+  usingGlb: boolean,
+  isIronOr404: boolean,
+  ownedTextures: THREE.Texture[]
+): THREE.Mesh {
+  const plaqueTex =
+    typeof document !== 'undefined'
+      ? createDynamicPlaqueTexture(plaqueText, maxAnisotropy, is404)
+      : null;
+  if (plaqueTex) ownedTextures.push(plaqueTex);
+  const plaqueMat = new THREE.MeshStandardMaterial({
+    map: plaqueTex,
+    emissive: is404 ? 0xff7060 : 0xdcebd8,
+    emissiveMap: plaqueTex,
+    emissiveIntensity: is404 ? 0.78 : 0.46,
+    roughness: 0.42,
+    metalness: 0.22,
+  });
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.02), plaqueMat);
+  const surfaceZ = usingGlb ? 0.031 : isIronOr404 ? 0.064 : 0.046;
+  // On GLB wooden doors, y=2.17 sits flush over the template's blank top plate so zero blue stub peeks out.
+  const plaqueY = usingGlb && !isIronOr404 ? 2.17 : 2.08;
+  plaque.position.set(
+    usingGlb ? (DOOR_WIDTH - 0.14) / 2 : leafW / 2,
+    plaqueY,
+    surfaceZ + 0.01
+  );
+  if (usingGlb) {
+    // Counteract `leafPivot.scale.x` so enamel plaque text keeps its exact natural aspect ratio
+    plaque.scale.x = (DOOR_WIDTH - 0.14) / leafW;
+  }
+  plaque.receiveShadow = true;
+  markNoShadowCast(plaque);
+  return plaque;
+}
+
+/**
+ * Attaches corridor-side couplets, door-leaf enamel room plaque, Fu decal, and locked brass
+ * padlock chain onto an interactive door rig (shared by both GLB and procedural fallback paths).
+ */
 function attachDoorCoupletsAndPadlock(
   spec: CompiledDoorSpec,
   textures: CorridorTextureSet,
+  maxAnisotropy: number,
+  ownedTextures: THREE.Texture[],
   group: THREE.Group,
   leafPivot: THREE.Group,
   leafW: number,
@@ -132,7 +182,22 @@ function attachDoorCoupletsAndPadlock(
 ): THREE.Group | null {
   const isResidentialDoor = !spec.isIron && /\d{3}/.test(spec.plaqueCode);
 
-  // Room 404 & residential doors: corridor-side Spring Festival / mourning couplets + center-upper Fu decal
+  // Mount every interactive door's enamel room plaque directly on the corridor-facing door leaf
+  if (spec.plaqueCode.trim().length > 0) {
+    const is404 = Boolean(spec.isDoor404) || spec.plaqueCode.includes('404');
+    const plaque = createDoorLeafPlaqueMesh(
+      spec.plaqueCode,
+      maxAnisotropy,
+      is404,
+      leafW,
+      usingGlb,
+      Boolean(spec.isIron || spec.isDoor404),
+      ownedTextures
+    );
+    leafPivot.add(plaque);
+  }
+
+  // Room 404 & residential doors: corridor-side Spring Festival / mourning couplets + center Fu decal
   if (spec.isDoor404 || isResidentialDoor) {
     const { coupletTex, fuTex } = resolveDoorDecalTextures(
       floorNumber,
@@ -170,7 +235,7 @@ function attachDoorCoupletsAndPadlock(
     });
     const fuMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), fuMat);
     const fuX = usingGlb ? (DOOR_WIDTH - 0.14) / 2 : leafW / 2;
-    const fuY = spec.isIron || spec.isDoor404 ? 1.78 : 1.88;
+    const fuY = 1.66;
     const fuZ = usingGlb ? 0.031 : spec.isIron || spec.isDoor404 ? 0.064 : 0.046;
     fuMesh.position.set(fuX, fuY, fuZ);
     fuMesh.receiveShadow = true;
@@ -213,13 +278,14 @@ function attachDoorCoupletsAndPadlock(
 export function createInteractiveDoorGroup(
   spec: CompiledDoorSpec,
   textures: CorridorTextureSet,
-  _maxAnisotropy: number,
+  maxAnisotropy: number,
   templates?: PropModelTemplates | null,
   floorNumber = 1
 ): InteractiveDoorRig {
   const group = new THREE.Group();
   group.position.set(spec.x, 0, spec.z);
   group.rotation.y = spec.rotY;
+  const ownedTextures: THREE.Texture[] = [];
 
   const leafW = DOOR_WIDTH - 0.22;
   const glbTemplate =
@@ -254,6 +320,8 @@ export function createInteractiveDoorGroup(
       const padlockGroup = attachDoorCoupletsAndPadlock(
         spec,
         textures,
+        maxAnisotropy,
+        ownedTextures,
         group,
         leafPivot,
         leafW,
@@ -266,7 +334,7 @@ export function createInteractiveDoorGroup(
         group,
         leafPivot,
         padlockGroup,
-        dispose: () => disposeObjectTree(group),
+        dispose: () => disposeObjectTree(group, ownedTextures),
       };
     }
   }
@@ -379,6 +447,8 @@ export function createInteractiveDoorGroup(
   const padlockGroup = attachDoorCoupletsAndPadlock(
     spec,
     textures,
+    maxAnisotropy,
+    ownedTextures,
     group,
     leafPivot,
     leafW,
@@ -397,7 +467,7 @@ export function createInteractiveDoorGroup(
     group,
     leafPivot,
     padlockGroup,
-    dispose: () => disposeObjectTree(group),
+    dispose: () => disposeObjectTree(group, ownedTextures),
   };
 }
 
@@ -1608,6 +1678,69 @@ export function createFloor2TenementProps(
   };
 }
 
+/**
+ * Mounts 3F courtyard parapet railings and corridor clutter GLBs (`roomKey === ''` in
+ * `FLOOR_3_FURNITURE_PLACEMENTS`).
+ * Courtyard railings are excluded from `items` (distance-cull targets) so the 9.6m courtyard
+ * perimeter always renders completely across the void, while corridor clutter clusters join
+ * standard 24m distance culling.
+ * Shared GLB templates stay unmerged so `disposeObjectTree` preserves shared geometries/materials.
+ */
+export function createFloor3TenementProps(
+  templates?: PropModelTemplates | null
+): {
+  group: THREE.Group;
+  items: Floor2CorridorCullItem[];
+  mountedCount: number;
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  group.name = 'Floor3TenementProps';
+  const items: Floor2CorridorCullItem[] = [];
+  let mountedCount = 0;
+  const exteriorPlacements = getFloorFurniturePlacements(3, '');
+
+  for (let i = 0; i < exteriorPlacements.length; i++) {
+    const p = exteriorPlacements[i];
+    const tpl = getFurnitureTemplate(templates, p.kind);
+    if (!tpl) continue;
+    const instance = tpl.clone(true);
+    instance.name = `Furn3F_Exterior_${p.id}`;
+    instance.position.set(p.x, p.y, p.z);
+    instance.rotation.y = p.rotY;
+    instance.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.receiveShadow = true;
+      if (!p.castShadow) {
+        obj.castShadow = false;
+        obj.userData.noShadowCast = true;
+      } else {
+        obj.castShadow = true;
+      }
+    });
+    group.add(instance);
+    mountedCount++;
+
+    // Keep courtyard parapet railings always visible across the 9.6m courtyard void;
+    // only distance-cull corridor clutter clusters.
+    if (p.kind !== 'furn_courtyard_railing') {
+      const radius = p.footprint
+        ? Math.hypot(p.footprint.halfW, p.footprint.halfD)
+        : 1.0;
+      items.push({ group: instance, cx: p.x, cz: p.z, radius });
+    }
+  }
+
+  return {
+    group,
+    items,
+    mountedCount,
+    dispose: () => {
+      disposeObjectTree(group);
+    },
+  };
+}
+
 export interface WallMountedFakeDoorRig {
   unitSuffix: string;
   group: THREE.Group;
@@ -1760,27 +1893,23 @@ export function createWallMountedFakeDoors(
       leafPivot.add(leafBody, upperPanel, lowerPanel, peephole, handlePlate, knobFront);
     }
 
-    // Identical side-mounted illuminated enamel room plaque (`103 室`..`106 室`) matching real enterable doors
+    // Door-leaf mounted illuminated enamel room plaque (`103 室`..`106 室`) matching real enterable doors
     const plaqueText =
       anchor.unitSuffix === '404'
         ? '404 室'
         : `${floorData.floorNumber}${anchor.unitSuffix} 室`;
     const is404 = anchor.unitSuffix === '404';
-    const plaqueTex = createDynamicPlaqueTexture(plaqueText, maxAnisotropy, is404);
-    ownedTextures.push(plaqueTex);
-    const plaqueMat = new THREE.MeshStandardMaterial({
-      map: plaqueTex,
-      emissive: is404 ? 0xff7060 : 0xdcebd8,
-      emissiveMap: plaqueTex,
-      emissiveIntensity: is404 ? 0.78 : 0.46,
-      roughness: 0.42,
-      metalness: 0.22,
-    });
-    const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.24, 0.026), plaqueMat);
-    // Wall surface sits at local z = -0.025 relative to doorGroup; x = 0.90 leaves a crisp gap beside the wooden doorframe
-    plaque.position.set(0.9, 1.74, -0.011);
-    markNoShadowCast(plaque);
-    doorGroup.add(plaque);
+    const usingGlb = Boolean(templates?.doorWood);
+    const plaque = createDoorLeafPlaqueMesh(
+      plaqueText,
+      maxAnisotropy,
+      is404,
+      leafW,
+      usingGlb,
+      false,
+      ownedTextures
+    );
+    leafPivot.add(plaque);
 
     if (textures) {
       const { coupletTex, fuTex } = resolveDoorDecalTextures(
@@ -1789,7 +1918,6 @@ export function createWallMountedFakeDoors(
         `fake-${anchor.unitSuffix}`,
         textures
       );
-      const usingGlb = Boolean(templates?.doorWood);
       const fuMat = new THREE.MeshStandardMaterial({
         map: fuTex,
         transparent: true,
@@ -1801,7 +1929,7 @@ export function createWallMountedFakeDoors(
       const fuMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), fuMat);
       fuMesh.position.set(
         usingGlb ? (DOOR_WIDTH - 0.14) / 2 : leafW / 2,
-        1.88,
+        1.66,
         usingGlb ? 0.031 : 0.046
       );
       fuMesh.receiveShadow = true;

@@ -22,7 +22,9 @@ import {
 import { PLAYER_RADIUS, resolveCircleWallCollision } from './floorLayout';
 import {
   computeDoorGap,
+  doorLeafTipLocal,
   doorLocalToWorld,
+  doorSwingSignAwayFrom,
   doorWorldToLocal,
 } from './doorGeometry';
 
@@ -121,7 +123,7 @@ test('all 7 floors compile with completely distinct topologies and 3–8 enterab
     assert.ok(floor.doors.length >= floor.rooms.length, `Floor ${f} missing doors for rooms`);
     assert.ok(floor.meters.length >= 3, `Floor ${f} should have at least 3 meters`);
     assert.ok(floor.wardrobes.length >= 2, `Floor ${f} should have at least 2 hiding wardrobes`);
-    assert.ok(floor.signs.length >= 3, `Floor ${f} should have diegetic wall signs`);
+    assert.ok(floor.signs.length >= 2, `Floor ${f} should have diegetic wall signs`);
     assert.ok(floor.ghostAnchors.length >= 2, `Floor ${f} should have ghost corner anchors`);
 
     const sig = floor.grid.join('|');
@@ -201,12 +203,12 @@ test('two-phase BFS verifies every key is reachable unlocked and every room/mete
       );
     }
 
-    if (floor.breaker) {
-      const bc = worldToCell(floor.breaker.interactX, floor.breaker.interactZ, floor.gridCols, floor.gridRows);
+    for (const b of floor.breakers) {
+      const bc = worldToCell(b.interactX, b.interactZ, floor.gridCols, floor.gridRows);
       assert.equal(
         phaseB.has(`${bc.col},${bc.row}`),
         true,
-        `Floor ${f} breaker ${floor.breaker.id} is unreachable!`
+        `Floor ${f} breaker ${b.id} is unreachable!`
       );
     }
 
@@ -260,6 +262,19 @@ test('spawns, keys, meters, breakers, wardrobes, and notes do not collide with s
         floor.staticWallColliders
       );
       assert.equal(res.collided, false, `Floor ${f} meter ${m.id} interact point overlaps wall!`);
+    }
+
+    // Breaker interact points must be collision-free against static walls (whole chain)
+    for (const b of floor.breakers) {
+      const res = resolveCircleWallCollision(
+        b.interactX,
+        b.interactZ,
+        0,
+        0,
+        0.24,
+        floor.staticWallColliders
+      );
+      assert.equal(res.collided, false, `Floor ${f} breaker ${b.id} interact point overlaps wall!`);
     }
 
     // Wardrobe interact points must be collision-free against openColliders (including wardrobe box!)
@@ -360,6 +375,63 @@ test('mid-swing door leaves collide until nearly open and selected furniture blo
   assert.ok(
     nearlyOpen.every((collider) => collider.id !== `door-col-${door.id}`),
     'Open doorway should be clear of the thick closed-door slab'
+  );
+});
+
+test('doors swing away from whoever opens them (signed swing + mirrored meter hinge)', () => {
+  const floor = compileFloorLayout(1);
+  const door = floor.doors[0];
+  const geometry = compiledDoorGeometry(door);
+
+  // 站在门两侧各取一点：符号必须相反。
+  const outside = doorLocalToWorld(geometry, 0, 0.7);
+  const inside = doorLocalToWorld(geometry, 0, -0.7);
+  assert.equal(doorSwingSignAwayFrom(geometry, outside.x, outside.z), 1);
+  assert.equal(doorSwingSignAwayFrom(geometry, inside.x, inside.z), -1);
+
+  // 正角朝 local -Z 摆、负角朝 local +Z 摆，且都落在触发者的对侧。
+  const positiveTip = doorLeafTipLocal(geometry, door.openAngle);
+  const negativeTip = doorLeafTipLocal(geometry, -door.openAngle);
+  assert.ok(positiveTip.z < -0.05, '正角门扇末端应落在 local -Z 侧');
+  assert.ok(negativeTip.z > 0.05, '负角门扇末端应落在 local +Z 侧');
+  assert.ok(
+    doorSwingSignAwayFrom(geometry, outside.x, outside.z) * positiveTip.z < 0,
+    '站在 +Z 侧的人推门时门扇必须摆向 -Z（远离他）'
+  );
+
+  // 带符号比例的叶碰撞：+1 / -1 必须落在门洞两侧（负角不再被 clamp 成关门）。
+  const leafDepth = (ratio: number) => {
+    const boxes = buildDoorLeafColliders(door, ratio);
+    assert.ok(boxes.length > 0, `ratio ${ratio} 应产生门扇碰撞`);
+    let farthest = 0;
+    for (const box of boxes) {
+      const depth = doorWorldToLocal(
+        geometry,
+        (box.minX + box.maxX) / 2,
+        (box.minZ + box.maxZ) / 2
+      ).z;
+      if (Math.abs(depth) > Math.abs(farthest)) farthest = depth;
+    }
+    return farthest;
+  };
+  assert.ok(leafDepth(1) < -0.2, 'ratio=+1 的门扇碰撞应在 local -Z 侧');
+  assert.ok(leafDepth(-1) > 0.2, 'ratio=-1 的门扇碰撞应在 local +Z 侧');
+  assert.ok(Math.abs(leafDepth(1) - leafDepth(-1)) > 0.4, '两个摆向必须明显分居门洞两侧');
+
+  // 电表箱门：镜像后铰链换到右门框；左右铰链的"朝外开"角度符号相反（leafDir 决定）。
+  const meter = floor.meters[0];
+  const leftHinged = meterDoorGeometry(floor, meter);
+  const rightHinged = meterDoorGeometry(floor, meter, true);
+  assert.equal(leftHinged.hingeLocalX, -0.38);
+  assert.equal(rightHinged.hingeLocalX, 0.38);
+  assert.equal(rightHinged.leafDir, -1);
+  assert.ok(
+    doorLeafTipLocal(leftHinged, -leftHinged.openAngle).z > (leftHinged.planeLocalZ ?? 0),
+    '左铰链：负角朝外（+Z）开'
+  );
+  assert.ok(
+    doorLeafTipLocal(rightHinged, rightHinged.openAngle).z > (rightHinged.planeLocalZ ?? 0),
+    '右铰链：正角朝外（+Z）开'
   );
 });
 
@@ -707,11 +779,11 @@ test('all wall-mounted meters, breakers, wardrobes, and signs sit flush against 
       );
     }
 
-    if (floor.breaker) {
+    for (const b of floor.breakers) {
       assert.equal(
-        hasBackingWall(floor.breaker.x, floor.breaker.z, floor.breaker.rotY, 0.28),
+        hasBackingWall(b.x, b.z, b.rotY, 0.28),
         true,
-        `Floor ${f} breaker ${floor.breaker.id} has no backing wall!`
+        `Floor ${f} breaker ${b.id} has no backing wall!`
       );
     }
 
@@ -786,11 +858,11 @@ test('1F–7F each include a corridor iron storage wardrobe (roomKey === "") wit
   }
 });
 
-test('variable-grid upgrade keeps 1F & 3F–7F at 11x11 while 2F compiles as a 13x13 8-room floor with deepened 2-key chain', () => {
+test('variable-grid upgrade keeps 1F, 3F & 5F–7F at 11x11 while 2F and 4F compile as 13x13 floors', () => {
   assert.equal(GRID_COLS, 11);
   assert.equal(GRID_ROWS, 11);
 
-  for (const f of [1, 3, 4, 5, 6, 7]) {
+  for (const f of [1, 3, 5, 6, 7]) {
     const floor = compileFloorLayout(f);
     assert.equal(floor.gridCols, 11, `Floor ${f} gridCols should stay 11`);
     assert.equal(floor.gridRows, 11, `Floor ${f} gridRows should stay 11`);
@@ -841,6 +913,108 @@ test('variable-grid upgrade keeps 1F & 3F–7F at 11x11 while 2F compiles as a 1
   for (const room of f2.rooms) {
     const loc = detectFloorLocationName(f2, room.centerX, room.centerZ);
     assert.equal(loc.roomKey, room.key, `detectFloorLocationName mismatch for 2F room ${room.key}`);
+  }
+});
+
+test('4F v5.0 compiles as a 13x13 7-room double-ring maze with 6 meters, 2 keys and a 先副后主 breaker chain', () => {
+  const f4 = compileFloorLayout(4);
+  assert.equal(f4.gridCols, 13);
+  assert.equal(f4.gridRows, 13);
+  assert.equal(f4.grid.length, 13);
+  assert.ok(f4.grid.every((row) => row.length === 13));
+
+  assert.deepEqual(
+    f4.rooms.map((r) => r.key),
+    ['A', 'B', 'C', 'D', 'E', 'F', 'G']
+  );
+  assert.deepEqual(
+    f4.rooms.map((r) => r.name),
+    [
+      '401 烧纸客厅',
+      '401 烧纸里屋',
+      '402 堆煤储物间',
+      '403 断电套间',
+      '弱电井机房',
+      '404 门前观察室',
+      '405 纸扎间',
+    ]
+  );
+  assert.equal(f4.doors.length, 7);
+  assert.deepEqual(
+    f4.meters.map((m) => m.id).sort(),
+    [
+      'meter-4f-401-inner',
+      'meter-4f-401-out',
+      'meter-4f-402',
+      'meter-4f-403',
+      'meter-4f-obs',
+      'meter-4f-weak',
+    ]
+  );
+  assert.deepEqual(
+    f4.keys.map((k) => k.id).sort(),
+    ['key-4f-inner', 'key-4f-weak']
+  );
+  assert.equal(f4.wardrobes.length, 6);
+  assert.equal(f4.batteries.length, 8);
+  assert.equal(f4.residentDoors.length, 2);
+
+  // 双钥匙链：里屋门要 key-4f-inner，弱电井铁门要 key-4f-weak
+  assert.equal(f4.doors.find((d) => d.id === 'door-4f-401-inner')?.lockedByKeyId, 'key-4f-inner');
+  assert.equal(f4.doors.find((d) => d.id === 'door-4f-weak')?.lockedByKeyId, 'key-4f-weak');
+  assert.equal(f4.doors.find((d) => d.id === 'door-4f-weak')?.isIron, true);
+
+  // 先副后主：链条顺序 = [副闸(403), 主闸(弱电机房)]，单闸视图 breaker 镜像主闸
+  assert.deepEqual(
+    f4.breakers.map((b) => b.id),
+    ['breaker-4f-sub', 'breaker-4f-main']
+  );
+  assert.equal(f4.breakers[0].role, 'sub');
+  assert.equal(f4.breakers[0].requiresBreakerId, null);
+  assert.equal(f4.breakers[1].role, 'main');
+  assert.equal(f4.breakers[1].requiresBreakerId, 'breaker-4f-sub');
+  assert.equal(f4.breaker?.id, 'breaker-4f-main');
+  assert.equal(f4.breaker?.roomKey, 'E');
+
+  // 旧楼层保持单闸链语义（1F 无闸 → 空链）
+  for (const f of [1, 2, 3, 5, 6, 7]) {
+    const floor = compileFloorLayout(f);
+    if (floor.breaker === null) {
+      assert.equal(floor.breakers.length, 0, `Floor ${f} has no breaker, chain must be empty`);
+      continue;
+    }
+    assert.equal(floor.breakers.length, 1, `Floor ${f} should stay a single-breaker chain`);
+    assert.equal(floor.breakers[0].role, 'main');
+    assert.equal(floor.breakers[0].requiresBreakerId, null);
+    assert.equal(floor.breaker?.id, floor.breakers[0].id);
+  }
+
+  // 双环：北环 row3/row5 与南环 row8 的拐角都要有女鬼锚点（不能只押一条线）
+  const anchorCells = f4.ghostAnchors.map((a) => worldToCell(a.peekX, a.peekZ, 13, 13));
+  const rows = new Set(anchorCells.map((c) => c.row));
+  assert.ok(rows.has(3) && rows.has(5), '4F ghost anchors must cover the north ring (row 3 / row 5)');
+  assert.ok(rows.has(8), '4F ghost anchors must cover the south ring (row 8)');
+  assert.ok(
+    anchorCells.some((c) => c.col === 9 && c.row === 8),
+    '4F south ring east corner (9,8) must be anchored'
+  );
+  assert.equal(f4.ghostAnchors.length, 17, '4F should anchor every turn cell on both rings');
+});
+
+test('1F–7F mount room plaques directly on door leaves rather than duplicating wall-side room_plaque signs', () => {
+  for (let f = 1; f <= 7; f++) {
+    const floor = compileFloorLayout(f);
+    assert.equal(
+      floor.signs.filter((s) => s.kind === 'room_plaque').length,
+      0,
+      `Floor ${f} should not emit wall-side room_plaque signs now that plaques mount on door leaves`
+    );
+    for (const d of floor.doors) {
+      assert.ok(
+        d.plaqueCode.trim().length > 0,
+        `Floor ${f} door ${d.id} must carry a non-empty plaqueCode for its door-leaf plaque`
+      );
+    }
   }
 });
 

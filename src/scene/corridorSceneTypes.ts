@@ -8,6 +8,7 @@ import type { ResidentDoorAnchor } from '../data/storyClues';
 import type { BatteryPickupSpec } from '../utils/batteryEngine';
 import type { VoidFogConfig } from '../utils/floorLayout';
 import type { FootstepVariant } from '../utils/footstepEngine';
+import type { FpArmsActionEvent } from '../utils/fpArmsEngine';
 import type { GameSettings } from '../utils/gameSettings';
 import type { GameStore } from '../utils/gameStore';
 import type { HallucinationGrade } from '../utils/hallucinationEngine';
@@ -50,6 +51,8 @@ export interface LocationTelemetryPayload {
   isAtStairwell: boolean;
 }
 
+export type { FpArmsActionEvent };
+
 export interface FakeDoorImpulseEvent {
   seq: number;
   unitSuffix: string;
@@ -70,6 +73,10 @@ export interface Corridor3DSceneProps {
   unlockedDoorIds: readonly string[];
   collectedKeyIds: readonly string[];
   powerRestored: boolean;
+  /** Ids of breakers already pulled on the active floor (4F v5.0 先副后主 chain). */
+  pulledBreakerIds?: readonly string[];
+  /** Reports which breaker the crosshair currently focuses (null when none). */
+  onFocusedBreakerChange?: (breakerId: string | null) => void;
   hidingWardrobeId: string | null;
   /** Optional explicit breath-hold state inside a wardrobe (falls back to gameStore.isHoldingBreath) */
   isHoldingBreath?: boolean;
@@ -107,9 +114,11 @@ export interface Corridor3DSceneProps {
    */
   stairDoorToggleTick?: number;
   /** 玩家站到了某扇关闭的楼梯门/单元门前（'out'），或离开（null）。 */
-  onNearbyStairDoorChange?: (side: 'out' | null) => void;
+  onNearbyStairDoorChange?: (side: 'out' | 'open' | null) => void;
   /** Optional physical door-leaf vibration & micro-shake for wall-mounted fake wooden doors. */
   fakeDoorImpulse?: FakeDoorImpulseEvent | null;
+  /** Discrete one-shot first-person arm action trigger (`sign` / `knock` / `pull_breaker` / `flashlight_on`). */
+  fpActionEvent?: FpArmsActionEvent | null;
   /** Triggers a scripted pursuing ghost spawn whenever `tick` increments */
   scriptedPursuitSpawn?: { tick: number; x: number; z: number } | null;
   collectedNoteIds?: readonly string[];

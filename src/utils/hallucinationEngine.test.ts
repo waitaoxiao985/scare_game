@@ -6,6 +6,7 @@ import {
   computeNextHallucinationDelay,
   HALLUCINATION_CONFIG,
   HALLUCINATION_EFFECTS,
+  isFloorHorrorArmed,
   pickNextHallucinationEffect,
 } from './hallucinationEngine';
 
@@ -49,4 +50,32 @@ test('pickNextHallucinationEffect avoids repeating the previous effect and retur
     const next = pickNextHallucinationEffect(effect.id, () => 0.35);
     assert.notEqual(next.id, effect.id);
   }
+});
+
+test('isFloorHorrorArmed holds floor exploration grace until first meter open/check or breaker throw', () => {
+  // Fresh floor: exploration grace active (not armed)
+  assert.equal(
+    isFloorHorrorArmed({ openMeterCount: 0, checkedMeterCount: 0, powerRestored: false }),
+    false
+  );
+  // Opening the first meter box arms horror on the floor
+  assert.equal(
+    isFloorHorrorArmed({ openMeterCount: 1, checkedMeterCount: 0, powerRestored: false }),
+    true
+  );
+  // Checked meter (e.g. debugmeters=1 or restored checkpoint) arms horror
+  assert.equal(
+    isFloorHorrorArmed({ openMeterCount: 0, checkedMeterCount: 1, powerRestored: false }),
+    true
+  );
+  // Throwing the breaker first also arms horror
+  assert.equal(
+    isFloorHorrorArmed({ openMeterCount: 0, checkedMeterCount: 0, powerRestored: true }),
+    true
+  );
+  // 6F prologue keeps its own scripted beats and never arms ambient floor horror
+  assert.equal(
+    isFloorHorrorArmed({ openMeterCount: 2, checkedMeterCount: 2, powerRestored: true, isPrologue: true }),
+    false
+  );
 });

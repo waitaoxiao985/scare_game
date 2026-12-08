@@ -26,14 +26,14 @@
 
 ---
 
-## 三、结束流程（额度快耗尽 / 准备换工具 / 告一段落）
+## 三、自动保存与结束流程（不用每次手动提醒）
 
-在关闭当前对话或切换工具前，直接发 `/continue 交接`（或发下面这句）：
-> 准备结束本次会话，请按 `AGENTS.md` 要求更新 `HANDOFF.md`（严格控制在 300 字以内）和 `TASKS.md`，注意原地编辑不要断开与 `docs/` 的硬链接，更新完告诉我。
-
-Agent 必须完成以下两件事再退出：
-1. 更新 `HANDOFF.md`（只写：做到哪了、改了哪几个文件、下一步做什么、卡住的点和试过但失败的方法、已知 Bug）。
-2. 更新 `TASKS.md` 中对应任务的 `doing` / `todo` / `done` 状态。
+1. **已启用“规则 + 钩子”双保险**：
+   - `AGENTS.md` 与 `/continue` 已要求 Agent **每完成一个小阶段就主动原地更新** `HANDOFF.md` 和 `TASKS.md`。
+   - **Antigravity**（`~/.gemini/config/hooks.json`）与 **Claude Code**（`~/.claude/settings.json`）已配好全局 `Stop` 守卫钩子（`~/.agents/hooks/handoff-guard.mjs`）：**只要该轮对话修改过代码文件但没更新 `HANDOFF.md`，结束前会自动催 Agent 顺手补上**；纯聊天问答或仅改交接文档不会误触发。
+2. **准备切换工具或彻底退出前**（特别是使用暂未支持同款钩子的 Codex / DeepSeek 时），仍可发 `/continue 交接` 兜底确认：
+   - 原地更新 `HANDOFF.md`（≤ 300 字：进度 / 改动文件 / 下一步 / 卡点与失败法 / 已知 Bug）。
+   - 原地同步更新 `TASKS.md` 的 `doing` / `todo` / `done` 状态。
 
 ---
 

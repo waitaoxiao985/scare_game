@@ -47,6 +47,17 @@ export interface WallMountedBlueprint {
   readingText?: string;
 }
 
+/**
+ * A breaker that participates in an ordered chain (4F v5.0: 先副后主).
+ * Pulling a breaker whose `requiresBreakerId` has not been pulled yet cuts the whole floor's power
+ * (handled by the existing 断电 rules — no new death).
+ */
+export interface BreakerBlueprint extends WallMountedBlueprint {
+  role: 'sub' | 'main';
+  /** Id of the breaker that must already be pulled before this one may be pulled. */
+  requiresBreakerId?: string;
+}
+
 export interface KeyBlueprint {
   id: string;
   label: string;
@@ -96,6 +107,14 @@ export interface FloorBlueprint {
   doors: readonly DoorBlueprint[];
   keys: readonly KeyBlueprint[];
   breaker: WallMountedBlueprint | null;
+  /**
+   * Optional ordered breaker chain (4F v5.0: 副闸 → 主闸). When present it is the full chain and
+   * `breaker` mirrors the LAST entry (the main breaker that unlocks the stairwell) so every
+   * single-breaker call site keeps working unchanged.
+   */
+  breakers?: readonly BreakerBlueprint[];
+  /** Max auto-generated ghost peek anchors (default 10; 4F raises it so both rings get anchors). */
+  ghostAnchorLimit?: number;
   meters: readonly WallMountedBlueprint[];
   wardrobes: readonly WardrobeBlueprint[];
   batteries: readonly { id: string; label: string; col: number; row: number; dx?: number; dz?: number }[];
@@ -791,93 +810,147 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     },
   },
 
-  // ================= 4F: S 形双折多盲角迷宫 (4 rooms) =================
+  // ================= 4F: 13×13 双环套 S 形迷宫 (7 rooms / 6 电表 / 双钥匙链 / 先副后主双闸) =================
   {
     floorNumber: 4,
-    topologyTitle: 'S 形折返盲角迷宫',
-    topologySubtitle: '三段折返长廊与密集死角，多处衣柜可紧急避开怨灵',
-    spawnYaw: 0,
+    topologyTitle: '双环套 S 形迷宫',
+    topologySubtitle: '13×13 七房双环迷宫，双钥匙链 + 先副后主双闸',
+    // 规格给的是 spawnYaw: 0（面北）—— 但出生格 (8,11) 正北的 (8,10) 是实墙，开局面壁 1.6m。
+    // 改成面西（朝南廊与 401/402 方向），网格一字不动。
+    spawnYaw: Math.PI / 2,
     stairRotY: Math.PI,
     stairAnnex: 'W',
     stairExitYaw: -Math.PI / 2,
+    // 17 = 本层全部拐角锚点：北环 row1/row3/row5 + 南环 row8 + 中廊交叉口 (3,9)/(5,11)，
+    // 女鬼南北两条环线都能现身，不会只押一条线
+    ghostAnchorLimit: 17,
     grid: [
-      '###########',
-      '#X..#DD..C#',
-      '###.#DD.#C#',
-      '#........C#',
-      '#.######.##',
-      '#....#...##',
-      '##.#...#..#',
-      '#BB######.#',
-      '#BB.......#',
-      '###AA###S##',
-      '###########',
+      '#############',
+      '#X..#EE...FF#',
+      '###.#EE.#.FF#',
+      '#...........#',
+      '#.#.#.###.###',
+      '#.........###',
+      '#.#.#.###.GG#',
+      '#CC.#.###.GG#',
+      '#CC.......###',
+      '#...#.###.###',
+      '#AABB.###.DD#',
+      '#AABB...S.DD#',
+      '#############',
     ],
     rooms: {
       A: {
-        code: '401',
+        code: '401外厅',
         name: '401 烧纸客厅',
         archetype: 'living_room',
         floorMaterial: 'room_wood',
         wallTheme: 'plaster',
       },
       B: {
+        code: '401里屋',
+        name: '401 烧纸里屋',
+        archetype: 'bedroom',
+        floorMaterial: 'room_wood',
+        wallTheme: 'plaster',
+      },
+      C: {
         code: '402',
         name: '402 堆煤储物间',
         archetype: 'storage',
         floorMaterial: 'room_concrete',
         wallTheme: 'concrete',
       },
-      C: {
-        code: '观察室',
-        name: '404 门前观察室',
-        archetype: 'duty_office',
+      D: {
+        code: '403',
+        name: '403 断电套间',
+        archetype: 'living_room',
         floorMaterial: 'room_wood',
         wallTheme: 'plaster',
       },
-      D: {
+      E: {
         code: '弱电井',
         name: '弱电井机房',
         archetype: 'electrical',
         floorMaterial: 'room_concrete',
         wallTheme: 'concrete',
       },
+      F: {
+        code: '观察室',
+        name: '404 门前观察室',
+        archetype: 'duty_office',
+        floorMaterial: 'room_wood',
+        wallTheme: 'plaster',
+      },
+      G: {
+        code: '405',
+        name: '405 纸扎间',
+        archetype: 'storage',
+        floorMaterial: 'room_wood',
+        wallTheme: 'plaster',
+      },
     },
     doors: [
       {
-        id: 'door-4f-401',
-        from: [3, 8],
-        to: [3, 9],
+        id: 'door-4f-401-out',
+        from: [1, 9],
+        to: [1, 10],
         roomKey: 'A',
         label: '401 烧纸客厅门',
         plaqueCode: '401 室',
       },
       {
+        id: 'door-4f-401-inner',
+        from: [3, 9],
+        to: [3, 10],
+        roomKey: 'B',
+        label: '401 里屋锁门',
+        plaqueCode: '401 里屋',
+        lockedByKeyId: 'key-4f-inner',
+        requiredKeyLabel: '401 里屋钥匙',
+      },
+      {
         id: 'door-4f-402',
         from: [3, 8],
         to: [2, 8],
-        roomKey: 'B',
+        roomKey: 'C',
         label: '402 储物间木门',
         plaqueCode: '402 储物间',
       },
       {
-        id: 'door-4f-obs',
-        from: [8, 3],
-        to: [9, 3],
-        roomKey: 'C',
-        label: '404 观察室木门',
-        plaqueCode: '观察室',
+        id: 'door-4f-403',
+        from: [9, 10],
+        to: [10, 10],
+        roomKey: 'D',
+        label: '403 断电套间门',
+        plaqueCode: '403 室',
       },
       {
         id: 'door-4f-weak',
         from: [5, 3],
         to: [5, 2],
-        roomKey: 'D',
+        roomKey: 'E',
         label: '弱电井机房铁门',
         plaqueCode: '弱电机房',
         isIron: true,
         lockedByKeyId: 'key-4f-weak',
         requiredKeyLabel: '弱电井机房钥匙',
+      },
+      {
+        id: 'door-4f-obs',
+        from: [10, 3],
+        to: [10, 2],
+        roomKey: 'F',
+        label: '404 观察室木门',
+        plaqueCode: '观察室',
+      },
+      {
+        id: 'door-4f-paper',
+        from: [9, 6],
+        to: [10, 6],
+        roomKey: 'G',
+        label: '405 纸扎间木门',
+        plaqueCode: '405 纸扎间',
       },
     ],
     keys: [
@@ -887,82 +960,188 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
         description: '塞在 402 堆煤储物间蜂窝煤箱缝隙里',
         col: 2,
         row: 7,
-        roomKey: 'B',
+        roomKey: 'C',
+      },
+      {
+        id: 'key-4f-inner',
+        label: '401 里屋钥匙',
+        description: '405 纸扎间纸人手里攥着',
+        col: 10,
+        row: 6,
+        roomKey: 'G',
       },
     ],
+    // 先副后主：403 副闸 → 弱电机房主闸。`breaker` 镜像链条最后一环（主闸），供单闸调用点继续使用。
     breaker: {
-      id: 'breaker-4f',
-      label: '4F 弱电机房配电闸',
-      col: 6,
+      id: 'breaker-4f-main',
+      label: '4F 弱电机房主闸',
+      col: 5,
       row: 1,
       wall: 'N',
-      roomKey: 'D',
+      roomKey: 'E',
     },
+    breakers: [
+      {
+        id: 'breaker-4f-sub',
+        label: '4F 403 副闸',
+        col: 11,
+        row: 11,
+        wall: 'S',
+        roomKey: 'D',
+        role: 'sub',
+      },
+      {
+        id: 'breaker-4f-main',
+        label: '4F 弱电机房主闸',
+        col: 5,
+        row: 1,
+        wall: 'N',
+        roomKey: 'E',
+        role: 'main',
+        requiresBreakerId: 'breaker-4f-sub',
+      },
+    ],
     meters: [
       {
-        id: 'meter-4f-401',
+        id: 'meter-4f-401-out',
         label: '401 客厅内墙电表',
-        col: 4,
-        row: 9,
+        col: 2,
+        row: 10,
         wall: 'E',
         roomKey: 'A',
         readingText: '0401.6 kWh · 纸灰落满表盖',
       },
       {
-        id: 'meter-4f-mid',
-        label: '中折廊暗角分表箱',
+        id: 'meter-4f-401-inner',
+        label: '401 里屋暗表',
         col: 4,
-        row: 5,
-        wall: 'E',
+        row: 11,
+        wall: 'S',
+        roomKey: 'B',
+        readingText: '0401.9 kWh · 铝盘倒转',
+      },
+      {
+        id: 'meter-4f-402',
+        label: '402 储物间电表',
+        col: 1,
+        row: 8,
+        wall: 'W',
+        roomKey: 'C',
         readingText: '0402.8 kWh · 潮湿微响',
+      },
+      {
+        // 规格给的是 (10,10) 墙 W —— 那一面正是 403 房门的门洞（门 from [9,10] to [10,10]），
+        // 挂上去会浮在门洞正中。改挂同一间 403 的 (10,11) 南墙，其余字段不变。
+        id: 'meter-4f-403',
+        label: '403 断电套间电表',
+        col: 10,
+        row: 11,
+        wall: 'S',
+        roomKey: 'D',
+        readingText: '0403.3 kWh · 唯一红灯亮着',
       },
       {
         id: 'meter-4f-obs',
         label: '观察室窗边分表',
-        col: 9,
+        col: 11,
         row: 1,
         wall: 'N',
-        roomKey: 'C',
+        roomKey: 'F',
         readingText: '0404.4 kWh · 铝盘失控倒转',
       },
       {
         id: 'meter-4f-weak',
         label: '弱电机房总电表箱',
-        col: 5,
+        col: 6,
         row: 1,
         wall: 'N',
-        roomKey: 'D',
+        roomKey: 'E',
         readingText: '0404.4 kWh · 蓝白电弧爆响',
       },
     ],
     wardrobes: [
-      { id: 'wardrobe-4f-401', label: '401 客厅立式衣柜', col: 3, row: 9, backWall: 'S', roomKey: 'A' },
-      { id: 'wardrobe-4f-402', label: '402 储物间大柜', col: 1, row: 7, backWall: 'N', roomKey: 'B' },
-      { id: 'wardrobe-4f-obs', label: '观察室档案铁柜', col: 9, row: 2, backWall: 'E', roomKey: 'C' },
-      { id: 'wardrobe-4f-corridor', label: '4F 中廊储物铁柜', col: 2, row: 5, backWall: 'N', roomKey: '' },
+      { id: 'wardrobe-4f-401-out', label: '401 客厅立式衣柜', col: 1, row: 11, backWall: 'S', roomKey: 'A' },
+      { id: 'wardrobe-4f-402', label: '402 储物间大柜', col: 1, row: 7, backWall: 'N', roomKey: 'C' },
+      { id: 'wardrobe-4f-403', label: '403 套间立柜', col: 11, row: 10, backWall: 'E', roomKey: 'D' },
+      {
+        // 规格给的是 (10,2) 背墙 E —— 观察室占 cols 10-11，(10,2) 的东侧是同房间的 (11,2)，没有墙。
+        // 改挂同一间观察室的 (11,2) 东墙（外墙），其余字段不变。
+        id: 'wardrobe-4f-obs',
+        label: '观察室档案铁柜',
+        col: 11,
+        row: 2,
+        backWall: 'E',
+        roomKey: 'F',
+      },
+      { id: 'wardrobe-4f-corridor-mid', label: '4F 中廊储物铁柜', col: 2, row: 5, backWall: 'N', roomKey: '' },
+      {
+        // 规格给的是 (9,8) 背墙 N —— (9,7) 是走廊格，北侧没有墙。改挂同一格的东墙（(10,8) 是实墙）。
+        id: 'wardrobe-4f-corridor-east',
+        label: '4F 东廊储物铁柜',
+        col: 9,
+        row: 8,
+        backWall: 'E',
+        roomKey: '',
+      },
     ],
     batteries: [
-      { id: 'bat-4f-1', label: '南折廊墙脚电池', col: 6, row: 8 },
-      { id: 'bat-4f-2', label: '402 煤炉旁电池', col: 2, row: 8 },
-      { id: 'bat-4f-3', label: '中折西拐角电池', col: 1, row: 5 },
-      { id: 'bat-4f-4', label: '中折东盲角电池', col: 7, row: 5 },
-      { id: 'bat-4f-5', label: '北折廊管道下电池', col: 3, row: 3 },
-      { id: 'bat-4f-6', label: '观察室书桌下电池', col: 9, row: 3 },
+      { id: 'bat-4f-1', label: '北廊电池', col: 7, row: 3 },
+      { id: 'bat-4f-2', label: '中廊西电池', col: 1, row: 5 },
+      { id: 'bat-4f-3', label: '401 里屋电池', col: 3, row: 9 },
+      { id: 'bat-4f-4', label: '中廊电池', col: 5, row: 9 },
+      { id: 'bat-4f-5', label: '东廊电池', col: 9, row: 5 },
+      { id: 'bat-4f-6', label: '南廊电池', col: 8, row: 8 },
+      { id: 'bat-4f-7', label: '出生点电池', col: 6, row: 11 },
+      { id: 'bat-4f-8', label: '北廊东电池', col: 11, row: 3 },
     ],
     storyNoteCell: { col: 1, row: 8, roomLabel: '402 堆煤储物间' },
     residentDoors: [
-      { unitSuffix: '02', col: 3, row: 8 },
-      { unitSuffix: '04', col: 8, row: 3 },
+      { unitSuffix: '03', col: 9, row: 10 },
+      { unitSuffix: '04', col: 9, row: 3 },
     ],
     signs: [
-      { id: 'sign-4f-entry', kind: 'floor_stencil', text: '4F 中元折返层', subtext: 'S 形多盲角 · 善用衣柜避鬼', col: 8, row: 9, wall: 'S' },
-      { id: 'sign-4f-s', kind: 'directional', text: '← 401 烧纸客厅 · 402 储物间', subtext: '北折通道 ↑', col: 5, row: 8, wall: 'N' },
-      { id: 'sign-4f-n', kind: 'directional', text: '← 5F 楼梯间 · 弱电机房 ↑', subtext: '404 观察室 →', col: 5, row: 3, wall: 'S' },
-      { id: 'sign-4f-exit', kind: 'exit_lightbox', text: '安全出口 · 5F 楼梯', subtext: 'EXIT', col: 2, row: 1, wall: 'N' },
+      {
+        id: 'sign-4f-entry',
+        kind: 'floor_stencil',
+        text: '4F 双环迷宫层',
+        subtext: '13×13 七房 · 双钥匙链 · 先副后主',
+        col: 8,
+        row: 11,
+        wall: 'S',
+      },
+      {
+        // 规格给的是 (5,8) 墙 N —— (5,7) 是走廊格，北侧没有墙。改挂同一排的 (4,8) 北墙（(4,7) 是实墙）。
+        id: 'sign-4f-s',
+        kind: 'directional',
+        text: '← 401 烧纸客厅 · 402 储物间',
+        subtext: '北折通道 ↑',
+        col: 4,
+        row: 8,
+        wall: 'N',
+      },
+      {
+        // 规格给的是 (5,3) 墙 S —— (5,4) 是走廊格，南侧没有墙。改挂同一排的 (4,3) 南墙（(4,4) 是实墙）。
+        id: 'sign-4f-n',
+        kind: 'directional',
+        text: '← 5F 楼梯间 · 弱电机房 ↑',
+        subtext: '404 观察室 →',
+        col: 4,
+        row: 3,
+        wall: 'S',
+      },
+      {
+        id: 'sign-4f-exit',
+        kind: 'exit_lightbox',
+        text: '安全出口 · 5F 楼梯',
+        subtext: '拉主闸后开启',
+        col: 2,
+        row: 1,
+        wall: 'N',
+      },
     ],
     corridorNames: (c, r) => {
-      if (r >= 8) return '4F 南折返廊';
-      if (r >= 5) return '4F 中段盲角廊';
+      if (r >= 10) return '4F 南折返廊';
+      if (r >= 6) return '4F 中段双环廊';
       if (r <= 2 && c <= 3) return '4F 西北楼梯间';
       return '4F 北折返廊';
     },

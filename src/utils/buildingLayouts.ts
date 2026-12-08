@@ -20,7 +20,12 @@ import {
   computeDoorGap,
   type DoorLeafGeometry,
 } from './doorGeometry';
-import { FLOOR_BLUEPRINTS, type DoorBlueprint, type FloorBlueprint } from './floorBlueprints';
+import {
+  FLOOR_BLUEPRINTS,
+  type BreakerBlueprint,
+  type DoorBlueprint,
+  type FloorBlueprint,
+} from './floorBlueprints';
 import {
   computeFurniturePlacementAabb,
   getFloorFurniturePlacements,
@@ -150,6 +155,10 @@ export interface CompiledBreakerSpec {
   rotY: number;
   interactX: number;
   interactZ: number;
+  /** Chain role: 'sub' must be pulled before 'main' (4F v5.0 先副后主). Legacy single breakers are 'main'. */
+  role: 'sub' | 'main';
+  /** Id of the breaker that must already be pulled before this one may be pulled (null = no prerequisite). */
+  requiresBreakerId: string | null;
 }
 
 export interface CompiledWardrobeSpec {
@@ -244,6 +253,11 @@ export interface SpecialDoorAngles {
   entrance?: number;
   /** Current meter-box cabinet door angles keyed by meter id (radians). */
   meters?: Readonly<Record<string, number>>;
+  /**
+   * Meter-box hinge side keyed by meter id. `true` mirrors the cabinet door onto
+   * the right jamb so the leaf swings toward the side away from whoever opened it.
+   */
+  meterMirrors?: Readonly<Record<string, boolean>>;
 }
 
 /** Local-frame pose of a world point relative to a stairwell doorway. */
@@ -310,7 +324,13 @@ export interface CompiledFloorData {
   staticWallColliders: readonly Aabb2D[];
   doors: readonly CompiledDoorSpec[];
   keys: readonly CompiledKeySpec[];
+  /**
+   * Legacy single-breaker view: the LAST breaker of the chain (the main breaker that unlocks the
+   * stairwell). Floors without any breaker keep `null`.
+   */
   breaker: CompiledBreakerSpec | null;
+  /** Full ordered breaker chain (先副后主). Empty on floors without breakers; length 1 on legacy floors. */
+  breakers: readonly CompiledBreakerSpec[];
   meters: readonly MeterBoxSpec[];
   wardrobes: readonly CompiledWardrobeSpec[];
   batteries: readonly BatteryPickupSpec[];
@@ -990,30 +1010,37 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     };
   });
 
-  const breaker: CompiledBreakerSpec | null = bp.breaker
-    ? (() => {
-        const m = mountOnCellWall(
-          bp.breaker.col,
-          bp.breaker.row,
-          bp.breaker.wall,
-          0.16,
-          0.95,
-          gridCols,
-          gridRows
-        );
-        return {
-          id: bp.breaker.id,
-          label: bp.breaker.label,
-          roomKey: bp.breaker.roomKey ?? '',
-          x: m.x,
-          y: 1.48,
-          z: m.z,
-          rotY: m.rotY,
-          interactX: m.interactX,
-          interactZ: m.interactZ,
-        };
-      })()
-    : null;
+  const compileBreaker = (b: BreakerBlueprint): CompiledBreakerSpec => {
+    const m = mountOnCellWall(b.col, b.row, b.wall, 0.16, 0.95, gridCols, gridRows);
+    return {
+      id: b.id,
+      label: b.label,
+      roomKey: b.roomKey ?? '',
+      x: m.x,
+      y: 1.48,
+      z: m.z,
+      rotY: m.rotY,
+      interactX: m.interactX,
+      interactZ: m.interactZ,
+      role: b.role,
+      requiresBreakerId: b.requiresBreakerId ?? null,
+    };
+  };
+
+  // Ordered chain (4F v5.0: 副闸 → 主闸). Legacy floors fall back to their single `breaker` as 'main'.
+  const breakerChain: readonly BreakerBlueprint[] = bp.breakers?.length
+    ? bp.breakers
+    : bp.breaker
+      ? [{ ...bp.breaker, role: 'main' as const }]
+      : [];
+  const breakers: readonly CompiledBreakerSpec[] = breakerChain.map(compileBreaker);
+  const breaker: CompiledBreakerSpec | null = breakers.length > 0 ? breakers[breakers.length - 1] : null;
+
+  if (bp.breakers?.length && bp.breaker && bp.breaker.id !== breakerChain[breakerChain.length - 1].id) {
+    throw new Error(
+      `Floor ${bp.floorNumber}: breaker "${bp.breaker.id}" must mirror the LAST entry of breakers[] ("${breakerChain[breakerChain.length - 1].id}")`
+    );
+  }
 
   const meters: MeterBoxSpec[] = bp.meters.map((m) => {
     const mount = mountOnCellWall(m.col, m.row, m.wall, 0.15, 0.95, gridCols, gridRows);
@@ -1218,24 +1245,13 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     };
   });
 
-  // Also add an enamel room plaque beside every doorway on the corridor side!
-  for (const d of doors) {
-    const normalX = Math.sin(d.rotY);
-    const normalZ = Math.cos(d.rotY);
-    const tangentX = Math.cos(d.rotY);
-    const tangentZ = -Math.sin(d.rotY);
-    signs.push({
-      id: `plaque-${d.id}`,
-      kind: 'room_plaque',
-      text: d.plaqueCode,
-      x: Number((d.x + tangentX * 0.84 + normalX * 0.12).toFixed(3)),
-      y: 1.74,
-      z: Number((d.z + tangentZ * 0.84 + normalZ * 0.12).toFixed(3)),
-      rotY: d.rotY,
-    });
-  }
+  // Note: Room door plaques (`d.plaqueCode`) are mounted directly onto each door leaf
+  // in `interiorProps.ts` (`createInteractiveDoorGroup` / `createCorridorFakeDoors`) so
+  // every doorway's number plate swings with its door leaf instead of hanging on the side wall.
 
   // 5. Auto-generate Ghost Corner Peek Anchors at corridor T-junctions & L-turns
+  // (4F raises the cap so BOTH rings of the 双环迷宫 get anchors instead of only the north ring)
+  const ghostAnchorLimit = bp.ghostAnchorLimit ?? 10;
   const ghostAnchors: GhostCornerAnchor[] = [];
   for (let r = 1; r < gridRows - 1; r++) {
     for (let c = 1; c < gridCols - 1; c++) {
@@ -1246,7 +1262,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
       const eOpen = gridChar(c + 1, r) === '.';
       const openCount = Number(nOpen) + Number(sOpen) + Number(wOpen) + Number(eOpen);
       const isTurn = (nOpen || sOpen) && (wOpen || eOpen);
-      if (isTurn && openCount >= 2 && ghostAnchors.length < 10) {
+      if (isTurn && openCount >= 2 && ghostAnchors.length < ghostAnchorLimit) {
         const pos = cellToWorld(c, r, gridCols, gridRows);
         const offsetDirX = wOpen ? -0.58 : 0.58;
         const offsetDirZ = nOpen ? -0.58 : 0.58;
@@ -1357,6 +1373,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     doors,
     keys,
     breaker,
+    breakers,
     meters,
     wardrobes,
     batteries,
@@ -1415,7 +1432,7 @@ export function buildActiveFloorColliders(
   result.push(...buildRoomFurnitureColliders(floor.rooms, floor.floorNumber));
   const curatedPlacements = getFloorFurniturePlacements(floor.floorNumber);
   for (let i = 0; i < curatedPlacements.length; i++) {
-    const aabb = computeFurniturePlacementAabb(curatedPlacements[i]);
+    const aabb = computeFurniturePlacementAabb(curatedPlacements[i], floor.floorNumber);
     if (aabb) result.push(aabb);
   }
   for (let i = 0; i < floor.doors.length; i++) {
@@ -1444,7 +1461,13 @@ export function buildActiveFloorColliders(
     }
     if (Math.abs(entranceAngle) < 0.08) result.push(floor.entranceDoor.doorCollider);
   }
-  result.push(...buildMeterDoorColliders(floor, specialDoorAngles.meters ?? {}));
+  result.push(
+    ...buildMeterDoorColliders(
+      floor,
+      specialDoorAngles.meters ?? {},
+      specialDoorAngles.meterMirrors ?? {}
+    )
+  );
   return result;
 }
 
@@ -1502,7 +1525,8 @@ export function entranceDoorGeometry(floor: CompiledFloorData): DoorLeafGeometry
 
 export function meterDoorGeometry(
   floor: CompiledFloorData,
-  meter: MeterBoxSpec
+  meter: MeterBoxSpec,
+  mirrored = false
 ): DoorLeafGeometry {
   return {
     id: `meter-door-${meter.id}`,
@@ -1514,21 +1538,26 @@ export function meterDoorGeometry(
     clearWidth: 0.78,
     // The GLB cabinet pivots on the left at x=-0.38; the procedural fallback
     // below uses the same hinge so gameplay colliders match both paths.
-    hingeLocalX: -0.38,
+    // `mirrored` flips the hinge to the right jamb so the leaf opens toward the
+    // side away from whoever opened the box (wall cabinets cannot swing inward).
+    hingeLocalX: mirrored ? 0.38 : -0.38,
     planeLocalZ: 0.13,
-    leafDir: 1,
+    leafDir: mirrored ? -1 : 1,
     thickness: 0.03,
   };
 }
 
 export function buildMeterDoorColliders(
   floor: CompiledFloorData,
-  meterAngles: Readonly<Record<string, number>>
+  meterAngles: Readonly<Record<string, number>>,
+  meterMirrors: Readonly<Record<string, boolean>> = {}
 ): Aabb2D[] {
   const colliders: Aabb2D[] = [];
   for (const meter of floor.meters) {
     const angle = meterAngles[meter.id] ?? 0;
-    colliders.push(...buildDoorLeafAabbs(meterDoorGeometry(floor, meter), angle, 4));
+    colliders.push(
+      ...buildDoorLeafAabbs(meterDoorGeometry(floor, meter, meterMirrors[meter.id] === true), angle, 4)
+    );
   }
   return colliders;
 }
@@ -1567,8 +1596,13 @@ export function buildRoomFurnitureColliders(
   return colliders;
 }
 
+/**
+ * Leaf colliders for a door at `openRatio` of its authored swing.
+ * The ratio is signed (-1..1): doors now open away from whoever triggered them, so a
+ * negative ratio means the leaf swings toward local +Z (the corridor side).
+ */
 export function buildDoorLeafColliders(door: CompiledDoorSpec, openRatio: number): Aabb2D[] {
-  const ratio = Math.max(0, Math.min(1, openRatio));
+  const ratio = Math.max(-1, Math.min(1, openRatio));
   return buildDoorLeafAabbs(compiledDoorGeometry(door), ratio * door.openAngle);
 }
 
@@ -1643,15 +1677,28 @@ export function findNearestKey(
   return best;
 }
 
+/**
+ * Nearest breaker within `maxRadius` of the player — searches the whole chain (4F v5.0 has 副闸 + 主闸),
+ * skipping breakers that are already pulled when `pulledIds` is supplied.
+ */
 export function findNearbyBreaker(
   floor: CompiledFloorData,
   x: number,
   z: number,
-  maxRadius = 2.05
+  maxRadius = 2.05,
+  pulledIds?: ReadonlySet<string>
 ): CompiledBreakerSpec | null {
-  if (!floor.breaker) return null;
-  const dist = Math.hypot(floor.breaker.interactX - x, floor.breaker.interactZ - z);
-  return dist <= maxRadius ? floor.breaker : null;
+  let best: CompiledBreakerSpec | null = null;
+  let bestD = maxRadius;
+  for (const b of floor.breakers) {
+    if (pulledIds?.has(b.id)) continue;
+    const dist = Math.hypot(b.interactX - x, b.interactZ - z);
+    if (dist <= bestD) {
+      bestD = dist;
+      best = b;
+    }
+  }
+  return best;
 }
 
 export function findNearestWardrobe(

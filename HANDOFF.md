@@ -1,5 +1,5 @@
-1. 进度：发布 v2.14.0（1F 一字筒子楼 + 2F 13×13 八房、11 套 90s GLB、44 张墙门贴花、假门敲门、女鬼瞬灭、Meshopt 与 24m 剔除）；`npm run check`、`codemap`、`build` 全绿并推送 `main` 触发 CI 更新 `latest` Release。
-2. 改动：蓝图/可变网格/家具/鬼/规则、scene、音频、3DScene/Preview、11 个 GLB、44 张贴花与发版文档。
-3. 下一步：规划并实装 3F–7F 室内家具与 90 年代专属道具；按需更新 README 1F/2F 新实机截图。
-4. 卡点/失败法：无；`HANDOFF.md`/`TASKS.md`/`CONTEXT.md` 与 `docs/` 为 NTFS 硬链接，须原地编辑。
-5. 已知 Bug：3F–7F 仍用程序化基础家具。
+1. 进度：发布 v2.15.0（陈默第一人称双臂+全身/4 变体资产、3F 8 套 PBR+天井护栏、4F 13×13 双环双闸迷宫、门扇门牌/安全期/奔跑对讲机/双向开门）；`codemap`/`check`(250+23)/`build` 全绿并推送 `main` 触发 `latest` Release。
+2. 改动：角色与 3F 资产、`fpArmsEngine`/`chenMoFpArms`/`breakerChain`、核心场景与发版文档。
+3. 下一步：推进 4F 专属 GLB 与 5F–7F 家具；关注 CI 打包。
+4. 卡点：无。
+5. Bug：门边件仍无浮雕平面。

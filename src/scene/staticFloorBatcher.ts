@@ -47,6 +47,12 @@ export interface FloorBatchMaterials {
   wallShell?: WallPlasterShellTemplate | null;
   /** Optional per-theme instance tint colors applied to 3D wall shell instances */
   wallThemeColors?: Partial<WallShellThemeColors>;
+  /**
+   * Optional materials for the flat pieces that sit next to doors (door-side stubs shorter
+   * than 1.25 m + lintels) so they share the 3D wall shell's source texture and theme tint.
+   * Falls back to the legacy flat wall materials when a theme has no entry.
+   */
+  doorEdgeMats?: Partial<Record<keyof WallShellThemeColors, THREE.Material>>;
 }
 
 export interface BatchedFloorArchitecture {
@@ -416,7 +422,7 @@ export function buildBatchedFloorArchitecture(
       }
 
       const wallCast = !seg.isParapet && !isSoftwareGl;
-      const wallKey =
+      const baseWallKey =
         seg.wallTheme === 'parapet' || seg.wallTheme === 'concrete'
           ? wallCast
             ? 'wall_concrete_cast'
@@ -440,11 +446,17 @@ export function buildBatchedFloorArchitecture(
                 ? materials.roomPlasterMat
                 : materials.wallMat;
 
+      // 门边件（门两侧短墙 + 门楣）改用与墙壳同源同色的材质；女儿墙保持原混凝土贴图。
+      const doorEdgeMat =
+        seg.wallTheme === 'parapet' ? undefined : materials.doorEdgeMats?.[seg.wallTheme];
+      const wallKey = doorEdgeMat ? `${baseWallKey}_door_edge` : baseWallKey;
+      const wallMaterial = doorEdgeMat ?? chosenWallMat;
+
       euler.set(0, rotY, 0);
       quat.setFromEuler(euler);
       pos.set((seg.x1 + seg.x2) / 2, seg.yOffset + seg.height / 2, (seg.z1 + seg.z2) / 2);
       matrix.compose(pos, quat, oneScale);
-      pushToBucket(wallKey, chosenWallMat, wallCast, true, bakeToMergedGeo(wGeo, matrix));
+      pushToBucket(wallKey, wallMaterial, wallCast, true, bakeToMergedGeo(wGeo, matrix));
 
       if (seg.isParapet) {
         const copingGeo = new THREE.BoxGeometry(len + thick + 0.08, 0.07, thick + 0.08);
@@ -664,7 +676,7 @@ export async function buildBatchedFloorArchitectureAsync(
     }
 
     const wallCast = !seg.isParapet && !isSoftwareGl;
-    const wallKey =
+    const baseWallKey =
       seg.wallTheme === 'parapet' || seg.wallTheme === 'concrete'
         ? wallCast
           ? 'wall_concrete_cast'
@@ -687,11 +699,17 @@ export async function buildBatchedFloorArchitectureAsync(
               ? materials.roomPlasterMat
               : materials.wallMat;
 
+    // 门边件（门两侧短墙 + 门楣）改用与墙壳同源同色的材质；女儿墙保持原混凝土贴图。
+    const doorEdgeMat =
+      seg.wallTheme === 'parapet' ? undefined : materials.doorEdgeMats?.[seg.wallTheme];
+    const wallKey = doorEdgeMat ? `${baseWallKey}_door_edge` : baseWallKey;
+    const wallMaterial = doorEdgeMat ?? chosenWallMat;
+
     euler.set(0, rotY, 0);
     quat.setFromEuler(euler);
     pos.set((seg.x1 + seg.x2) / 2, seg.yOffset + seg.height / 2, (seg.z1 + seg.z2) / 2);
     matrix.compose(pos, quat, oneScale);
-    pushToBucket(wallKey, chosenWallMat, wallCast, true, bakeToMergedGeo(wGeo, matrix));
+    pushToBucket(wallKey, wallMaterial, wallCast, true, bakeToMergedGeo(wGeo, matrix));
 
     if (seg.isParapet) {
       const copingGeo = new THREE.BoxGeometry(len + thick + 0.08, 0.07, thick + 0.08);

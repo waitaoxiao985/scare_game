@@ -10,6 +10,7 @@ import {
   getWalkieView,
   isWalkieDefiant,
   queueWalkieBeat,
+  resolveWalkieReplyKey,
   stepWalkie,
   WALKIE_CONFIG,
   WALKIE_SCRIPT,
@@ -231,4 +232,25 @@ test('显示状态：说话中打字、等待期整句、回应标记 isResponse
   assert.equal(getWalkieView(waiting)?.animate, false);
   assert.equal(getWalkieView(waiting)?.choices?.length, 2);
   assert.equal(getActiveWalkieChoices(waiting)?.length, 2);
+});
+
+test('resolveWalkieReplyKey：奔跑按住 Shift（!/@/#）与小键盘/输入法下都能稳定识别 1/2/3', () => {
+  assert.equal(resolveWalkieReplyKey({ key: '1', code: 'Digit1' }), '1');
+  assert.equal(resolveWalkieReplyKey({ key: '2', code: 'Digit2' }), '2');
+  assert.equal(resolveWalkieReplyKey({ key: '3', code: 'Digit3' }), '3');
+  // Holding Shift while sprinting shifts e.key to '!' / '@' / '#' (or Chinese IME fullwidth '！')
+  assert.equal(resolveWalkieReplyKey({ key: '!', code: 'Digit1' }), '1');
+  assert.equal(resolveWalkieReplyKey({ key: '@', code: 'Digit2' }), '2');
+  assert.equal(resolveWalkieReplyKey({ key: '#', code: 'Digit3' }), '3');
+  assert.equal(resolveWalkieReplyKey({ key: '！', code: 'Digit1' }), '1');
+  // Numpad & synthetic key-only events
+  assert.equal(resolveWalkieReplyKey({ key: '1', code: 'Numpad1' }), '1');
+  assert.equal(resolveWalkieReplyKey({ key: '2', code: 'Numpad2' }), '2');
+  assert.equal(resolveWalkieReplyKey({ key: '3', code: 'Numpad3' }), '3');
+  assert.equal(resolveWalkieReplyKey({ key: '1' }), '1');
+  assert.equal(resolveWalkieReplyKey({ key: '2' }), '2');
+  // Non-reply keys remain ignored
+  assert.equal(resolveWalkieReplyKey({ key: '4', code: 'Digit4' }), null);
+  assert.equal(resolveWalkieReplyKey({ key: 'Shift', code: 'ShiftLeft' }), null);
+  assert.equal(resolveWalkieReplyKey({ key: 'e', code: 'KeyE' }), null);
 });

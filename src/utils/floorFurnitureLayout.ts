@@ -23,7 +23,15 @@ export type FurnitureKind =
   | 'furn_bath_pool'
   | 'furn_sewing_machine'
   | 'furn_bookshelf_radio'
-  | 'furn_corridor_clutter';
+  | 'furn_corridor_clutter'
+  | 'furn_301_bed'
+  | 'furn_301_curtain'
+  | 'furn_303_sofa'
+  | 'furn_303_fan'
+  | 'furn_elec_cabinet'
+  | 'furn_coal_heap'
+  | 'furn_floor3_clutter'
+  | 'furn_courtyard_railing';
 
 export interface FurnitureDimensions {
   /** Exported GLB width along local X axis (meters). */
@@ -57,6 +65,15 @@ export const FURNITURE_DIMENSIONS: Readonly<Record<FurnitureKind, FurnitureDimen
   furn_sewing_machine: { widthX: 1.05, heightY: 1.078, depthZ: 0.54 },
   furn_bookshelf_radio: { widthX: 1.18, heightY: 1.88, depthZ: 0.473 },
   furn_corridor_clutter: { widthX: 1.393, heightY: 0.955, depthZ: 0.547 },
+  // 3F 1990s courtyard tenement props (exact measured Blender glTF / Three.js bounding dimensions, minY=0)
+  furn_301_bed: { widthX: 2.23, heightY: 0.75, depthZ: 0.885 },
+  furn_301_curtain: { widthX: 1.408, heightY: 1.841, depthZ: 0.224 },
+  furn_303_sofa: { widthX: 1.8, heightY: 0.887, depthZ: 1.25 },
+  furn_303_fan: { widthX: 1.207, heightY: 0.68, depthZ: 1.13 },
+  furn_elec_cabinet: { widthX: 1.198, heightY: 1.9, depthZ: 0.515 },
+  furn_coal_heap: { widthX: 1.494, heightY: 0.942, depthZ: 0.984 },
+  furn_floor3_clutter: { widthX: 1.584, heightY: 1.106, depthZ: 0.58 },
+  furn_courtyard_railing: { widthX: 3.2, heightY: 0.62, depthZ: 0.348 },
 };
 
 export interface FurnitureFootprint {
@@ -651,9 +668,655 @@ export const FLOOR_2_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = 
 ];
 
 /**
+ * Curated 3F 1990s courtyard tenement (四合天井围廊·中空漏雨黑井) furniture & exterior placements:
+ * - Room A (301 暗室卧室, X[-14.31..-8.09], Z[8.09..14.31]): bed + nightstand/calendar + moonlit curtain + desk + stool
+ * - Room B (303 断电户套间, X[-14.31..-8.09], Z[-14.31..-8.09]): sagging sofa + rug + ceiling fan + tea table + stool + console
+ * - Room C (三楼总配电房, X[8.09..14.31], Z[-14.31..-8.09]): HV cabinet + workbench + stool (alongside auto transformer)
+ * - Room D (三楼储煤间, X[8.09..14.31], Z[8.09..14.31]): coal heap + briquettes + tall shelf + stool
+ * - Courtyard Parapet Railings (roomKey: '', 12 seamless 3.20m segments at y=1.12m, local +Z facing courtyard void)
+ * - Corridor Clutter (roomKey: '', 2 wet-corridor ladder/basin/drip-bucket clusters)
+ */
+export const FLOOR_3_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = [
+  // ---------- Room A: 301 暗室卧室 (bedroom, X[-14.31..-8.09], Z[8.09..14.31]) ----------
+  {
+    id: 'f3-301-bed',
+    kind: 'furn_301_bed',
+    roomKey: 'A',
+    x: -13.8,
+    y: 0,
+    z: 12.85,
+    rotY: Math.PI / 2, // Against West wall facing East; nightstand (-X) maps to +Z beside key-3f-elec
+    footprint: footprintOf('furn_301_bed'),
+    castShadow: true,
+  },
+  {
+    id: 'f3-301-curtain',
+    kind: 'furn_301_curtain',
+    roomKey: 'A',
+    x: -11.4,
+    y: 0,
+    z: 14.17,
+    rotY: Math.PI, // Flush against South exterior wall facing North
+    footprint: footprintOf('furn_301_curtain'),
+    castShadow: false,
+  },
+  {
+    id: 'f3-301-desk',
+    kind: 'furn_desk',
+    roomKey: 'A',
+    x: -8.36,
+    y: 0,
+    z: 13.15,
+    rotY: -Math.PI / 2, // Against East wall south of door swing, beside bat-3f-2
+    footprint: footprintOf('furn_desk'),
+    castShadow: true,
+  },
+  {
+    id: 'f3-301-stool',
+    kind: 'furn_stool',
+    roomKey: 'A',
+    x: -9.1,
+    y: 0,
+    z: 12.6,
+    rotY: Math.PI / 2,
+    footprint: footprintOf('furn_stool'),
+    castShadow: true,
+  },
+
+  // ---------- Room B: 303 断电户套间 (living_room, X[-14.31..-8.09], Z[-14.31..-8.09]) ----------
+  {
+    id: 'f3-303-sofa',
+    kind: 'furn_303_sofa',
+    roomKey: 'B',
+    x: -10.85,
+    y: 0,
+    z: -8.76,
+    rotY: Math.PI, // Against South wall facing North, clear of door-3f-303 swing
+    footprint: footprintOf('furn_303_sofa'),
+    castShadow: true,
+  },
+  {
+    id: 'f3-303-rug',
+    kind: 'furn_rug',
+    roomKey: 'B',
+    x: -10.85,
+    y: 0.012,
+    z: -9.6,
+    rotY: 0,
+    footprint: null,
+    castShadow: false,
+  },
+  {
+    id: 'f3-303-fan',
+    kind: 'furn_303_fan',
+    roomKey: 'B',
+    x: -11.2,
+    y: 2.52,
+    z: -11.2,
+    rotY: 0, // Suspended from ceiling center (y + 0.68 = 3.20m)
+    footprint: null,
+    castShadow: false,
+  },
+  {
+    id: 'f3-303-tea-table',
+    kind: 'furn_tea_table',
+    roomKey: 'B',
+    x: -13.9,
+    y: 0,
+    z: -10.45,
+    rotY: Math.PI / 2, // Against West wall beside note-3f
+    footprint: footprintOf('furn_tea_table'),
+    castShadow: true,
+  },
+  {
+    id: 'f3-303-stool',
+    kind: 'furn_stool',
+    roomKey: 'B',
+    x: -13.92,
+    y: 0,
+    z: -11.25,
+    rotY: 0,
+    footprint: footprintOf('furn_stool'),
+    castShadow: true,
+  },
+  {
+    id: 'f3-303-console',
+    kind: 'furn_console_table',
+    roomKey: 'B',
+    x: -8.35,
+    y: 0,
+    z: -11.75,
+    rotY: -Math.PI / 2, // Against East wall north of door swing
+    footprint: footprintOf('furn_console_table'),
+    castShadow: true,
+  },
+
+  // ---------- Room C: 三楼总配电房 (electrical, X[8.09..14.31], Z[-14.31..-8.09]) ----------
+  {
+    id: 'f3-elec-cabinet',
+    kind: 'furn_elec_cabinet',
+    roomKey: 'C',
+    x: 10.65,
+    y: 0,
+    z: -14.02,
+    rotY: 0, // Against North wall facing South, west of breaker-3f
+    footprint: footprintOf('furn_elec_cabinet'),
+    castShadow: true,
+  },
+  {
+    id: 'f3-elec-workbench',
+    kind: 'furn_console_table',
+    roomKey: 'C',
+    x: 10.8,
+    y: 0,
+    z: -8.34,
+    rotY: Math.PI, // Against South wall, clear of iron door & auto transformer
+    footprint: footprintOf('furn_console_table'),
+    castShadow: true,
+  },
+  {
+    id: 'f3-elec-stool',
+    kind: 'furn_stool',
+    roomKey: 'C',
+    x: 10.8,
+    y: 0,
+    z: -9.05,
+    rotY: 0,
+    footprint: footprintOf('furn_stool'),
+    castShadow: true,
+  },
+
+  // ---------- Room D: 三楼储煤间 (storage, X[8.09..14.31], Z[8.09..14.31]) ----------
+  {
+    id: 'f3-coal-heap',
+    kind: 'furn_coal_heap',
+    roomKey: 'D',
+    x: 10.9,
+    y: 0,
+    z: 13.76,
+    rotY: Math.PI, // Against South wall between bat-3f-6 and meter-3f-coal
+    footprint: footprintOf('furn_coal_heap'),
+    castShadow: true,
+  },
+  {
+    id: 'f3-coal-shelf',
+    kind: 'furn_shelf_cabinet',
+    roomKey: 'D',
+    x: 13.99,
+    y: 0,
+    z: 11.45,
+    rotY: -Math.PI / 2, // Against East wall between wardrobe and meter
+    footprint: footprintOf('furn_shelf_cabinet'),
+    castShadow: true,
+  },
+  {
+    id: 'f3-coal-stool',
+    kind: 'furn_stool',
+    roomKey: 'D',
+    x: 8.35,
+    y: 0,
+    z: 11.35,
+    rotY: Math.PI / 2, // Against West wall south of door-3f-coal swing
+    footprint: footprintOf('furn_stool'),
+    castShadow: true,
+  },
+
+  // ---------- Courtyard Parapet Railings (roomKey: '', 12 × 3.20m segments at y=1.12m) ----------
+  // North parapet edge (z = -4.8, local +Z gutter projects South into courtyard void)
+  {
+    id: 'f3-railing-n-1',
+    kind: 'furn_courtyard_railing',
+    roomKey: '',
+    x: -3.2,
+    y: 1.12,
+    z: -4.8,
+    rotY: 0,
+    footprint: null,
+    castShadow: false,
+  },
+  {
+    id: 'f3-railing-n-2',
+    kind: 'furn_courtyard_railing',
+    roomKey: '',
+    x: 0,
+    y: 1.12,
+    z: -4.8,
+    rotY: 0,
+    footprint: null,
+    castShadow: false,
+  },
+  {
+    id: 'f3-railing-n-3',
+    kind: 'furn_courtyard_railing',
+    roomKey: '',
+    x: 3.2,
+    y: 1.12,
+    z: -4.8,
+    rotY: 0,
+    footprint: null,
+    castShadow: false,
+  },
+  // South parapet edge (z = +4.8, local +Z gutter projects North into courtyard void)
+  {
+    id: 'f3-railing-s-1',
+    kind: 'furn_courtyard_railing',
+    roomKey: '',
+    x: -3.2,
+    y: 1.12,
+    z: 4.8,
+    rotY: Math.PI,
+    footprint: null,
+    castShadow: false,
+  },
+  {
+    id: 'f3-railing-s-2',
+    kind: 'furn_courtyard_railing',
+    roomKey: '',
+    x: 0,
+    y: 1.12,
+    z: 4.8,
+    rotY: Math.PI,
+    footprint: null,
+    castShadow: false,
+  },
+  {
+    id: 'f3-railing-s-3',
+    kind: 'furn_courtyard_railing',
+    roomKey: '',
+    x: 3.2,
+    y: 1.12,
+    z: 4.8,
+    rotY: Math.PI,
+    footprint: null,
+    castShadow: false,
+  },
+  // West parapet edge (x = -4.8, local +Z gutter projects East into courtyard void)
+  {
+    id: 'f3-railing-w-1',
+    kind: 'furn_courtyard_railing',
+    roomKey: '',
+    x: -4.8,
+    y: 1.12,
+    z: -3.2,
+    rotY: Math.PI / 2,
+    footprint: null,
+    castShadow: false,
+  },
+  {
+    id: 'f3-railing-w-2',
+    kind: 'furn_courtyard_railing',
+    roomKey: '',
+    x: -4.8,
+    y: 1.12,
+    z: 0,
+    rotY: Math.PI / 2,
+    footprint: null,
+    castShadow: false,
+  },
+  {
+    id: 'f3-railing-w-3',
+    kind: 'furn_courtyard_railing',
+    roomKey: '',
+    x: -4.8,
+    y: 1.12,
+    z: 3.2,
+    rotY: Math.PI / 2,
+    footprint: null,
+    castShadow: false,
+  },
+  // East parapet edge (x = +4.8, local +Z gutter projects West into courtyard void)
+  {
+    id: 'f3-railing-e-1',
+    kind: 'furn_courtyard_railing',
+    roomKey: '',
+    x: 4.8,
+    y: 1.12,
+    z: -3.2,
+    rotY: -Math.PI / 2,
+    footprint: null,
+    castShadow: false,
+  },
+  {
+    id: 'f3-railing-e-2',
+    kind: 'furn_courtyard_railing',
+    roomKey: '',
+    x: 4.8,
+    y: 1.12,
+    z: 0,
+    rotY: -Math.PI / 2,
+    footprint: null,
+    castShadow: false,
+  },
+  {
+    id: 'f3-railing-e-3',
+    kind: 'furn_courtyard_railing',
+    roomKey: '',
+    x: 4.8,
+    y: 1.12,
+    z: 3.2,
+    rotY: -Math.PI / 2,
+    footprint: null,
+    castShadow: false,
+  },
+
+  // ---------- Courtyard Corridor Clutter (roomKey: '') ----------
+  {
+    id: 'f3-corridor-clutter-west',
+    kind: 'furn_floor3_clutter',
+    roomKey: '',
+    x: -9.6,
+    y: 0,
+    z: -4.38,
+    rotY: 0, // West corridor cell (2,4), back against North wall (-4.71)
+    footprint: footprintOf('furn_floor3_clutter'),
+    castShadow: true,
+  },
+  {
+    id: 'f3-corridor-clutter-east',
+    kind: 'furn_floor3_clutter',
+    roomKey: '',
+    x: 9.55,
+    y: 0,
+    z: 4.38,
+    rotY: Math.PI, // East corridor cell (8,6), back against South wall (4.71)
+    footprint: footprintOf('furn_floor3_clutter'),
+    castShadow: true,
+  },
+];
+
+/**
+ * 4F v5.0 「双环套 S 形迷宫」房间家具占位（第二阶段：只复用现有 GLB，不等新模型）。
+ *
+ * 13×13 可变网格，每格 3.2m；cellToWorld(col,row) = ((col-6)*3.2, (row-6)*3.2)，行 0 在最北。
+ * 房间内部净空 = 单元格外包框内缩 WALL_THICKNESS/2 (0.09m)：
+ * - A `401 烧纸客厅` (living_room)  X[-17.51..-11.29] Z[11.29..17.51]
+ *     门 door-4f-401-out 在 (-16.0, 11.2) 向南开；衣柜 wardrobe-4f-401-out 在 (1,11) 背南墙，
+ *     交互点 (-16.0, 16.28)；电表 meter-4f-401-out 在 (2,10) 东墙，交互点 (-12.15, 12.8)
+ * - B `401 烧纸里屋` (bedroom)       X[-11.11..-4.89]  Z[11.29..17.51]
+ *     门 door-4f-401-inner 在 (-9.6, 11.2) 向南开；暗表 meter-4f-401-inner 在 (4,11) 南墙，
+ *     交互点 (-6.4, 16.65)。本房间登记了家具 → 自动床 collider 自动消失（见 buildRoomFurnitureColliders）
+ * - C `402 堆煤储物间` (storage)      X[-17.51..-11.29] Z[1.69..7.91]
+ *     门 door-4f-402 在 (-11.2, 6.4) 向西开；衣柜 wardrobe-4f-402 在 (1,7) 背北墙，交互点 (-16.0, 2.92)；
+ *     钥匙 key-4f-weak (-12.45, 3.45)；电表 meter-4f-402 在 (1,8) 西墙，交互点 (-16.65, 6.4)；
+ *     老周笔记 (-16.32, 6.64)
+ * - D `403 断电套间` (living_room)    X[11.29..17.51]  Z[11.29..17.51]
+ *     门 door-4f-403 在 (11.2, 12.8) 向东开；衣柜 wardrobe-4f-403 在 (11,10) 背东墙，交互点 (16.28, 12.8)；
+ *     副闸 breaker-4f-sub 在 (11,11) 南墙，交互点 (16.0, 16.65)；电表 meter-4f-403 在 (10,11) 南墙，
+ *     交互点 (12.8, 16.65)
+ * - E `弱电井机房` (electrical)        X[-4.71..1.51]   Z[-17.51..-11.29]
+ *     门 door-4f-weak 在 (-3.2, -11.2) 向北开；主闸 breaker-4f-main 在 (5,1) 北墙，交互点 (-3.2, -16.65)；
+ *     总表 meter-4f-weak 在 (6,1) 北墙，交互点 (0, -16.65)；自动变压器 collider 锚在 (6,2) = (0, -12.8)
+ * - F `404 门前观察室` (duty_office)   X[11.29..17.51]  Z[-17.51..-11.29]
+ *     门 door-4f-obs 在 (12.8, -11.2) 向北开；衣柜 wardrobe-4f-obs 在 (11,2) 背东墙，交互点 (16.28, -12.8)；
+ *     倒转表 meter-4f-obs 在 (11,1) 北墙，交互点 (16.0, -16.65)
+ * - G `405 纸扎间` (storage)          X[11.29..17.51]  Z[-1.51..4.71]
+ *     门 door-4f-paper 在 (11.2, 0) 向东开；钥匙 key-4f-inner (13.15, 0.25)
+ *
+ * 走廊（roomKey ''）本阶段不摆家具：走廊铁柜由 blueprint 的 wardrobes 负责，
+ * 新道具待 401 里屋 / 403 / 405 专属 GLB 到位后再补。
+ */
+export const FLOOR_4_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = [
+  // ---------- Room A: 401 烧纸客厅 (living_room, X[-17.51..-11.29], Z[11.29..17.51]) ----------
+  {
+    id: 'f4-401-rug',
+    kind: 'furn_rug',
+    roomKey: 'A',
+    x: -14.4,
+    y: 0,
+    z: 14.4,
+    rotY: 0, // 烧纸客厅中央地毯（无碰撞）
+    footprint: null,
+    castShadow: false,
+  },
+  {
+    id: 'f4-401-console',
+    kind: 'furn_console_table',
+    roomKey: 'A',
+    x: -13.3,
+    y: 0,
+    z: 17.27,
+    rotY: Math.PI, // 背靠南墙 (17.51)，当供桌用；避开 (1,11) 衣柜与 (2,10) 电表
+    footprint: footprintOf('furn_console_table'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-401-tea-table',
+    kind: 'furn_tea_table',
+    roomKey: 'A',
+    x: -14.2,
+    y: 0,
+    z: 14.7,
+    rotY: 0, // 烧纸盆占位，压在地毯上
+    footprint: footprintOf('furn_tea_table'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-401-armchair',
+    kind: 'furn_armchair',
+    roomKey: 'A',
+    x: -12.0,
+    y: 0,
+    z: 15.2,
+    rotY: -Math.PI / 2, // 背靠东墙 (-11.29) 朝西，留空门→衣柜的西侧通道
+    footprint: footprintOf('furn_armchair'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-401-lantern',
+    kind: 'furn_lantern',
+    roomKey: 'A',
+    x: -14.2,
+    y: 2.7,
+    z: 14.7,
+    rotY: 0, // 吸顶灯笼 (3.20 - 0.497 ≈ 2.70m)，悬在烧纸盆正上方
+    footprint: null,
+    castShadow: false,
+  },
+
+  // ---------- Room B: 401 烧纸里屋 (bedroom, X[-11.11..-4.89], Z[11.29..17.51]) ----------
+  {
+    id: 'f4-401-inner-bed',
+    kind: 'furn_luohan_bed',
+    roomKey: 'B',
+    x: -5.32,
+    y: 0,
+    z: 13.0,
+    rotY: -Math.PI / 2, // 背靠东墙 (-4.89) 朝西，避开 (-9.6, 11.2) 门扇与南墙暗表
+    footprint: footprintOf('furn_luohan_bed'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-401-inner-shelf',
+    kind: 'furn_shelf_cabinet',
+    roomKey: 'B',
+    x: -10.81,
+    y: 0,
+    z: 16.4,
+    rotY: Math.PI / 2, // 背靠西墙 (-11.11) 朝东，避开门扇摆幅
+    footprint: footprintOf('furn_shelf_cabinet'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-401-inner-stool',
+    kind: 'furn_stool',
+    roomKey: 'B',
+    x: -7.0,
+    y: 0,
+    z: 13.0,
+    rotY: 0, // 床前凳，避开 (-6.4, 16.65) 暗表交互点
+    footprint: footprintOf('furn_stool'),
+    castShadow: true,
+  },
+
+  // ---------- Room C: 402 堆煤储物间 (storage, X[-17.51..-11.29], Z[1.69..7.91]) ----------
+  {
+    id: 'f4-402-coal',
+    kind: 'furn_coal_heap',
+    roomKey: 'C',
+    x: -13.6,
+    y: 0,
+    z: 7.0,
+    rotY: 0, // 蜂窝煤堆占位，靠南墙；避开 (-11.2, 6.4) 门扇、(-16.32, 6.64) 笔记与钥匙
+    footprint: footprintOf('furn_coal_heap'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-402-shelf',
+    kind: 'furn_shelf_cabinet',
+    roomKey: 'C',
+    x: -13.9,
+    y: 0,
+    z: 1.99,
+    rotY: 0, // 背靠北墙 (1.69) 朝南，与 (1,7) 衣柜留 1.1m 通道
+    footprint: footprintOf('furn_shelf_cabinet'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-402-stool',
+    kind: 'furn_stool',
+    roomKey: 'C',
+    x: -13.0,
+    y: 0,
+    z: 4.9,
+    rotY: 0, // 煤箱凳占位，离钥匙 (-12.45, 3.45) 1.3m、离东墙留 1.5m 通道
+    footprint: footprintOf('furn_stool'),
+    castShadow: true,
+  },
+
+  // ---------- Room D: 403 断电套间 (living_room, X[11.29..17.51], Z[11.29..17.51]) ----------
+  {
+    id: 'f4-403-sofa',
+    kind: 'furn_303_sofa',
+    roomKey: 'D',
+    x: 14.4,
+    y: 0,
+    z: 11.95,
+    rotY: 0, // 背靠北墙 (11.29) 朝南；避开 (11.2, 12.8) 门扇与 (11,10) 衣柜
+    footprint: footprintOf('furn_303_sofa'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-403-tea-table',
+    kind: 'furn_tea_table',
+    roomKey: 'D',
+    x: 14.4,
+    y: 0,
+    z: 14.4,
+    rotY: 0, // 与沙发留 1.47m 通道，保证门→衣柜/副闸/电表全部可达
+    footprint: footprintOf('furn_tea_table'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-403-tv',
+    kind: 'furn_tv_cabinet',
+    roomKey: 'D',
+    x: 14.6,
+    y: 0,
+    z: 17.19,
+    rotY: Math.PI, // 背靠南墙 (17.51) 朝北，夹在 (10,11) 电表与 (11,11) 副闸之间
+    footprint: footprintOf('furn_tv_cabinet'),
+    castShadow: true,
+  },
+
+  // ---------- Room E: 弱电井机房 (electrical, X[-4.71..1.51], Z[-17.51..-11.29]) ----------
+  {
+    id: 'f4-weak-elec-cabinet',
+    kind: 'furn_elec_cabinet',
+    roomKey: 'E',
+    x: 1.22,
+    y: 0,
+    z: -15.2,
+    rotY: -Math.PI / 2, // 背靠东墙 (1.51) 朝西；与 (6,2) 自动变压器留 0.58m，避开 (6,1) 总表
+    footprint: footprintOf('furn_elec_cabinet'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-weak-desk',
+    kind: 'furn_desk',
+    roomKey: 'E',
+    x: -4.45,
+    y: 0,
+    z: -15.4,
+    rotY: Math.PI / 2, // 背靠西墙 (-4.71) 朝东；避开 (-3.2, -11.2) 门扇与 (-3.2, -16.65) 主闸
+    footprint: footprintOf('furn_desk'),
+    castShadow: true,
+  },
+
+  // ---------- Room F: 404 门前观察室 (duty_office, X[11.29..17.51], Z[-17.51..-11.29]) ----------
+  {
+    id: 'f4-obs-desk',
+    kind: 'furn_desk',
+    roomKey: 'F',
+    x: 13.2,
+    y: 0,
+    z: -17.25,
+    rotY: 0, // 背靠北墙 (-17.51) 朝南；避开 (11,1) 倒转表与 (11,2) 铁柜
+    footprint: footprintOf('furn_desk'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-obs-bookshelf',
+    kind: 'furn_bookshelf_radio',
+    roomKey: 'F',
+    x: 11.56,
+    y: 0,
+    z: -15.2,
+    rotY: Math.PI / 2, // 背靠西墙 (11.29) 朝东；避开 (12.8, -11.2) 门扇摆幅
+    footprint: footprintOf('furn_bookshelf_radio'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-obs-stool',
+    kind: 'furn_stool',
+    roomKey: 'F',
+    x: 13.2,
+    y: 0,
+    z: -16.45,
+    rotY: 0, // 值班凳，贴着办公桌前沿
+    footprint: footprintOf('furn_stool'),
+    castShadow: true,
+  },
+
+  // ---------- Room G: 405 纸扎间 (storage, X[11.29..17.51], Z[-1.51..4.71]) ----------
+  {
+    id: 'f4-405-screen',
+    kind: 'furn_screen',
+    roomKey: 'G',
+    x: 14.6,
+    y: 0,
+    z: 0.9,
+    rotY: Math.PI, // 纸人屏风占位，立在钥匙 (13.15, 0.25) 身后 0.89m，不遮挡拾取
+    footprint: footprintOf('furn_screen'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-405-shelf',
+    kind: 'furn_shelf_cabinet',
+    roomKey: 'G',
+    x: 17.21,
+    y: 0,
+    z: 3.4,
+    rotY: -Math.PI / 2, // 背靠东墙 (17.51) 朝西
+    footprint: footprintOf('furn_shelf_cabinet'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-405-lantern',
+    kind: 'furn_lantern',
+    roomKey: 'G',
+    x: 14.6,
+    y: 2.7,
+    z: 2.6,
+    rotY: 0, // 纸灯笼占位，吸顶 (3.20 - 0.497 ≈ 2.70m)
+    footprint: null,
+    castShadow: false,
+  },
+];
+
+/**
  * Returns curated GLB furniture placements for a given floor (and optionally filtered to a room).
- * Pass `roomKey = ''` to query corridor-mounted placements (e.g. 2F corridor clutter);
- * omit `roomKey` to get all placements on that floor.
+ * Pass `roomKey = ''` to query corridor/courtyard-mounted placements (e.g. 2F corridor clutter,
+ * 3F courtyard parapet railings & corridor clutter); omit `roomKey` to get all placements on that floor.
  */
 export function getFloorFurniturePlacements(
   floorNumber: number,
@@ -664,7 +1327,11 @@ export function getFloorFurniturePlacements(
       ? FLOOR_1_FURNITURE_PLACEMENTS
       : floorNumber === 2
         ? FLOOR_2_FURNITURE_PLACEMENTS
-        : null;
+        : floorNumber === 3
+          ? FLOOR_3_FURNITURE_PLACEMENTS
+          : floorNumber === 4
+            ? FLOOR_4_FURNITURE_PLACEMENTS
+            : null;
   if (!list) return [];
   if (roomKey === undefined) return list;
   return list.filter((p) => p.roomKey === roomKey);
@@ -672,7 +1339,7 @@ export function getFloorFurniturePlacements(
 
 /**
  * Computes the world-space axis-aligned bounding box for a placed furniture piece,
- * accounting for arbitrary Y-axis rotation. Returns null for non-colliding pieces (rug, lantern).
+ * accounting for arbitrary Y-axis rotation. Returns null for non-colliding pieces (rug, lantern, ceiling fan, parapet railing).
  */
 export function computeFurniturePlacementAabb(
   placement: FloorFurniturePlacement,
@@ -686,9 +1353,13 @@ export function computeFurniturePlacementAabb(
   const floorTag =
     floorNumber !== undefined
       ? `furn${floorNumber}f`
-      : placement.id.startsWith('f2-')
-        ? 'furn2f'
-        : 'furn1f';
+      : placement.id.startsWith('f4-')
+        ? 'furn4f'
+        : placement.id.startsWith('f3-')
+          ? 'furn3f'
+          : placement.id.startsWith('f2-')
+            ? 'furn2f'
+            : 'furn1f';
   const roomSeg = placement.roomKey || 'corridor';
   return {
     id: `${floorTag}-${roomSeg}-${placement.id}`,

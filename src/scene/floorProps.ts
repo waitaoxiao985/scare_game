@@ -619,8 +619,8 @@ export function createStairwellAssemblyGroup(textures: CorridorTextureSet): THRE
     side: THREE.BackSide,
     fog: false,
   });
-  const abyssShaft = new THREE.Mesh(new THREE.BoxGeometry(3.26, 3.36, 13.2), voidMat);
-  abyssShaft.position.set(0, 1.66, -10.14);
+  const abyssShaft = new THREE.Mesh(new THREE.BoxGeometry(3.26, 3.36, 0.88), voidMat);
+  abyssShaft.position.set(0, 1.66, -3.98);
   group.add(abyssShaft);
 
   // Smooth transparent-to-pitch-black shadow-melt gradients hugging the last 1.25m of side walls,
@@ -869,7 +869,7 @@ function findUnobstructedWallSlots(floorData: CompiledFloorData): CorridorWallSl
     ...(floorData.entranceDoor
       ? [{ x: floorData.entranceDoor.x, z: floorData.entranceDoor.z, r: 1.75 }]
       : []),
-    ...(floorData.breaker ? [{ x: floorData.breaker.x, z: floorData.breaker.z, r: 1.25 }] : []),
+    ...floorData.breakers.map((b) => ({ x: b.x, z: b.z, r: 1.25 })),
     ...(f === 1 ? [{ x: 1.44, z: 6.4, r: 1.5 }] : []),
   ];
 

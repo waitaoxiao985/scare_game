@@ -198,6 +198,23 @@ export function computeNextHallucinationDelay(
   return Math.round(safeMin + r * (safeMax - safeMin));
 }
 
+export interface FloorHorrorArmContext {
+  openMeterCount: number;
+  checkedMeterCount: number;
+  powerRestored: boolean;
+  isPrologue?: boolean;
+}
+
+/**
+ * Each floor grants an exploration grace window before ghosts, darkness hallucinations,
+ * and random corridor horror/taboo events start ticking: horror arms the moment the player
+ * opens/checks their first electrical meter box or pulls the floor breaker (whichever first).
+ */
+export function isFloorHorrorArmed(ctx: FloorHorrorArmContext): boolean {
+  if (ctx.isPrologue) return false;
+  return ctx.openMeterCount > 0 || ctx.checkedMeterCount > 0 || ctx.powerRestored;
+}
+
 /**
  * Picks a random hallucination distortion profile without repeating the previous one.
  */

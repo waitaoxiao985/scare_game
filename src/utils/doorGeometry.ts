@@ -99,6 +99,17 @@ export function doorPlaneDepth(door: DoorLeafGeometry, worldX: number, worldZ: n
   return doorWorldToLocal(door, worldX, worldZ).z;
 }
 
+/**
+ * Swing sign (+1 / -1) that makes the leaf open AWAY from an actor standing at (x, z).
+ *
+ * A positive angle swings toward local -Z, so an actor on the local +Z side gets +1
+ * (leaf swings to -Z, i.e. away from them) and an actor on the local -Z side gets -1.
+ * Actors standing exactly in the doorway plane keep the authored +1 direction.
+ */
+export function doorSwingSignAwayFrom(door: DoorLeafGeometry, x: number, z: number): 1 | -1 {
+  return doorPlaneDepth(door, x, z) >= 0 ? 1 : -1;
+}
+
 export function doorHingeWorld(door: DoorLeafGeometry): { x: number; z: number } {
   return doorLocalToWorld(door, door.hingeLocalX, door.planeLocalZ ?? 0);
 }

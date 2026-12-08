@@ -46,6 +46,8 @@ export interface ShortInteractPromptInput {
   nearbyDoorRequiredKey?: string | null;
   nearbyWardrobe: boolean;
   nearbyStairDoor: boolean;
+  /** True when the stairwell fire door is already pushed open (E re-holds it). */
+  nearbyStairDoorOpen?: boolean;
   isAtStairwell: boolean;
   ascendAllowed: boolean;
   floorNumber: number;
@@ -148,6 +150,9 @@ export function formatShortInteractPrompt(
     return { key: 'E', verb: '躲入', label: '[E] 躲入' };
   }
   if (input.nearbyStairDoor) {
+    if (input.nearbyStairDoorOpen) {
+      return { key: 'E', verb: '撑住门', label: '[E] 撑住门' };
+    }
     return { key: 'E', verb: '推防火门', label: '[E] 推防火门' };
   }
   if (input.isAtStairwell) {

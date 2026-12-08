@@ -148,7 +148,7 @@ function buildDialsForBox(
  * - 1F: All 4 boxes normal (baseline teaching floor).
  * - 2F: 1 anomalous box (fast_spark 0404.4).
  * - 3F (断电层): 1 blackout_red box (reveals the unit to knock with R) + 1 reverse_ash box.
- * - 4F (中元折返层): 2 anomalous boxes (fast_spark + reverse_ash).
+ * - 4F (双环迷宫层): 3 异常表 (里屋/观察室 reverse_ash + 弱电井 fast_spark) + 403 blackout_red 断电核验。
  * - 5F–6F (白事 / 404 回廊): 2 anomalous boxes + forged black-stamp notice.
  * - 7F (顶层天台): 1 final reverse_ash anomaly on main-404 box + 3 steady boxes.
  */
@@ -182,10 +182,12 @@ export function buildFloorScenario(
     modeByMeterId['meter-3f-elec'] = 'blackout_red';
     modeByMeterId['meter-3f-303'] = 'reverse_ash';
   } else if (f === 4) {
-    modeByMeterId['meter-west'] = 'fast_spark';
-    modeByMeterId['meter-main'] = 'reverse_ash';
-    modeByMeterId['meter-4f-weak'] = 'fast_spark';
+    // 4F v5.0 双环迷宫：3 块异常表（里屋倒转 / 观察室倒转 / 弱电井电弧）+ 403 断电核验（唯一红灯户）
+    blackoutTargetUnit = '03';
+    modeByMeterId['meter-4f-401-inner'] = 'reverse_ash';
     modeByMeterId['meter-4f-obs'] = 'reverse_ash';
+    modeByMeterId['meter-4f-weak'] = 'fast_spark';
+    modeByMeterId['meter-4f-403'] = 'blackout_red';
   } else if (f === 5) {
     modeByMeterId['meter-main'] = 'reverse_ash';
     modeByMeterId['meter-ne'] = 'fast_spark';

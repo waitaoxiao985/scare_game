@@ -30,6 +30,14 @@ export interface PropModelTemplates {
   furnSewingMachine: THREE.Group | null;
   furnBookshelfRadio: THREE.Group | null;
   furnCorridorClutter: THREE.Group | null;
+  furn301Bed: THREE.Group | null;
+  furn301Curtain: THREE.Group | null;
+  furn303Sofa: THREE.Group | null;
+  furn303Fan: THREE.Group | null;
+  furnElecCabinet: THREE.Group | null;
+  furnCoalHeap: THREE.Group | null;
+  furnFloor3Clutter: THREE.Group | null;
+  furnCourtyardRailing: THREE.Group | null;
   /** Deduplicated textures across all loaded GLB prop & furniture templates for VRAM pre-upload. */
   textures: readonly THREE.Texture[];
   /** Number of GLB prop & furniture templates successfully loaded (0..PROP_MODEL_TOTAL_COUNT). */
@@ -67,6 +75,14 @@ const PROP_MODEL_FILES = {
   furnSewingMachine: 'prop_sewing_machine_90s.glb',
   furnBookshelfRadio: 'prop_bookshelf_radio_90s.glb',
   furnCorridorClutter: 'prop_corridor_clutter_90s.glb',
+  furn301Bed: 'prop_301_bed_90s.glb',
+  furn301Curtain: 'prop_301_curtain_90s.glb',
+  furn303Sofa: 'prop_303_sofa_90s.glb',
+  furn303Fan: 'prop_303_fan_90s.glb',
+  furnElecCabinet: 'prop_elec_cabinet_90s.glb',
+  furnCoalHeap: 'prop_coal_heap_90s.glb',
+  furnFloor3Clutter: 'prop_floor3_clutter_90s.glb',
+  furnCourtyardRailing: 'prop_courtyard_railing_90s.glb',
 } as const;
 
 type PropModelKey = keyof typeof PROP_MODEL_FILES;
@@ -91,6 +107,14 @@ const FURNITURE_KIND_TO_TEMPLATE_KEY: Readonly<Record<FurnitureKind, PropModelKe
   furn_sewing_machine: 'furnSewingMachine',
   furn_bookshelf_radio: 'furnBookshelfRadio',
   furn_corridor_clutter: 'furnCorridorClutter',
+  furn_301_bed: 'furn301Bed',
+  furn_301_curtain: 'furn301Curtain',
+  furn_303_sofa: 'furn303Sofa',
+  furn_303_fan: 'furn303Fan',
+  furn_elec_cabinet: 'furnElecCabinet',
+  furn_coal_heap: 'furnCoalHeap',
+  furn_floor3_clutter: 'furnFloor3Clutter',
+  furn_courtyard_railing: 'furnCourtyardRailing',
 };
 
 /**
@@ -237,7 +261,8 @@ function prepareTemplateScene(
     key === 'wardrobeWood' ||
     key === 'lockerIron' ||
     key === 'furnScreen' ||
-    key === 'furnLantern';
+    key === 'furnLantern' ||
+    key === 'furn301Curtain';
 
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
@@ -369,6 +394,14 @@ export async function loadPropModelTemplates(
     furnSewingMachine: byKey.furnSewingMachine,
     furnBookshelfRadio: byKey.furnBookshelfRadio,
     furnCorridorClutter: byKey.furnCorridorClutter,
+    furn301Bed: byKey.furn301Bed,
+    furn301Curtain: byKey.furn301Curtain,
+    furn303Sofa: byKey.furn303Sofa,
+    furn303Fan: byKey.furn303Fan,
+    furnElecCabinet: byKey.furnElecCabinet,
+    furnCoalHeap: byKey.furnCoalHeap,
+    furnFloor3Clutter: byKey.furnFloor3Clutter,
+    furnCourtyardRailing: byKey.furnCourtyardRailing,
     textures,
     loadedCount,
     dispose: () => {

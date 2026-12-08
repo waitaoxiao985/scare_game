@@ -461,6 +461,22 @@ export function stepWalkie(state: WalkieState, dtSec: number, ctx: WalkieStepCon
   return { state: s, events, view: null };
 }
 
+/**
+ * 将键盘事件解析为对讲机回复键 `'1' | '2' | '3'`。
+ * 优先识别物理键码（`Digit1–3` / `Numpad1–3`），确保按住 Shift 奔跑（`e.key` 变为 `!/@/#`）
+ * 或中文输入法状态下也能稳定按 1/2/3 回复对讲机。
+ */
+export function resolveWalkieReplyKey(event: {
+  key: string;
+  code?: string;
+}): '1' | '2' | '3' | null {
+  if (event.code === 'Digit1' || event.code === 'Numpad1') return '1';
+  if (event.code === 'Digit2' || event.code === 'Numpad2') return '2';
+  if (event.code === 'Digit3' || event.code === 'Numpad3') return '3';
+  if (event.key === '1' || event.key === '2' || event.key === '3') return event.key;
+  return null;
+}
+
 /** 玩家按 1/2/3 回应。选项未弹出或按键不匹配时什么都不做。 */
 export function chooseWalkieReply(state: WalkieState, key: string): WalkieStepResult {
   const choices = getActiveWalkieChoices(state);

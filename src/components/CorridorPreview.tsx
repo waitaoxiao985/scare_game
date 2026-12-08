@@ -124,15 +124,20 @@ import {
   compiledDoorGeometry,
   type CompiledFloorData,
 } from '../utils/buildingLayouts';
+import {
+  evaluateBreakerPull,
+  nextBreakerInChain,
+} from '../utils/breakerChain';
 import { PLAYER_RADIUS, PLAYER_SPAWN, VOID_FOG_CONFIG } from '../utils/floorLayout';
 import { getPlayerPose } from '../utils/playerPoseStore';
-import { isPointInDoorSweep } from '../utils/doorGeometry';
+import { doorSwingSignAwayFrom, isPointInDoorSweep } from '../utils/doorGeometry';
 import type { FootstepVariant } from '../utils/footstepEngine';
 import {
   advanceDarknessExposure,
   canTriggerHallucination,
   computeNextHallucinationDelay,
   HALLUCINATION_CONFIG,
+  isFloorHorrorArmed,
   pickNextHallucinationEffect,
   type HallucinationEffect,
   type HallucinationEffectId,
@@ -174,6 +179,7 @@ import {
   chooseWalkieReply,
   createInitialWalkieState,
   queueWalkieBeat,
+  resolveWalkieReplyKey,
   stepWalkie,
   WALKIE_SCRIPT,
   type WalkieBeatId,
@@ -202,7 +208,7 @@ import type {
   DoorTransitionRuntime,
   FloorCurtainState,
 } from './corridorPreviewTypes';
-import type { FakeDoorImpulseEvent } from '../scene/corridorSceneTypes';
+import type { FakeDoorImpulseEvent, FpArmsActionEvent } from '../scene/corridorSceneTypes';
 import {
   Corridor3DScene,
   type ActiveHorrorTriggerState,
@@ -476,6 +482,17 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [unlockedDoorIds, setUnlockedDoorIds] = useState<string[]>([]);
   const [collectedKeyIds, setCollectedKeyIds] = useState<string[]>([]);
   const [powerRestored, setPowerRestored] = useState<boolean>(false);
+  /** 已拉合的闸 id（4F v5.0 起一条链上有多把闸：先副后主） */
+  const [pulledBreakerIds, setPulledBreakerIds] = useState<string[]>([]);
+  /** 每层探索安全期开关：首次打开任意电表箱或拉合总闸后解除，女鬼/黑暗幻象/随机恐怖随之开始计时 */
+  const floorHorrorArmed = isFloorHorrorArmed({
+    openMeterCount: openMeterIds.length,
+    checkedMeterCount: checkedMeterIds.length,
+    powerRestored,
+    isPrologue,
+  });
+  const floorHorrorArmedRef = useRef(floorHorrorArmed);
+  floorHorrorArmedRef.current = floorHorrorArmed;
   const [hidingWardrobeId, setHidingWardrobeId] = useState<string | null>(null);
   /**
    * Pointer-lock status mirrored from the 3D engine (low-frequency events only).
@@ -489,6 +506,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [nearbyInteractiveDoorId, setNearbyInteractiveDoorId] = useState<string | null>(null);
   const [nearbyKeyId, setNearbyKeyId] = useState<string | null>(null);
   const [nearbyBreaker, setNearbyBreaker] = useState<boolean>(false);
+  const [nearbyBreakerId, setNearbyBreakerId] = useState<string | null>(null);
   const [nearbyWardrobeId, setNearbyWardrobeId] = useState<string | null>(null);
   const [locationInfo, setLocationInfo] = useState<LocationTelemetryPayload>(() => {
     const startF = isPrologue
@@ -615,6 +633,12 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [triedFakeDoorSuffixes, setTriedFakeDoorSuffixes] = useState<string[]>([]);
   const [fakeDoorImpulse, setFakeDoorImpulse] = useState<FakeDoorImpulseEvent | null>(null);
   const fakeDoorImpulseSeqRef = useRef(0);
+  const [fpActionEvent, setFpActionEvent] = useState<FpArmsActionEvent | null>(null);
+  const fpActionSeqRef = useRef(0);
+  const triggerFpAction = useCallback((action: FpArmsActionEvent['action']) => {
+    fpActionSeqRef.current += 1;
+    setFpActionEvent({ seq: fpActionSeqRef.current, action });
+  }, []);
   const fakeDoorKnockCountsRef = useRef<Record<string, number>>({});
   const fakeDoorReactionTimersRef = useRef<number[]>([]);
   useEffect(() => {
@@ -638,7 +662,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const doorTransitionDisabledRef = useRef(isDoorTransitionDisabledFromUrl());
   const doorTransitionForcedCauseRef = useRef(parseDoorTransitionForcedCauseFromUrl());
   // 常闭式楼梯间防火门：低频 React 状态（邻近提示 + E 开关刻度），门扇动画全在引擎里。
-  const [nearbyStairDoor, setNearbyStairDoor] = useState<boolean>(false);
+  // 'out' = 门关着可推开；'open' = 门已推开，E 重新撑住门。
+  const [stairDoorPrompt, setStairDoorPrompt] = useState<'out' | 'open' | null>(null);
   const [stairDoorToggleTick, setStairDoorToggleTick] = useState(0);
   const [fpsSample, setFpsSample] = useState<{ fps: number; frameMs: number } | null>(null);
   const [warmupProgress, setWarmupProgress] = useState<{ percent: number; label: string }>(() => ({
@@ -1483,7 +1508,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       activePickupId ||
       nearbyNoteId ||
       nearbyDoorSuffix ||
-      nearbyStairDoor
+      stairDoorPrompt
   );
   const nearbyMeter = nearbyMeterId
     ? activeFloor.meters.find((m) => m.id === nearbyMeterId) ?? null
@@ -1903,16 +1928,44 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   }, [nearbyKeyId, activeFloor.keys, collectedKeyIds]);
 
   const throwNearbyBreaker = useCallback(() => {
-    if (!nearbyBreaker || !activeFloor.breaker || powerRestored || gameOverFiredRef.current) {
+    if (gameOverFiredRef.current) return false;
+    const target = activeFloor.breakers.find((b) => b.id === nearbyBreakerId) ?? null;
+    if (!target) return false;
+
+    const result = evaluateBreakerPull(activeFloor.breakers, pulledBreakerIds, target.id);
+    if (result.outcome === 'already_pulled' || result.outcome === 'unknown_breaker') {
       return false;
     }
-    setPowerRestored(true);
+
+    if (result.outcome === 'out_of_order') {
+      // 先拉了主闸：闸刀跳回不合闸，整层断电（按现有断电规则处理 —— 楼梯间断电闭锁不解锁，不新增死法）
+      triggerFpAction('pull_breaker');
+      ambientAudio.playBreakerThrow();
+      acuteStressRef.current = Math.max(0, Math.min(1, acuteStressRef.current + 0.12));
+      recalcHeartbeat();
+      setToast(
+        `「${target.label}」刚合上就「啪」地跳回——整层断电，楼梯间门禁纹丝不动。` +
+          `先副后主：得先去拉「${result.missingBreakerLabel ?? '副闸'}」，再来合这把主闸。`
+      );
+      return true;
+    }
+
+    setPulledBreakerIds([...result.pulledIds]);
+    triggerFpAction('pull_breaker');
     ambientAudio.playBreakerThrow();
-    setToast(
-      `「${activeFloor.breaker.label}」已拉合！走廊应急绿灯亮起，安全出口铁门电磁锁已解除。`
-    );
+    if (result.chainComplete) {
+      setPowerRestored(true);
+      setToast(
+        `「${target.label}」已拉合！走廊应急绿灯亮起，安全出口铁门电磁锁已解除。`
+      );
+    } else {
+      const next = nextBreakerInChain(activeFloor.breakers, result.pulledIds);
+      setToast(
+        `「${target.label}」已拉合。本层还有「${next?.label ?? '主闸'}」待拉——先副后主，两把都合上才能解除楼梯间门禁。`
+      );
+    }
     return true;
-  }, [nearbyBreaker, activeFloor.breaker, powerRestored]);
+  }, [activeFloor.breakers, nearbyBreakerId, pulledBreakerIds, recalcHeartbeat, triggerFpAction]);
 
   const interactNearbyMeter = useCallback(() => {
     if (!nearbyMeterId || gameOverFiredRef.current) return false;
@@ -1953,13 +2006,21 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     const hasKey = door.lockedByKeyId ? collectedKeyIds.includes(door.lockedByKeyId) : true;
     const evalRes = evaluateDoorInteract(door, isOpen, isUnlocked, hasKey);
 
+    // 门扇永远往玩家对面摆，所以这里用"远离玩家"的那个摆角做安全网：
+    // 只有玩家正好跨在门洞平面上才会被拦（关门时人本来也站不进扇面里）。
+    const doorGeometry = compiledDoorGeometry(door);
+    const awaySign = doorSwingSignAwayFrom(
+      doorGeometry,
+      playerPosRef.current.x,
+      playerPosRef.current.z
+    );
     if (
       evalRes.action !== 'locked' &&
       isPointInDoorSweep(
-        compiledDoorGeometry(door),
+        doorGeometry,
         playerPosRef.current.x,
         playerPosRef.current.z,
-        door.openAngle,
+        door.openAngle * awaySign,
         PLAYER_RADIUS
       )
     ) {
@@ -2110,6 +2171,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       }
 
       if (result.completed) {
+        triggerFpAction('sign');
         // 所长对讲机：头一回签字、头一回标记异常、标记全楼总表，他都有话说（老周序章不播）
         if (!isPrologue) {
           queueWalkie(
@@ -2138,9 +2200,10 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
               : '603 狂转起火表已标记异常拒签！别忘了按 [E] 拾取脚边的「焦黑 404 铜钥匙」。'
           );
         } else if (nextChecked.length >= totalMetersOnFloor) {
+          const pendingBreaker = nextBreakerInChain(activeFloor.breakers, pulledBreakerIds);
           const needBreakerHint =
-            activeFloor.breaker && !powerRestored
-              ? `请再拉合「${activeFloor.breaker.label}」解除楼梯间断电闭锁！`
+            pendingBreaker
+              ? `请再拉合「${pendingBreaker.label}」解除楼梯间断电闭锁！`
               : `请按墙面绿牌前往「${activeFloor.stairExit.label}」上楼！`;
           setToast(
             `${result.message} ${floorNumber}F 全部 ${totalMetersOnFloor} 处电表核验完毕，${needBreakerHint}`
@@ -2160,8 +2223,10 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       checkedMeterIds,
       totalMetersOnFloor,
       activeFloor.breaker,
+      activeFloor.breakers,
       activeFloor.stairExit.label,
       powerRestored,
+      pulledBreakerIds,
       floorNumber,
       recalcHeartbeat,
       unlockAnomaly,
@@ -2170,6 +2235,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       triggerDeath,
       isPrologue,
       prologueState.step,
+      triggerFpAction,
     ]
   );
 
@@ -2204,6 +2270,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       { isFakeDoor, knockCount }
     );
 
+    triggerFpAction('knock');
     ambientAudio.playKnockDoor();
 
     const isDelayedAtmosphericReaction =
@@ -2294,6 +2361,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     recalcHeartbeat,
     queueWalkie,
     triggerFakeDoorImpulse,
+    triggerFpAction,
   ]);
 
   // Ascend to the next floor with brief stairwell transition curtain, or finish on 7F with one of three endings.
@@ -2359,12 +2427,18 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       setUnlockedDoorIds([]);
       setCollectedKeyIds([]);
       setPowerRestored(false);
+      setPulledBreakerIds([]);
       setHidingWardrobeId(null);
       setHoldingBreath(false);
       breathStaminaRef.current = 1;
       prevGhostModeRef.current = 'hidden';
+      hasTriggeredOnceRef.current = false;
+      darknessSecRef.current = 0;
+      litRecoverySecRef.current = 0;
+      hasHallucinatedInDarkRef.current = false;
       gameStore.setState({
         batteryPercent: safeFloorBat,
+        darknessSec: 0,
         hidingWardrobeId: null,
         isHoldingBreath: false,
         breathStamina: 1,
@@ -2373,8 +2447,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       setNearbyInteractiveDoorId(null);
       setNearbyKeyId(null);
       setNearbyBreaker(false);
+      setNearbyBreakerId(null);
       setNearbyWardrobeId(null);
-      setNearbyStairDoor(false);
+      setStairDoorPrompt(null);
       setBlackoutVerified(false);
       setInspectingMeterId(null);
       setNearbyMeterId(null);
@@ -2446,8 +2521,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       return;
     }
     if (toggleHideInWardrobe()) return;
-    if (nearbyStairDoor) {
-      // 真实防火门：引擎把门扇推开（3.4s 后自动回弹），走进楼梯间后再按 E 上楼。
+    if (stairDoorPrompt) {
+      // 真实防火门：引擎把门扇往玩家对面推开（3.4s 后自动回弹）；门已开时按 E 重新撑住。
       setStairDoorToggleTick((tick) => tick + 1);
       return;
     }
@@ -2465,9 +2540,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       setToast(
         `附近暂无可交互物件。本层尚余 ${remaining} 处电表，请沿走廊推开各房间门牌搜寻钥匙、电表与配电闸。`
       );
-    } else if (activeFloor.breaker && !powerRestored) {
+    } else if (nextBreakerInChain(activeFloor.breakers, pulledBreakerIds)) {
       setToast(
-        `本层电表已全数核验，请前往配电间拉合「${activeFloor.breaker.label}」解除楼梯间断电锁！`
+        `本层电表已全数核验，请前往拉合「${nextBreakerInChain(activeFloor.breakers, pulledBreakerIds)?.label}」解除楼梯间断电锁！`
       );
     } else {
       setToast(
@@ -2486,7 +2561,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     nearbyFakeDoorAnchor,
     triedFakeDoorSuffixes,
     triggerFakeDoorImpulse,
-    nearbyStairDoor,
+    stairDoorPrompt,
     locationInfo.isAtStairwell,
     ascendGate.allowed,
     ascendGate.reason,
@@ -2494,8 +2569,10 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     totalMetersOnFloor,
     checkedMeterIds.length,
     activeFloor.breaker,
+    activeFloor.breakers,
     activeFloor.stairExit.label,
     powerRestored,
+    pulledBreakerIds,
     floorNumber,
   ]);
 
@@ -2600,6 +2677,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     document.body.dataset.openDoors = String(openDoorIds.length);
     document.body.dataset.keysCollected = String(collectedKeyIds.length);
     document.body.dataset.powerRestored = powerRestored ? 'yes' : 'no';
+    document.body.dataset.floorHorrorArmed = floorHorrorArmed ? 'yes' : 'no';
     document.body.dataset.hallucination = activeHallucination ? activeHallucination.id : 'none';
     document.body.dataset.lowBatteryWarning = lowBatteryWarningActive ? 'active' : 'idle';
     document.body.dataset.lowBatteryAudioCount = String(lowBatAudioCountRef.current);
@@ -2619,7 +2697,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       delete document.body.dataset.openDoors;
       delete document.body.dataset.keysCollected;
       delete document.body.dataset.powerRestored;
-        delete document.body.dataset.hallucination;
+      delete document.body.dataset.floorHorrorArmed;
+      delete document.body.dataset.hallucination;
       delete document.body.dataset.battery;
       delete document.body.dataset.lowBatteryWarning;
       delete document.body.dataset.lowBatteryAudioCount;
@@ -2640,6 +2719,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     openDoorIds.length,
     collectedKeyIds.length,
     powerRestored,
+    floorHorrorArmed,
     activeHallucination,
     lowBatteryWarningActive,
     collectedPickupIds.length,
@@ -2796,23 +2876,25 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         setToast('手电电量不足，灯光开始发暗——留意各条支廊与拐角处的备用电池。');
       }
 
-      const nextDark = advanceDarknessExposure(
-        darknessSecRef.current,
-        isPlayerInDarkness(flashlightOnRef.current, nextBat),
-        1
-      );
+      const inDarkNow = isPlayerInDarkness(flashlightOnRef.current, nextBat);
+      const nextDark = floorHorrorArmedRef.current
+        ? advanceDarknessExposure(darknessSecRef.current, inDarkNow, 1)
+        : 0;
       darknessSecRef.current = nextDark;
       gameStore.setState({ darknessSec: nextDark });
       // Track continuous lit time so a brief flashlight flicker cannot reset the
       // hallucination cadence back to its fast initial delay.
-      litRecoverySecRef.current = isPlayerInDarkness(flashlightOnRef.current, nextBat)
-        ? 0
-        : litRecoverySecRef.current + 1;
-      if (
-        litRecoverySecRef.current >= HALLUCINATION_CONFIG.lightRecoverySec &&
-        hasHallucinatedInDarkRef.current
-      ) {
+      if (!floorHorrorArmedRef.current) {
+        litRecoverySecRef.current = 0;
         hasHallucinatedInDarkRef.current = false;
+      } else {
+        litRecoverySecRef.current = inDarkNow ? 0 : litRecoverySecRef.current + 1;
+        if (
+          litRecoverySecRef.current >= HALLUCINATION_CONFIG.lightRecoverySec &&
+          hasHallucinatedInDarkRef.current
+        ) {
+          hasHallucinatedInDarkRef.current = false;
+        }
       }
       recalcHeartbeat();
 
@@ -2944,7 +3026,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   // Hallucination scheduler
   // 暗处秒数来自 store；这里只取「是否满足触发条件」的布尔值，
   // 因此每秒增长的 darknessSec 不会让本组件重渲染（只在跨过阈值时变一次）。
-  const hallucinationEligible = useGameSelector((s) =>
+  const darknessHallucinationReady = useGameSelector((s) =>
     canTriggerHallucination(
       gameOver || runComplete ? 'gameover' : paused ? 'paused' : 'playing',
       clipboardOpen,
@@ -2953,6 +3035,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       s.darknessSec
     )
   );
+  const hallucinationEligible = floorHorrorArmed && darknessHallucinationReady;
 
   useEffect(() => {
     if (!hallucinationEligible) {
@@ -3011,6 +3094,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     if (
       disableRandomTriggers ||
       tutorialInProgress ||
+      !floorHorrorArmed ||
       !canScheduleHorrorTrigger(phase, clipboardOpen, archiveOpen)
     ) {
       return;
@@ -3048,6 +3132,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     clipboardOpen,
     archiveOpen,
     tutorialInProgress,
+    floorHorrorArmed,
     fireHorrorTrigger,
   ]);
 
@@ -3107,6 +3192,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       }
 
       const lower = e.key.toLowerCase();
+      const walkieReplyKey = resolveWalkieReplyKey(e);
       if (e.key === 'Escape' || lower === 'p') {
         e.preventDefault();
         onPause();
@@ -3157,9 +3243,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       } else if (lower === 'e') {
         e.preventDefault();
         handlePrimaryInteract();
-      } else if (lower === '1' || lower === '2' || lower === '3') {
-        // 所长对讲机的回应选项（没弹出选项时这两个数字键什么都不做）
-        if (replyWalkie(lower)) e.preventDefault();
+      } else if (walkieReplyKey) {
+        // 所长对讲机的回应选项（支持奔跑按住 Shift 时的 Digit1/2/3 与小键盘 Numpad1/2/3）
+        if (replyWalkie(walkieReplyKey)) e.preventDefault();
       } else if (lower === 'h') {
         // Player-facing HUD toggle (also exposed as an on-screen button).
         e.preventDefault();
@@ -3265,12 +3351,13 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         nearbyNote: Boolean(nearbyNoteSpec),
         nearbyKey: Boolean(nearbyKey),
         nearbyBattery: Boolean(activePickup),
-        nearbyBreakerUnpulled: Boolean(nearbyBreaker && activeFloor.breaker && !powerRestored),
+        nearbyBreakerUnpulled: Boolean(nearbyBreaker && nearbyBreakerId),
         nearbyMeter: Boolean(nearbyMeter),
         nearbyDoorState,
         nearbyDoorRequiredKey: nearbyInteractiveDoor?.requiredKeyLabel ?? null,
         nearbyWardrobe: Boolean(nearbyWardrobe),
-        nearbyStairDoor,
+        nearbyStairDoor: stairDoorPrompt !== null,
+        nearbyStairDoorOpen: stairDoorPrompt === 'open',
         isAtStairwell: locationInfo.isAtStairwell,
         ascendAllowed: ascendGate.allowed,
         floorNumber,
@@ -3282,13 +3369,13 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       nearbyKey,
       activePickup,
       nearbyBreaker,
-      activeFloor.breaker,
+      nearbyBreakerId,
       powerRestored,
       nearbyMeter,
       nearbyDoorState,
       nearbyInteractiveDoor?.requiredKeyLabel,
       nearbyWardrobe,
-      nearbyStairDoor,
+      stairDoorPrompt,
       locationInfo.isAtStairwell,
       ascendGate.allowed,
       floorNumber,
@@ -3350,7 +3437,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       collectedKeys: collectedKeyIds.length,
       totalKeys: activeFloor.keys.length,
       heldKeyLabels,
-      breakerLabel: activeFloor.breaker?.label ?? null,
+      breakerLabel:
+        (nextBreakerInChain(activeFloor.breakers, pulledBreakerIds) ?? activeFloor.breaker)?.label ?? null,
       powerRestored,
       hasFloorNote: Boolean(floorNote),
       floorNoteCollected: Boolean(floorNote && collectedNoteIds.includes(floorNote.id)),
@@ -3373,6 +3461,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     activeFloor.topologyTitle,
     activeFloor.keys.length,
     activeFloor.breaker?.label,
+    activeFloor.breakers,
+    pulledBreakerIds,
     activeFloor.storyNotePos?.roomLabel,
     isPrologue,
     prologueCheckedMeters,
@@ -3410,7 +3500,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
                 ? 'interact-door-prompt'
                 : nearbyWardrobe
                   ? 'hide-wardrobe-prompt'
-                  : nearbyStairDoor
+                  : stairDoorPrompt
                     ? 'stair-fire-door-prompt'
                     : 'ascend-stair-prompt';
 
@@ -3425,7 +3515,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         floorNumber={floorNumber}
         spawnOverride={sceneSpawnOverride}
         suppressRandomGhost={isPrologue}
-        pauseAmbientGhost={!isPrologue && isWalkieSpeaking}
+        pauseAmbientGhost={!isPrologue && (isWalkieSpeaking || !floorHorrorArmed)}
         prologueJumpScareActive={prologueJumpScarePlaying}
         onPrologueJumpScareComplete={handlePrologueJumpScareComplete}
         deathScareTick={deathScareTick}
@@ -3434,8 +3524,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         doorTransitionAbortTick={doorTransitionAbortTick}
         onDoorTransitionComplete={handleDoorTransitionComplete}
         stairDoorToggleTick={stairDoorToggleTick}
-        onNearbyStairDoorChange={(side) => setNearbyStairDoor(side === 'out')}
+        onNearbyStairDoorChange={(side) => setStairDoorPrompt(side)}
         fakeDoorImpulse={fakeDoorImpulse}
+        fpActionEvent={fpActionEvent}
         scriptedPursuitSpawn={prologuePursuitSpawn}
         flashlightOn={flashlightOn}
         openMeterIds={openMeterIds}
@@ -3444,6 +3535,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         unlockedDoorIds={unlockedDoorIds}
         collectedKeyIds={collectedKeyIds}
         powerRestored={powerRestored}
+        pulledBreakerIds={pulledBreakerIds}
+        onFocusedBreakerChange={setNearbyBreakerId}
         hidingWardrobeId={hidingWardrobeId}
         collectedNoteIds={isPrologue ? STORY_NOTES.map((n) => n.id) : collectedNoteIds}
         activeTaboo={activeTaboo ? { type: activeTaboo.type, phase: activeTaboo.phase } : null}
