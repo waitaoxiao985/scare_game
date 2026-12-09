@@ -8,6 +8,7 @@ Usage (Windows PowerShell):
 Outputs:
   - D:/scare_game/public/models/char_chenmo.glb
   - D:/scare_game/public/models/char_chenmo_fp_arms.glb
+  - D:/scare_game/public/models/char_chenmo_fp_legs.glb
   - D:/scare_game/public/models/textures/char_chenmo_variant_02.png
   - D:/scare_game/public/models/textures/char_chenmo_variant_03.png
   - D:/scare_game/public/models/textures/char_chenmo_variant_04.png
@@ -32,6 +33,7 @@ OUT_MODELS_DIR = REPO_ROOT / "public" / "models"
 OUT_TEX_DIR = OUT_MODELS_DIR / "textures"
 FULL_GLB_PATH = OUT_MODELS_DIR / "char_chenmo.glb"
 FP_GLB_PATH = OUT_MODELS_DIR / "char_chenmo_fp_arms.glb"
+FP_LEGS_GLB_PATH = OUT_MODELS_DIR / "char_chenmo_fp_legs.glb"
 
 SEED = 19991127
 ATLAS_SIZE = 512
@@ -1997,7 +1999,7 @@ def reset_pose(arm_obj):
         pb.scale = (1.0, 1.0, 1.0)
 
 
-def build_action(arm_obj, name, n_frames, pose_callback):
+def build_action(arm_obj, name, n_frames, pose_callback, step=2):
     """Sample a clean procedural animation into a Blender 4.5 slotted Action and push onto its own NLA track."""
     if arm_obj.animation_data is None:
         arm_obj.animation_data_create()
@@ -2005,7 +2007,6 @@ def build_action(arm_obj, name, n_frames, pose_callback):
     arm_obj.animation_data.action = act
 
     # Only keyframe bones that actually animate (plus root locked at 0) -> super compact GLB (<520 KiB!)
-    step = 2
     frames = list(range(0, n_frames + 1, step))
     if frames[-1] != n_frames:
         frames.append(n_frames)
@@ -2527,6 +2528,244 @@ def build_fp_arms_scene(mats):
 
 
 # =====================================================================
+# STAGE 4: FIRST-PERSON LOWER-BODY LEGS SCENE (char_chenmo_fp_legs.glb)
+# =====================================================================
+FP_LEGS_BONES = [
+    "root", "hips", "spine",
+    "thigh_L", "shin_L", "foot_L",
+    "thigh_R", "shin_R", "foot_R",
+]
+
+
+def build_fp_legs_armature(col):
+    """Lightweight 9-bone lower-body armature strictly aligned with build_full_armature (-Y front, +Z up, +X left)."""
+    yc = BODY_Y_CENTER_OFFSET
+    arm_data = bpy.data.armatures.new("Armature_ChenMo_FPLegs")
+    arm_obj = bpy.data.objects.new("Armature_ChenMo_FPLegs", arm_data)
+    col.objects.link(arm_obj)
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="EDIT")
+
+    eb = arm_data.edit_bones
+    specs = [
+        # (name, parent, head, tail, connected)
+        ("root",    None,      (0.0,    0.0,         0.000), (0.0,    0.0,         0.160), False),
+        ("hips",    "root",    (0.0,    0.006 + yc,  0.920), (0.0,    0.006 + yc,  1.045), False),
+        ("spine",   "hips",    (0.0,    0.006 + yc,  1.045), (0.0,    0.005 + yc,  1.210), True),
+        ("thigh_L", "hips",    (0.094,  0.004 + yc,  0.890), (0.111,  0.001 + yc,  0.475), False),
+        ("shin_L",  "thigh_L", (0.111,  0.001 + yc,  0.475), (0.117,  0.004 + yc,  0.088), True),
+        ("foot_L",  "shin_L",  (0.117,  0.004 + yc,  0.088), (0.128, -0.145 + yc,  0.018), True),
+        ("thigh_R", "hips",    (-0.094, 0.004 + yc,  0.890), (-0.111, 0.001 + yc,  0.475), False),
+        ("shin_R",  "thigh_R", (-0.111, 0.001 + yc,  0.475), (-0.117, 0.004 + yc,  0.088), True),
+        ("foot_R",  "shin_R",  (-0.117, 0.004 + yc,  0.088), (-0.128,-0.145 + yc,  0.018), True),
+    ]
+    for bname, pname, bhead, btail, conn in specs:
+        b = eb.new(bname)
+        b.head = Vector(bhead)
+        b.tail = Vector(btail)
+        if pname is not None:
+            b.parent = eb[pname]
+            b.use_connect = conn
+        b.use_deform = True
+
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for pb in arm_obj.pose.bones:
+        pb.rotation_mode = "XYZ"
+    return arm_obj
+
+
+def build_fp_jacket_hem_mesh(mats, col):
+    """Slim dark-blue workwear jacket lower hem (z=0.848..0.916m) with smooth seamless dark-navy convex top closure."""
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
+    yc = BODY_Y_CENTER_OFFSET
+
+    def slim_ring(z, extra, front_scale, side_scale=1.0):
+        pts = torso_section(z, extra=extra, n_seg=22, apply_slope=False)
+        out = []
+        for p in pts:
+            dy = p.y - yc
+            ny = yc + (dy * front_scale if dy < 0.0 else dy * 0.94)
+            out.append(Vector((p.x * side_scale, ny, p.z)))
+        return out
+
+    # Single unified dark-navy jacket hem (z=0.848..0.916m) with smooth gently convex top cap (>46mm above pants top!)
+    outer_rings = [
+        slim_ring(0.848,  0.005, 0.86, 1.00),
+        slim_ring(0.876,  0.004, 0.82, 0.99),
+        slim_ring(0.898,  0.000, 0.75, 0.95),
+        slim_ring(0.910, -0.014, 0.62, 0.84),
+        slim_ring(0.916, -0.042, 0.42, 0.62),
+    ]
+    bm_add_loft(bm, uv, outer_rings, "jacket", 0, True, True, True)
+    return finalize_bmesh_object("jacket_hem", bm, [mats["cloth"]], col)
+
+
+def build_fp_pants_mesh(mats, col):
+    """FP lower-body work pants: exact full-body trouser legs + compact pelvis strictly <= 0.864m (zero jacket_hem poking)."""
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
+    yc = BODY_Y_CENTER_OFFSET
+
+    p_rings = []
+    for z, ex, fsc in [(0.818, -0.012, 0.80), (0.844, -0.008, 0.78), (0.864, -0.016, 0.70)]:
+        pts = torso_section(z, extra=ex, n_seg=20, apply_slope=False)
+        for p in pts:
+            if z < 0.84:
+                p.x *= 0.86
+            dy = p.y - yc
+            p.y = yc + (dy * fsc if dy < 0.0 else dy * (0.80 if z < 0.84 else 0.88))
+        p_rings.append(pts)
+    bm_add_loft(bm, uv, p_rings, "pants", 0, True, True, True)
+
+    for side in (-1.0, 1.0):
+        st = [
+            (0.860, side * 0.084, 0.004, 0.086, 0.084),
+            (0.760, side * 0.098, 0.000, 0.083, 0.087),
+            (0.600, side * 0.106, -0.003, 0.072, 0.076),
+            (0.475, side * 0.111, 0.001, 0.065, 0.070),
+            (0.360, side * 0.113, 0.010, 0.065, 0.071),
+            (0.210, side * 0.116, 0.006, 0.056, 0.060),
+            (0.095, side * 0.118, -0.003, 0.056, 0.061),
+            (0.060, side * 0.118, -0.005, 0.055, 0.060),
+        ]
+        rings = [[Vector((cx + math.cos(j / 14.0 * 2 * math.pi) * rx,
+                          yc + cy + math.sin(j / 14.0 * 2 * math.pi) * ry, z)) for j in range(14)]
+                 for z, cx, cy, rx, ry in st]
+        bm_add_loft(bm, uv, rings, "pants", 0, True, True, False)
+
+    return finalize_bmesh_object("pants", bm, [mats["cloth"]], col)
+
+
+def create_fp_legs_animations(arm_obj):
+    """Bake 4 exact FP lower-body NLA clips: idle (72f), walk (30f), run (20f), stomp (18f)."""
+    meta = []
+    l1 = (Vector((0.111, 0.001, 0.475)) - Vector((0.094, 0.004, 0.890))).length
+    l2 = (Vector((0.117, 0.004, 0.088)) - Vector((0.111, 0.001, 0.475))).length
+    l_leg = l1 + l2
+
+    def rw(pbs, name, wx=0.0, wy=0.0, wz=0.0):
+        set_world_rot(arm_obj, pbs, name, wx, wy, wz)
+
+    # 1. idle (loop, 72f / 2.40s) — subtle hip/waist breathing with both feet locked strictly at z=0
+    def anim_fp_idle(pbs, t, f):
+        s = math.sin(2.0 * math.pi * t)
+        gamma = 0.055 + 0.025 * s
+        dz_lock = -l_leg * (1.0 - math.cos(gamma))
+        set_hips_world_offset(pbs, dz_up=dz_lock)
+        rw(pbs, "hips",  wz=0.012 * s)
+        rw(pbs, "spine", wx=0.025 + 0.016 * s, wz=-0.010 * s)
+        for tag in ("L", "R"):
+            rw(pbs, f"thigh_{tag}", wx=-gamma)
+            rw(pbs, f"shin_{tag}",  wx=2.0 * gamma)
+            rw(pbs, f"foot_{tag}",  wx=-gamma)
+    meta.append({**build_action(arm_obj, "idle", 72, anim_fp_idle, step=2), "mode": "loop"})
+
+    # 2. walk (loop, 30f / 1.00s) — in-phase with anim_walk, seamless t=0==t=1, natural ankle leveling so soles never clip floor
+    def anim_fp_walk(pbs, t, f):
+        p = 2.0 * math.pi * t
+        s, c = math.sin(p), math.cos(p)
+        bob = 0.002 - abs(s) * 0.042
+        set_hips_world_offset(pbs, dz_up=bob)
+        rw(pbs, "hips",  wy=0.035 * s, wz=0.065 * s)
+        rw(pbs, "spine", wx=0.04, wz=-0.045 * s)
+        th_l = -0.40 * s
+        sh_l = max(0.0, -c) * 0.65 + 0.06
+        ft_l = -(th_l + sh_l) * 0.85
+        th_r = 0.40 * s
+        sh_r = max(0.0, c) * 0.65 + 0.06
+        ft_r = -(th_r + sh_r) * 0.85
+        rw(pbs, "thigh_L", wx=th_l)
+        rw(pbs, "shin_L",  wx=sh_l)
+        rw(pbs, "foot_L",  wx=ft_l)
+        rw(pbs, "thigh_R", wx=th_r)
+        rw(pbs, "shin_R",  wx=sh_r)
+        rw(pbs, "foot_R",  wx=ft_r)
+    meta.append({**build_action(arm_obj, "walk", 30, anim_fp_walk, step=2), "mode": "loop"})
+
+    # 3. run (loop, 20f / 0.67s) — urgent sprint in-phase with anim_run, seamless t=0==t=1
+    def anim_fp_run(pbs, t, f):
+        p = 2.0 * math.pi * t
+        s, c = math.sin(p), math.cos(p)
+        bob = 0.014 - abs(s) * 0.046
+        set_hips_world_offset(pbs, dz_up=bob)
+        rw(pbs, "hips",  wx=0.08, wz=0.10 * s)
+        rw(pbs, "spine", wx=0.10, wz=-0.08 * s)
+        rw(pbs, "thigh_L", wx=-0.68 * s - 0.14)
+        rw(pbs, "shin_L",  wx=max(0.0, -c) * 1.05 + 0.18)
+        rw(pbs, "foot_L",  wx=-0.20 * c)
+        rw(pbs, "thigh_R", wx=0.68 * s - 0.14)
+        rw(pbs, "shin_R",  wx=max(0.0, c) * 1.05 + 0.18)
+        rw(pbs, "foot_R",  wx=0.20 * c)
+    meta.append({**build_action(arm_obj, "run", 20, anim_fp_run, step=2), "mode": "loop"})
+
+    # 4. stomp (once, 18f / 0.60s) — Rule 3 stomp: high right knee lift (~0.18m) -> 0.38..0.54 slam -> shock absorb -> recover
+    def anim_fp_stomp(pbs, t, f):
+        if t < 0.38:
+            u = smoothstep(0.0, 0.34, t)
+        elif t <= 0.54:
+            s_slam = (t - 0.38) / (0.54 - 0.38)
+            u = 1.0 - (s_slam ** 2.2)
+        else:
+            u = 0.0
+
+        imp = smoothstep(0.53, 0.60, t) * (1.0 - smoothstep(0.60, 0.94, t))
+        gamma_l = 0.06 * u + 0.21 * imp
+        gamma_r = 0.21 * imp
+        dz_hips = -l_leg * (1.0 - math.cos(gamma_l))
+
+        set_hips_world_offset(pbs, dx=0.014 * u, dz_up=dz_hips)
+        rw(pbs, "hips",  wz=0.05 * u)
+        rw(pbs, "spine", wx=-0.04 * u + 0.11 * imp, wy=0.025 * u)
+
+        # Left support leg stays planted flat at z=0.000m
+        rw(pbs, "thigh_L", wx=-gamma_l)
+        rw(pbs, "shin_L",  wx=2.0 * gamma_l)
+        rw(pbs, "foot_L",  wx=-gamma_l)
+
+        # Right stomping leg: clear lift (~0.18m) -> rapid heavy slam to z=0 -> shock absorb
+        rw(pbs, "thigh_R", wx=-0.96 * u - gamma_r)
+        rw(pbs, "shin_R",  wx=1.12 * u + 2.0 * gamma_r)
+        rw(pbs, "foot_R",  wx=-0.14 * u - gamma_r)
+    meta.append({**build_action(arm_obj, "stomp", 18, anim_fp_stomp, step=1), "mode": "once"})
+
+    return meta
+
+
+def build_fp_legs_scene(mats):
+    """Build Stage 4 First-Person Lower-Body Legs collection (slim dark jacket hem + pants + shoes, 9 bones, 4 clips)."""
+    col_legs = bpy.data.collections.new("ChenMo_FP_Legs")
+    bpy.context.scene.collection.children.link(col_legs)
+
+    jacket_hem_obj = build_fp_jacket_hem_mesh(mats, col_legs)
+    pants_obj = build_fp_pants_mesh(mats, col_legs)
+    shoes_obj = build_shoes_mesh(mats, col_legs)
+
+    arm_legs = build_fp_legs_armature(col_legs)
+    bone_names = [b.name for b in arm_legs.data.bones]
+    assert bone_names == FP_LEGS_BONES, f"FP Legs bones mismatch: {bone_names}"
+
+    def hem_weights(co):
+        t = smoothstep(0.875, 0.916, co.z) * 0.35
+        return {"hips": 1.0 - t, "spine": t}
+
+    bind_and_weight_mesh(jacket_hem_obj, arm_legs, hem_weights)
+    bind_and_weight_mesh(pants_obj, arm_legs, make_pants_weight_fn())
+    bind_and_weight_mesh(shoes_obj, arm_legs, lambda co: {"foot_L": 1.0} if co.x >= 0 else {"foot_R": 1.0})
+
+    # Verify rest-pose bounds & tri budget BEFORE baking animations
+    bpy.context.view_layer.update()
+    legs_tris, mn, mx = measure_collection_tris_and_bounds(col_legs)
+    print(f"[FP Legs] tris={legs_tris}, height={mx.z - mn.z:.4f}m, minZ_B={mn.z:.5f}m, maxZ_B={mx.z:.4f}m")
+    assert legs_tris < 4500, f"FP Legs tri budget exceeded: {legs_tris}"
+    assert abs(mn.z) <= 0.002, f"FP Legs minZ != 0: {mn.z}"
+    assert mx.z <= 0.925, f"FP Legs maxZ too tall (occludes thighs when looking down): {mx.z}"
+
+    legs_anims = create_fp_legs_animations(arm_legs)
+    return col_legs, legs_anims
+
+
+# =====================================================================
 # EXPORT & STRICT SELF-VERIFICATION
 # =====================================================================
 def export_collection_glb(col, filepath):
@@ -2678,10 +2917,32 @@ def main():
     print(f"[Export] {FP_GLB_PATH} -> {fp_bytes} bytes ({fp_bytes / 1024.0:.1f} KiB), tris={fp_tris}, {len(fp_anims)} anims")
     assert fp_bytes < 819200, f"char_chenmo_fp_arms.glb exceeds 800KB: {fp_bytes}"
 
+    # Purge FP arms objects & actions cleanly BEFORE building FP legs so nodes/actions get exact names (ZERO `.001` suffixes!)
+    for obj in list(col_fp.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    bpy.data.collections.remove(col_fp)
+    for act in list(bpy.data.actions):
+        bpy.data.actions.remove(act, do_unlink=True)
+    for me in list(bpy.data.meshes):
+        if me.users == 0:
+            bpy.data.meshes.remove(me)
+    for ar in list(bpy.data.armatures):
+        if ar.users == 0:
+            bpy.data.armatures.remove(ar)
+
+    # 4. Build & Export First-Person Lower-Body Legs (char_chenmo_fp_legs.glb)
+    col_legs, fp_legs_anims = build_fp_legs_scene(mats)
+    fp_legs_tris, _, _ = measure_collection_tris_and_bounds(col_legs)
+    export_collection_glb(col_legs, FP_LEGS_GLB_PATH)
+    fp_legs_bytes = FP_LEGS_GLB_PATH.stat().st_size
+    print(f"[Export] {FP_LEGS_GLB_PATH} -> {fp_legs_bytes} bytes ({fp_legs_bytes / 1024.0:.1f} KiB), tris={fp_legs_tris}, {len(fp_legs_anims)} anims")
+    assert fp_legs_bytes < 327680, f"char_chenmo_fp_legs.glb exceeds 320 KiB: {fp_legs_bytes}"
+
     print("\n=== SUMMARY ===")
     print(f"FP_ORIGIN={FP_ORIGIN} FP_ROTATION={FP_ROTATION} FP_FLASHLIGHT_POS_THREE={FP_FLASHLIGHT_POS_THREE} FP_FLASHLIGHT_OPTICAL_AXIS={FP_FLASHLIGHT_OPTICAL_AXIS}")
     print("FULL_ANIMS:", [(a["name"], a["duration"], a["mode"]) for a in full_anims])
     print("FP_ANIMS:", [(a["name"], a["duration"], a["mode"]) for a in fp_anims])
+    print("FP_LEGS_ANIMS:", [(a["name"], a["duration"], a["mode"]) for a in fp_legs_anims])
 
 
 if __name__ == "__main__":

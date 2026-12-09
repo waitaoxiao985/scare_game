@@ -62,9 +62,59 @@ export interface DoorLeafSegment {
 
 const DEFAULT_THICKNESS = 0.07;
 const MIN_GAP_FOR_CENTER = 0.02;
+const TWO_PI = Math.PI * 2;
+
+const leafIdCache6 = new Map<string, readonly string[]>();
+const leafIdCache4 = new Map<string, readonly string[]>();
+
+function round4(value: number): number {
+  const r = Math.round(value * 1e4) / 1e4;
+  return r === 0 ? 0 : r;
+}
+
+function round6(value: number): number {
+  const r = Math.round(value * 1e6) / 1e6;
+  return r === 0 ? 0 : r;
+}
+
+function getLeafColliderIds(doorId: string, count: number): readonly string[] {
+  if (count === 6) {
+    let ids = leafIdCache6.get(doorId);
+    if (!ids) {
+      ids = [
+        `door-leaf-col-${doorId}-0`,
+        `door-leaf-col-${doorId}-1`,
+        `door-leaf-col-${doorId}-2`,
+        `door-leaf-col-${doorId}-3`,
+        `door-leaf-col-${doorId}-4`,
+        `door-leaf-col-${doorId}-5`,
+      ];
+      leafIdCache6.set(doorId, ids);
+    }
+    return ids;
+  }
+  if (count === 4) {
+    let ids = leafIdCache4.get(doorId);
+    if (!ids) {
+      ids = [
+        `door-leaf-col-${doorId}-0`,
+        `door-leaf-col-${doorId}-1`,
+        `door-leaf-col-${doorId}-2`,
+        `door-leaf-col-${doorId}-3`,
+      ];
+      leafIdCache4.set(doorId, ids);
+    }
+    return ids;
+  }
+  const ids = new Array<string>(count);
+  for (let i = 0; i < count; i++) {
+    ids[i] = `door-leaf-col-${doorId}-${i}`;
+  }
+  return ids;
+}
 
 function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
+  return value < min ? min : value > max ? max : value;
 }
 
 export function doorLocalToWorld(
@@ -96,7 +146,9 @@ export function doorWorldToLocal(
 }
 
 export function doorPlaneDepth(door: DoorLeafGeometry, worldX: number, worldZ: number): number {
-  return doorWorldToLocal(door, worldX, worldZ).z;
+  const c = Math.cos(door.rotY);
+  const s = Math.sin(door.rotY);
+  return (worldX - door.x) * s + (worldZ - door.z) * c;
 }
 
 /**
@@ -123,45 +175,60 @@ export function doorLeafTipLocal(door: DoorLeafGeometry, angle: number): { x: nu
 
 /** World-space hinge-to-tip segment of the swinging door leaf at `angle` radians. */
 export function doorLeafSpanWorld(door: DoorLeafGeometry, angle: number): DoorLeafSegment {
-  const hinge = doorHingeWorld(door);
-  const tipLocal = doorLeafTipLocal(door, angle);
-  const tip = doorLocalToWorld(door, tipLocal.x, tipLocal.z);
-  return { x1: hinge.x, z1: hinge.z, x2: tip.x, z2: tip.z };
+  const c = Math.cos(door.rotY);
+  const s = Math.sin(door.rotY);
+  const planeZ = door.planeLocalZ ?? 0;
+  const x1 = door.x + door.hingeLocalX * c + planeZ * s;
+  const z1 = door.z - door.hingeLocalX * s + planeZ * c;
+  const tipLocalX = door.hingeLocalX + door.leafDir * door.leafWidth * Math.cos(angle);
+  const tipLocalZ = planeZ - door.leafDir * door.leafWidth * Math.sin(angle);
+  return {
+    x1,
+    z1,
+    x2: door.x + tipLocalX * c + tipLocalZ * s,
+    z2: door.z - tipLocalX * s + tipLocalZ * c,
+  };
 }
 
 export function computeDoorGap(door: DoorLeafGeometry, angle: number): DoorGap {
   const hingeX = door.hingeLocalX;
+  const planeZ = door.planeLocalZ ?? 0;
   const farX = hingeX + door.leafDir * door.clearWidth;
-  const tip = doorLeafTipLocal(door, angle);
+  const ca = Math.cos(angle);
+  const sa = Math.sin(angle);
+  const tipLocalX = hingeX + door.leafDir * door.leafWidth * ca;
+  const tipLocalZ = planeZ - door.leafDir * door.leafWidth * sa;
 
   let lo: number;
   let hi: number;
   if (door.leafDir > 0) {
-    lo = clamp(tip.x, hingeX, farX);
+    lo = clamp(tipLocalX, hingeX, farX);
     hi = farX;
   } else {
     lo = farX;
-    hi = clamp(tip.x, farX, hingeX);
+    hi = clamp(tipLocalX, farX, hingeX);
   }
 
-  const width = Math.max(0, hi - lo);
+  const width = hi > lo ? hi - lo : 0;
   const centerLocalX =
-    width > MIN_GAP_FOR_CENTER ? (lo + hi) / 2 : (hingeX + farX) / 2;
-  const center = doorLocalToWorld(door, centerLocalX, door.planeLocalZ ?? 0);
-  const tipWorld = doorLocalToWorld(door, tip.x, tip.z);
+    width > MIN_GAP_FOR_CENTER ? (lo + hi) * 0.5 : (hingeX + farX) * 0.5;
   const c = Math.cos(door.rotY);
   const s = Math.sin(door.rotY);
+  const centerX = door.x + centerLocalX * c + planeZ * s;
+  const centerZ = door.z - centerLocalX * s + planeZ * c;
+  const tipX = door.x + tipLocalX * c + tipLocalZ * s;
+  const tipZ = door.z - tipLocalX * s + tipLocalZ * c;
 
   return {
-    centerX: Number(center.x.toFixed(4)),
-    centerZ: Number(center.z.toFixed(4)),
-    width: Number(width.toFixed(4)),
-    normalX: Number(s.toFixed(6)),
-    normalZ: Number(c.toFixed(6)),
-    axisX: Number(c.toFixed(6)),
-    axisZ: Number((-s).toFixed(6)),
-    tipX: Number(tipWorld.x.toFixed(4)),
-    tipZ: Number(tipWorld.z.toFixed(4)),
+    centerX: round4(centerX),
+    centerZ: round4(centerZ),
+    width: round4(width),
+    normalX: round6(s),
+    normalZ: round6(c),
+    axisX: round6(c),
+    axisZ: round6(-s),
+    tipX: round4(tipX),
+    tipZ: round4(tipZ),
   };
 }
 
@@ -171,29 +238,75 @@ export function doorLeafSegments(
   segmentCount = 6
 ): DoorLeafSegment[] {
   const count = Math.max(2, Math.floor(segmentCount));
-  const segments: DoorLeafSegment[] = [];
-  const hinge = doorHingeWorld(door);
+  const segments = new Array<DoorLeafSegment>(count);
+  const c = Math.cos(door.rotY);
+  const s = Math.sin(door.rotY);
+  const planeZ = door.planeLocalZ ?? 0;
+  const hx = door.x + door.hingeLocalX * c + planeZ * s;
+  const hz = door.z - door.hingeLocalX * s + planeZ * c;
+  const stepLen = (door.leafDir * door.leafWidth) / count;
+  const localStepX = stepLen * Math.cos(angle);
+  const localStepZ = -stepLen * Math.sin(angle);
+  const stepX = localStepX * c + localStepZ * s;
+  const stepZ = -localStepX * s + localStepZ * c;
+
+  let x0 = hx;
+  let z0 = hz;
   for (let i = 0; i < count; i++) {
-    const d0 = (i / count) * door.leafWidth;
-    const d1 = ((i + 1) / count) * door.leafWidth;
-    const p0 = doorLocalToWorld(
-      door,
-      door.hingeLocalX + door.leafDir * d0 * Math.cos(angle),
-      (door.planeLocalZ ?? 0) - door.leafDir * d0 * Math.sin(angle)
-    );
-    const p1 = doorLocalToWorld(
-      door,
-      door.hingeLocalX + door.leafDir * d1 * Math.cos(angle),
-      (door.planeLocalZ ?? 0) - door.leafDir * d1 * Math.sin(angle)
-    );
-    // Keep the hinge point exact even when the caller passes a tiny angle.
-    if (i === 0) {
-      p0.x = hinge.x;
-      p0.z = hinge.z;
-    }
-    segments.push({ x1: p0.x, z1: p0.z, x2: p1.x, z2: p1.z });
+    const nextIdx = i + 1;
+    const x1 = hx + stepX * nextIdx;
+    const z1 = hz + stepZ * nextIdx;
+    segments[i] = { x1: x0, z1: z0, x2: x1, z2: z1 };
+    x0 = x1;
+    z0 = z1;
   }
   return segments;
+}
+
+/**
+ * Appends a chain of thin AABBs along the leaf directly into `out` without
+ * intermediate segment array allocation or `.toFixed()` string conversions.
+ */
+export function appendDoorLeafAabbs(
+  out: Aabb2D[],
+  door: DoorLeafGeometry,
+  angle: number,
+  segmentCount = 6
+): void {
+  const count = Math.max(2, Math.floor(segmentCount));
+  const halfThickness = (door.thickness ?? DEFAULT_THICKNESS) * 0.5;
+  const c = Math.cos(door.rotY);
+  const s = Math.sin(door.rotY);
+  const planeZ = door.planeLocalZ ?? 0;
+  const hx = door.x + door.hingeLocalX * c + planeZ * s;
+  const hz = door.z - door.hingeLocalX * s + planeZ * c;
+  const stepLen = (door.leafDir * door.leafWidth) / count;
+  const localStepX = stepLen * Math.cos(angle);
+  const localStepZ = -stepLen * Math.sin(angle);
+  const stepX = localStepX * c + localStepZ * s;
+  const stepZ = -localStepX * s + localStepZ * c;
+  const ids = getLeafColliderIds(door.id, count);
+
+  let x0 = hx;
+  let z0 = hz;
+  for (let i = 0; i < count; i++) {
+    const nextIdx = i + 1;
+    const x1 = hx + stepX * nextIdx;
+    const z1 = hz + stepZ * nextIdx;
+    const minX = (x0 < x1 ? x0 : x1) - halfThickness;
+    const maxX = (x0 > x1 ? x0 : x1) + halfThickness;
+    const minZ = (z0 < z1 ? z0 : z1) - halfThickness;
+    const maxZ = (z0 > z1 ? z0 : z1) + halfThickness;
+    out.push({
+      id: ids[i],
+      minX: round4(minX),
+      maxX: round4(maxX),
+      minZ: round4(minZ),
+      maxZ: round4(maxZ),
+    });
+    x0 = x1;
+    z0 = z1;
+  }
 }
 
 /**
@@ -206,51 +319,17 @@ export function buildDoorLeafAabbs(
   angle: number,
   segmentCount = 6
 ): Aabb2D[] {
-  const halfThickness = (door.thickness ?? DEFAULT_THICKNESS) * 0.5;
-  const segments = doorLeafSegments(door, angle, segmentCount);
-  return segments.map((segment, index) => {
-    const minX = Math.min(segment.x1, segment.x2) - halfThickness;
-    const maxX = Math.max(segment.x1, segment.x2) + halfThickness;
-    const minZ = Math.min(segment.z1, segment.z2) - halfThickness;
-    const maxZ = Math.max(segment.z1, segment.z2) + halfThickness;
-    return {
-      id: `door-leaf-col-${door.id}-${index}`,
-      minX: Number(minX.toFixed(4)),
-      maxX: Number(maxX.toFixed(4)),
-      minZ: Number(minZ.toFixed(4)),
-      maxZ: Number(maxZ.toFixed(4)),
-    };
-  });
-}
-
-function pointSegmentDistanceSq(
-  px: number,
-  pz: number,
-  x1: number,
-  z1: number,
-  x2: number,
-  z2: number
-): number {
-  const dx = x2 - x1;
-  const dz = z2 - z1;
-  const lenSq = dx * dx + dz * dz;
-  if (lenSq < 1e-10) {
-    const ex = px - x1;
-    const ez = pz - z1;
-    return ex * ex + ez * ez;
-  }
-  const t = clamp(((px - x1) * dx + (pz - z1) * dz) / lenSq, 0, 1);
-  const cx = x1 + dx * t;
-  const cz = z1 + dz * t;
-  const ex = px - cx;
-  const ez = pz - cz;
-  return ex * ex + ez * ez;
+  const out: Aabb2D[] = [];
+  appendDoorLeafAabbs(out, door, angle, segmentCount);
+  return out;
 }
 
 /**
  * True when a circle at (x, z) intersects any part of the leaf's swept sector
  * from closed (0) to the supplied limit angle. Used before opening/closing so
  * the player cannot be clipped by a moving leaf.
+ *
+ * Analytic O(1) zero-allocation point-to-circular-sector distance test in hinge-local frame.
  */
 export function isPointInDoorSweep(
   door: DoorLeafGeometry,
@@ -259,22 +338,49 @@ export function isPointInDoorSweep(
   angleLimit: number = door.openAngle,
   radius = 0.34
 ): boolean {
-  const limit = angleLimit;
-  const steps = Math.max(8, Math.min(48, Math.ceil(Math.abs(limit) / 0.06)));
   const padding = (door.thickness ?? DEFAULT_THICKNESS) * 0.5 + radius + 0.015;
-  const paddingSq = padding * padding;
+  const maxReach = door.leafWidth + padding;
+  const c = Math.cos(door.rotY);
+  const s = Math.sin(door.rotY);
+  const dx = x - door.x;
+  const dz = z - door.z;
+  const lx = dx * c - dz * s - door.hingeLocalX;
+  const lz = dx * s + dz * c - (door.planeLocalZ ?? 0);
 
-  for (let i = 0; i <= steps; i++) {
-    const angle = (limit * i) / steps;
-    const segments = doorLeafSegments(door, angle, 4);
-    for (let s = 0; s < segments.length; s++) {
-      const seg = segments[s];
-      if (pointSegmentDistanceSq(x, z, seg.x1, seg.z1, seg.x2, seg.z2) <= paddingSq) {
-        return true;
-      }
-    }
+  const distSq = lx * lx + lz * lz;
+  if (distSq > maxReach * maxReach) return false;
+  const paddingSq = padding * padding;
+  if (distSq <= paddingSq) return true;
+
+  // Map hinge-local coords so leaf at angle θ points along (cos θ, sin θ)
+  const ux = door.leafDir * lx;
+  const uz = -door.leafDir * lz;
+  const L = door.leafWidth;
+
+  if (angleLimit >= 0) {
+    if (angleLimit >= TWO_PI) return true;
+    const phi = Math.atan2(uz, ux);
+    const phiPos = phi < 0 ? phi + TWO_PI : phi;
+    if (phiPos <= angleLimit) return true;
+  } else {
+    if (-angleLimit >= TWO_PI) return true;
+    const phi = Math.atan2(uz, ux);
+    const phiNeg = phi > 0 ? phi - TWO_PI : phi;
+    if (phiNeg >= angleLimit) return true;
   }
-  return false;
+
+  // Closest point lies on one of the two sector boundary segments: θ = 0 or θ = angleLimit
+  const t0 = ux < 0 ? 0 : ux > L ? L : ux;
+  const d0x = ux - t0;
+  if (d0x * d0x + uz * uz <= paddingSq) return true;
+
+  const cl = Math.cos(angleLimit);
+  const sl = Math.sin(angleLimit);
+  const proj = ux * cl + uz * sl;
+  const t1 = proj < 0 ? 0 : proj > L ? L : proj;
+  const d1x = ux - cl * t1;
+  const d1z = uz - sl * t1;
+  return d1x * d1x + d1z * d1z <= paddingSq;
 }
 
 /**
@@ -292,8 +398,9 @@ export function isDoorPassable(
     Math.abs(angle) >=
     Math.max(1.606, Math.abs(door.openAngle) - angleTolerance);
   if (!angleReady) return false;
-  const gap = computeDoorGap(door, angle);
-  return gap.width >= radius * 2 + clearance;
+  const proj = clamp(door.leafWidth * Math.cos(angle), 0, door.clearWidth);
+  const width = round4(Math.max(0, door.clearWidth - proj));
+  return width >= radius * 2 + clearance;
 }
 
 export function isPointInDoorGap(
@@ -303,12 +410,30 @@ export function isPointInDoorGap(
   z: number,
   radius: number
 ): boolean {
-  const local = doorWorldToLocal(door, x, z);
-  const gap = computeDoorGap(door, angle);
-  const gapLocal = doorWorldToLocal(door, gap.centerX, gap.centerZ);
-  const halfWidth = gap.width * 0.5;
-  return (
-    Math.abs(local.z - (door.planeLocalZ ?? 0)) <= radius + 0.18 &&
-    Math.abs(local.x - gapLocal.x) <= halfWidth + radius
-  );
+  const c = Math.cos(door.rotY);
+  const s = Math.sin(door.rotY);
+  const dx = x - door.x;
+  const dz = z - door.z;
+  const localX = dx * c - dz * s;
+  const localZ = dx * s + dz * c;
+  const planeZ = door.planeLocalZ ?? 0;
+  if (Math.abs(localZ - planeZ) > radius + 0.18) return false;
+
+  const hingeX = door.hingeLocalX;
+  const farX = hingeX + door.leafDir * door.clearWidth;
+  const tipLocalX = hingeX + door.leafDir * door.leafWidth * Math.cos(angle);
+  let lo: number;
+  let hi: number;
+  if (door.leafDir > 0) {
+    lo = clamp(tipLocalX, hingeX, farX);
+    hi = farX;
+  } else {
+    lo = farX;
+    hi = clamp(tipLocalX, farX, hingeX);
+  }
+  const rawWidth = hi > lo ? hi - lo : 0;
+  const width = round4(rawWidth);
+  const centerLocalX =
+    rawWidth > MIN_GAP_FOR_CENTER ? (lo + hi) * 0.5 : (hingeX + farX) * 0.5;
+  return Math.abs(localX - centerLocalX) <= width * 0.5 + radius;
 }

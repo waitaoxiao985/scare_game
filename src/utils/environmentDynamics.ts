@@ -353,6 +353,38 @@ export function getFloorParticleProfile(floorNumber: number): FloorParticleProfi
   }
 }
 
+const CORNER_ROT_Y = [Math.PI * 0.25, -Math.PI * 0.25, Math.PI * 0.75, -Math.PI * 0.75] as const;
+const SCRATCH_CORNERS = new Uint8Array(4);
+let envScratchSlabIdx = new Int32Array(256);
+let envScratchVisited = new Uint8Array(256);
+let envScratchCandX = new Float64Array(128);
+let envScratchCandZ = new Float64Array(128);
+let envScratchCandRotY = new Float64Array(128);
+
+function ensureEnvGridScratch(cellCount: number): void {
+  if (cellCount > envScratchSlabIdx.length) {
+    envScratchSlabIdx = new Int32Array(cellCount);
+    envScratchVisited = new Uint8Array(cellCount);
+  } else {
+    envScratchSlabIdx.fill(0, 0, cellCount);
+    envScratchVisited.fill(0, 0, cellCount);
+  }
+}
+
+function ensureEnvCandScratch(needed: number): void {
+  if (needed <= envScratchCandX.length) return;
+  const nextCap = Math.max(needed, envScratchCandX.length * 2);
+  const nx = new Float64Array(nextCap);
+  const nz = new Float64Array(nextCap);
+  const nr = new Float64Array(nextCap);
+  nx.set(envScratchCandX);
+  nz.set(envScratchCandZ);
+  nr.set(envScratchCandRotY);
+  envScratchCandX = nx;
+  envScratchCandZ = nz;
+  envScratchCandRotY = nr;
+}
+
 /**
  * Generates restrained, realistic 1999 wiring spans, wall-hugging iron pipes, ceiling L-corner
  * cobwebs, and floor-specific smoke/drip anchors strictly from the floor's 11x11 topology.
@@ -365,84 +397,118 @@ export function generateFloorEnvDetails(floor: CompiledFloorData): FloorEnvDetai
   const incenseSources: IncenseSourceSpec[] = [];
   const dripSources: DripSourceSpec[] = [];
 
-  const slabByKey = new Map<string, (typeof floor.slabs)[number]>();
-  for (const s of floor.slabs) {
-    slabByKey.set(`${s.col},${s.row}`, s);
+  const slabs = floor.slabs;
+  const slabCount = slabs.length;
+  const grid = floor.grid;
+  let minCol = 0;
+  let maxCol = -1;
+  let minRow = 0;
+  let maxRow = -1;
+  const coveredCorridors: (typeof floor.slabs)[number][] = [];
+
+  if (slabCount > 0) {
+    minCol = slabs[0].col;
+    maxCol = minCol;
+    minRow = slabs[0].row;
+    maxRow = minRow;
+    for (let i = 0; i < slabCount; i++) {
+      const s = slabs[i];
+      if (s.col < minCol) minCol = s.col;
+      if (s.col > maxCol) maxCol = s.col;
+      if (s.row < minRow) minRow = s.row;
+      if (s.row > maxRow) maxRow = s.row;
+      if (s.hasCeiling && !s.isRoom && isCoveredCorridorChar(grid[s.row]?.[s.col])) {
+        coveredCorridors.push(s);
+      }
+    }
   }
 
-  const coveredCorridors = floor.slabs.filter(
-    (s) => s.hasCeiling && !s.isRoom && isCoveredCorridorChar(floor.grid[s.row]?.[s.col])
-  );
+  const spanCols = maxCol >= minCol ? maxCol - minCol + 1 : 0;
+  const spanRows = maxRow >= minRow ? maxRow - minRow + 1 : 0;
+  const gridCells = spanCols * spanRows;
+  if (gridCells > 0) {
+    ensureEnvGridScratch(gridCells);
+    for (let i = 0; i < slabCount; i++) {
+      const s = slabs[i];
+      envScratchSlabIdx[(s.row - minRow) * spanCols + (s.col - minCol)] = i + 1;
+    }
+  }
 
   // 1. Overhead hanging power cables along straight covered corridor runs (restrained: ~12–18 spans)
-  const visitedH = new Set<string>();
-  const visitedV = new Set<string>();
   let cableIdx = 0;
 
-  for (const slab of coveredCorridors) {
-    const key = `${slab.col},${slab.row}`;
+  for (let i = 0; i < coveredCorridors.length; i++) {
+    const slab = coveredCorridors[i];
+    const cellIdx = (slab.row - minRow) * spanCols + (slab.col - minCol);
+    const parity = (slab.col + slab.row) % 2;
 
     // Horizontal run (+X)
-    if (!visitedH.has(key) && (slab.col + slab.row) % 2 === 0) {
-      const next = slabByKey.get(`${slab.col + 1},${slab.row}`);
-      if (next && next.hasCeiling && !next.isRoom) {
-        visitedH.add(key);
-        visitedH.add(`${next.col},${next.row}`);
-        const lateralOffset = (rand() > 0.5 ? 1 : -1) * (0.58 + rand() * 0.28);
-        const startX = slab.centerX - CELL_SIZE * 0.42;
-        const endX = next.centerX + CELL_SIZE * 0.42;
-        const z = slab.centerZ + lateralOffset;
-        const startY = FLOOR_HEIGHT - 0.06;
-        const sag = 0.15 + rand() * 0.09;
-        cables.push({
-          id: `cable-${floor.floorNumber}-${cableIdx}`,
-          startX,
-          startY,
-          startZ: z,
-          endX,
-          endY: startY,
-          endZ: z,
-          sag,
-          sways: cableIdx % 2 === 0,
-          midX: (startX + endX) * 0.5,
-          midZ: z,
-          axisAngleY: 0,
-          spanLength: Math.abs(endX - startX),
-          phaseOffset: rand() * Math.PI * 2,
-        });
-        cableIdx++;
+    if ((envScratchVisited[cellIdx] & 1) === 0 && parity === 0) {
+      const nextIdxPlus1 = slab.col < maxCol ? envScratchSlabIdx[cellIdx + 1] : 0;
+      if (nextIdxPlus1 !== 0) {
+        const next = slabs[nextIdxPlus1 - 1];
+        if (next.hasCeiling && !next.isRoom) {
+          envScratchVisited[cellIdx] |= 1;
+          envScratchVisited[cellIdx + 1] |= 1;
+          const lateralOffset = (rand() > 0.5 ? 1 : -1) * (0.58 + rand() * 0.28);
+          const startX = slab.centerX - CELL_SIZE * 0.42;
+          const endX = next.centerX + CELL_SIZE * 0.42;
+          const z = slab.centerZ + lateralOffset;
+          const startY = FLOOR_HEIGHT - 0.06;
+          const sag = 0.15 + rand() * 0.09;
+          cables.push({
+            id: `cable-${floor.floorNumber}-${cableIdx}`,
+            startX,
+            startY,
+            startZ: z,
+            endX,
+            endY: startY,
+            endZ: z,
+            sag,
+            sways: cableIdx % 2 === 0,
+            midX: (startX + endX) * 0.5,
+            midZ: z,
+            axisAngleY: 0,
+            spanLength: Math.abs(endX - startX),
+            phaseOffset: rand() * Math.PI * 2,
+          });
+          cableIdx++;
+        }
       }
     }
 
     // Vertical run (+Z)
-    if (!visitedV.has(key) && (slab.col + slab.row) % 2 === 1) {
-      const next = slabByKey.get(`${slab.col},${slab.row + 1}`);
-      if (next && next.hasCeiling && !next.isRoom) {
-        visitedV.add(key);
-        visitedV.add(`${next.col},${next.row}`);
-        const lateralOffset = (rand() > 0.5 ? 1 : -1) * (0.58 + rand() * 0.28);
-        const startZ = slab.centerZ - CELL_SIZE * 0.42;
-        const endZ = next.centerZ + CELL_SIZE * 0.42;
-        const x = slab.centerX + lateralOffset;
-        const startY = FLOOR_HEIGHT - 0.06;
-        const sag = 0.15 + rand() * 0.09;
-        cables.push({
-          id: `cable-${floor.floorNumber}-${cableIdx}`,
-          startX: x,
-          startY,
-          startZ,
-          endX: x,
-          endY: startY,
-          endZ,
-          sag,
-          sways: cableIdx % 2 === 0,
-          midX: x,
-          midZ: (startZ + endZ) * 0.5,
-          axisAngleY: Math.PI / 2,
-          spanLength: Math.abs(endZ - startZ),
-          phaseOffset: rand() * Math.PI * 2,
-        });
-        cableIdx++;
+    if ((envScratchVisited[cellIdx] & 2) === 0 && parity === 1) {
+      const nextIdxPlus1 = slab.row < maxRow ? envScratchSlabIdx[cellIdx + spanCols] : 0;
+      if (nextIdxPlus1 !== 0) {
+        const next = slabs[nextIdxPlus1 - 1];
+        if (next.hasCeiling && !next.isRoom) {
+          envScratchVisited[cellIdx] |= 2;
+          envScratchVisited[cellIdx + spanCols] |= 2;
+          const lateralOffset = (rand() > 0.5 ? 1 : -1) * (0.58 + rand() * 0.28);
+          const startZ = slab.centerZ - CELL_SIZE * 0.42;
+          const endZ = next.centerZ + CELL_SIZE * 0.42;
+          const x = slab.centerX + lateralOffset;
+          const startY = FLOOR_HEIGHT - 0.06;
+          const sag = 0.15 + rand() * 0.09;
+          cables.push({
+            id: `cable-${floor.floorNumber}-${cableIdx}`,
+            startX: x,
+            startY,
+            startZ,
+            endX: x,
+            endY: startY,
+            endZ,
+            sag,
+            sways: cableIdx % 2 === 0,
+            midX: x,
+            midZ: (startZ + endZ) * 0.5,
+            axisAngleY: Math.PI / 2,
+            spanLength: Math.abs(endZ - startZ),
+            phaseOffset: rand() * Math.PI * 2,
+          });
+          cableIdx++;
+        }
       }
     }
   }
@@ -562,47 +628,55 @@ export function generateFloorEnvDetails(floor: CompiledFloorData): FloorEnvDetai
 
   // 3. Restrained L-corner high ceiling cobwebs (y = 2.86m, strictly covered grid cells, never open sky or stair annex bay)
   const cobwebInset = CELL_SIZE * 0.5 - 0.34;
-  const coveredCells = floor.slabs.filter((s) => s.hasCeiling && !s.id.endsWith('-stair-bay'));
-  const cornerCandidates: { x: number; z: number; rotY: number }[] = [];
+  let candCount = 0;
 
-  for (const slab of coveredCells) {
-    const nSolid = isSolidWallCell(floor.grid, slab.col, slab.row - 1);
-    const sSolid = isSolidWallCell(floor.grid, slab.col, slab.row + 1);
-    const wSolid = isSolidWallCell(floor.grid, slab.col - 1, slab.row);
-    const eSolid = isSolidWallCell(floor.grid, slab.col + 1, slab.row);
+  for (let i = 0; i < slabCount; i++) {
+    const slab = slabs[i];
+    if (!slab.hasCeiling || slab.id.endsWith('-stair-bay')) continue;
 
-    const cellCorners: { dx: number; dz: number; rotY: number }[] = [];
-    if (nSolid && wSolid) cellCorners.push({ dx: -cobwebInset, dz: -cobwebInset, rotY: Math.PI * 0.25 });
-    if (nSolid && eSolid) cellCorners.push({ dx: cobwebInset, dz: -cobwebInset, rotY: -Math.PI * 0.25 });
-    if (sSolid && wSolid) cellCorners.push({ dx: -cobwebInset, dz: cobwebInset, rotY: Math.PI * 0.75 });
-    if (sSolid && eSolid) cellCorners.push({ dx: cobwebInset, dz: cobwebInset, rotY: -Math.PI * 0.75 });
+    const nSolid = isSolidWallCell(grid, slab.col, slab.row - 1);
+    const sSolid = isSolidWallCell(grid, slab.col, slab.row + 1);
+    const wSolid = isSolidWallCell(grid, slab.col - 1, slab.row);
+    const eSolid = isSolidWallCell(grid, slab.col + 1, slab.row);
 
-    if (cellCorners.length > 0) {
-      const pick = cellCorners[Math.floor(rand() * cellCorners.length)];
-      cornerCandidates.push({
-        x: slab.centerX + pick.dx,
-        z: slab.centerZ + pick.dz,
-        rotY: pick.rotY,
-      });
+    let cornerCount = 0;
+    if (nSolid && wSolid) SCRATCH_CORNERS[cornerCount++] = 0;
+    if (nSolid && eSolid) SCRATCH_CORNERS[cornerCount++] = 1;
+    if (sSolid && wSolid) SCRATCH_CORNERS[cornerCount++] = 2;
+    if (sSolid && eSolid) SCRATCH_CORNERS[cornerCount++] = 3;
+
+    if (cornerCount > 0) {
+      const code = SCRATCH_CORNERS[Math.floor(rand() * cornerCount)];
+      ensureEnvCandScratch(candCount + 1);
+      envScratchCandX[candCount] = slab.centerX + ((code & 1) !== 0 ? cobwebInset : -cobwebInset);
+      envScratchCandZ[candCount] = slab.centerZ + ((code & 2) !== 0 ? cobwebInset : -cobwebInset);
+      envScratchCandRotY[candCount] = CORNER_ROT_Y[code];
+      candCount++;
     }
   }
 
   // Deterministic Fisher-Yates shuffle then pick restrained count (up to 9 corners)
-  for (let i = cornerCandidates.length - 1; i > 0; i--) {
+  for (let i = candCount - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
-    const tmp = cornerCandidates[i];
-    cornerCandidates[i] = cornerCandidates[j];
-    cornerCandidates[j] = tmp;
+    const tx = envScratchCandX[i];
+    envScratchCandX[i] = envScratchCandX[j];
+    envScratchCandX[j] = tx;
+    const tz = envScratchCandZ[i];
+    envScratchCandZ[i] = envScratchCandZ[j];
+    envScratchCandZ[j] = tz;
+    const tr = envScratchCandRotY[i];
+    envScratchCandRotY[i] = envScratchCandRotY[j];
+    envScratchCandRotY[j] = tr;
   }
-  const targetCobwebs = Math.min(9, Math.max(cornerCandidates.length > 0 ? 4 : 0, Math.floor(cornerCandidates.length * 0.45)));
-  for (let i = 0; i < Math.min(targetCobwebs, cornerCandidates.length); i++) {
-    const pick = cornerCandidates[i];
+  const targetCobwebs = Math.min(9, Math.max(candCount > 0 ? 4 : 0, Math.floor(candCount * 0.45)));
+  const pickCount = Math.min(targetCobwebs, candCount);
+  for (let i = 0; i < pickCount; i++) {
     cobwebs.push({
       id: `cobweb-${floor.floorNumber}-${cobwebs.length}`,
-      x: pick.x,
+      x: envScratchCandX[i],
       y: FLOOR_HEIGHT - 0.32,
-      z: pick.z,
-      rotY: pick.rotY,
+      z: envScratchCandZ[i],
+      rotY: envScratchCandRotY[i],
       size: 0.56 + rand() * 0.24,
     });
   }
@@ -706,14 +780,17 @@ export function applyPendulumShockwave(
   radius = 12.5
 ): number {
   let affected = 0;
+  const radiusSq = radius * radius;
+  const invRadius = 1 / radius;
   for (let i = 0; i < states.length; i++) {
     const st = states[i];
     const dx = st.x - originX;
     const dz = st.z - originZ;
-    const dist = Math.hypot(dx, dz);
-    if (dist > radius) continue;
+    const distSq = dx * dx + dz * dz;
+    if (distSq > radiusSq) continue;
 
-    const falloff = Math.pow(1 - dist / radius, 1.35);
+    const dist = Math.sqrt(distSq);
+    const falloff = Math.pow(1 - dist * invRadius, 1.35);
     const dirX = dist > 0.05 ? dx / dist : Math.cos(st.phaseOffset);
     const dirZ = dist > 0.05 ? dz / dist : Math.sin(st.phaseOffset);
     const kick = (1.65 + (i % 3) * 0.25) * strength * falloff;
@@ -738,20 +815,34 @@ export function stepPendulumSprings(
   playerSpeed: number
 ): void {
   const safeDt = Math.min(0.05, Math.max(0.001, dt));
-  for (let i = 0; i < states.length; i++) {
+  const checkWake = playerSpeed > 1.4;
+  const wakeSpeedFactor = checkWake ? Math.min(1, playerSpeed / 4.2) * 1.15 * safeDt : 0;
+  const draftScaleX = 0.14 * windStrength;
+  const draftScaleZ = 0.18 * windStrength;
+  const elapsed135 = elapsed * 1.35;
+  const elapsed112 = elapsed * 1.12;
+  const elapsed45 = elapsed * 4.5;
+  const elapsed39 = elapsed * 3.9;
+  const wakeDistSqLimit = 11.56; // 3.4 * 3.4
+  const invWakeDist = 1 / 3.4;
+
+  for (let i = 0, len = states.length; i < len; i++) {
     const st = states[i];
+    const phase = st.phaseOffset;
 
     // Subtle ambient corridor draft excitation
-    const draftX = Math.sin(elapsed * 1.35 + st.phaseOffset) * 0.14 * windStrength;
-    const draftZ = Math.cos(elapsed * 1.12 + st.phaseOffset * 1.3) * 0.18 * windStrength;
+    const draftX = Math.sin(elapsed135 + phase) * draftScaleX;
+    const draftZ = Math.cos(elapsed112 + phase * 1.3) * draftScaleZ;
 
     // Passing wake when player walks/sprints directly underneath
-    if (playerSpeed > 1.4) {
-      const dist = Math.hypot(st.x - playerX, st.z - playerZ);
-      if (dist < 3.4) {
-        const wake = (1 - dist / 3.4) * Math.min(1, playerSpeed / 4.2) * 1.15 * safeDt;
-        st.velZ += Math.sin(elapsed * 4.5 + st.phaseOffset) * wake;
-        st.velX += Math.cos(elapsed * 3.9 + st.phaseOffset) * wake;
+    if (checkWake) {
+      const dx = st.x - playerX;
+      const dz = st.z - playerZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < wakeDistSqLimit) {
+        const wake = (1 - Math.sqrt(distSq) * invWakeDist) * wakeSpeedFactor;
+        st.velZ += Math.sin(elapsed45 + phase) * wake;
+        st.velX += Math.cos(elapsed39 + phase) * wake;
       }
     }
 
@@ -760,8 +851,11 @@ export function stepPendulumSprings(
 
     st.velX += accX * safeDt;
     st.velZ += accZ * safeDt;
-    st.angleX = Math.max(-st.maxAngle, Math.min(st.maxAngle, st.angleX + st.velX * safeDt));
-    st.angleZ = Math.max(-st.maxAngle, Math.min(st.maxAngle, st.angleZ + st.velZ * safeDt));
+    const nextAngleX = st.angleX + st.velX * safeDt;
+    const nextAngleZ = st.angleZ + st.velZ * safeDt;
+    const maxAngle = st.maxAngle;
+    st.angleX = nextAngleX < -maxAngle ? -maxAngle : nextAngleX > maxAngle ? maxAngle : nextAngleX;
+    st.angleZ = nextAngleZ < -maxAngle ? -maxAngle : nextAngleZ > maxAngle ? maxAngle : nextAngleZ;
   }
 }
 
@@ -1006,16 +1100,19 @@ export function applyParticleShockwave(
   radius = 8.5
 ): number {
   let disturbed = 0;
+  const radiusSq = radius * radius;
+  const invRadius = 1 / radius;
 
   // Kick up joss papers!
-  for (let i = 0; i < pool.jossPapers.length; i++) {
+  for (let i = 0, len = pool.jossPapers.length; i < len; i++) {
     const p = pool.jossPapers[i];
     const dx = p.x - originX;
     const dz = p.z - originZ;
-    const dist = Math.hypot(dx, dz);
-    if (dist > radius) continue;
+    const distSq = dx * dx + dz * dz;
+    if (distSq > radiusSq) continue;
 
-    const falloff = Math.pow(1 - dist / radius, 1.1);
+    const dist = Math.sqrt(distSq);
+    const falloff = Math.pow(1 - dist * invRadius, 1.1);
     const invD = dist > 0.05 ? 1 / dist : 1;
     p.resting = false;
     p.y = Math.max(p.y, 0.08);
@@ -1028,14 +1125,15 @@ export function applyParticleShockwave(
   }
 
   // Shower plaster / ash flakes
-  for (let i = 0; i < pool.flakes.length; i++) {
+  for (let i = 0, len = pool.flakes.length; i < len; i++) {
     const f = pool.flakes[i];
     const dx = f.x - originX;
     const dz = f.z - originZ;
-    const dist = Math.hypot(dx, dz);
-    if (dist > radius) continue;
+    const distSq = dx * dx + dz * dz;
+    if (distSq > radiusSq) continue;
 
-    const falloff = 1 - dist / radius;
+    const dist = Math.sqrt(distSq);
+    const falloff = 1 - dist * invRadius;
     if (f.resting) {
       f.resting = false;
       // On 4F, half of nearby flakes shower fresh from ceiling beams!
@@ -1056,13 +1154,14 @@ export function applyParticleShockwave(
   }
 
   // Swirl 6F burnt embers
-  for (let i = 0; i < pool.embers.length; i++) {
+  for (let i = 0, len = pool.embers.length; i < len; i++) {
     const e = pool.embers[i];
     const dx = e.x - originX;
     const dz = e.z - originZ;
-    const dist = Math.hypot(dx, dz);
-    if (dist > radius) continue;
-    const falloff = 1 - dist / radius;
+    const distSq = dx * dx + dz * dz;
+    if (distSq > radiusSq) continue;
+    const dist = Math.sqrt(distSq);
+    const falloff = 1 - dist * invRadius;
     const invD = dist > 0.05 ? 1 / dist : 1;
     e.vy += (1.1 + (i % 4) * 0.2) * falloff * strength;
     e.vx += (-dz * invD * 0.9 + dx * invD * 0.5) * falloff * strength;
@@ -1071,13 +1170,17 @@ export function applyParticleShockwave(
   }
 
   // Scatter 1F/2F moths
-  for (let i = 0; i < pool.moths.length; i++) {
+  const mothRadius = radius + 2;
+  const mothRadiusSq = mothRadius * mothRadius;
+  const invMothRadius = 1 / mothRadius;
+  for (let i = 0, len = pool.moths.length; i < len; i++) {
     const m = pool.moths[i];
     const dx = m.x - originX;
     const dz = m.z - originZ;
-    const dist = Math.hypot(dx, dz);
-    if (dist > radius + 2) continue;
-    const falloff = 1 - dist / (radius + 2);
+    const distSq = dx * dx + dz * dz;
+    if (distSq > mothRadiusSq) continue;
+    const dist = Math.sqrt(distSq);
+    const falloff = 1 - dist * invMothRadius;
     const invD = dist > 0.05 ? 1 / dist : 1;
     m.scatterVx += dx * invD * 1.9 * falloff * strength;
     m.scatterVy += (0.4 - (i % 2) * 0.7) * falloff * strength;
@@ -1086,10 +1189,11 @@ export function applyParticleShockwave(
   }
 
   // Shake loose water droplets immediately
-  for (let i = 0; i < pool.drips.length; i++) {
+  for (let i = 0, len = pool.drips.length; i < len; i++) {
     const d = pool.drips[i];
-    const dist = Math.hypot(d.sourceX - originX, d.sourceZ - originZ);
-    if (dist > radius) continue;
+    const dx = d.sourceX - originX;
+    const dz = d.sourceZ - originZ;
+    if (dx * dx + dz * dz > radiusSq) continue;
     if (d.waitTimer > 0.05) {
       d.waitTimer = 0.02 + (i % 4) * 0.06;
       disturbed++;
@@ -1128,58 +1232,71 @@ export function stepFloorParticles(
   playerVz: number
 ): void {
   const safeDt = Math.min(0.05, Math.max(0.001, dt));
-  const playerSpeed = Math.hypot(playerVx, playerVz);
+  const playerSpeed = Math.sqrt(playerVx * playerVx + playerVz * playerVz);
   const wind = pool.profile.windBaseStrength;
 
   // 1. Moths
-  for (let i = 0; i < pool.moths.length; i++) {
-    const m = pool.moths[i];
-    m.phase += m.orbitSpeed * safeDt;
-    m.wingPhase += 28 * safeDt;
+  const moths = pool.moths;
+  const mothLen = moths.length;
+  if (mothLen > 0) {
+    const mothDecay = Math.exp(-2.4 * safeDt);
+    const mothFollow = Math.min(1, 3.2 * safeDt);
+    const wingStep = 28 * safeDt;
+    for (let i = 0; i < mothLen; i++) {
+      const m = moths[i];
+      m.phase += m.orbitSpeed * safeDt;
+      m.wingPhase += wingStep;
 
-    m.scatterVx *= Math.exp(-2.4 * safeDt);
-    m.scatterVy *= Math.exp(-2.4 * safeDt);
-    m.scatterVz *= Math.exp(-2.4 * safeDt);
+      m.scatterVx *= mothDecay;
+      m.scatterVy *= mothDecay;
+      m.scatterVz *= mothDecay;
 
-    const targetX = m.homeX + Math.cos(m.phase) * m.orbitRadius;
-    const targetY = m.homeY + Math.sin(m.phase * 1.7) * 0.12;
-    const targetZ = m.homeZ + Math.sin(m.phase) * m.orbitRadius;
+      const targetX = m.homeX + Math.cos(m.phase) * m.orbitRadius;
+      const targetY = m.homeY + Math.sin(m.phase * 1.7) * 0.12;
+      const targetZ = m.homeZ + Math.sin(m.phase) * m.orbitRadius;
 
-    m.x += (targetX - m.x) * Math.min(1, 3.2 * safeDt) + m.scatterVx * safeDt;
-    m.y += (targetY - m.y) * Math.min(1, 3.2 * safeDt) + m.scatterVy * safeDt;
-    m.z += (targetZ - m.z) * Math.min(1, 3.2 * safeDt) + m.scatterVz * safeDt;
+      m.x += (targetX - m.x) * mothFollow + m.scatterVx * safeDt;
+      m.y += (targetY - m.y) * mothFollow + m.scatterVy * safeDt;
+      m.z += (targetZ - m.z) * mothFollow + m.scatterVz * safeDt;
+    }
   }
 
   // 2. Water drips & floor ripple rings
-  for (let i = 0; i < pool.drips.length; i++) {
-    const d = pool.drips[i];
-    if (d.activeSplash) {
-      d.splashTimer += safeDt;
-      if (d.splashTimer >= d.splashDuration) {
-        d.activeSplash = false;
-        d.splashTimer = 0;
+  const drips = pool.drips;
+  const dripLen = drips.length;
+  if (dripLen > 0) {
+    const dripGravity = 9.2 * safeDt;
+    for (let i = 0; i < dripLen; i++) {
+      const d = drips[i];
+      if (d.activeSplash) {
+        d.splashTimer += safeDt;
+        if (d.splashTimer >= d.splashDuration) {
+          d.activeSplash = false;
+          d.splashTimer = 0;
+          d.y = d.sourceY;
+          d.vy = 0;
+          d.waitTimer = d.periodSec * (0.65 + (i % 5) * 0.14);
+        }
+      } else if (d.waitTimer > 0) {
+        d.waitTimer -= safeDt;
         d.y = d.sourceY;
-        d.vy = 0;
-        d.waitTimer = d.periodSec * (0.65 + (i % 5) * 0.14);
-      }
-    } else if (d.waitTimer > 0) {
-      d.waitTimer -= safeDt;
-      d.y = d.sourceY;
-    } else {
-      d.vy -= 9.2 * safeDt;
-      d.y += d.vy * safeDt;
-      if (d.y <= 0.02) {
-        d.y = 0.02;
-        d.vy = 0;
-        d.activeSplash = true;
-        d.splashTimer = 0;
+      } else {
+        d.vy -= dripGravity;
+        d.y += d.vy * safeDt;
+        if (d.y <= 0.02) {
+          d.y = 0.02;
+          d.vy = 0;
+          d.activeSplash = true;
+          d.splashTimer = 0;
+        }
       }
     }
   }
 
   // 3. Rain splash rings
-  for (let i = 0; i < pool.splashes.length; i++) {
-    const sp = pool.splashes[i];
+  const splashes = pool.splashes;
+  for (let i = 0, len = splashes.length; i < len; i++) {
+    const sp = splashes[i];
     sp.age += safeDt * sp.speed;
     if (sp.age >= sp.life) {
       sp.age = 0;
@@ -1187,186 +1304,258 @@ export function stepFloorParticles(
   }
 
   // 4. Peeling plaster / damp / soot flakes
-  for (let i = 0; i < pool.flakes.length; i++) {
-    const f = pool.flakes[i];
-    if (playerSpeed > 1.2) {
-      const dx = f.x - playerX;
-      const dz = f.z - playerZ;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 2.2) {
-        const wake = (1 - dist / 2.2) * Math.min(1, playerSpeed / 4.0);
-        if (f.resting && wake > 0.25) {
-          f.resting = false;
-          f.y = 0.05;
-          f.vy = 0.55 * wake;
+  const flakes = pool.flakes;
+  const flakeLen = flakes.length;
+  if (flakeLen > 0) {
+    const flakeDecay = Math.exp(-1.2 * safeDt);
+    const flakeGravity = 0.72 * safeDt;
+    const flakeWindStep = 0.16 * wind * safeDt;
+    const checkFlakeWake = playerSpeed > 1.2;
+    const flakeWakeScale = checkFlakeWake ? Math.min(1, playerSpeed / 4.0) : 0;
+    const flakeWakeDt5 = safeDt * 5;
+    const elapsed14 = elapsed * 1.4;
+    const elapsed11 = elapsed * 1.1;
+    const flakeWakeDistSq = 4.84; // 2.2 * 2.2
+    const invFlakeWakeDist = 1 / 2.2;
+    const pvx028 = playerVx * 0.28;
+    const pvz028 = playerVz * 0.28;
+
+    for (let i = 0; i < flakeLen; i++) {
+      const f = flakes[i];
+      if (checkFlakeWake) {
+        const dx = f.x - playerX;
+        const dz = f.z - playerZ;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < flakeWakeDistSq) {
+          const wake = (1 - Math.sqrt(distSq) * invFlakeWakeDist) * flakeWakeScale;
+          if (f.resting && wake > 0.25) {
+            f.resting = false;
+            f.y = 0.05;
+            f.vy = 0.55 * wake;
+          }
+          const wakeStep = wake * flakeWakeDt5;
+          f.vx += (pvx028 + dx * 0.35) * wakeStep;
+          f.vz += (pvz028 + dz * 0.35) * wakeStep;
         }
-        f.vx += (playerVx * 0.28 + dx * 0.35) * wake * safeDt * 5;
-        f.vz += (playerVz * 0.28 + dz * 0.35) * wake * safeDt * 5;
       }
-    }
 
-    if (!f.resting) {
-      f.vy -= 0.72 * safeDt;
-      f.vy = Math.max(-0.55, f.vy);
-      f.vx += Math.sin(elapsed * 1.4 + i) * 0.16 * wind * safeDt;
-      f.vz += Math.cos(elapsed * 1.1 + i * 1.3) * 0.16 * wind * safeDt;
-      f.vx *= Math.exp(-1.2 * safeDt);
-      f.vz *= Math.exp(-1.2 * safeDt);
+      if (!f.resting) {
+        const nextVy = f.vy - flakeGravity;
+        f.vy = nextVy < -0.55 ? -0.55 : nextVy;
+        f.vx = (f.vx + Math.sin(elapsed14 + i) * flakeWindStep) * flakeDecay;
+        f.vz = (f.vz + Math.cos(elapsed11 + i * 1.3) * flakeWindStep) * flakeDecay;
 
-      f.x += f.vx * safeDt;
-      f.y += f.vy * safeDt;
-      f.z += f.vz * safeDt;
-      f.rx += f.vrx * safeDt;
-      f.ry += f.vry * safeDt;
-      f.rz += f.vrz * safeDt;
+        f.x += f.vx * safeDt;
+        f.y += f.vy * safeDt;
+        f.z += f.vz * safeDt;
+        f.rx += f.vrx * safeDt;
+        f.ry += f.vry * safeDt;
+        f.rz += f.vrz * safeDt;
 
-      if (f.y <= 0.018) {
-        if (i % 3 === 0) {
-          // Continuously recycle a subset from ceiling
-          f.x = f.homeX + Math.sin(elapsed + i) * 0.5;
-          f.z = f.homeZ + Math.cos(elapsed + i) * 0.5;
-          f.y = FLOOR_HEIGHT - 0.18;
-          f.vy = -0.15;
-          f.vx = 0;
-          f.vz = 0;
-        } else {
-          f.y = 0.018;
-          f.vy = 0;
-          f.vx = 0;
-          f.vz = 0;
-          f.rx = -Math.PI / 2;
-          f.rz = 0;
-          f.resting = true;
+        if (f.y <= 0.018) {
+          if (i % 3 === 0) {
+            // Continuously recycle a subset from ceiling
+            f.x = f.homeX + Math.sin(elapsed + i) * 0.5;
+            f.z = f.homeZ + Math.cos(elapsed + i) * 0.5;
+            f.y = FLOOR_HEIGHT - 0.18;
+            f.vy = -0.15;
+            f.vx = 0;
+            f.vz = 0;
+          } else {
+            f.y = 0.018;
+            f.vy = 0;
+            f.vx = 0;
+            f.vz = 0;
+            f.rx = -Math.PI / 2;
+            f.rz = 0;
+            f.resting = true;
+          }
         }
       }
     }
   }
 
   // 5. 5F Joss Paper Money & 7F Rooftop Windblown Scraps
-  const windy = pool.profile.jossPaperWindy;
-  for (let i = 0; i < pool.jossPapers.length; i++) {
-    const p = pool.jossPapers[i];
+  const jossPapers = pool.jossPapers;
+  const paperLen = jossPapers.length;
+  if (paperLen > 0) {
+    const windy = pool.profile.jossPaperWindy;
+    const paperDecay = Math.exp(-(windy ? 0.55 : 1.45) * safeDt);
+    const paperGravity = (windy ? 0.42 : 0.78) * safeDt;
+    const terminalFall = windy ? -0.25 : -0.32;
+    const flutterStep = 4.2 * safeDt;
+    const windyVxStep = 1.45 * wind * safeDt;
+    const windyVzStep = 0.55 * wind * safeDt;
+    const calmWindStep = 0.42 * wind * safeDt;
+    const checkPaperWake = playerSpeed > 0.9;
+    const paperWakeScale = checkPaperWake ? Math.min(1.2, playerSpeed / 3.4) : 0;
+    const paperWakeDt45 = safeDt * 4.5;
+    const paperWakeVrxStep = 4.2 * safeDt;
+    const paperWakeDistSq = 6.76; // 2.6 * 2.6
+    const invPaperWakeDist = 1 / 2.6;
+    const pvx038 = playerVx * 0.38;
+    const pvz038 = playerVz * 0.38;
+    const maxHomeDistSq = 90.25; // 9.5 * 9.5
+    const maxY = FLOOR_HEIGHT + 1.8;
+    const elapsed07 = elapsed * 0.7;
 
-    // Player walking/sprinting wake kicks up floor paper!
-    if (playerSpeed > 0.9) {
-      const dx = p.x - playerX;
-      const dz = p.z - playerZ;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 2.6) {
-        const wake = (1 - dist / 2.6) * Math.min(1.2, playerSpeed / 3.4);
-        if (p.resting && wake > 0.2) {
-          p.resting = false;
-          p.y = 0.06;
-          p.vy = 0.72 * wake;
+    for (let i = 0; i < paperLen; i++) {
+      const p = jossPapers[i];
+
+      // Player walking/sprinting wake kicks up floor paper!
+      if (checkPaperWake) {
+        const dx = p.x - playerX;
+        const dz = p.z - playerZ;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < paperWakeDistSq) {
+          const dist = Math.sqrt(distSq);
+          const wake = (1 - dist * invPaperWakeDist) * paperWakeScale;
+          if (p.resting && wake > 0.2) {
+            p.resting = false;
+            p.y = 0.06;
+            p.vy = 0.72 * wake;
+          }
+          const invClampedDist = dist > 0.15 ? 0.65 / dist : 0.65 / 0.15;
+          const wakeStep = wake * paperWakeDt45;
+          p.vx += (pvx038 + dx * invClampedDist) * wakeStep;
+          p.vz += (pvz038 + dz * invClampedDist) * wakeStep;
+          p.vrx += (i % 2 === 0 ? 1 : -1) * paperWakeVrxStep * wake;
         }
-        p.vx += (playerVx * 0.38 + (dx / Math.max(0.15, dist)) * 0.65) * wake * safeDt * 4.5;
-        p.vz += (playerVz * 0.38 + (dz / Math.max(0.15, dist)) * 0.65) * wake * safeDt * 4.5;
-        p.vrx += (i % 2 === 0 ? 1 : -1) * 4.2 * wake * safeDt;
       }
-    }
 
-    if (!p.resting) {
-      p.flutterPhase += 4.2 * safeDt;
-      // Paper aerodynamic flutter: gentle descent + horizontal leaf-glide
-      const drag = windy ? 0.55 : 1.45;
-      p.vy -= (windy ? 0.42 : 0.78) * safeDt;
-      const terminalFall = windy ? -0.25 : -0.32;
-      if (p.vy < terminalFall) {
-        p.vy = terminalFall + Math.sin(p.flutterPhase) * 0.08;
-      }
-      p.vx += (windy ? 1.45 * wind : Math.sin(p.flutterPhase) * 0.42 * wind) * safeDt;
-      p.vz += (windy ? 0.55 * wind : Math.cos(p.flutterPhase * 0.85) * 0.42 * wind) * safeDt;
-      p.vx *= Math.exp(-drag * safeDt);
-      p.vz *= Math.exp(-drag * safeDt);
-
-      p.x += p.vx * safeDt;
-      p.y += p.vy * safeDt;
-      p.z += p.vz * safeDt;
-      p.rx += p.vrx * safeDt;
-      p.ry += p.vry * safeDt;
-      p.rz += p.vrz * safeDt;
-
-      // Keep within floor envelope around home area
-      if (Math.hypot(p.x - p.homeX, p.z - p.homeZ) > 9.5 || p.y > FLOOR_HEIGHT + 1.8) {
-        p.x = p.homeX;
-        p.z = p.homeZ;
-        p.y = windy ? 0.4 + (i % 5) * 0.45 : FLOOR_HEIGHT - 0.25;
-        p.vx = windy ? 0.8 : 0;
-        p.vz = windy ? 0.3 : 0;
-        p.vy = -0.18;
-      } else if (p.y <= 0.016) {
-        if (windy || i % 3 === 0) {
-          // Continuously keep ~1/3 fluttering from above so 5F mourning hall stays alive
-          p.x = p.homeX + Math.sin(elapsed * 0.7 + i) * 0.8;
-          p.z = p.homeZ + Math.cos(elapsed * 0.7 + i) * 0.8;
-          p.y = FLOOR_HEIGHT - 0.22;
-          p.vy = -0.18;
-          p.vx = windy ? 0.9 : 0;
-          p.vz = windy ? 0.35 : 0;
+      if (!p.resting) {
+        p.flutterPhase += flutterStep;
+        // Paper aerodynamic flutter: gentle descent + horizontal leaf-glide
+        p.vy -= paperGravity;
+        if (p.vy < terminalFall) {
+          p.vy = terminalFall + Math.sin(p.flutterPhase) * 0.08;
+        }
+        if (windy) {
+          p.vx = (p.vx + windyVxStep) * paperDecay;
+          p.vz = (p.vz + windyVzStep) * paperDecay;
         } else {
-          p.y = 0.016;
-          p.vy = 0;
-          p.vx = 0;
-          p.vz = 0;
-          p.rx = -Math.PI / 2;
-          p.rz = 0;
-          p.resting = true;
+          p.vx = (p.vx + Math.sin(p.flutterPhase) * calmWindStep) * paperDecay;
+          p.vz = (p.vz + Math.cos(p.flutterPhase * 0.85) * calmWindStep) * paperDecay;
+        }
+
+        p.x += p.vx * safeDt;
+        p.y += p.vy * safeDt;
+        p.z += p.vz * safeDt;
+        p.rx += p.vrx * safeDt;
+        p.ry += p.vry * safeDt;
+        p.rz += p.vrz * safeDt;
+
+        // Keep within floor envelope around home area
+        const hdx = p.x - p.homeX;
+        const hdz = p.z - p.homeZ;
+        if (hdx * hdx + hdz * hdz > maxHomeDistSq || p.y > maxY) {
+          p.x = p.homeX;
+          p.z = p.homeZ;
+          p.y = windy ? 0.4 + (i % 5) * 0.45 : FLOOR_HEIGHT - 0.25;
+          p.vx = windy ? 0.8 : 0;
+          p.vz = windy ? 0.3 : 0;
+          p.vy = -0.18;
+        } else if (p.y <= 0.016) {
+          if (windy || i % 3 === 0) {
+            // Continuously keep ~1/3 fluttering from above so 5F mourning hall stays alive
+            p.x = p.homeX + Math.sin(elapsed07 + i) * 0.8;
+            p.z = p.homeZ + Math.cos(elapsed07 + i) * 0.8;
+            p.y = FLOOR_HEIGHT - 0.22;
+            p.vy = -0.18;
+            p.vx = windy ? 0.9 : 0;
+            p.vz = windy ? 0.35 : 0;
+          } else {
+            p.y = 0.016;
+            p.vy = 0;
+            p.vx = 0;
+            p.vz = 0;
+            p.rx = -Math.PI / 2;
+            p.rz = 0;
+            p.resting = true;
+          }
         }
       }
     }
   }
 
   // 6. 5F Spiraling Incense Smoke Puffs
-  for (let i = 0; i < pool.smokePuffs.length; i++) {
-    const s = pool.smokePuffs[i];
-    s.age += safeDt;
-    if (s.age >= s.life) {
-      s.age = 0;
+  const smokePuffs = pool.smokePuffs;
+  const smokeLen = smokePuffs.length;
+  if (smokeLen > 0) {
+    const elapsed065 = elapsed * 0.65;
+    for (let i = 0; i < smokeLen; i++) {
+      const s = smokePuffs[i];
+      s.age += safeDt;
+      if (s.age >= s.life) {
+        s.age = 0;
+      }
+      const t = s.age / s.life;
+      const spiralR = 0.06 + t * 0.44;
+      const ang = s.swirlPhase + t * 4.4 + elapsed065;
+      s.x = s.sourceX + Math.cos(ang) * spiralR;
+      s.z = s.sourceZ + Math.sin(ang) * spiralR;
+      s.y = s.sourceY + t * 1.95;
+      s.scale = 0.14 + t * 0.48;
+      s.opacity = Math.sin(t * Math.PI) * 0.34;
     }
-    const t = s.age / s.life;
-    const spiralR = 0.06 + t * 0.44;
-    const ang = s.swirlPhase + t * 4.4 + elapsed * 0.65;
-    s.x = s.sourceX + Math.cos(ang) * spiralR;
-    s.z = s.sourceZ + Math.sin(ang) * spiralR;
-    s.y = s.sourceY + t * 1.95;
-    s.scale = 0.14 + t * 0.48;
-    s.opacity = Math.sin(t * Math.PI) * 0.34;
   }
 
   // 7. 6F Glowing Burnt Embers
-  for (let i = 0; i < pool.embers.length; i++) {
-    const e = pool.embers[i];
-    e.phase += 2.6 * safeDt;
+  const embers = pool.embers;
+  const emberLen = embers.length;
+  if (emberLen > 0) {
+    const emberDecayXZ = Math.exp(-1.1 * safeDt);
+    const emberDecayY = Math.exp(-0.35 * safeDt);
+    const emberPhaseStep = 2.6 * safeDt;
+    const emberDriftStep = 0.24 * safeDt;
+    const emberLiftStep = 0.08 * safeDt;
+    const checkEmberWake = playerSpeed > 1.1;
+    const emberWakeScale = checkEmberWake ? Math.min(1, playerSpeed / 3.8) : 0;
+    const emberWakeDt4 = safeDt * 4;
+    const emberWakeVyStep = 0.55 * safeDt;
+    const emberWakeDistSq = 6.76; // 2.6 * 2.6
+    const invEmberWakeDist = 1 / 2.6;
+    const pvx04 = playerVx * 0.4;
+    const pvz04 = playerVz * 0.4;
+    const emberMaxY = FLOOR_HEIGHT - 0.16;
+    const emberMaxDistSq = 42.25; // 6.5 * 6.5
 
-    if (playerSpeed > 1.1) {
-      const dx = e.x - playerX;
-      const dz = e.z - playerZ;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 2.6) {
-        const wake = (1 - dist / 2.6) * Math.min(1, playerSpeed / 3.8);
-        e.vx += (playerVx * 0.4 - dz * 0.5) * wake * safeDt * 4;
-        e.vz += (playerVz * 0.4 + dx * 0.5) * wake * safeDt * 4;
-        e.vy += 0.55 * wake * safeDt;
+    for (let i = 0; i < emberLen; i++) {
+      const e = embers[i];
+      e.phase += emberPhaseStep;
+
+      if (checkEmberWake) {
+        const dx = e.x - playerX;
+        const dz = e.z - playerZ;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < emberWakeDistSq) {
+          const wake = (1 - Math.sqrt(distSq) * invEmberWakeDist) * emberWakeScale;
+          const wakeStep = wake * emberWakeDt4;
+          e.vx += (pvx04 - dz * 0.5) * wakeStep;
+          e.vz += (pvz04 + dx * 0.5) * wakeStep;
+          e.vy += emberWakeVyStep * wake;
+        }
       }
-    }
 
-    e.vx += Math.sin(e.phase) * 0.24 * safeDt;
-    e.vz += Math.cos(e.phase * 0.9) * 0.24 * safeDt;
-    e.vx *= Math.exp(-1.1 * safeDt);
-    e.vz *= Math.exp(-1.1 * safeDt);
-    e.vy = Math.max(0.12, Math.min(1.3, e.vy * Math.exp(-0.35 * safeDt) + 0.08 * safeDt));
+      e.vx = (e.vx + Math.sin(e.phase) * emberDriftStep) * emberDecayXZ;
+      e.vz = (e.vz + Math.cos(e.phase * 0.9) * emberDriftStep) * emberDecayXZ;
+      const nextVy = e.vy * emberDecayY + emberLiftStep;
+      e.vy = nextVy < 0.12 ? 0.12 : nextVy > 1.3 ? 1.3 : nextVy;
 
-    e.x += e.vx * safeDt;
-    e.y += e.vy * safeDt;
-    e.z += e.vz * safeDt;
+      e.x += e.vx * safeDt;
+      e.y += e.vy * safeDt;
+      e.z += e.vz * safeDt;
 
-    if (e.y > FLOOR_HEIGHT - 0.16 || Math.hypot(e.x - e.homeX, e.z - e.homeZ) > 6.5) {
-      e.x = e.homeX + Math.sin(elapsed + i) * 0.8;
-      e.z = e.homeZ + Math.cos(elapsed + i) * 0.8;
-      e.y = 0.1 + (i % 4) * 0.08;
-      e.vx = 0;
-      e.vz = 0;
-      e.vy = 0.18 + (i % 5) * 0.04;
+      const hdx = e.x - e.homeX;
+      const hdz = e.z - e.homeZ;
+      if (e.y > emberMaxY || hdx * hdx + hdz * hdz > emberMaxDistSq) {
+        e.x = e.homeX + Math.sin(elapsed + i) * 0.8;
+        e.z = e.homeZ + Math.cos(elapsed + i) * 0.8;
+        e.y = 0.1 + (i % 4) * 0.08;
+        e.vx = 0;
+        e.vz = 0;
+        e.vy = 0.18 + (i % 5) * 0.04;
+      }
     }
   }
 }

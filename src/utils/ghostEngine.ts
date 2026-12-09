@@ -12,7 +12,6 @@ import {
 } from './floorLayout';
 import {
   computeDoorGap,
-  doorPlaneDepth,
   isDoorPassable,
   type DoorLeafGeometry,
 } from './doorGeometry';
@@ -384,46 +383,197 @@ export function createInitialGhostState(initialDelaySec?: number): GhostRuntimeS
   };
 }
 
-/**
- * Slab-method 2D segment vs AABB intersection test.
- */
-function segmentIntersectsAabb2D(
-  x1: number,
-  z1: number,
-  x2: number,
-  z2: number,
-  box: Aabb2D
-): boolean {
-  const dx = x2 - x1;
-  const dz = z2 - z1;
-  let tMin = 0;
-  let tMax = 1;
+function round3(v: number): number {
+  const r = Math.round(v * 1000) / 1000;
+  return r === 0 ? 0 : r;
+}
 
-  if (Math.abs(dx) < 1e-8) {
-    if (x1 < box.minX || x1 > box.maxX) return false;
-  } else {
-    const invDx = 1 / dx;
-    let t1 = (box.minX - x1) * invDx;
-    let t2 = (box.maxX - x1) * invDx;
-    if (t1 > t2) [t1, t2] = [t2, t1];
-    tMin = Math.max(tMin, t1);
-    tMax = Math.min(tMax, t2);
-    if (tMin > tMax) return false;
+function round4(v: number): number {
+  const r = Math.round(v * 10000) / 10000;
+  return r === 0 ? 0 : r;
+}
+
+// ================= 2D LINE-OF-SIGHT SPATIAL INDEX (ZERO-ALLOC HOT PATH) =================
+
+const LOS_GRID_MIN_BOXES = 24;
+const LOS_BROADPHASE_EPS = 1e-9;
+
+interface LosSpatialGrid {
+  length: number;
+  originX: number;
+  originZ: number;
+  cellSize: number;
+  invCellSize: number;
+  cols: number;
+  rows: number;
+  globalMinX: number;
+  globalMaxX: number;
+  globalMinZ: number;
+  globalMaxZ: number;
+  cellOffsets: Int32Array;
+  cellBoxes: Int32Array;
+  /** Packed [minX, maxX, minZ, maxZ] per collider index for cache-local scalar slab tests. */
+  bounds: Float64Array;
+}
+
+// Lazy 2-stage cache: 1st query marks `null` and runs scalar linear scan (avoids wasting
+// build cost on throwaway per-frame arrays); 2nd query on the same array builds & caches the grid.
+const losGridCache = new WeakMap<readonly Aabb2D[], LosSpatialGrid | null>();
+
+let losStampCapacity = 512;
+let losVisitStamp = new Uint32Array(losStampCapacity);
+let losStampCounter = 1;
+
+function nextLosStamp(boxCount: number): number {
+  if (boxCount > losStampCapacity) {
+    let nextCap = losStampCapacity;
+    while (nextCap < boxCount) nextCap <<= 1;
+    losStampCapacity = nextCap;
+    losVisitStamp = new Uint32Array(nextCap);
+    losStampCounter = 1;
+  }
+  let stamp = losStampCounter + 1;
+  if (stamp >= 0xfffffffe) {
+    losVisitStamp.fill(0);
+    stamp = 1;
+  }
+  losStampCounter = stamp;
+  return stamp;
+}
+
+function buildLosSpatialGrid(colliders: readonly Aabb2D[]): LosSpatialGrid {
+  const len = colliders.length;
+  const bounds = new Float64Array(len * 4);
+  let globalMinX = Infinity;
+  let globalMaxX = -Infinity;
+  let globalMinZ = Infinity;
+  let globalMaxZ = -Infinity;
+
+  for (let i = 0; i < len; i++) {
+    const box = colliders[i];
+    const b4 = i << 2;
+    const minX = box.minX;
+    const maxX = box.maxX;
+    const minZ = box.minZ;
+    const maxZ = box.maxZ;
+    bounds[b4] = minX;
+    bounds[b4 + 1] = maxX;
+    bounds[b4 + 2] = minZ;
+    bounds[b4 + 3] = maxZ;
+    if (minX < globalMinX) globalMinX = minX;
+    if (maxX > globalMaxX) globalMaxX = maxX;
+    if (minZ < globalMinZ) globalMinZ = minZ;
+    if (maxZ > globalMaxZ) globalMaxZ = maxZ;
   }
 
-  if (Math.abs(dz) < 1e-8) {
-    if (z1 < box.minZ || z1 > box.maxZ) return false;
-  } else {
-    const invDz = 1 / dz;
-    let t1 = (box.minZ - z1) * invDz;
-    let t2 = (box.maxZ - z1) * invDz;
-    if (t1 > t2) [t1, t2] = [t2, t1];
-    tMin = Math.max(tMin, t1);
-    tMax = Math.min(tMax, t2);
-    if (tMin > tMax) return false;
+  const spanX = Math.max(0.01, globalMaxX - globalMinX);
+  const spanZ = Math.max(0.01, globalMaxZ - globalMinZ);
+  let cellSize = 2.5;
+  const maxCells = 2048;
+  if ((spanX / cellSize + 1) * (spanZ / cellSize + 1) > maxCells) {
+    cellSize = Math.sqrt((spanX * spanZ) / maxCells) + 0.01;
+  }
+  const invCellSize = 1 / cellSize;
+  const originX = globalMinX;
+  const originZ = globalMinZ;
+  const cols = Math.max(1, Math.floor(spanX * invCellSize) + 1);
+  const rows = Math.max(1, Math.floor(spanZ * invCellSize) + 1);
+  const cellCount = cols * rows;
+  const maxCol = cols - 1;
+  const maxRow = rows - 1;
+
+  const cellOffsets = new Int32Array(cellCount + 1);
+  for (let i = 0; i < len; i++) {
+    const b4 = i << 2;
+    let bc0 = Math.floor((bounds[b4] - originX) * invCellSize);
+    let bc1 = Math.floor((bounds[b4 + 1] - originX) * invCellSize);
+    let br0 = Math.floor((bounds[b4 + 2] - originZ) * invCellSize);
+    let br1 = Math.floor((bounds[b4 + 3] - originZ) * invCellSize);
+    if (bc0 > bc1) {
+      const t = bc0;
+      bc0 = bc1;
+      bc1 = t;
+    }
+    if (br0 > br1) {
+      const t = br0;
+      br0 = br1;
+      br1 = t;
+    }
+    if (bc0 < 0) bc0 = 0;
+    else if (bc0 > maxCol) bc0 = maxCol;
+    if (bc1 < 0) bc1 = 0;
+    else if (bc1 > maxCol) bc1 = maxCol;
+    if (br0 < 0) br0 = 0;
+    else if (br0 > maxRow) br0 = maxRow;
+    if (br1 < 0) br1 = 0;
+    else if (br1 > maxRow) br1 = maxRow;
+    for (let r = br0; r <= br1; r++) {
+      const rowOff = r * cols;
+      for (let c = bc0; c <= bc1; c++) {
+        cellOffsets[rowOff + c + 1]++;
+      }
+    }
   }
 
-  return tMax >= 0 && tMin <= 1;
+  for (let i = 1; i <= cellCount; i++) {
+    cellOffsets[i] += cellOffsets[i - 1];
+  }
+  const totalRefs = cellOffsets[cellCount];
+  const cellBoxes = new Int32Array(totalRefs);
+  const writeCursor = new Int32Array(cellCount);
+  for (let i = 0; i < cellCount; i++) {
+    writeCursor[i] = cellOffsets[i];
+  }
+
+  for (let i = 0; i < len; i++) {
+    const b4 = i << 2;
+    let bc0 = Math.floor((bounds[b4] - originX) * invCellSize);
+    let bc1 = Math.floor((bounds[b4 + 1] - originX) * invCellSize);
+    let br0 = Math.floor((bounds[b4 + 2] - originZ) * invCellSize);
+    let br1 = Math.floor((bounds[b4 + 3] - originZ) * invCellSize);
+    if (bc0 > bc1) {
+      const t = bc0;
+      bc0 = bc1;
+      bc1 = t;
+    }
+    if (br0 > br1) {
+      const t = br0;
+      br0 = br1;
+      br1 = t;
+    }
+    if (bc0 < 0) bc0 = 0;
+    else if (bc0 > maxCol) bc0 = maxCol;
+    if (bc1 < 0) bc1 = 0;
+    else if (bc1 > maxCol) bc1 = maxCol;
+    if (br0 < 0) br0 = 0;
+    else if (br0 > maxRow) br0 = maxRow;
+    if (br1 < 0) br1 = 0;
+    else if (br1 > maxRow) br1 = maxRow;
+    for (let r = br0; r <= br1; r++) {
+      const rowOff = r * cols;
+      for (let c = bc0; c <= bc1; c++) {
+        const ci = rowOff + c;
+        cellBoxes[writeCursor[ci]++] = i;
+      }
+    }
+  }
+
+  return {
+    length: len,
+    originX,
+    originZ,
+    cellSize,
+    invCellSize,
+    cols,
+    rows,
+    globalMinX,
+    globalMaxX,
+    globalMinZ,
+    globalMaxZ,
+    cellOffsets,
+    cellBoxes,
+    bounds,
+  };
 }
 
 /**
@@ -437,29 +587,290 @@ export function hasLineOfSight2D(
   wallColliders: readonly Aabb2D[] = WALL_COLLIDERS,
   radius = 0
 ): boolean {
-  if (radius <= 1e-6) {
-    for (let i = 0; i < wallColliders.length; i++) {
-      if (segmentIntersectsAabb2D(ax, az, bx, bz, wallColliders[i])) {
-        return false;
+  const len = wallColliders.length;
+  if (len === 0) return true;
+
+  const r = radius > 1e-6 ? radius : 0;
+  const dx = bx - ax;
+  const dz = bz - az;
+  const absDx = dx < 0 ? -dx : dx;
+  const absDz = dz < 0 ? -dz : dz;
+  const dxZero = absDx < 1e-8;
+  const dzZero = absDz < 1e-8;
+  const invDx = dxZero ? 0 : 1 / dx;
+  const invDz = dzZero ? 0 : 1 / dz;
+
+  const pad = r + LOS_BROADPHASE_EPS;
+  const segMinX = (ax < bx ? ax : bx) - pad;
+  const segMaxX = (ax > bx ? ax : bx) + pad;
+  const segMinZ = (az < bz ? az : bz) - pad;
+  const segMaxZ = (az > bz ? az : bz) + pad;
+
+  let grid: LosSpatialGrid | null | undefined;
+  if (len >= LOS_GRID_MIN_BOXES) {
+    grid = losGridCache.get(wallColliders);
+    if (grid === undefined) {
+      losGridCache.set(wallColliders, null);
+    } else if (grid === null || grid.length !== len) {
+      grid = buildLosSpatialGrid(wallColliders);
+      losGridCache.set(wallColliders, grid);
+    }
+  }
+
+  if (grid) {
+    if (
+      segMaxX < grid.globalMinX ||
+      segMinX > grid.globalMaxX ||
+      segMaxZ < grid.globalMinZ ||
+      segMinZ > grid.globalMaxZ
+    ) {
+      return true;
+    }
+
+    const originX = grid.originX;
+    const originZ = grid.originZ;
+    const cellSize = grid.cellSize;
+    const invCell = grid.invCellSize;
+    const cols = grid.cols;
+    const rows = grid.rows;
+    const maxCol = cols - 1;
+    const maxRow = rows - 1;
+
+    let c0 = Math.floor((segMinX - originX) * invCell);
+    let c1 = Math.floor((segMaxX - originX) * invCell);
+    let r0 = Math.floor((segMinZ - originZ) * invCell);
+    let r1 = Math.floor((segMaxZ - originZ) * invCell);
+    if (c0 < 0) c0 = 0;
+    else if (c0 > maxCol) c0 = maxCol;
+    if (c1 < 0) c1 = 0;
+    else if (c1 > maxCol) c1 = maxCol;
+    if (r0 < 0) r0 = 0;
+    else if (r0 > maxRow) r0 = maxRow;
+    if (r1 < 0) r1 = 0;
+    else if (r1 > maxRow) r1 = maxRow;
+
+    const { cellOffsets, cellBoxes, bounds } = grid;
+    const singleCell = c0 === c1 && r0 === r1;
+    const stamp = singleCell ? 0 : nextLosStamp(len);
+
+    // Unified major-axis conservative slab sweep (collapses to exact 1D/single-cell loop when r0===r1 or c0===c1)
+    if (absDx >= absDz || r0 === r1) {
+      const bandWidth = cellSize + 2 * pad;
+      const singleRow = r0 === r1;
+      for (let cx = c0; cx <= c1; cx++) {
+        let cz0 = r0;
+        let cz1 = r1;
+        if (!singleRow) {
+          const bandMinX = originX + cx * cellSize - pad;
+          const bandMaxX = bandMinX + bandWidth;
+          let tLo = 0;
+          let tHi = 1;
+          if (!dxZero) {
+            let ta = (bandMinX - ax) * invDx;
+            let tb = (bandMaxX - ax) * invDx;
+            if (ta > tb) {
+              const tmp = ta;
+              ta = tb;
+              tb = tmp;
+            }
+            if (ta > 0) tLo = ta;
+            if (tb < 1) tHi = tb;
+            if (tLo > tHi) continue;
+          }
+          const zA = az + dz * tLo;
+          const zB = az + dz * tHi;
+          cz0 = Math.floor(((zA < zB ? zA : zB) - pad - originZ) * invCell);
+          cz1 = Math.floor(((zA > zB ? zA : zB) + pad - originZ) * invCell);
+          if (cz0 < r0) cz0 = r0;
+          if (cz1 > r1) cz1 = r1;
+        }
+        for (let cz = cz0; cz <= cz1; cz++) {
+          const cellIdx = cz * cols + cx;
+          const start = cellOffsets[cellIdx];
+          const end = cellOffsets[cellIdx + 1];
+          for (let k = start; k < end; k++) {
+            const boxIdx = cellBoxes[k];
+            if (stamp !== 0) {
+              if (losVisitStamp[boxIdx] === stamp) continue;
+              losVisitStamp[boxIdx] = stamp;
+            }
+            const b4 = boxIdx << 2;
+            const rawMinX = bounds[b4];
+            const rawMaxX = bounds[b4 + 1];
+            if (rawMaxX < segMinX || rawMinX > segMaxX) continue;
+            const rawMinZ = bounds[b4 + 2];
+            const rawMaxZ = bounds[b4 + 3];
+            if (rawMaxZ < segMinZ || rawMinZ > segMaxZ) continue;
+            const minX = rawMinX - r;
+            const maxX = rawMaxX + r;
+            const minZ = rawMinZ - r;
+            const maxZ = rawMaxZ + r;
+            let tMin = 0;
+            let tMax = 1;
+            if (dxZero) {
+              if (ax < minX || ax > maxX) continue;
+            } else {
+              let t1 = (minX - ax) * invDx;
+              let t2 = (maxX - ax) * invDx;
+              if (t1 > t2) {
+                const tmp = t1;
+                t1 = t2;
+                t2 = tmp;
+              }
+              if (t1 > tMin) tMin = t1;
+              if (t2 < tMax) tMax = t2;
+              if (tMin > tMax) continue;
+            }
+            if (dzZero) {
+              if (az < minZ || az > maxZ) continue;
+            } else {
+              let t1 = (minZ - az) * invDz;
+              let t2 = (maxZ - az) * invDz;
+              if (t1 > t2) {
+                const tmp = t1;
+                t1 = t2;
+                t2 = tmp;
+              }
+              if (t1 > tMin) tMin = t1;
+              if (t2 < tMax) tMax = t2;
+              if (tMin > tMax) continue;
+            }
+            if (tMax >= 0 && tMin <= 1) return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    const bandHeight = cellSize + 2 * pad;
+    const singleCol = c0 === c1;
+    for (let cz = r0; cz <= r1; cz++) {
+      let cx0 = c0;
+      let cx1 = c1;
+      if (!singleCol) {
+        const bandMinZ = originZ + cz * cellSize - pad;
+        const bandMaxZ = bandMinZ + bandHeight;
+        let tLo = 0;
+        let tHi = 1;
+        if (!dzZero) {
+          let ta = (bandMinZ - az) * invDz;
+          let tb = (bandMaxZ - az) * invDz;
+          if (ta > tb) {
+            const tmp = ta;
+            ta = tb;
+            tb = tmp;
+          }
+          if (ta > 0) tLo = ta;
+          if (tb < 1) tHi = tb;
+          if (tLo > tHi) continue;
+        }
+        const xA = ax + dx * tLo;
+        const xB = ax + dx * tHi;
+        cx0 = Math.floor(((xA < xB ? xA : xB) - pad - originX) * invCell);
+        cx1 = Math.floor(((xA > xB ? xA : xB) + pad - originX) * invCell);
+        if (cx0 < c0) cx0 = c0;
+        if (cx1 > c1) cx1 = c1;
+      }
+      const rowOff = cz * cols;
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const cellIdx = rowOff + cx;
+        const start = cellOffsets[cellIdx];
+        const end = cellOffsets[cellIdx + 1];
+        for (let k = start; k < end; k++) {
+          const boxIdx = cellBoxes[k];
+          if (stamp !== 0) {
+            if (losVisitStamp[boxIdx] === stamp) continue;
+            losVisitStamp[boxIdx] = stamp;
+          }
+          const b4 = boxIdx << 2;
+          const rawMinX = bounds[b4];
+          const rawMaxX = bounds[b4 + 1];
+          if (rawMaxX < segMinX || rawMinX > segMaxX) continue;
+          const rawMinZ = bounds[b4 + 2];
+          const rawMaxZ = bounds[b4 + 3];
+          if (rawMaxZ < segMinZ || rawMinZ > segMaxZ) continue;
+          const minX = rawMinX - r;
+          const maxX = rawMaxX + r;
+          const minZ = rawMinZ - r;
+          const maxZ = rawMaxZ + r;
+          let tMin = 0;
+          let tMax = 1;
+          if (dxZero) {
+            if (ax < minX || ax > maxX) continue;
+          } else {
+            let t1 = (minX - ax) * invDx;
+            let t2 = (maxX - ax) * invDx;
+            if (t1 > t2) {
+              const tmp = t1;
+              t1 = t2;
+              t2 = tmp;
+            }
+            if (t1 > tMin) tMin = t1;
+            if (t2 < tMax) tMax = t2;
+            if (tMin > tMax) continue;
+          }
+          if (dzZero) {
+            if (az < minZ || az > maxZ) continue;
+          } else {
+            let t1 = (minZ - az) * invDz;
+            let t2 = (maxZ - az) * invDz;
+            if (t1 > t2) {
+              const tmp = t1;
+              t1 = t2;
+              t2 = tmp;
+            }
+            if (t1 > tMin) tMin = t1;
+            if (t2 < tMax) tMax = t2;
+            if (tMin > tMax) continue;
+          }
+          if (tMax >= 0 && tMin <= 1) return false;
+        }
       }
     }
     return true;
   }
 
-  // Inflate each wall by the ghost radius so a wide body cannot "see" through
-  // a gap that is narrower than itself.
-  for (let i = 0; i < wallColliders.length; i++) {
+  // Scalar linear scan with 2D segment AABB broad-phase reject (zero allocation)
+  for (let i = 0; i < len; i++) {
     const box = wallColliders[i];
-    const inflated: Aabb2D = {
-      id: box.id,
-      minX: box.minX - radius,
-      maxX: box.maxX + radius,
-      minZ: box.minZ - radius,
-      maxZ: box.maxZ + radius,
-    };
-    if (segmentIntersectsAabb2D(ax, az, bx, bz, inflated)) {
-      return false;
+    if (box.maxX < segMinX || box.minX > segMaxX || box.maxZ < segMinZ || box.minZ > segMaxZ) {
+      continue;
     }
+    const minX = box.minX - r;
+    const maxX = box.maxX + r;
+    const minZ = box.minZ - r;
+    const maxZ = box.maxZ + r;
+    let tMin = 0;
+    let tMax = 1;
+    if (dxZero) {
+      if (ax < minX || ax > maxX) continue;
+    } else {
+      let t1 = (minX - ax) * invDx;
+      let t2 = (maxX - ax) * invDx;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+      }
+      if (t1 > tMin) tMin = t1;
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) continue;
+    }
+    if (dzZero) {
+      if (az < minZ || az > maxZ) continue;
+    } else {
+      let t1 = (minZ - az) * invDz;
+      let t2 = (maxZ - az) * invDz;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+      }
+      if (t1 > tMin) tMin = t1;
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) continue;
+    }
+    if (tMax >= 0 && tMin <= 1) return false;
   }
   return true;
 }
@@ -480,7 +891,7 @@ export function computeGhostGazeIntensity(
 ): { gazeIntensity: number; distance: number; alignedDot: number; hasLos: boolean } {
   const toX = ghostX - playerX;
   const toZ = ghostZ - playerZ;
-  const distance = Math.hypot(toX, toZ);
+  const distance = Math.sqrt(toX * toX + toZ * toZ);
 
   if (ghostOpacity < 0.14 || distance < 0.1 || distance > GHOST_CONFIG.maxGazeDist) {
     return { gazeIntensity: 0, distance, alignedDot: -1, hasLos: false };
@@ -510,9 +921,9 @@ export function computeGhostGazeIntensity(
 
   const raw = angleFocus * (0.42 + distFactor * 0.72) * Math.min(1, ghostOpacity * 1.15) * visibilityMult;
   return {
-    gazeIntensity: Number(Math.max(0, Math.min(1, raw)).toFixed(4)),
-    distance: Number(distance.toFixed(3)),
-    alignedDot: Number(alignedDot.toFixed(4)),
+    gazeIntensity: round4(Math.max(0, Math.min(1, raw))),
+    distance: round3(distance),
+    alignedDot: round4(alignedDot),
     hasLos: true,
   };
 }
@@ -537,7 +948,7 @@ export function computeFlashlightBeamHit(
 
   const toX = ghostX - playerX;
   const toZ = ghostZ - playerZ;
-  const distance = Math.hypot(toX, toZ);
+  const distance = Math.sqrt(toX * toX + toZ * toZ);
   if (distance < 0.12 || distance > 15.5) {
     return { beamHitIntensity: 0, inBeam: false };
   }
@@ -561,10 +972,15 @@ export function computeFlashlightBeamHit(
     Math.min(1, coneFocus * (0.35 + rangeFalloff * 0.65) * Math.min(1, ghostOpacity * 1.15))
   );
   return {
-    beamHitIntensity: Number(intensity.toFixed(4)),
+    beamHitIntensity: round4(intensity),
     inBeam: intensity >= 0.34,
   };
 }
+
+const MIN_SPAWN_DIST_SQ = GHOST_CONFIG.minSpawnDist * GHOST_CONFIG.minSpawnDist;
+const MAX_SPAWN_DIST_SQ = GHOST_CONFIG.maxSpawnDist * GHOST_CONFIG.maxSpawnDist;
+const FLICKER_SPAWN_DISTANCES = [7.8, 6.4, 5.2, 4.4] as const;
+const FORCED_AHEAD_CANDIDATE_DISTS = [3.15, 3.8, 2.7] as const;
 
 /**
  * Selects the best blind-corner peek anchor ahead of the player within [minSpawnDist, maxSpawnDist].
@@ -581,26 +997,54 @@ export function pickCornerPeekAnchor(
   const fwdX = -Math.sin(playerYaw);
   const fwdZ = -Math.cos(playerYaw);
 
-  const scored: { anchor: GhostCornerAnchor; score: number }[] = [];
-  for (const anchor of anchors) {
+  // Zero-allocation top-3 selection preserving exact stable descending tie-breaking
+  let top0: GhostCornerAnchor | null = null;
+  let top1: GhostCornerAnchor | null = null;
+  let top2: GhostCornerAnchor | null = null;
+  let score0 = -Infinity;
+  let score1 = -Infinity;
+  let score2 = -Infinity;
+  let count = 0;
+
+  for (let i = 0; i < anchors.length; i++) {
+    const anchor = anchors[i];
     const dx = anchor.peekX - playerX;
     const dz = anchor.peekZ - playerZ;
-    const dist = Math.hypot(dx, dz);
-    if (dist < GHOST_CONFIG.minSpawnDist || dist > GHOST_CONFIG.maxSpawnDist) continue;
+    const distSq = dx * dx + dz * dz;
+    if (distSq < MIN_SPAWN_DIST_SQ || distSq > MAX_SPAWN_DIST_SQ) continue;
+    const dist = Math.sqrt(distSq);
     const dot = (fwdX * dx + fwdZ * dz) / dist;
     // Prefer corners generally in front of or diagonally ahead of the player
     if (dot < -0.1) continue;
     if (!hasLineOfSight2D(playerX, playerZ, anchor.peekX, anchor.peekZ, wallColliders)) continue;
     const repeatPenalty = anchor.id === lastAnchorId ? 0.5 : 1.0;
     const idealDistScore = 1 - Math.abs(dist - 6.2) / 8.0;
-    scored.push({ anchor, score: Math.max(0.1, (dot + 0.55) * (0.6 + idealDistScore) * repeatPenalty) });
+    const score = Math.max(0.1, (dot + 0.55) * (0.6 + idealDistScore) * repeatPenalty);
+
+    if (score > score0) {
+      top2 = top1;
+      score2 = score1;
+      top1 = top0;
+      score1 = score0;
+      top0 = anchor;
+      score0 = score;
+      if (count < 3) count++;
+    } else if (score > score1) {
+      top2 = top1;
+      score2 = score1;
+      top1 = anchor;
+      score1 = score;
+      if (count < 3) count++;
+    } else if (score > score2) {
+      top2 = anchor;
+      score2 = score;
+      if (count < 3) count++;
+    }
   }
 
-  if (scored.length === 0) return null;
-  scored.sort((a, b) => b.score - a.score);
-  const topPool = scored.slice(0, Math.min(3, scored.length));
-  const pickIdx = Math.floor(Math.max(0, Math.min(0.99999, rng())) * topPool.length);
-  return topPool[pickIdx].anchor;
+  if (count === 0) return null;
+  const pickIdx = Math.floor(Math.max(0, Math.min(0.99999, rng())) * count);
+  return pickIdx === 0 ? top0 : pickIdx === 1 ? top1 : top2;
 }
 
 /**
@@ -615,9 +1059,9 @@ function findFlickerCorridorSpawn(
 ): { x: number; z: number } | null {
   const fwdX = -Math.sin(playerYaw);
   const fwdZ = -Math.cos(playerYaw);
-  const distances = [7.8, 6.4, 5.2, 4.4];
 
-  for (const d of distances) {
+  for (let di = 0; di < FLICKER_SPAWN_DISTANCES.length; di++) {
+    const d = FLICKER_SPAWN_DISTANCES[di];
     const cx = playerX + fwdX * d;
     const cz = playerZ + fwdZ * d;
     // Ensure clear sightline & not inside any collider
@@ -652,9 +1096,9 @@ export function createForcedAheadGhostState(
   const rightZ = -Math.sin(playerYaw);
 
   // Prefer dramatic 3.15m framing slightly offset so the pale shroud & contorted head read cleanly
-  const candidateDists = [3.15, 3.8, 2.7];
   let spawn: { x: number; z: number } | null = null;
-  for (const dist of candidateDists) {
+  for (let di = 0; di < FORCED_AHEAD_CANDIDATE_DISTS.length; di++) {
+    const dist = FORCED_AHEAD_CANDIDATE_DISTS[di];
     const cx = playerX + fwdX * dist + rightX * 0.14;
     const cz = playerZ + fwdZ * dist + rightZ * 0.14;
     const safe = resolveCircleWallCollision(cx, cz, 0, 0, 0.34, allColliders);
@@ -707,26 +1151,465 @@ function isNavRoom(ch: string | undefined): boolean {
   return Boolean(ch && ch >= 'A' && ch <= 'Z' && ch !== 'S' && ch !== 'X' && ch !== 'V');
 }
 
-function navEdgeKey(c1: number, r1: number, c2: number, r2: number): string {
-  return c1 < c2 || (c1 === c2 && r1 < r2)
-    ? `${c1},${r1}|${c2},${r2}`
-    : `${c2},${r2}|${c1},${r1}`;
+interface NavFloorTopology {
+  cols: number;
+  rows: number;
+  cellCount: number;
+  doorsRef: readonly GhostNavDoor[];
+  doorCount: number;
+  /** Directed edge door index (cellIdx * 4 + dir), -1 if no door on edge. Dirs: 0=N, 1=S, 2=W, 3=E. */
+  edgeDoorIdx: Int16Array;
+  /** Precomputed CSR adjacency list in exact N/S/W/E order (walkable & same-room-or-door edges only). */
+  adjOffsets: Int32Array;
+  adjTarget: Int16Array;
+  /** -1 if free same-room move, >= 0 door index if room boundary requiring open/openable door. */
+  adjDoor: Int16Array;
+  /** Precomputed cell col/row for unreachable-target fallback distance check. */
+  cellCol: Uint16Array;
+  cellRow: Uint16Array;
+  /** Precomputed world coordinates per cell (exact match to navCellToWorld). */
+  cellWorldX: Float64Array;
+  cellWorldZ: Float64Array;
+  /** Precomputed DoorLeafGeometry per door for path & movement layers. */
+  doorPathGeometries: DoorLeafGeometry[];
+  doorNavGeometries: DoorLeafGeometry[];
+  doorSinRotY: Float64Array;
+  doorCosRotY: Float64Array;
+  doorIndexById: Map<string, number>;
 }
 
-function navCellToWorld(col: number, row: number, cols: number, rows: number): { x: number; z: number } {
+const navFloorTopoCache = new WeakMap<GhostNavFloor, NavFloorTopology>();
+const navGridTopoCache = new WeakMap<readonly string[], NavFloorTopology>();
+
+function buildNavFloorTopology(
+  navFloor: GhostNavFloor,
+  cols: number,
+  rows: number
+): NavFloorTopology {
+  const cellCount = rows * cols;
+  const walkable = new Uint8Array(cellCount);
+  const roomId = new Uint8Array(cellCount);
+  const cellCol = new Uint16Array(cellCount);
+  const cellRow = new Uint16Array(cellCount);
+  const cellWorldX = new Float64Array(cellCount);
+  const cellWorldZ = new Float64Array(cellCount);
+  const halfCols = (cols - 1) / 2;
+  const halfRows = (rows - 1) / 2;
+
+  for (let r = 0; r < rows; r++) {
+    const rowStr = navFloor.grid[r];
+    const rowOff = r * cols;
+    const wz = Number(((r - halfRows) * NAV_CELL_SIZE).toFixed(3));
+    for (let c = 0; c < cols; c++) {
+      const idx = rowOff + c;
+      const ch = rowStr?.[c];
+      if (isNavWalkable(ch)) walkable[idx] = 1;
+      if (isNavRoom(ch) && ch !== undefined) roomId[idx] = ch.charCodeAt(0);
+      cellCol[idx] = c;
+      cellRow[idx] = r;
+      cellWorldX[idx] = Number(((c - halfCols) * NAV_CELL_SIZE).toFixed(3));
+      cellWorldZ[idx] = wz;
+    }
+  }
+
+  const edgeDoorIdx = new Int16Array(cellCount * 4);
+  edgeDoorIdx.fill(-1);
+
+  const doors = navFloor.doors;
+  const doorCount = doors.length;
+  const doorPathGeometries: DoorLeafGeometry[] = new Array(doorCount);
+  const doorNavGeometries: DoorLeafGeometry[] = new Array(doorCount);
+  const doorSinRotY = new Float64Array(doorCount);
+  const doorCosRotY = new Float64Array(doorCount);
+  const doorIndexById = new Map<string, number>();
+
+  for (let i = 0; i < doorCount; i++) {
+    const d = doors[i];
+    doorIndexById.set(d.id, i);
+
+    const rotY = d.rotY ?? (d.orientation === 'horizontal' ? 0 : Math.PI / 2);
+    const leafWidth = d.leafWidth ?? 1.02;
+    const pathClearWidth = d.clearWidth ?? 1.02;
+    const navClearWidth = d.clearWidth ?? leafWidth;
+    const openAngle = d.openAngle ?? 1.68;
+
+    const pathGeo: DoorLeafGeometry = {
+      id: d.id,
+      x: d.x,
+      z: d.z,
+      rotY,
+      openAngle,
+      leafWidth,
+      clearWidth: pathClearWidth,
+      hingeLocalX: -pathClearWidth / 2,
+      leafDir: 1,
+    };
+    doorPathGeometries[i] = pathGeo;
+    doorNavGeometries[i] =
+      navClearWidth === pathClearWidth
+        ? { ...pathGeo, planeLocalZ: 0, thickness: 0.07 }
+        : {
+            id: d.id,
+            x: d.x,
+            z: d.z,
+            rotY,
+            openAngle,
+            leafWidth,
+            clearWidth: navClearWidth,
+            hingeLocalX: -navClearWidth / 2,
+            planeLocalZ: 0,
+            leafDir: 1,
+            thickness: 0.07,
+          };
+    doorSinRotY[i] = Math.sin(rotY);
+    doorCosRotY[i] = Math.cos(rotY);
+
+    let ax: number;
+    let az: number;
+    let bx: number;
+    let bz: number;
+    if (d.orientation === 'horizontal') {
+      ax = d.x;
+      az = d.z - NAV_CELL_SIZE * 0.5;
+      bx = d.x;
+      bz = d.z + NAV_CELL_SIZE * 0.5;
+    } else {
+      ax = d.x - NAV_CELL_SIZE * 0.5;
+      az = d.z;
+      bx = d.x + NAV_CELL_SIZE * 0.5;
+      bz = d.z;
+    }
+
+    let ac = Math.round(ax / NAV_CELL_SIZE + halfCols);
+    let ar = Math.round(az / NAV_CELL_SIZE + halfRows);
+    let bc = Math.round(bx / NAV_CELL_SIZE + halfCols);
+    let br = Math.round(bz / NAV_CELL_SIZE + halfRows);
+    if (ac < 0) ac = 0;
+    else if (ac >= cols) ac = cols - 1;
+    if (ar < 0) ar = 0;
+    else if (ar >= rows) ar = rows - 1;
+    if (bc < 0) bc = 0;
+    else if (bc >= cols) bc = cols - 1;
+    if (br < 0) br = 0;
+    else if (br >= rows) br = rows - 1;
+
+    const aIdx = ar * cols + ac;
+    const bIdx = br * cols + bc;
+    if (ac === bc && br === ar - 1) {
+      edgeDoorIdx[(aIdx << 2) + 0] = i;
+      edgeDoorIdx[(bIdx << 2) + 1] = i;
+    } else if (ac === bc && br === ar + 1) {
+      edgeDoorIdx[(aIdx << 2) + 1] = i;
+      edgeDoorIdx[(bIdx << 2) + 0] = i;
+    } else if (ar === br && bc === ac - 1) {
+      edgeDoorIdx[(aIdx << 2) + 2] = i;
+      edgeDoorIdx[(bIdx << 2) + 3] = i;
+    } else if (ar === br && bc === ac + 1) {
+      edgeDoorIdx[(aIdx << 2) + 3] = i;
+      edgeDoorIdx[(bIdx << 2) + 2] = i;
+    }
+  }
+
+  // Build compact CSR adjacency list in exact N/S/W/E order
+  const adjOffsets = new Int32Array(cellCount + 1);
+  const tmpTarget: number[] = [];
+  const tmpDoor: number[] = [];
+  for (let r = 0; r < rows; r++) {
+    const rowOff = r * cols;
+    for (let c = 0; c < cols; c++) {
+      const curr = rowOff + c;
+      const r1 = roomId[curr];
+      const edgeBase = curr << 2;
+      adjOffsets[curr] = tmpTarget.length;
+
+      // Dir 0: North (0, -1)
+      if (r > 0) {
+        const next = curr - cols;
+        if (walkable[next] !== 0) {
+          if (r1 === roomId[next]) {
+            tmpTarget.push(next);
+            tmpDoor.push(-1);
+          } else {
+            const di = edgeDoorIdx[edgeBase];
+            if (di >= 0) {
+              tmpTarget.push(next);
+              tmpDoor.push(di);
+            }
+          }
+        }
+      }
+      // Dir 1: South (0, +1)
+      if (r + 1 < rows) {
+        const next = curr + cols;
+        if (walkable[next] !== 0) {
+          if (r1 === roomId[next]) {
+            tmpTarget.push(next);
+            tmpDoor.push(-1);
+          } else {
+            const di = edgeDoorIdx[edgeBase + 1];
+            if (di >= 0) {
+              tmpTarget.push(next);
+              tmpDoor.push(di);
+            }
+          }
+        }
+      }
+      // Dir 2: West (-1, 0)
+      if (c > 0) {
+        const next = curr - 1;
+        if (walkable[next] !== 0) {
+          if (r1 === roomId[next]) {
+            tmpTarget.push(next);
+            tmpDoor.push(-1);
+          } else {
+            const di = edgeDoorIdx[edgeBase + 2];
+            if (di >= 0) {
+              tmpTarget.push(next);
+              tmpDoor.push(di);
+            }
+          }
+        }
+      }
+      // Dir 3: East (+1, 0)
+      if (c + 1 < cols) {
+        const next = curr + 1;
+        if (walkable[next] !== 0) {
+          if (r1 === roomId[next]) {
+            tmpTarget.push(next);
+            tmpDoor.push(-1);
+          } else {
+            const di = edgeDoorIdx[edgeBase + 3];
+            if (di >= 0) {
+              tmpTarget.push(next);
+              tmpDoor.push(di);
+            }
+          }
+        }
+      }
+    }
+  }
+  adjOffsets[cellCount] = tmpTarget.length;
+  const adjTarget = new Int16Array(tmpTarget);
+  const adjDoor = new Int16Array(tmpDoor);
+
   return {
-    x: Number(((col - (cols - 1) / 2) * NAV_CELL_SIZE).toFixed(3)),
-    z: Number(((row - (rows - 1) / 2) * NAV_CELL_SIZE).toFixed(3)),
+    cols,
+    rows,
+    cellCount,
+    doorsRef: doors,
+    doorCount,
+    edgeDoorIdx,
+    adjOffsets,
+    adjTarget,
+    adjDoor,
+    cellCol,
+    cellRow,
+    cellWorldX,
+    cellWorldZ,
+    doorPathGeometries,
+    doorNavGeometries,
+    doorSinRotY,
+    doorCosRotY,
+    doorIndexById,
   };
 }
 
-function navWorldToCell(x: number, z: number, cols: number, rows: number): { col: number; row: number } {
-  const col = Math.round(x / NAV_CELL_SIZE + (cols - 1) / 2);
-  const row = Math.round(z / NAV_CELL_SIZE + (rows - 1) / 2);
-  return {
-    col: Math.max(0, Math.min(cols - 1, col)),
-    row: Math.max(0, Math.min(rows - 1, row)),
-  };
+function getNavFloorTopology(navFloor: GhostNavFloor): NavFloorTopology | null {
+  const rows = navFloor.gridRows ?? navFloor.grid.length;
+  const cols = navFloor.gridCols ?? (rows > 0 ? navFloor.grid[0].length : 0);
+  if (rows === 0 || cols === 0) return null;
+
+  let topo = navFloorTopoCache.get(navFloor);
+  if (
+    topo !== undefined &&
+    topo.cols === cols &&
+    topo.rows === rows &&
+    topo.doorsRef === navFloor.doors &&
+    topo.doorCount === navFloor.doors.length
+  ) {
+    return topo;
+  }
+
+  topo = navGridTopoCache.get(navFloor.grid);
+  if (
+    topo !== undefined &&
+    topo.cols === cols &&
+    topo.rows === rows &&
+    topo.doorsRef === navFloor.doors &&
+    topo.doorCount === navFloor.doors.length
+  ) {
+    navFloorTopoCache.set(navFloor, topo);
+    return topo;
+  }
+
+  topo = buildNavFloorTopology(navFloor, cols, rows);
+  navFloorTopoCache.set(navFloor, topo);
+  navGridTopoCache.set(navFloor.grid, topo);
+  return topo;
+}
+
+// Module-level reusable BFS scratch buffers (O(1) reset via incrementing visit stamp)
+let bfsCapacity = 256;
+let bfsQueue = new Int32Array(bfsCapacity);
+let bfsParent = new Int32Array(bfsCapacity);
+let bfsVisitedStamp = new Uint32Array(bfsCapacity);
+let bfsChain = new Int32Array(bfsCapacity);
+let bfsStampCounter = 1;
+
+let bfsDoorCapacity = 64;
+let bfsDoorStates = new Uint8Array(bfsDoorCapacity); // 0=blocked, 1=openable, 2=open
+
+let bfsLastChainLen = 0;
+let bfsLastFound = false;
+let bfsLastStartIdx = 0;
+
+function ensureBfsCapacity(cellCount: number): void {
+  if (cellCount <= bfsCapacity) return;
+  let nextCap = bfsCapacity;
+  while (nextCap < cellCount) nextCap <<= 1;
+  bfsCapacity = nextCap;
+  bfsQueue = new Int32Array(nextCap);
+  bfsParent = new Int32Array(nextCap);
+  bfsVisitedStamp = new Uint32Array(nextCap);
+  bfsChain = new Int32Array(nextCap);
+  bfsStampCounter = 1;
+}
+
+function ensureDoorStateCapacity(doorCount: number): void {
+  if (doorCount <= bfsDoorCapacity) return;
+  let nextCap = bfsDoorCapacity;
+  while (nextCap < doorCount) nextCap <<= 1;
+  bfsDoorCapacity = nextCap;
+  bfsDoorStates = new Uint8Array(nextCap);
+}
+
+/**
+ * Executes zero-allocation grid BFS into module-level `bfsChain[0..bfsLastChainLen-1]`
+ * (stored goal-to-start so `bfsChain[bfsLastChainLen - 1] === startIdx`).
+ */
+function runGhostGridBfs(
+  startX: number,
+  startZ: number,
+  targetX: number,
+  targetZ: number,
+  topo: NavFloorTopology,
+  openDoorIds?: ReadonlySet<string>,
+  openableDoorIds?: ReadonlySet<string>,
+  blockedDoorIds?: ReadonlySet<string>
+): boolean {
+  const { cols, rows, cellCount, adjOffsets, adjTarget, adjDoor, cellCol, cellRow, doorsRef } =
+    topo;
+  const halfCols = (cols - 1) / 2;
+  const halfRows = (rows - 1) / 2;
+
+  let startCol = Math.round(startX / NAV_CELL_SIZE + halfCols);
+  let startRow = Math.round(startZ / NAV_CELL_SIZE + halfRows);
+  if (startCol < 0) startCol = 0;
+  else if (startCol >= cols) startCol = cols - 1;
+  if (startRow < 0) startRow = 0;
+  else if (startRow >= rows) startRow = rows - 1;
+
+  let goalCol = Math.round(targetX / NAV_CELL_SIZE + halfCols);
+  let goalRow = Math.round(targetZ / NAV_CELL_SIZE + halfRows);
+  if (goalCol < 0) goalCol = 0;
+  else if (goalCol >= cols) goalCol = cols - 1;
+  if (goalRow < 0) goalRow = 0;
+  else if (goalRow >= rows) goalRow = rows - 1;
+
+  const startIdx = startRow * cols + startCol;
+  const goalIdx = goalRow * cols + goalCol;
+  bfsLastStartIdx = startIdx;
+
+  if (startIdx === goalIdx) {
+    bfsChain[0] = startIdx;
+    bfsLastChainLen = 1;
+    bfsLastFound = true;
+    return true;
+  }
+
+  ensureBfsCapacity(cellCount);
+  const doorCount = doorsRef.length;
+  ensureDoorStateCapacity(doorCount);
+
+  for (let i = 0; i < doorCount; i++) {
+    const door = doorsRef[i];
+    const id = door.id;
+    if (blockedDoorIds !== undefined && blockedDoorIds.has(id)) {
+      bfsDoorStates[i] = 0;
+    } else if (openDoorIds !== undefined && openDoorIds.has(id)) {
+      bfsDoorStates[i] = 2;
+    } else if (
+      openableDoorIds !== undefined &&
+      openableDoorIds.has(id) &&
+      door.openable !== false
+    ) {
+      bfsDoorStates[i] = 1;
+    } else {
+      bfsDoorStates[i] = 0;
+    }
+  }
+
+  let stamp = bfsStampCounter + 1;
+  if (stamp >= 0xfffffffe) {
+    bfsVisitedStamp.fill(0);
+    stamp = 1;
+  }
+  bfsStampCounter = stamp;
+
+  bfsVisitedStamp[startIdx] = stamp;
+  bfsParent[startIdx] = -1;
+  bfsQueue[0] = startIdx;
+  let head = 0;
+  let tail = 1;
+  let found = false;
+
+  while (head < tail) {
+    const curr = bfsQueue[head++];
+    const aStart = adjOffsets[curr];
+    const aEnd = adjOffsets[curr + 1];
+    for (let ai = aStart; ai < aEnd; ai++) {
+      const next = adjTarget[ai];
+      if (bfsVisitedStamp[next] === stamp) continue;
+      const di = adjDoor[ai];
+      if (di >= 0 && bfsDoorStates[di] === 0) continue;
+      bfsVisitedStamp[next] = stamp;
+      bfsParent[next] = curr;
+      if (next === goalIdx) {
+        found = true;
+        break;
+      }
+      bfsQueue[tail++] = next;
+    }
+    if (found) break;
+  }
+
+  let cursor = goalIdx;
+  if (!found) {
+    let closestIdx = startIdx;
+    const dc0 = startCol - goalCol;
+    const dr0 = startRow - goalRow;
+    let closestDistSq = dc0 * dc0 + dr0 * dr0;
+    for (let i = 1; i < tail; i++) {
+      const idx = bfsQueue[i];
+      const dc = cellCol[idx] - goalCol;
+      const dr = cellRow[idx] - goalRow;
+      const dSq = dc * dc + dr * dr;
+      if (dSq < closestDistSq) {
+        closestDistSq = dSq;
+        closestIdx = idx;
+      }
+    }
+    cursor = closestIdx;
+  }
+
+  let chainLen = 0;
+  while (cursor !== -1) {
+    bfsChain[chainLen++] = cursor;
+    cursor = bfsParent[cursor];
+  }
+  bfsLastChainLen = chainLen;
+  bfsLastFound = found;
+  return found;
 }
 
 /**
@@ -762,100 +1645,37 @@ export function findGhostGridPath(
   }[];
   reachedTarget: boolean;
 } {
-  const rows = navFloor.gridRows ?? navFloor.grid.length;
-  const cols = navFloor.gridCols ?? (rows > 0 ? navFloor.grid[0].length : 0);
-  if (rows === 0 || cols === 0) {
+  const topo = getNavFloorTopology(navFloor);
+  if (!topo) {
     return { waypoints: [{ x: targetX, z: targetZ }], reachedTarget: true };
   }
 
-  const start = navWorldToCell(startX, startZ, cols, rows);
-  const goal = navWorldToCell(targetX, targetZ, cols, rows);
+  const found = runGhostGridBfs(
+    startX,
+    startZ,
+    targetX,
+    targetZ,
+    topo,
+    openDoorIds,
+    openableDoorIds,
+    blockedDoorIds
+  );
+  const chainLen = bfsLastChainLen;
 
-  if (start.col === goal.col && start.row === goal.row) {
+  if (chainLen === 1 && found) {
     return { waypoints: [{ x: targetX, z: targetZ }], reachedTarget: true };
   }
 
-  const doorByEdge = new Map<string, GhostNavDoor>();
-  const doorState = (door: GhostNavDoor): 'open' | 'openable' | 'blocked' => {
-    if (blockedDoorIds?.has(door.id)) return 'blocked';
-    if (openDoorIds?.has(door.id)) return 'open';
-    if (openableDoorIds?.has(door.id) && door.openable !== false) return 'openable';
-    return 'blocked';
-  };
-  for (let i = 0; i < navFloor.doors.length; i++) {
-    const d = navFloor.doors[i];
-    if (d.orientation === 'horizontal') {
-      const a = navWorldToCell(d.x, d.z - NAV_CELL_SIZE * 0.5, cols, rows);
-      const b = navWorldToCell(d.x, d.z + NAV_CELL_SIZE * 0.5, cols, rows);
-      doorByEdge.set(navEdgeKey(a.col, a.row, b.col, b.row), d);
-    } else {
-      const a = navWorldToCell(d.x - NAV_CELL_SIZE * 0.5, d.z, cols, rows);
-      const b = navWorldToCell(d.x + NAV_CELL_SIZE * 0.5, d.z, cols, rows);
-      doorByEdge.set(navEdgeKey(a.col, a.row, b.col, b.row), d);
-    }
-  }
-
-  const startKey = `${start.col},${start.row}`;
-  const goalKey = `${goal.col},${goal.row}`;
-  const parent = new Map<string, string | null>([[startKey, null]]);
-  const queue: [number, number][] = [[start.col, start.row]];
-  const dirs: readonly [number, number][] = [
-    [0, -1],
-    [0, 1],
-    [-1, 0],
-    [1, 0],
-  ];
-
-  let found = false;
-  let closestKey = startKey;
-  let closestDistSq = (start.col - goal.col) ** 2 + (start.row - goal.row) ** 2;
-
-  for (let head = 0; head < queue.length; head++) {
-    const [c, r] = queue[head];
-    const currKey = `${c},${r}`;
-    if (currKey === goalKey) {
-      found = true;
-      closestKey = goalKey;
-      break;
-    }
-
-    const ch1 = navFloor.grid[r]?.[c];
-    const room1 = isNavRoom(ch1) ? ch1 : null;
-
-    for (let dIdx = 0; dIdx < dirs.length; dIdx++) {
-      const nc = c + dirs[dIdx][0];
-      const nr = r + dirs[dIdx][1];
-      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
-      const nextKey = `${nc},${nr}`;
-      if (parent.has(nextKey)) continue;
-
-      const ch2 = navFloor.grid[nr]?.[nc];
-      if (!isNavWalkable(ch2)) continue;
-
-      const room2 = isNavRoom(ch2) ? ch2 : null;
-      if (room1 !== room2) {
-        const door = doorByEdge.get(navEdgeKey(c, r, nc, nr));
-        if (!door || doorState(door) === 'blocked') continue;
-      }
-
-      parent.set(nextKey, currKey);
-      const dSq = (nc - goal.col) ** 2 + (nr - goal.row) ** 2;
-      if (dSq < closestDistSq) {
-        closestDistSq = dSq;
-        closestKey = nextKey;
-      }
-      queue.push([nc, nr]);
-    }
-  }
-
-  const cellChain: { col: number; row: number }[] = [];
-  let cursor: string | null | undefined = found ? goalKey : closestKey;
-  while (cursor) {
-    const [cs, rs] = cursor.split(',');
-    cellChain.push({ col: Number(cs), row: Number(rs) });
-    cursor = parent.get(cursor);
-  }
-  cellChain.reverse();
+  const {
+    cols,
+    edgeDoorIdx,
+    cellWorldX,
+    cellWorldZ,
+    doorsRef,
+    doorPathGeometries,
+    doorSinRotY,
+    doorCosRotY,
+  } = topo;
 
   const waypoints: {
     x: number;
@@ -864,48 +1684,46 @@ export function findGhostGridPath(
     doorPassable?: boolean;
     doorExitSign?: 1 | -1;
   }[] = [];
-  for (let i = 1; i < cellChain.length; i++) {
-    const prevCell = cellChain[i - 1];
-    const nextCell = cellChain[i];
-    const door = doorByEdge.get(navEdgeKey(prevCell.col, prevCell.row, nextCell.col, nextCell.row));
-    if (door) {
+
+  for (let k = chainLen - 2; k >= 0; k--) {
+    const prevIdx = bfsChain[k + 1];
+    const nextIdx = bfsChain[k];
+    const diff = nextIdx - prevIdx;
+    const dir = diff === -cols ? 0 : diff === cols ? 1 : diff === -1 ? 2 : 3;
+    const doorIdx = edgeDoorIdx[(prevIdx << 2) + dir];
+    if (doorIdx >= 0) {
+      const door = doorsRef[doorIdx];
+      const geometry = doorPathGeometries[doorIdx];
       const angle = doorAngles?.[door.id] ?? 0;
-      const leafWidth = door.leafWidth ?? 1.02;
-      const clearWidth = door.clearWidth ?? 1.02;
-      const geometry: DoorLeafGeometry = {
-        id: door.id,
-        x: door.x,
-        z: door.z,
-        rotY: door.rotY ?? (door.orientation === 'horizontal' ? 0 : Math.PI / 2),
-        openAngle: door.openAngle ?? 1.68,
-        leafWidth,
-        clearWidth,
-        hingeLocalX: -clearWidth / 2,
-        leafDir: 1,
-      };
       const gap = computeDoorGap(geometry, angle);
-      const nextWorld = navCellToWorld(nextCell.col, nextCell.row, cols, rows);
-      const exitDepth = doorPlaneDepth(geometry, nextWorld.x, nextWorld.z);
+      const nextX = cellWorldX[nextIdx];
+      const nextZ = cellWorldZ[nextIdx];
+      const exitDepth =
+        (nextX - geometry.x) * doorSinRotY[doorIdx] +
+        (nextZ - geometry.z) * doorCosRotY[doorIdx];
       // Always steer through the real free-gap centre, never door.x/z: those are
       // only correct for a 90° outward-swinging leaf.
       waypoints.push({
         x: gap.centerX,
         z: gap.centerZ,
         doorId: door.id,
-        doorPassable: doorState(door) === 'open',
+        doorPassable: bfsDoorStates[doorIdx] === 2,
         doorExitSign: exitDepth >= 0 ? 1 : -1,
       });
     }
-    if (i < cellChain.length - 1 || !found) {
-      waypoints.push(navCellToWorld(nextCell.col, nextCell.row, cols, rows));
+    if (k > 0 || !found) {
+      waypoints.push({ x: cellWorldX[nextIdx], z: cellWorldZ[nextIdx] });
     }
   }
   if (found) {
     waypoints.push({ x: targetX, z: targetZ });
   }
   if (waypoints.length === 0) {
-    const fallback = navCellToWorld(start.col, start.row, cols, rows);
-    waypoints.push(found ? { x: targetX, z: targetZ } : fallback);
+    waypoints.push(
+      found
+        ? { x: targetX, z: targetZ }
+        : { x: cellWorldX[bfsLastStartIdx], z: cellWorldZ[bfsLastStartIdx] }
+    );
   }
 
   return { waypoints, reachedTarget: found };
@@ -931,39 +1749,48 @@ interface GhostMoveResult {
   passableDoorAhead: boolean;
 }
 
-interface GhostUpcomingDoor {
-  door: GhostNavDoor;
-  geometry: DoorLeafGeometry;
-  angle: number;
-  gap: ReturnType<typeof computeDoorGap>;
-  exitSign: 1 | -1;
-  depth: number;
+const _moveResult: GhostMoveResult = {
+  x: 0,
+  z: 0,
+  yaw: 0,
+  moved: false,
+  waitingDoorId: null,
+  requestDoorOpenId: null,
+  holdDoorId: null,
+  passableDoorAhead: false,
+};
+
+function setMoveResult(
+  x: number,
+  z: number,
+  yaw: number,
+  moved: boolean,
+  waitingDoorId: string | null,
+  requestDoorOpenId: string | null,
+  holdDoorId: string | null,
+  passableDoorAhead: boolean
+): GhostMoveResult {
+  _moveResult.x = x;
+  _moveResult.z = z;
+  _moveResult.yaw = yaw;
+  _moveResult.moved = moved;
+  _moveResult.waitingDoorId = waitingDoorId;
+  _moveResult.requestDoorOpenId = requestDoorOpenId;
+  _moveResult.holdDoorId = holdDoorId;
+  _moveResult.passableDoorAhead = passableDoorAhead;
+  return _moveResult;
 }
 
-function navDoorGeometry(door: GhostNavDoor): DoorLeafGeometry {
-  const leafWidth = door.leafWidth ?? 1.02;
-  const clearWidth = door.clearWidth ?? leafWidth;
-  return {
-    id: door.id,
-    x: door.x,
-    z: door.z,
-    rotY: door.rotY ?? (door.orientation === 'horizontal' ? 0 : Math.PI / 2),
-    openAngle: door.openAngle ?? 1.68,
-    leafWidth,
-    clearWidth,
-    hingeLocalX: -clearWidth / 2,
-    planeLocalZ: 0,
-    leafDir: 1,
-    thickness: 0.07,
-  };
-}
-
-function isNavDoorPassable(door: GhostNavDoor, context: GhostNavContext): boolean {
+function isNavDoorPassable(
+  door: GhostNavDoor,
+  geometry: DoorLeafGeometry,
+  context: GhostNavContext
+): boolean {
   if (context.passableDoorIds) return context.passableDoorIds.has(door.id);
   const angle = context.doorAngles?.[door.id] ?? 0;
   if (context.doorAngles) {
     return isDoorPassable(
-      navDoorGeometry(door),
+      geometry,
       angle,
       GHOST_COLLISION_RADIUS,
       GHOST_CONFIG.doorGapClearance,
@@ -973,49 +1800,7 @@ function isNavDoorPassable(door: GhostNavDoor, context: GhostNavContext): boolea
   return context.openDoorIds?.has(door.id) ?? false;
 }
 
-function findUpcomingDoor(
-  waypoints: readonly {
-    x: number;
-    z: number;
-    doorId?: string;
-    doorExitSign?: 1 | -1;
-  }[],
-  doors: readonly GhostNavDoor[],
-  x: number,
-  z: number,
-  context: GhostNavContext
-): GhostUpcomingDoor | null {
-  const doorById = new Map(doors.map((door) => [door.id, door]));
-  for (let i = 0; i < waypoints.length; i++) {
-    const wp = waypoints[i];
-    if (!wp.doorId) continue;
-    const door = doorById.get(wp.doorId);
-    if (!door) continue;
-    const geometry = navDoorGeometry(door);
-    const depth = doorPlaneDepth(geometry, x, z);
-    const exitSign = wp.doorExitSign ?? 1;
-    const crossed = exitSign > 0 ? depth > 0.02 : depth < -0.02;
-    if (crossed) continue;
-    const angle = context.doorAngles?.[door.id] ?? 0;
-    return { door, geometry, angle, gap: computeDoorGap(geometry, angle), exitSign, depth };
-  }
-  return null;
-}
-
-function nextPathWaypoint(
-  waypoints: readonly { x: number; z: number; doorId?: string; doorExitSign?: 1 | -1 }[],
-  x: number,
-  z: number
-): { x: number; z: number } | null {
-  for (let i = 0; i < waypoints.length; i++) {
-    const wp = waypoints[i];
-    // Door waypoints are handled by findUpcomingDoor(). Once we are past them,
-    // steering back toward the doorway would make the ghost oscillate in place.
-    if (wp.doorId) continue;
-    if (Math.hypot(wp.x - x, wp.z - z) > 0.04) return wp;
-  }
-  return null;
-}
+const WAYPOINT_MIN_DIST_SQ = 0.04 * 0.04;
 
 function moveGhostTowardTarget(
   x: number,
@@ -1030,44 +1815,124 @@ function moveGhostTowardTarget(
   const maxStep = speedMps * dt;
   const directDx = targetX - x;
   const directDz = targetZ - z;
-  const directDist = Math.hypot(directDx, directDz);
+  const directDist = Math.sqrt(directDx * directDx + directDz * directDz);
   if (directDist < 1e-4) {
-    return {
-      x,
-      z,
-      yaw: 0,
-      moved: false,
-      waitingDoorId: null,
-      requestDoorOpenId: null,
-      holdDoorId: null,
-      passableDoorAhead: false,
-    };
+    return setMoveResult(x, z, 0, false, null, null, null, false);
   }
 
-  const path = context.navFloor
-    ? findGhostGridPath(
+  let hasPath = false;
+  let upcomingDoorIdx = -1;
+  let upcomingExitSign: 1 | -1 = 1;
+  let upcomingDepth = 0;
+  let hasNextWp = false;
+  let nextWpX = 0;
+  let nextWpZ = 0;
+
+  let topo: NavFloorTopology | null = null;
+  if (context.navFloor) {
+    hasPath = true;
+    topo = getNavFloorTopology(context.navFloor);
+    if (!topo) {
+      if (directDist > 0.04) {
+        hasNextWp = true;
+        nextWpX = targetX;
+        nextWpZ = targetZ;
+      }
+    } else {
+      const found = runGhostGridBfs(
         x,
         z,
         targetX,
         targetZ,
-        context.navFloor,
+        topo,
         context.openDoorIds,
         context.openableDoorIds,
-        context.doorAngles,
         context.blockedDoorIds
-      )
-    : null;
-  const upcoming = path
-    ? findUpcomingDoor(path.waypoints, context.navFloor?.doors ?? [], x, z, context)
-    : null;
-  const hasDirectClear = hasLineOfSight2D(
-    x,
-    z,
-    targetX,
-    targetZ,
-    allColliders,
-    GHOST_COLLISION_RADIUS
-  );
+      );
+      const chainLen = bfsLastChainLen;
+
+      if (chainLen === 1 && found) {
+        if (directDist > 0.04) {
+          hasNextWp = true;
+          nextWpX = targetX;
+          nextWpZ = targetZ;
+        }
+      } else {
+        const {
+          cols,
+          edgeDoorIdx,
+          cellWorldX,
+          cellWorldZ,
+          doorNavGeometries,
+          doorSinRotY,
+          doorCosRotY,
+        } = topo;
+
+        // Single pass over BFS cell chain: locate first uncrossed door & first non-door waypoint > 0.04m
+        let producedNonDoorWp = false;
+        for (let k = chainLen - 2; k >= 0; k--) {
+          const prevIdx = bfsChain[k + 1];
+          const nextIdx = bfsChain[k];
+
+          if (upcomingDoorIdx < 0) {
+            const diff = nextIdx - prevIdx;
+            const dir = diff === -cols ? 0 : diff === cols ? 1 : diff === -1 ? 2 : 3;
+            const doorIdx = edgeDoorIdx[(prevIdx << 2) + dir];
+            if (doorIdx >= 0) {
+              const geometry = doorNavGeometries[doorIdx];
+              const sinR = doorSinRotY[doorIdx];
+              const cosR = doorCosRotY[doorIdx];
+              const nextX = cellWorldX[nextIdx];
+              const nextZ = cellWorldZ[nextIdx];
+              const exitDepth =
+                (nextX - geometry.x) * sinR + (nextZ - geometry.z) * cosR;
+              const exitSign: 1 | -1 = exitDepth >= 0 ? 1 : -1;
+              const depth = (x - geometry.x) * sinR + (z - geometry.z) * cosR;
+              const crossed = exitSign > 0 ? depth > 0.02 : depth < -0.02;
+              if (!crossed) {
+                upcomingDoorIdx = doorIdx;
+                upcomingExitSign = exitSign;
+                upcomingDepth = depth;
+              }
+            }
+          }
+
+          if (k > 0 || !found) {
+            producedNonDoorWp = true;
+            if (!hasNextWp) {
+              const wx = cellWorldX[nextIdx];
+              const wz = cellWorldZ[nextIdx];
+              const ddx = wx - x;
+              const ddz = wz - z;
+              if (ddx * ddx + ddz * ddz > WAYPOINT_MIN_DIST_SQ) {
+                hasNextWp = true;
+                nextWpX = wx;
+                nextWpZ = wz;
+              }
+            }
+          }
+        }
+
+        if (found) {
+          if (!hasNextWp && directDist > 0.04) {
+            hasNextWp = true;
+            nextWpX = targetX;
+            nextWpZ = targetZ;
+          }
+        } else if (!producedNonDoorWp && !hasNextWp) {
+          const wx = cellWorldX[bfsLastStartIdx];
+          const wz = cellWorldZ[bfsLastStartIdx];
+          const ddx = wx - x;
+          const ddz = wz - z;
+          if (ddx * ddx + ddz * ddz > WAYPOINT_MIN_DIST_SQ) {
+            hasNextWp = true;
+            nextWpX = wx;
+            nextWpZ = wz;
+          }
+        }
+      }
+    }
+  }
 
   let steerX = targetX;
   let steerZ = targetZ;
@@ -1075,12 +1940,22 @@ function moveGhostTowardTarget(
   let requestDoorOpenId: string | null = null;
   let holdDoorId: string | null = null;
   let passableDoorAhead = false;
+  let hasDirectClear = false;
+  let computedDirectClear = false;
 
-  if (upcoming) {
-    const { door, geometry, angle, gap, exitSign, depth } = upcoming;
-    const passable = isNavDoorPassable(door, context);
+  if (upcomingDoorIdx >= 0 && topo !== null) {
+    const door = topo.doorsRef[upcomingDoorIdx];
+    const geometry = topo.doorNavGeometries[upcomingDoorIdx];
+    const angle = context.doorAngles?.[door.id] ?? 0;
+    const gap = computeDoorGap(geometry, angle);
+    const exitSign = upcomingExitSign;
+    const depth = upcomingDepth;
+
+    const passable = isNavDoorPassable(door, geometry, context);
     passableDoorAhead = passable;
-    const gapDist = Math.hypot(gap.centerX - x, gap.centerZ - z);
+    const gdx = gap.centerX - x;
+    const gdz = gap.centerZ - z;
+    const gapDist = Math.sqrt(gdx * gdx + gdz * gdz);
     const nearDoor = gapDist <= GHOST_CONFIG.doorRequestDist;
     const logicalOpen = context.openDoorIds?.has(door.id) ?? false;
     const openable =
@@ -1105,30 +1980,37 @@ function moveGhostTowardTarget(
         if (waitClear) {
           steerX = waitX;
           steerZ = waitZ;
-        } else if (path) {
-          const wp = nextPathWaypoint(path.waypoints, x, z);
-          if (wp) {
-            steerX = wp.x;
-            steerZ = wp.z;
-          }
+        } else if (hasNextWp) {
+          steerX = nextWpX;
+          steerZ = nextWpZ;
         }
-        if (Math.hypot(steerX - x, steerZ - z) <= 0.06) {
-          return {
+        const sdx = steerX - x;
+        const sdz = steerZ - z;
+        if (sdx * sdx + sdz * sdz <= 0.06 * 0.06) {
+          return setMoveResult(
             x,
             z,
-            yaw: Math.atan2(gap.centerX - x, gap.centerZ - z),
-            moved: false,
+            Math.atan2(gap.centerX - x, gap.centerZ - z),
+            false,
             waitingDoorId,
             requestDoorOpenId,
             holdDoorId,
-            passableDoorAhead,
-          };
+            passableDoorAhead
+          );
         }
-      } else if (!hasDirectClear && path) {
-        const wp = nextPathWaypoint(path.waypoints, x, z);
-        if (wp) {
-          steerX = wp.x;
-          steerZ = wp.z;
+      } else if (hasPath) {
+        hasDirectClear = hasLineOfSight2D(
+          x,
+          z,
+          targetX,
+          targetZ,
+          allColliders,
+          GHOST_COLLISION_RADIUS
+        );
+        computedDirectClear = true;
+        if (!hasDirectClear && hasNextWp) {
+          steerX = nextWpX;
+          steerZ = nextWpZ;
         }
       }
     } else {
@@ -1142,36 +2024,52 @@ function moveGhostTowardTarget(
           steerX = gap.centerX + gap.normalX * exitSign * GHOST_CONFIG.doorClearCrossDist;
           steerZ = gap.centerZ + gap.normalZ * exitSign * GHOST_CONFIG.doorClearCrossDist;
         }
-      } else if (!hasDirectClear && path) {
-        const wp = nextPathWaypoint(path.waypoints, x, z);
-        if (wp) {
-          steerX = wp.x;
-          steerZ = wp.z;
+      } else if (hasPath) {
+        hasDirectClear = hasLineOfSight2D(
+          x,
+          z,
+          targetX,
+          targetZ,
+          allColliders,
+          GHOST_COLLISION_RADIUS
+        );
+        computedDirectClear = true;
+        if (!hasDirectClear && hasNextWp) {
+          steerX = nextWpX;
+          steerZ = nextWpZ;
         }
       }
     }
-  } else if (!hasDirectClear && path) {
-    const wp = nextPathWaypoint(path.waypoints, x, z);
-    if (wp) {
-      steerX = wp.x;
-      steerZ = wp.z;
+  } else if (hasPath) {
+    hasDirectClear = hasLineOfSight2D(
+      x,
+      z,
+      targetX,
+      targetZ,
+      allColliders,
+      GHOST_COLLISION_RADIUS
+    );
+    computedDirectClear = true;
+    if (!hasDirectClear && hasNextWp) {
+      steerX = nextWpX;
+      steerZ = nextWpZ;
     }
   }
 
   const dx = steerX - x;
   const dz = steerZ - z;
-  const dist = Math.hypot(dx, dz);
+  const dist = Math.sqrt(dx * dx + dz * dz);
   if (dist < 1e-4) {
-    return {
+    return setMoveResult(
       x,
       z,
-      yaw: Math.atan2(directDx, directDz),
-      moved: false,
+      Math.atan2(directDx, directDz),
+      false,
       waitingDoorId,
       requestDoorOpenId,
       holdDoorId,
-      passableDoorAhead,
-    };
+      passableDoorAhead
+    );
   }
 
   const step = Math.min(maxStep, dist);
@@ -1185,54 +2083,57 @@ function moveGhostTowardTarget(
     GHOST_COLLISION_RADIUS,
     allColliders
   );
-  const actualDist = Math.hypot(resolved.x - x, resolved.z - z);
+  const adx = resolved.x - x;
+  const adz = resolved.z - z;
+  const actualDist = Math.sqrt(adx * adx + adz * adz);
 
   // If direct movement snagged on a corner while navFloor is available, retry along grid path.
   // Never retry through a doorway that is not passable yet; the wait point is deliberate.
   if (
-    !upcoming &&
+    upcomingDoorIdx < 0 &&
+    computedDirectClear &&
     hasDirectClear &&
-    path &&
+    hasPath &&
     actualDist < step * 0.25 &&
-    directDist > 0.5
+    directDist > 0.5 &&
+    hasNextWp
   ) {
-    const wp = nextPathWaypoint(path.waypoints, x, z);
-    if (wp) {
-      const wdx = wp.x - x;
-      const wdz = wp.z - z;
-      const wdist = Math.hypot(wdx, wdz);
-      const wstep = Math.min(maxStep, wdist);
-      const retry = resolveCircleWallCollision(
-        x,
-        z,
-        (wdx / wdist) * wstep,
-        (wdz / wdist) * wstep,
-        GHOST_COLLISION_RADIUS,
-        allColliders
-      );
-      return {
-        x: Number(retry.x.toFixed(3)),
-        z: Number(retry.z.toFixed(3)),
-        yaw: Math.atan2(wdx, wdz),
-        moved: Math.hypot(retry.x - x, retry.z - z) > 1e-4,
-        waitingDoorId,
-        requestDoorOpenId,
-        holdDoorId,
-        passableDoorAhead,
-      };
-    }
+    const wdx = nextWpX - x;
+    const wdz = nextWpZ - z;
+    const wdist = Math.sqrt(wdx * wdx + wdz * wdz);
+    const wstep = Math.min(maxStep, wdist);
+    const retry = resolveCircleWallCollision(
+      x,
+      z,
+      (wdx / wdist) * wstep,
+      (wdz / wdist) * wstep,
+      GHOST_COLLISION_RADIUS,
+      allColliders
+    );
+    const rdx = retry.x - x;
+    const rdz = retry.z - z;
+    return setMoveResult(
+      round3(retry.x),
+      round3(retry.z),
+      Math.atan2(wdx, wdz),
+      rdx * rdx + rdz * rdz > 1e-8,
+      waitingDoorId,
+      requestDoorOpenId,
+      holdDoorId,
+      passableDoorAhead
+    );
   }
 
-  return {
-    x: Number(resolved.x.toFixed(3)),
-    z: Number(resolved.z.toFixed(3)),
-    yaw: Math.atan2(dx, dz),
-    moved: actualDist > 1e-4,
+  return setMoveResult(
+    round3(resolved.x),
+    round3(resolved.z),
+    Math.atan2(dx, dz),
+    actualDist > 1e-4,
     waitingDoorId,
     requestDoorOpenId,
     holdDoorId,
-    passableDoorAhead,
-  };
+    passableDoorAhead
+  );
 }
 
 function clearGhostDoorState(next: GhostRuntimeState): void {
@@ -1248,26 +2149,57 @@ function advanceGhostDoorHold(
   dt: number,
   context: GhostNavContext
 ): void {
-  if (!next.doorHoldId) {
+  const holdId = next.doorHoldId;
+  if (!holdId) {
     next.doorHoldReleaseSec = 0;
     return;
   }
-  const door = context.navFloor?.doors.find((entry) => entry.id === next.doorHoldId);
-  if (!door) {
+  const navFloor = context.navFloor;
+  if (!navFloor) {
     next.doorHoldId = null;
     next.doorHoldReleaseSec = 0;
     return;
   }
-  const depth = doorPlaneDepth(navDoorGeometry(door), next.x, next.z);
+  const topo = getNavFloorTopology(navFloor);
+  let depth = 0;
+  if (topo) {
+    const doorIdx = topo.doorIndexById.get(holdId);
+    if (doorIdx === undefined) {
+      next.doorHoldId = null;
+      next.doorHoldReleaseSec = 0;
+      return;
+    }
+    const geo = topo.doorNavGeometries[doorIdx];
+    depth =
+      (next.x - geo.x) * topo.doorSinRotY[doorIdx] +
+      (next.z - geo.z) * topo.doorCosRotY[doorIdx];
+  } else {
+    let foundDoor: GhostNavDoor | null = null;
+    const doors = navFloor.doors;
+    for (let i = 0; i < doors.length; i++) {
+      if (doors[i].id === holdId) {
+        foundDoor = doors[i];
+        break;
+      }
+    }
+    if (!foundDoor) {
+      next.doorHoldId = null;
+      next.doorHoldReleaseSec = 0;
+      return;
+    }
+    const rotY = foundDoor.rotY ?? (foundDoor.orientation === 'horizontal' ? 0 : Math.PI / 2);
+    depth = (next.x - foundDoor.x) * Math.sin(rotY) + (next.z - foundDoor.z) * Math.cos(rotY);
+  }
+
   const cleared =
-    next.waitingDoorId !== door.id &&
+    next.waitingDoorId !== holdId &&
     Math.abs(depth) >=
       Math.max(GHOST_CONFIG.doorReleaseDist, GHOST_COLLISION_RADIUS + 0.15);
   if (!cleared) {
     next.doorHoldReleaseSec = 0;
     return;
   }
-  next.doorHoldReleaseSec = Number(((next.doorHoldReleaseSec ?? 0) + dt).toFixed(4));
+  next.doorHoldReleaseSec = round4((next.doorHoldReleaseSec ?? 0) + dt);
   if (next.doorHoldReleaseSec >= GHOST_CONFIG.doorHoldReleaseDelaySec) {
     next.doorHoldId = null;
     next.doorHoldReleaseSec = 0;
@@ -1282,7 +2214,7 @@ function applyGhostDoorMoveState(
 ): boolean {
   next.waitingDoorId = move.waitingDoorId;
   next.doorWaitSec = move.waitingDoorId
-    ? Number(((next.doorWaitSec ?? 0) + dt).toFixed(4))
+    ? round4((next.doorWaitSec ?? 0) + dt)
     : 0;
 
   if (move.holdDoorId && move.holdDoorId !== next.doorHoldId) {
@@ -1293,7 +2225,7 @@ function applyGhostDoorMoveState(
   if (move.moved || move.waitingDoorId) {
     next.doorStuckSec = 0;
   } else if (move.passableDoorAhead) {
-    next.doorStuckSec = Number(((next.doorStuckSec ?? 0) + dt).toFixed(4));
+    next.doorStuckSec = round4((next.doorStuckSec ?? 0) + dt);
   } else {
     next.doorStuckSec = 0;
   }
@@ -1373,23 +2305,35 @@ export function stepGhostBehavior(
   let justCaughtPlayer = false;
   let justBreachedWardrobe = false;
   let requestDoorOpenId: string | null = null;
-  const doorContext: GhostNavContext = {
-    navFloor: input.navFloor,
-    openDoorIds: input.openDoorIds,
-    openableDoorIds: input.openableDoorIds,
-    blockedDoorIds: input.blockedDoorIds,
-    doorAngles: input.doorAngles,
-    passableDoorIds: input.passableDoorIds,
-  };
 
   const next: GhostRuntimeState = {
-    ...prev,
+    mode: prev.mode,
+    anchorId: prev.anchorId,
+    x: prev.x,
+    z: prev.z,
+    yaw: prev.yaw,
+    peekAmount: prev.peekAmount,
+    opacity: prev.opacity,
+    timerSec: prev.timerSec,
+    elapsedInModeSec: prev.elapsedInModeSec + dt,
+    approachStep: prev.approachStep,
+    leanSign: prev.leanSign,
+    staredAtSec: prev.staredAtSec,
+    encounterCount: prev.encounterCount,
+    wasLitByBeam: prev.wasLitByBeam,
+    beamSnapCooldownSec: prev.beamSnapCooldownSec,
+    beamSnapPulse: prev.beamSnapPulse,
     beamLitAccumSec: prev.beamLitAccumSec ?? 0,
     wardrobeSniffSec: prev.wardrobeSniffSec ?? 0,
     unheldBreathSec: prev.unheldBreathSec ?? 0,
     stalkWardrobe: prev.stalkWardrobe ?? null,
+    stalkWardrobeId: prev.stalkWardrobeId,
+    waitingDoorId: prev.waitingDoorId,
+    doorWaitSec: prev.doorWaitSec,
+    doorHoldId: prev.doorHoldId,
+    doorHoldReleaseSec: prev.doorHoldReleaseSec,
+    doorStuckSec: prev.doorStuckSec,
   };
-  next.elapsedInModeSec += dt;
 
   if (next.mode === 'hidden') {
     next.peekAmount = 0;
@@ -1502,7 +2446,16 @@ export function stepGhostBehavior(
       }
     }
   } else if (next.mode === 'corner_peek') {
-    const anchor = cornerAnchors.find((a) => a.id === next.anchorId);
+    let anchor: GhostCornerAnchor | undefined;
+    const targetAnchorId = next.anchorId;
+    if (targetAnchorId !== null) {
+      for (let i = 0; i < cornerAnchors.length; i++) {
+        if (cornerAnchors[i].id === targetAnchorId) {
+          anchor = cornerAnchors[i];
+          break;
+        }
+      }
+    }
     if (!anchor || isPlayerHidden) {
       enterRetreatingState(next, Boolean(anchor));
     } else {
@@ -1515,7 +2468,9 @@ export function stepGhostBehavior(
       next.opacity = 0.95;
       next.timerSec -= dt;
 
-      const dist = Math.hypot(next.x - input.playerX, next.z - input.playerZ);
+      const dpx = next.x - input.playerX;
+      const dpz = next.z - input.playerZ;
+      const dist = Math.sqrt(dpx * dpx + dpz * dpz);
       // 1F newbie protection: never auto-escalate into pursuing; stare/approach recoils cleanly
       if (
         allowPursuitEscalation &&
@@ -1611,17 +2566,19 @@ export function stepGhostBehavior(
         pursuitSpeed,
         dt,
         allColliders,
-        doorContext
+        input
       );
       next.x = step.x;
       next.z = step.z;
       next.yaw = step.moved ? step.yaw : Math.atan2(input.playerX - next.x, input.playerZ - next.z);
 
-      if (!applyGhostDoorMoveState(next, step, dt, doorContext)) {
+      if (!applyGhostDoorMoveState(next, step, dt, input)) {
         enterRetreatingState(next);
       } else {
         requestDoorOpenId = step.requestDoorOpenId;
-        const dist = Math.hypot(next.x - input.playerX, next.z - input.playerZ);
+        const cdx = next.x - input.playerX;
+        const cdz = next.z - input.playerZ;
+        const dist = Math.sqrt(cdx * cdx + cdz * cdz);
         if (dist < GHOST_CONFIG.catchDist) {
           justCaughtPlayer = true;
           enterRetreatingState(next);
@@ -1641,12 +2598,24 @@ export function stepGhostBehavior(
       enterPursuingState(next, input.playerX, input.playerZ, floorNumber);
       next.timerSec = Math.max(6.0, next.timerSec);
     } else {
-      next.stalkWardrobe = { ...targetW };
+      const existingW = next.stalkWardrobe;
+      if (
+        !existingW ||
+        existingW.id !== targetW.id ||
+        existingW.interactX !== targetW.interactX ||
+        existingW.interactZ !== targetW.interactZ ||
+        existingW.insideX !== targetW.insideX ||
+        existingW.insideZ !== targetW.insideZ
+      ) {
+        next.stalkWardrobe = { ...targetW };
+      }
       next.peekAmount = 1;
       next.opacity = 0.98;
       next.timerSec -= dt;
 
-      const distToFront = Math.hypot(targetW.interactX - next.x, targetW.interactZ - next.z);
+      const fdx = targetW.interactX - next.x;
+      const fdz = targetW.interactZ - next.z;
+      const distToFront = Math.sqrt(fdx * fdx + fdz * fdz);
       if (next.wardrobeSniffSec === 0 && distToFront > GHOST_CONFIG.wardrobeStalkArriveDist) {
         const step = moveGhostTowardTarget(
           next.x,
@@ -1656,13 +2625,15 @@ export function stepGhostBehavior(
           GHOST_CONFIG.wardrobeStalkApproachSpeedMps,
           dt,
           allColliders,
-          doorContext
+          input
         );
         next.x = step.x;
         next.z = step.z;
-        const doorStateOk = applyGhostDoorMoveState(next, step, dt, doorContext);
+        const doorStateOk = applyGhostDoorMoveState(next, step, dt, input);
         requestDoorOpenId = doorStateOk ? step.requestDoorOpenId : null;
-        const postDist = Math.hypot(targetW.interactX - next.x, targetW.interactZ - next.z);
+        const pdx = targetW.interactX - next.x;
+        const pdz = targetW.interactZ - next.z;
+        const postDist = Math.sqrt(pdx * pdx + pdz * pdz);
         if (postDist <= GHOST_CONFIG.wardrobeStalkArriveDist) {
           next.yaw = Math.atan2(targetW.insideX - next.x, targetW.insideZ - next.z);
         } else {
@@ -1678,11 +2649,11 @@ export function stepGhostBehavior(
       } else {
         // Arrived in front of slatted wardrobe doors -> sniff for 2.5s; fail if !isHoldingBreath > 0.45s
         next.waitingDoorId = null;
-        advanceGhostDoorHold(next, dt, doorContext);
+        advanceGhostDoorHold(next, dt, input);
         next.yaw = Math.atan2(targetW.insideX - next.x, targetW.insideZ - next.z);
-        next.wardrobeSniffSec = Number((next.wardrobeSniffSec + dt).toFixed(4));
+        next.wardrobeSniffSec = round4(next.wardrobeSniffSec + dt);
         if (!isHoldingBreath) {
-          next.unheldBreathSec = Number((next.unheldBreathSec + dt).toFixed(4));
+          next.unheldBreathSec = round4(next.unheldBreathSec + dt);
         }
 
         if (next.unheldBreathSec > GHOST_CONFIG.wardrobeBreathFailSec) {
@@ -1723,69 +2694,90 @@ export function stepGhostBehavior(
     !justCaughtPlayer &&
     !justBreachedWardrobe;
 
-  const gaze = isPlayerHidden
-    ? { gazeIntensity: 0, distance: Math.hypot(next.x - input.playerX, next.z - input.playerZ), alignedDot: -1, hasLos: false }
-    : computeGhostGazeIntensity(
-        input.playerX,
-        input.playerZ,
-        input.playerYaw,
-        next.x,
-        next.z,
-        next.opacity,
-        flashEffectiveOn,
-        wallColliders
-      );
+  const toX = next.x - input.playerX;
+  const toZ = next.z - input.playerZ;
+  const rawDistance = Math.sqrt(toX * toX + toZ * toZ);
 
-  const beam = isPlayerHidden
-    ? { beamHitIntensity: 0, inBeam: false }
-    : computeFlashlightBeamHit(
-        input.playerX,
-        input.playerZ,
-        input.playerYaw,
-        next.x,
-        next.z,
-        next.opacity,
-        flashEffectiveOn,
-        wallColliders
-      );
+  let gazeIntensity = 0;
+  let distanceToPlayer = rawDistance;
+  let beamHitIntensity = 0;
+  let inBeam = false;
+
+  if (!isPlayerHidden && next.opacity >= 0.14 && rawDistance >= 0.1 && rawDistance <= 15.5) {
+    const fwdX = -Math.sin(input.playerYaw);
+    const fwdZ = -Math.cos(input.playerYaw);
+    const alignedDot = (fwdX * toX + fwdZ * toZ) / rawDistance;
+
+    const canGaze = rawDistance <= GHOST_CONFIG.maxGazeDist && alignedDot >= 0.68;
+    const canBeam =
+      flashEffectiveOn &&
+      next.opacity >= 0.16 &&
+      rawDistance >= 0.12 &&
+      alignedDot >= 0.84;
+
+    if (canGaze || canBeam) {
+      if (hasLineOfSight2D(input.playerX, input.playerZ, next.x, next.z, wallColliders)) {
+        const opacityBoost = Math.min(1, next.opacity * 1.15);
+        if (canGaze) {
+          const angleFocus = Math.max(0, Math.min(1, (alignedDot - 0.68) / 0.28));
+          const distFactor = Math.max(0, Math.min(1, 1 - (rawDistance - 2.0) / 10.5));
+          const visibilityMult = flashEffectiveOn ? 1.0 : rawDistance < 5.5 ? 0.84 : 0.48;
+          const rawGaze =
+            angleFocus * (0.42 + distFactor * 0.72) * opacityBoost * visibilityMult;
+          gazeIntensity = round4(Math.max(0, Math.min(1, rawGaze)));
+          distanceToPlayer = round3(rawDistance);
+        }
+        if (canBeam) {
+          const coneFocus = Math.max(0, Math.min(1, (alignedDot - 0.84) / 0.14));
+          const rangeFalloff = Math.max(0, Math.min(1, 1 - (rawDistance - 1.5) / 14.0));
+          const rawBeam = Math.max(
+            0,
+            Math.min(1, coneFocus * (0.35 + rangeFalloff * 0.65) * opacityBoost)
+          );
+          beamHitIntensity = round4(rawBeam);
+          inBeam = rawBeam >= 0.34;
+        }
+      }
+    }
+  }
 
   next.beamSnapCooldownSec = Math.max(0, next.beamSnapCooldownSec - dt);
   next.beamSnapPulse = Math.max(0, next.beamSnapPulse - dt * 1.45);
 
   let justLitSnap = false;
-  if (!isPlayerHidden && next.mode !== 'hidden' && beam.inBeam && !next.wasLitByBeam && next.beamSnapCooldownSec <= 0) {
+  if (!isPlayerHidden && next.mode !== 'hidden' && inBeam && !next.wasLitByBeam && next.beamSnapCooldownSec <= 0) {
     justLitSnap = true;
     next.beamSnapPulse = 1.0;
     next.beamSnapCooldownSec = 3.2;
     // Immediately snap ghost body yaw straight toward the player's light source
     next.yaw = Math.atan2(input.playerX - next.x, input.playerZ - next.z);
   }
-  next.wasLitByBeam = !isPlayerHidden && next.mode !== 'hidden' && beam.inBeam;
+  next.wasLitByBeam = !isPlayerHidden && next.mode !== 'hidden' && inBeam;
 
   // Flashlight pursuit buffer: requires continuous illumination >= beamPursuitHoldSec (1.25s) on 2F+
   const inActiveBeam =
     !isPlayerHidden &&
     !justManifested &&
     (next.mode === 'corner_peek' || next.mode === 'flicker_approach') &&
-    beam.inBeam;
+    inBeam;
   if (inActiveBeam) {
-    next.beamLitAccumSec = Number((next.beamLitAccumSec + dt).toFixed(4));
+    next.beamLitAccumSec = round4(next.beamLitAccumSec + dt);
     if (allowPursuitEscalation && next.beamLitAccumSec >= GHOST_CONFIG.beamPursuitHoldSec) {
       enterPursuingState(next, input.playerX, input.playerZ, floorNumber);
     }
   } else {
-    next.beamLitAccumSec = Number(Math.max(0, next.beamLitAccumSec - dt * 2.0).toFixed(4));
+    next.beamLitAccumSec = round4(Math.max(0, next.beamLitAccumSec - dt * 2.0));
   }
 
-  if (gaze.gazeIntensity > 0.22) {
+  if (gazeIntensity > 0.22) {
     next.staredAtSec += dt;
   }
 
   return {
     state: next,
-    gazeIntensity: gaze.gazeIntensity,
-    beamHitIntensity: beam.beamHitIntensity,
-    distanceToPlayer: gaze.distance,
+    gazeIntensity,
+    beamHitIntensity,
+    distanceToPlayer,
     justManifested,
     justFlickerStepped,
     justLitSnap,

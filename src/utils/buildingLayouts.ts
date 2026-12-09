@@ -16,6 +16,7 @@ import type { BatteryPickupSpec } from './batteryEngine';
 import type { GhostCornerAnchor } from './ghostEngine';
 import type { ResidentDoorAnchor } from '../data/storyClues';
 import {
+  appendDoorLeafAabbs,
   buildDoorLeafAabbs,
   computeDoorGap,
   type DoorLeafGeometry,
@@ -27,7 +28,7 @@ import {
   type FloorBlueprint,
 } from './floorBlueprints';
 import {
-  computeFurniturePlacementAabb,
+  getCachedFloorFurnitureColliders,
   getFloorFurniturePlacements,
 } from './floorFurnitureLayout';
 
@@ -349,6 +350,11 @@ export interface CompiledFloorData {
 
 // ---------- Coordinate & Wall-Mounting Helpers ----------
 
+function round3(value: number): number {
+  const r = Math.round(value * 1000) / 1000;
+  return r === 0 ? 0 : r;
+}
+
 export function cellToWorld(
   col: number,
   row: number,
@@ -356,8 +362,8 @@ export function cellToWorld(
   rows = GRID_ROWS
 ): { x: number; z: number } {
   return {
-    x: Number(((col - (cols - 1) / 2) * CELL_SIZE).toFixed(3)),
-    z: Number(((row - (rows - 1) / 2) * CELL_SIZE).toFixed(3)),
+    x: round3((col - (cols - 1) / 2) * CELL_SIZE),
+    z: round3((row - (rows - 1) / 2) * CELL_SIZE),
   };
 }
 
@@ -370,8 +376,8 @@ export function worldToCell(
   const col = Math.round(x / CELL_SIZE + (cols - 1) / 2);
   const row = Math.round(z / CELL_SIZE + (rows - 1) / 2);
   return {
-    col: Math.max(0, Math.min(cols - 1, col)),
-    row: Math.max(0, Math.min(rows - 1, row)),
+    col: col < 0 ? 0 : col >= cols ? cols - 1 : col,
+    row: row < 0 ? 0 : row >= rows ? rows - 1 : row,
   };
 }
 
@@ -397,35 +403,35 @@ function mountOnCellWall(
   if (wall === 'N') {
     return {
       x: c.x,
-      z: Number((c.z - half + wallInset).toFixed(3)),
+      z: round3(c.z - half + wallInset),
       rotY: 0,
       interactX: c.x,
-      interactZ: Number((c.z - half + interactDist).toFixed(3)),
+      interactZ: round3(c.z - half + interactDist),
     };
   }
   if (wall === 'S') {
     return {
       x: c.x,
-      z: Number((c.z + half - wallInset).toFixed(3)),
+      z: round3(c.z + half - wallInset),
       rotY: Math.PI,
       interactX: c.x,
-      interactZ: Number((c.z + half - interactDist).toFixed(3)),
+      interactZ: round3(c.z + half - interactDist),
     };
   }
   if (wall === 'W') {
     return {
-      x: Number((c.x - half + wallInset).toFixed(3)),
+      x: round3(c.x - half + wallInset),
       z: c.z,
       rotY: Math.PI / 2,
-      interactX: Number((c.x - half + interactDist).toFixed(3)),
+      interactX: round3(c.x - half + interactDist),
       interactZ: c.z,
     };
   }
   return {
-    x: Number((c.x + half - wallInset).toFixed(3)),
+    x: round3(c.x + half - wallInset),
     z: c.z,
     rotY: -Math.PI / 2,
-    interactX: Number((c.x + half - interactDist).toFixed(3)),
+    interactX: round3(c.x + half - interactDist),
     interactZ: c.z,
   };
 }
@@ -449,10 +455,10 @@ function makeEdgeWall(
 ): CompiledWallSpec {
   return {
     id,
-    x1: Number(x1.toFixed(3)),
-    z1: Number(z1.toFixed(3)),
-    x2: Number(x2.toFixed(3)),
-    z2: Number(z2.toFixed(3)),
+    x1: round3(x1),
+    z1: round3(z1),
+    x2: round3(x2),
+    z2: round3(z2),
     thickness: WALL_THICKNESS,
     height,
     yOffset,
@@ -465,12 +471,16 @@ function makeEdgeWall(
 
 function wallSpecToAabb(w: CompiledWallSpec): Aabb2D {
   const halfT = (w.thickness ?? WALL_THICKNESS) * 0.5;
+  const minX = (w.x1 < w.x2 ? w.x1 : w.x2) - halfT;
+  const maxX = (w.x1 > w.x2 ? w.x1 : w.x2) + halfT;
+  const minZ = (w.z1 < w.z2 ? w.z1 : w.z2) - halfT;
+  const maxZ = (w.z1 > w.z2 ? w.z1 : w.z2) + halfT;
   return {
     id: w.id,
-    minX: Number((Math.min(w.x1, w.x2) - halfT).toFixed(3)),
-    maxX: Number((Math.max(w.x1, w.x2) + halfT).toFixed(3)),
-    minZ: Number((Math.min(w.z1, w.z2) - halfT).toFixed(3)),
-    maxZ: Number((Math.max(w.z1, w.z2) + halfT).toFixed(3)),
+    minX: round3(minX),
+    maxX: round3(maxX),
+    minZ: round3(minZ),
+    maxZ: round3(maxZ),
   };
 }
 
@@ -572,8 +582,8 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     }
   }
 
-  // 2. Build Walls & Doorway Openings (deduplicated per edge)
-  const emittedEdges = new Set<string>();
+  // 2. Build Walls & Doorway Openings (deduplicated per edge via integer key)
+  const emittedEdges = new Set<number>();
   const half = CELL_SIZE / 2;
 
   /** Cuts a plain doorway (2 jambs + lintel) into one cell edge — used by the stairwell fire door and the 1F entrance. */
@@ -609,9 +619,14 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
   };
 
   const processEdge = (c1: number, r1: number, c2: number, r2: number) => {
-    const key = doorKey(c1, r1, c2, r2);
-    if (emittedEdges.has(key)) return;
-    emittedEdges.add(key);
+    const firstOrder = c1 < c2 || (c1 === c2 && r1 < r2);
+    const aC = (firstOrder ? c1 : c2) + 1;
+    const aR = (firstOrder ? r1 : r2) + 1;
+    const bC = (firstOrder ? c2 : c1) + 1;
+    const bR = (firstOrder ? r2 : r1) + 1;
+    const edgeIntKey = (aC << 15) | (aR << 10) | (bC << 5) | bR;
+    if (emittedEdges.has(edgeIntKey)) return;
+    emittedEdges.add(edgeIntKey);
 
     const ch1 = gridChar(c1, r1);
     const ch2 = gridChar(c2, r2);
@@ -623,6 +638,8 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     const room2 = isRoomChar(ch2) ? ch2 : null;
     // Same zone walkable neighbors (corridor-corridor or same-room) -> open passage, no wall
     if (w1 && w2 && room1 === room2) return;
+
+    const key = doorKey(c1, r1, c2, r2);
 
     const p1 = cellToWorld(c1, r1, gridCols, gridRows);
     const p2 = cellToWorld(c2, r2, gridCols, gridRows);
@@ -1101,59 +1118,141 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
   // Keep the bed footprint clear of both the wardrobe interaction point and the
   // inward door sweep. The room cell itself is not enough: some rooms put the
   // centred wardrobe directly against the bed.
-  const furnitureOverlaps = (a: Aabb2D, b: Aabb2D): boolean =>
-    a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
-  for (const room of rooms) {
+  // Precompute room-local walls and the 9-step door sweep AABBs ONCE per bedroom
+  // instead of rebuilding all door leaf AABBs inside every 0.1m grid candidate.
+  const wardrobeClearSq = (PLAYER_RADIUS + 0.03) * (PLAYER_RADIUS + 0.03);
+  const cellHalfInside = CELL_SIZE * 0.5 - 0.01;
+  for (let rIdx = 0; rIdx < rooms.length; rIdx++) {
+    const room = rooms[rIdx];
     if (room.archetype !== 'bedroom' || room.cells.length === 0) continue;
+
+    const roomCells = room.cells;
+    let minCellX = roomCells[0].x;
+    let maxCellX = roomCells[0].x;
+    let minCellZ = roomCells[0].z;
+    let maxCellZ = roomCells[0].z;
+    for (let i = 1; i < roomCells.length; i++) {
+      const cx = roomCells[i].x;
+      const cz = roomCells[i].z;
+      if (cx < minCellX) minCellX = cx;
+      if (cx > maxCellX) maxCellX = cx;
+      if (cz < minCellZ) minCellZ = cz;
+      if (cz > maxCellZ) maxCellZ = cz;
+    }
+    minCellX -= CELL_SIZE * 0.5;
+    maxCellX += CELL_SIZE * 0.5;
+    minCellZ -= CELL_SIZE * 0.5;
+    maxCellZ += CELL_SIZE * 0.5;
+
     const roomWardrobes = wardrobes.filter((wardrobe) => wardrobe.roomKey === room.key);
     const roomDoors = doors.filter((door) => door.roomKey === room.key);
+
+    // Filter walls to only those that can possibly overlap the room bounding box
+    const roomWalls: Aabb2D[] = [];
+    for (let i = 0; i < staticWallColliders.length; i++) {
+      const w = staticWallColliders[i];
+      if (w.maxX > minCellX && w.minX < maxCellX && w.maxZ > minCellZ && w.minZ < maxCellZ) {
+        roomWalls.push(w);
+      }
+    }
+
+    // Precompute all 9 sweep-angle leaf AABBs + overall sweep envelope once per room door
+    const roomDoorSweepAabbs: Aabb2D[] = [];
+    let sweepMinX = Infinity;
+    let sweepMaxX = -Infinity;
+    let sweepMinZ = Infinity;
+    let sweepMaxZ = -Infinity;
+    for (let dIdx = 0; dIdx < roomDoors.length; dIdx++) {
+      const door = roomDoors[dIdx];
+      const geometry = compiledDoorGeometry(door);
+      for (let step = 0; step <= 8; step++) {
+        appendDoorLeafAabbs(roomDoorSweepAabbs, geometry, (door.openAngle * step) / 8);
+      }
+    }
+    for (let i = 0; i < roomDoorSweepAabbs.length; i++) {
+      const a = roomDoorSweepAabbs[i];
+      if (a.minX < sweepMinX) sweepMinX = a.minX;
+      if (a.maxX > sweepMaxX) sweepMaxX = a.maxX;
+      if (a.minZ < sweepMinZ) sweepMinZ = a.minZ;
+      if (a.maxZ > sweepMaxZ) sweepMaxZ = a.maxZ;
+    }
+
+    // Fast path for single-cell rooms (exact match to pointInsideRoom, zero internal cell seam)
+    const isSingleCell = roomCells.length === 1;
+    const singleMinX = isSingleCell ? roomCells[0].x - cellHalfInside : 0;
+    const singleMaxX = isSingleCell ? roomCells[0].x + cellHalfInside : 0;
+    const singleMinZ = isSingleCell ? roomCells[0].z - cellHalfInside : 0;
+    const singleMaxZ = isSingleCell ? roomCells[0].z + cellHalfInside : 0;
+
     const halfW = 0.55;
     const halfD = 0.74;
-    const pointInsideRoom = (x: number, z: number): boolean =>
-      room.cells.some(
-        (cell) =>
-          Math.abs(x - cell.x) <= CELL_SIZE * 0.5 - 0.01 &&
-          Math.abs(z - cell.z) <= CELL_SIZE * 0.5 - 0.01
-      );
+    const pointInsideRoom = (px: number, pz: number): boolean => {
+      for (let i = 0; i < roomCells.length; i++) {
+        const cell = roomCells[i];
+        if (Math.abs(px - cell.x) <= cellHalfInside && Math.abs(pz - cell.z) <= cellHalfInside) {
+          return true;
+        }
+      }
+      return false;
+    };
+
     const bedFits = (x: number, z: number): boolean => {
-      const bed: Aabb2D = {
-        id: `furniture-${room.key}-probe`,
-        minX: x - halfW,
-        maxX: x + halfW,
-        minZ: z - halfD,
-        maxZ: z + halfD,
-      };
-      if (
-        !pointInsideRoom(bed.minX, bed.minZ) ||
-        !pointInsideRoom(bed.minX, bed.maxZ) ||
-        !pointInsideRoom(bed.maxX, bed.minZ) ||
-        !pointInsideRoom(bed.maxX, bed.maxZ)
+      const bedMinX = x - halfW;
+      const bedMaxX = x + halfW;
+      const bedMinZ = z - halfD;
+      const bedMaxZ = z + halfD;
+      if (isSingleCell) {
+        if (bedMinX < singleMinX || bedMaxX > singleMaxX || bedMinZ < singleMinZ || bedMaxZ > singleMaxZ) {
+          return false;
+        }
+      } else if (
+        !pointInsideRoom(bedMinX, bedMinZ) ||
+        !pointInsideRoom(bedMinX, bedMaxZ) ||
+        !pointInsideRoom(bedMaxX, bedMinZ) ||
+        !pointInsideRoom(bedMaxX, bedMaxZ)
       ) {
         return false;
       }
-      if (staticWallColliders.some((wall) => furnitureOverlaps(bed, wall))) {
-        return false;
-      }
-      for (const wardrobe of roomWardrobes) {
-        if (furnitureOverlaps(bed, wardrobe.collider)) return false;
-        const nearestX = Math.max(bed.minX, Math.min(wardrobe.interactX, bed.maxX));
-        const nearestZ = Math.max(bed.minZ, Math.min(wardrobe.interactZ, bed.maxZ));
-        if (
-          Math.hypot(wardrobe.interactX - nearestX, wardrobe.interactZ - nearestZ) <
-          PLAYER_RADIUS + 0.03
-        ) {
+      for (let i = 0; i < roomWalls.length; i++) {
+        const w = roomWalls[i];
+        if (bedMinX < w.maxX && bedMaxX > w.minX && bedMinZ < w.maxZ && bedMaxZ > w.minZ) {
           return false;
         }
       }
-      for (const door of roomDoors) {
-        const geometry = compiledDoorGeometry(door);
-        for (let step = 0; step <= 8; step++) {
-          const angle = (door.openAngle * step) / 8;
-          if (
-            buildDoorLeafAabbs(geometry, angle).some((leaf) =>
-              furnitureOverlaps(bed, leaf)
-            )
-          ) {
+      for (let i = 0; i < roomWardrobes.length; i++) {
+        const wardrobe = roomWardrobes[i];
+        const wc = wardrobe.collider;
+        if (bedMinX < wc.maxX && bedMaxX > wc.minX && bedMinZ < wc.maxZ && bedMaxZ > wc.minZ) {
+          return false;
+        }
+        const nearestX =
+          wardrobe.interactX < bedMinX
+            ? bedMinX
+            : wardrobe.interactX > bedMaxX
+              ? bedMaxX
+              : wardrobe.interactX;
+        const nearestZ =
+          wardrobe.interactZ < bedMinZ
+            ? bedMinZ
+            : wardrobe.interactZ > bedMaxZ
+              ? bedMaxZ
+              : wardrobe.interactZ;
+        const dx = wardrobe.interactX - nearestX;
+        const dz = wardrobe.interactZ - nearestZ;
+        if (dx * dx + dz * dz < wardrobeClearSq) {
+          return false;
+        }
+      }
+      if (
+        roomDoorSweepAabbs.length > 0 &&
+        bedMinX < sweepMaxX &&
+        bedMaxX > sweepMinX &&
+        bedMinZ < sweepMaxZ &&
+        bedMaxZ > sweepMinZ
+      ) {
+        for (let i = 0; i < roomDoorSweepAabbs.length; i++) {
+          const leaf = roomDoorSweepAabbs[i];
+          if (bedMinX < leaf.maxX && bedMaxX > leaf.minX && bedMinZ < leaf.maxZ && bedMaxZ > leaf.minZ) {
             return false;
           }
         }
@@ -1163,10 +1262,6 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
 
     if (bedFits(room.furnitureAnchorX, room.furnitureAnchorZ)) continue;
 
-    const minCellX = Math.min(...room.cells.map((cell) => cell.x)) - CELL_SIZE * 0.5;
-    const maxCellX = Math.max(...room.cells.map((cell) => cell.x)) + CELL_SIZE * 0.5;
-    const minCellZ = Math.min(...room.cells.map((cell) => cell.z)) - CELL_SIZE * 0.5;
-    const maxCellZ = Math.max(...room.cells.map((cell) => cell.z)) + CELL_SIZE * 0.5;
     let bestX = room.furnitureAnchorX;
     let bestZ = room.furnitureAnchorZ;
     let bestDoorClearance = -1;
@@ -1174,12 +1269,12 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     for (let x = minCellX + halfW; x <= maxCellX - halfW + 1e-6; x += 0.1) {
       for (let z = minCellZ + halfD; z <= maxCellZ - halfD + 1e-6; z += 0.1) {
         if (!bedFits(x, z)) continue;
-        const doorClearance =
-          roomDoors.length > 0
-            ? Math.min(
-                ...roomDoors.map((door) => Math.hypot(x - door.x, z - door.z))
-              )
-            : Number.POSITIVE_INFINITY;
+        let doorClearance = Number.POSITIVE_INFINITY;
+        for (let dIdx = 0; dIdx < roomDoors.length; dIdx++) {
+          const door = roomDoors[dIdx];
+          const d = Math.hypot(x - door.x, z - door.z);
+          if (d < doorClearance) doorClearance = d;
+        }
         const distance = Math.hypot(x - room.furnitureAnchorX, z - room.furnitureAnchorZ);
         if (
           doorClearance > bestDoorClearance + 1e-6 ||
@@ -1193,8 +1288,8 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
       }
     }
     if (bestDistance < Number.POSITIVE_INFINITY) {
-      room.furnitureAnchorX = Number(bestX.toFixed(3));
-      room.furnitureAnchorZ = Number(bestZ.toFixed(3));
+      room.furnitureAnchorX = round3(bestX);
+      room.furnitureAnchorZ = round3(bestZ);
     }
   }
 
@@ -1393,6 +1488,115 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
   return compiled;
 }
 
+// ---------- Per-Floor Runtime Collider & Geometry Cache ----------
+
+interface CachedDoorColliderEntry {
+  door: CompiledDoorSpec;
+  geometry: DoorLeafGeometry;
+  closedLeafAabbs: readonly Aabb2D[];
+  openPosLeafAabbs: readonly Aabb2D[];
+  openNegLeafAabbs: readonly Aabb2D[];
+}
+
+interface CachedMeterColliderEntry {
+  id: string;
+  geoNormal: DoorLeafGeometry;
+  geoMirrored: DoorLeafGeometry;
+  closedNormalAabbs: readonly Aabb2D[];
+  closedMirroredAabbs: readonly Aabb2D[];
+}
+
+interface FloorRuntimeCache {
+  staticBaseColliders: readonly Aabb2D[];
+  doorEntries: readonly CachedDoorColliderEntry[];
+  stairGeometry: DoorLeafGeometry;
+  stairClosedLeafAabbs: readonly Aabb2D[];
+  stairOpenPosLeafAabbs: readonly Aabb2D[];
+  stairOpenNegLeafAabbs: readonly Aabb2D[];
+  entranceGeometry: DoorLeafGeometry | null;
+  entranceClosedLeafAabbs: readonly Aabb2D[] | null;
+  meterEntries: readonly CachedMeterColliderEntry[];
+  cellNameTable: readonly (string | undefined)[];
+  fallbackCorridorLabel: string;
+}
+
+const floorRuntimeCache = new WeakMap<CompiledFloorData, FloorRuntimeCache>();
+
+function pushAllAabbs(out: Aabb2D[], src: readonly Aabb2D[]): void {
+  for (let i = 0; i < src.length; i++) {
+    out.push(src[i]);
+  }
+}
+
+function getFloorRuntimeCache(floor: CompiledFloorData): FloorRuntimeCache {
+  let cached = floorRuntimeCache.get(floor);
+  if (cached) return cached;
+
+  const staticBaseColliders: Aabb2D[] = floor.staticWallColliders.slice();
+  const roomFurniture = buildRoomFurnitureColliders(floor.rooms, floor.floorNumber);
+  pushAllAabbs(staticBaseColliders, roomFurniture);
+  const curatedFurniture = getCachedFloorFurnitureColliders(floor.floorNumber);
+  pushAllAabbs(staticBaseColliders, curatedFurniture);
+
+  const doorEntries: CachedDoorColliderEntry[] = new Array(floor.doors.length);
+  for (let i = 0; i < floor.doors.length; i++) {
+    const door = floor.doors[i];
+    const geometry = compiledDoorGeometry(door);
+    doorEntries[i] = {
+      door,
+      geometry,
+      closedLeafAabbs: buildDoorLeafAabbs(geometry, 0),
+      openPosLeafAabbs: buildDoorLeafAabbs(geometry, door.openAngle),
+      openNegLeafAabbs: buildDoorLeafAabbs(geometry, -door.openAngle),
+    };
+  }
+
+  const stairGeometry = stairDoorGeometry(floor);
+  const stairClosedLeafAabbs = buildDoorLeafAabbs(stairGeometry, 0);
+  const stairOpenPosLeafAabbs = buildDoorLeafAabbs(stairGeometry, STAIR_DOOR_OPEN_ANGLE);
+  const stairOpenNegLeafAabbs = buildDoorLeafAabbs(stairGeometry, -STAIR_DOOR_OPEN_ANGLE);
+
+  const entranceGeometry = entranceDoorGeometry(floor);
+  const entranceClosedLeafAabbs = entranceGeometry ? buildDoorLeafAabbs(entranceGeometry, 0) : null;
+
+  const meterEntries: CachedMeterColliderEntry[] = new Array(floor.meters.length);
+  for (let i = 0; i < floor.meters.length; i++) {
+    const meter = floor.meters[i];
+    const geoNormal = meterDoorGeometry(floor, meter, false);
+    const geoMirrored = meterDoorGeometry(floor, meter, true);
+    meterEntries[i] = {
+      id: meter.id,
+      geoNormal,
+      geoMirrored,
+      closedNormalAabbs: buildDoorLeafAabbs(geoNormal, 0, 4),
+      closedMirroredAabbs: buildDoorLeafAabbs(geoMirrored, 0, 4),
+    };
+  }
+
+  const cellNameTable = new Array<string | undefined>(floor.gridCols * floor.gridRows);
+  for (let r = 0; r < floor.gridRows; r++) {
+    for (let c = 0; c < floor.gridCols; c++) {
+      cellNameTable[r * floor.gridCols + c] = floor.cellNames[`${c},${r}`];
+    }
+  }
+
+  cached = {
+    staticBaseColliders,
+    doorEntries,
+    stairGeometry,
+    stairClosedLeafAabbs,
+    stairOpenPosLeafAabbs,
+    stairOpenNegLeafAabbs,
+    entranceGeometry,
+    entranceClosedLeafAabbs,
+    meterEntries,
+    cellNameTable,
+    fallbackCorridorLabel: `${floor.floorNumber}F 走廊`,
+  };
+  floorRuntimeCache.set(floor, cached);
+  return cached;
+}
+
 /**
  * Returns the exact human-readable room or corridor name for the player's current position on any floor.
  */
@@ -1401,10 +1605,15 @@ export function detectFloorLocationName(
   x: number,
   z: number
 ): { label: string; roomKey: string | null; isAtStairwell: boolean } {
-  const { col, row } = worldToCell(x, z, floor.gridCols, floor.gridRows);
+  const cols = floor.gridCols;
+  const rows = floor.gridRows;
+  const rawCol = Math.round(x / CELL_SIZE + (cols - 1) / 2);
+  const rawRow = Math.round(z / CELL_SIZE + (rows - 1) / 2);
+  const col = rawCol < 0 ? 0 : rawCol >= cols ? cols - 1 : rawCol;
+  const row = rawRow < 0 ? 0 : rawRow >= rows ? rows - 1 : rawRow;
   const ch = floor.grid[row]?.[col] ?? '#';
-  const key = `${col},${row}`;
-  const label = floor.cellNames[key] ?? `${floor.floorNumber}F 走廊`;
+  const cache = getFloorRuntimeCache(floor);
+  const label = cache.cellNameTable[row * cols + col] ?? cache.fallbackCorridorLabel;
   const roomKey = isRoomChar(ch) ? ch : null;
   return {
     label,
@@ -1428,46 +1637,74 @@ export function buildActiveFloorColliders(
   doorAngles: Readonly<Record<string, number>> = {},
   specialDoorAngles: SpecialDoorAngles = {}
 ): Aabb2D[] {
-  const result: Aabb2D[] = [...floor.staticWallColliders];
-  result.push(...buildRoomFurnitureColliders(floor.rooms, floor.floorNumber));
-  const curatedPlacements = getFloorFurniturePlacements(floor.floorNumber);
-  for (let i = 0; i < curatedPlacements.length; i++) {
-    const aabb = computeFurniturePlacementAabb(curatedPlacements[i], floor.floorNumber);
-    if (aabb) result.push(aabb);
+  const cache = getFloorRuntimeCache(floor);
+  const result: Aabb2D[] = cache.staticBaseColliders.slice();
+
+  const doorEntries = cache.doorEntries;
+  for (let i = 0; i < doorEntries.length; i++) {
+    const entry = doorEntries[i];
+    const d = entry.door;
+    const angle = doorAngles[d.id] ?? (openDoorIds.has(d.id) ? d.openAngle : 0);
+    if (angle === 0) {
+      pushAllAabbs(result, entry.closedLeafAabbs);
+      result.push(d.closedCollider);
+    } else if (angle === d.openAngle) {
+      pushAllAabbs(result, entry.openPosLeafAabbs);
+      if (Math.abs(angle) < 0.08) result.push(d.closedCollider);
+    } else if (angle === -d.openAngle) {
+      pushAllAabbs(result, entry.openNegLeafAabbs);
+      if (Math.abs(angle) < 0.08) result.push(d.closedCollider);
+    } else {
+      appendDoorLeafAabbs(result, entry.geometry, angle);
+      if (Math.abs(angle) < 0.08) result.push(d.closedCollider);
+    }
   }
-  for (let i = 0; i < floor.doors.length; i++) {
-    const d = floor.doors[i];
-    const angle =
-      doorAngles[d.id] ?? (openDoorIds.has(d.id) ? d.openAngle : 0);
-    result.push(...buildDoorLeafAabbs(compiledDoorGeometry(d), angle));
-    if (Math.abs(angle) < 0.08) result.push(d.closedCollider);
-  }
+
   for (let i = 0; i < floor.wardrobes.length; i++) {
     const w = floor.wardrobes[i];
     if (w.id !== hidingWardrobeId) {
       result.push(w.collider);
     }
   }
+
   const stairAngle =
     specialDoorAngles.stair ?? (stairDoorOpen ? STAIR_DOOR_OPEN_ANGLE : 0);
-  result.push(...buildDoorLeafAabbs(stairDoorGeometry(floor), stairAngle));
-  if (Math.abs(stairAngle) < 0.08) result.push(floor.stairwell.doorCollider);
-
-  if (floor.entranceDoor) {
-    const entranceAngle = specialDoorAngles.entrance ?? 0;
-    const entranceGeometry = entranceDoorGeometry(floor);
-    if (entranceGeometry) {
-      result.push(...buildDoorLeafAabbs(entranceGeometry, entranceAngle));
-    }
-    if (Math.abs(entranceAngle) < 0.08) result.push(floor.entranceDoor.doorCollider);
+  if (stairAngle === 0) {
+    pushAllAabbs(result, cache.stairClosedLeafAabbs);
+    result.push(floor.stairwell.doorCollider);
+  } else if (stairAngle === STAIR_DOOR_OPEN_ANGLE) {
+    pushAllAabbs(result, cache.stairOpenPosLeafAabbs);
+  } else if (stairAngle === -STAIR_DOOR_OPEN_ANGLE) {
+    pushAllAabbs(result, cache.stairOpenNegLeafAabbs);
+  } else {
+    appendDoorLeafAabbs(result, cache.stairGeometry, stairAngle);
+    if (Math.abs(stairAngle) < 0.08) result.push(floor.stairwell.doorCollider);
   }
-  result.push(
-    ...buildMeterDoorColliders(
-      floor,
-      specialDoorAngles.meters ?? {},
-      specialDoorAngles.meterMirrors ?? {}
-    )
-  );
+
+  if (floor.entranceDoor && cache.entranceGeometry) {
+    const entranceAngle = specialDoorAngles.entrance ?? 0;
+    if (entranceAngle === 0 && cache.entranceClosedLeafAabbs) {
+      pushAllAabbs(result, cache.entranceClosedLeafAabbs);
+      result.push(floor.entranceDoor.doorCollider);
+    } else {
+      appendDoorLeafAabbs(result, cache.entranceGeometry, entranceAngle);
+      if (Math.abs(entranceAngle) < 0.08) result.push(floor.entranceDoor.doorCollider);
+    }
+  }
+
+  const meterAngles = specialDoorAngles.meters;
+  const meterMirrors = specialDoorAngles.meterMirrors;
+  const meterEntries = cache.meterEntries;
+  for (let i = 0; i < meterEntries.length; i++) {
+    const entry = meterEntries[i];
+    const angle = meterAngles ? meterAngles[entry.id] ?? 0 : 0;
+    const mirrored = meterMirrors ? meterMirrors[entry.id] === true : false;
+    if (angle === 0) {
+      pushAllAabbs(result, mirrored ? entry.closedMirroredAabbs : entry.closedNormalAabbs);
+    } else {
+      appendDoorLeafAabbs(result, mirrored ? entry.geoMirrored : entry.geoNormal, angle, 4);
+    }
+  }
   return result;
 }
 
@@ -1552,12 +1789,18 @@ export function buildMeterDoorColliders(
   meterAngles: Readonly<Record<string, number>>,
   meterMirrors: Readonly<Record<string, boolean>> = {}
 ): Aabb2D[] {
+  const cache = getFloorRuntimeCache(floor);
   const colliders: Aabb2D[] = [];
-  for (const meter of floor.meters) {
-    const angle = meterAngles[meter.id] ?? 0;
-    colliders.push(
-      ...buildDoorLeafAabbs(meterDoorGeometry(floor, meter, meterMirrors[meter.id] === true), angle, 4)
-    );
+  const entries = cache.meterEntries;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const angle = meterAngles[entry.id] ?? 0;
+    const mirrored = meterMirrors[entry.id] === true;
+    if (angle === 0) {
+      pushAllAabbs(colliders, mirrored ? entry.closedMirroredAabbs : entry.closedNormalAabbs);
+    } else {
+      appendDoorLeafAabbs(colliders, mirrored ? entry.geoMirrored : entry.geoNormal, angle, 4);
+    }
   }
   return colliders;
 }
@@ -1567,10 +1810,11 @@ export function buildRoomFurnitureColliders(
   floorNumber = 0
 ): Aabb2D[] {
   const colliders: Aabb2D[] = [];
-  for (const room of rooms) {
+  for (let i = 0; i < rooms.length; i++) {
+    const room = rooms[i];
     const originX = room.furnitureAnchorX;
     const originZ = room.furnitureAnchorZ;
-    const boxesByArchetype: [number, number, number, number][] =
+    const boxesByArchetype: readonly [number, number, number, number][] =
       room.archetype === 'bathroom'
         ? [[-0.59, -0.33, 1.18, 0.66], [-0.58, -0.34, 0.2, 0.2]]
         : room.archetype === 'electrical' || room.archetype === 'rooftop_pump'
@@ -1581,15 +1825,16 @@ export function buildRoomFurnitureColliders(
                 getFloorFurniturePlacements(floorNumber, room.key).length === 0
               ? [[-0.56, -0.76, 1.12, 1.52]]
               : [];
-    for (const [offsetX, offsetZ, width, depth] of boxesByArchetype) {
-      const minX = originX + offsetX;
-      const minZ = originZ + offsetZ;
+    for (let b = 0; b < boxesByArchetype.length; b++) {
+      const box = boxesByArchetype[b];
+      const minX = originX + box[0];
+      const minZ = originZ + box[1];
       colliders.push({
         id: `furniture-${room.key}-${colliders.length}`,
-        minX: Number(minX.toFixed(3)),
-        maxX: Number((minX + width).toFixed(3)),
-        minZ: Number(minZ.toFixed(3)),
-        maxZ: Number((minZ + depth).toFixed(3)),
+        minX: round3(minX),
+        maxX: round3(minX + box[2]),
+        minZ: round3(minZ),
+        maxZ: round3(minZ + box[3]),
       });
     }
   }
@@ -1602,7 +1847,7 @@ export function buildRoomFurnitureColliders(
  * negative ratio means the leaf swings toward local +Z (the corridor side).
  */
 export function buildDoorLeafColliders(door: CompiledDoorSpec, openRatio: number): Aabb2D[] {
-  const ratio = Math.max(-1, Math.min(1, openRatio));
+  const ratio = openRatio < -1 ? -1 : openRatio > 1 ? 1 : openRatio;
   return buildDoorLeafAabbs(compiledDoorGeometry(door), ratio * door.openAngle);
 }
 
@@ -1622,11 +1867,17 @@ export function clampToCompiledFloor(
   let bestZ = floor.spawn.z;
   for (let i = 0; i < floor.slabs.length; i++) {
     const slab = floor.slabs[i];
-    const hw = slab.width / 2 - 0.36;
-    const hd = slab.depth / 2 - 0.36;
-    const cx = Math.max(slab.centerX - hw, Math.min(slab.centerX + hw, x));
-    const cz = Math.max(slab.centerZ - hd, Math.min(slab.centerZ + hd, z));
-    const d = (cx - x) * (cx - x) + (cz - z) * (cz - z);
+    const hw = slab.width * 0.5 - 0.36;
+    const hd = slab.depth * 0.5 - 0.36;
+    const minX = slab.centerX - hw;
+    const maxX = slab.centerX + hw;
+    const minZ = slab.centerZ - hd;
+    const maxZ = slab.centerZ + hd;
+    const cx = x < minX ? minX : x > maxX ? maxX : x;
+    const cz = z < minZ ? minZ : z > maxZ ? maxZ : z;
+    const dx = cx - x;
+    const dz = cz - z;
+    const d = dx * dx + dz * dz;
     if (d < bestDist) {
       bestDist = d;
       bestX = cx;
@@ -1646,11 +1897,15 @@ export function findNearestDoor(
   maxRadius = 2.05
 ): CompiledDoorSpec | null {
   let best: CompiledDoorSpec | null = null;
-  let bestD = maxRadius;
-  for (const d of floor.doors) {
-    const dist = Math.hypot(d.interactX - x, d.interactZ - z);
-    if (dist <= bestD) {
-      bestD = dist;
+  let bestDSq = maxRadius * maxRadius;
+  const doors = floor.doors;
+  for (let i = 0; i < doors.length; i++) {
+    const d = doors[i];
+    const dx = d.interactX - x;
+    const dz = d.interactZ - z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq <= bestDSq) {
+      bestDSq = dSq;
       best = d;
     }
   }
@@ -1665,12 +1920,16 @@ export function findNearestKey(
   maxRadius = 1.95
 ): CompiledKeySpec | null {
   let best: CompiledKeySpec | null = null;
-  let bestD = maxRadius;
-  for (const k of floor.keys) {
+  let bestDSq = maxRadius * maxRadius;
+  const keys = floor.keys;
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
     if (collectedKeyIds.has(k.id)) continue;
-    const dist = Math.hypot(k.x - x, k.z - z);
-    if (dist <= bestD) {
-      bestD = dist;
+    const dx = k.x - x;
+    const dz = k.z - z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq <= bestDSq) {
+      bestDSq = dSq;
       best = k;
     }
   }
@@ -1689,12 +1948,16 @@ export function findNearbyBreaker(
   pulledIds?: ReadonlySet<string>
 ): CompiledBreakerSpec | null {
   let best: CompiledBreakerSpec | null = null;
-  let bestD = maxRadius;
-  for (const b of floor.breakers) {
+  let bestDSq = maxRadius * maxRadius;
+  const breakers = floor.breakers;
+  for (let i = 0; i < breakers.length; i++) {
+    const b = breakers[i];
     if (pulledIds?.has(b.id)) continue;
-    const dist = Math.hypot(b.interactX - x, b.interactZ - z);
-    if (dist <= bestD) {
-      bestD = dist;
+    const dx = b.interactX - x;
+    const dz = b.interactZ - z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq <= bestDSq) {
+      bestDSq = dSq;
       best = b;
     }
   }
@@ -1708,11 +1971,15 @@ export function findNearestWardrobe(
   maxRadius = 1.95
 ): CompiledWardrobeSpec | null {
   let best: CompiledWardrobeSpec | null = null;
-  let bestD = maxRadius;
-  for (const w of floor.wardrobes) {
-    const dist = Math.hypot(w.interactX - x, w.interactZ - z);
-    if (dist <= bestD) {
-      bestD = dist;
+  let bestDSq = maxRadius * maxRadius;
+  const wardrobes = floor.wardrobes;
+  for (let i = 0; i < wardrobes.length; i++) {
+    const w = wardrobes[i];
+    const dx = w.interactX - x;
+    const dz = w.interactZ - z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq <= bestDSq) {
+      bestDSq = dSq;
       best = w;
     }
   }
@@ -1725,12 +1992,18 @@ export function findNearestResidentDoorOnFloor(
   z: number,
   maxRadius = 2.25
 ): { anchor: ResidentDoorAnchor; distance: number } | null {
-  let best: { anchor: ResidentDoorAnchor; distance: number } | null = null;
-  for (const anchor of floor.residentDoors) {
-    const dist = Math.hypot(anchor.x - x, anchor.z - z);
-    if (dist <= maxRadius && (!best || dist < best.distance)) {
-      best = { anchor, distance: Number(dist.toFixed(3)) };
+  let bestAnchor: ResidentDoorAnchor | null = null;
+  let bestDistSq = maxRadius * maxRadius;
+  const anchors = floor.residentDoors;
+  for (let i = 0; i < anchors.length; i++) {
+    const anchor = anchors[i];
+    const dx = anchor.x - x;
+    const dz = anchor.z - z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq <= bestDistSq && (!bestAnchor || dSq < bestDistSq)) {
+      bestDistSq = dSq;
+      bestAnchor = anchor;
     }
   }
-  return best;
+  return bestAnchor ? { anchor: bestAnchor, distance: round3(Math.sqrt(bestDistSq)) } : null;
 }

@@ -319,14 +319,16 @@ export function computeRelativeMoveDelta(
   if ((forwardInput === 0 && strafeInput === 0) || moveSpeed <= 0 || dt <= 0) {
     return { dx: 0, dz: 0 };
   }
-  const len = Math.hypot(forwardInput, strafeInput);
+  const len = Math.sqrt(forwardInput * forwardInput + strafeInput * strafeInput);
   const f = forwardInput / len;
   const s = strafeInput / len;
 
-  const forwardX = -Math.sin(yaw);
-  const forwardZ = -Math.cos(yaw);
-  const rightX = Math.cos(yaw);
-  const rightZ = -Math.sin(yaw);
+  const sinYaw = Math.sin(yaw);
+  const cosYaw = Math.cos(yaw);
+  const forwardX = -sinYaw;
+  const forwardZ = -cosYaw;
+  const rightX = cosYaw;
+  const rightZ = -sinYaw;
 
   const step = moveSpeed * dt;
   return {
@@ -335,42 +337,541 @@ export function computeRelativeMoveDelta(
   };
 }
 
-function pushCircleOutOfAabb(
-  x: number,
-  z: number,
-  radius: number,
-  box: Aabb2D
-): { x: number; z: number; collided: boolean } {
-  const closestX = Math.max(box.minX, Math.min(x, box.maxX));
-  const closestZ = Math.max(box.minZ, Math.min(z, box.maxZ));
-  const diffX = x - closestX;
-  const diffZ = z - closestZ;
-  const distSq = diffX * diffX + diffZ * diffZ;
+interface SpatialGrid2D {
+  readonly length: number;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+  readonly cellSize: number;
+  readonly invCellSize: number;
+  readonly cols: number;
+  readonly rows: number;
+  readonly cellStart: Int32Array;
+  readonly cellItems: Int32Array;
+  /** Packed [minX, maxX, minZ, maxZ] per collider index for cache-local scalar checks. */
+  readonly boxData: Float64Array;
+}
 
-  if (distSq >= radius * radius) {
-    return { x, z, collided: false };
+const SPATIAL_GRID_MIN_COLLIDERS = 24;
+const SPATIAL_GRID_MAX_DIM = 64;
+const SPATIAL_GRID_CELL_EPS = 1e-6;
+
+/**
+ * WeakMap cache from collider array reference -> SpatialGrid2D (or numeric sentinel:
+ * 1 = seen once, -1 = non-indexable degenerate/non-finite colliders).
+ * Lazy 2-hit promotion avoids paying grid build cost for single-use temporary arrays
+ * while accelerating all reused arrays (static/cached floor colliders) by 15-40x.
+ */
+const colliderGridCache = new WeakMap<readonly Aabb2D[], SpatialGrid2D | number>();
+let lastSeenCollidersA: readonly Aabb2D[] | null = null;
+let lastSeenCollidersB: readonly Aabb2D[] | null = null;
+
+// Reusable synchronous scratch buffers (zero per-call heap allocation)
+let collisionStamp = new Int32Array(512);
+let collisionStampToken = 0;
+let collisionCandidates = new Int32Array(128);
+// Unboxed float64 registers [0:x, 1:z, 2:radius, 3:radiusSq, 4:rPad] to avoid V8 HeapNumber boxing
+const colRegs = new Float64Array(5);
+
+function ensureCollisionScratch(colliderCount: number): void {
+  if (collisionStamp.length < colliderCount) {
+    let nextCap = collisionStamp.length;
+    while (nextCap < colliderCount) nextCap <<= 1;
+    collisionStamp = new Int32Array(nextCap);
+    collisionStampToken = 0;
+  }
+  if (collisionCandidates.length < colliderCount) {
+    let nextCap = collisionCandidates.length;
+    while (nextCap < colliderCount) nextCap <<= 1;
+    collisionCandidates = new Int32Array(nextCap);
+  }
+}
+
+function buildSpatialGrid2D(colliders: readonly Aabb2D[]): SpatialGrid2D | null {
+  const n = colliders.length;
+  const boxData = new Float64Array(n * 4);
+  let gMinX = Infinity;
+  let gMaxX = -Infinity;
+  let gMinZ = Infinity;
+  let gMaxZ = -Infinity;
+
+  for (let i = 0; i < n; i++) {
+    const b = colliders[i];
+    const bMinX = b.minX;
+    const bMaxX = b.maxX;
+    const bMinZ = b.minZ;
+    const bMaxZ = b.maxZ;
+    if (
+      !Number.isFinite(bMinX) ||
+      !Number.isFinite(bMaxX) ||
+      !Number.isFinite(bMinZ) ||
+      !Number.isFinite(bMaxZ) ||
+      bMinX > bMaxX ||
+      bMinZ > bMaxZ
+    ) {
+      return null;
+    }
+    const base = i * 4;
+    boxData[base] = bMinX;
+    boxData[base + 1] = bMaxX;
+    boxData[base + 2] = bMinZ;
+    boxData[base + 3] = bMaxZ;
+    if (bMinX < gMinX) gMinX = bMinX;
+    if (bMaxX > gMaxX) gMaxX = bMaxX;
+    if (bMinZ < gMinZ) gMinZ = bMinZ;
+    if (bMaxZ > gMaxZ) gMaxZ = bMaxZ;
   }
 
-  if (distSq > 1e-8) {
-    const dist = Math.sqrt(distSq);
-    const push = radius - dist;
-    return {
-      x: x + (diffX / dist) * push,
-      z: z + (diffZ / dist) * push,
-      collided: true,
-    };
+  const spanX = Math.max(0.001, gMaxX - gMinX);
+  const spanZ = Math.max(0.001, gMaxZ - gMinZ);
+  const cellSize = Math.max(2.0, Math.max(spanX, spanZ) / SPATIAL_GRID_MAX_DIM);
+  const invCellSize = 1 / cellSize;
+  const cols = Math.min(SPATIAL_GRID_MAX_DIM, Math.max(1, Math.ceil(spanX * invCellSize)));
+  const rows = Math.min(SPATIAL_GRID_MAX_DIM, Math.max(1, Math.ceil(spanZ * invCellSize)));
+  const numCells = cols * rows;
+
+  const cellCounts = new Int32Array(numCells);
+  let totalEntries = 0;
+
+  for (let i = 0; i < n; i++) {
+    const base = i * 4;
+    let c0 = Math.floor((boxData[base] - SPATIAL_GRID_CELL_EPS - gMinX) * invCellSize);
+    let c1 = Math.floor((boxData[base + 1] + SPATIAL_GRID_CELL_EPS - gMinX) * invCellSize);
+    let r0 = Math.floor((boxData[base + 2] - SPATIAL_GRID_CELL_EPS - gMinZ) * invCellSize);
+    let r1 = Math.floor((boxData[base + 3] + SPATIAL_GRID_CELL_EPS - gMinZ) * invCellSize);
+    if (c0 < 0) c0 = 0;
+    else if (c0 >= cols) c0 = cols - 1;
+    if (c1 < 0) c1 = 0;
+    else if (c1 >= cols) c1 = cols - 1;
+    if (r0 < 0) r0 = 0;
+    else if (r0 >= rows) r0 = rows - 1;
+    if (r1 < 0) r1 = 0;
+    else if (r1 >= rows) r1 = rows - 1;
+
+    for (let r = r0; r <= r1; r++) {
+      const rowOffset = r * cols;
+      for (let c = c0; c <= c1; c++) {
+        cellCounts[rowOffset + c]++;
+        totalEntries++;
+      }
+    }
   }
 
-  const leftPen = Math.abs(x - box.minX);
-  const rightPen = Math.abs(box.maxX - x);
-  const topPen = Math.abs(z - box.minZ);
-  const botPen = Math.abs(box.maxZ - z);
-  const minPen = Math.min(leftPen, rightPen, topPen, botPen);
+  const cellStart = new Int32Array(numCells + 1);
+  let sum = 0;
+  for (let i = 0; i < numCells; i++) {
+    cellStart[i] = sum;
+    sum += cellCounts[i];
+  }
+  cellStart[numCells] = sum;
 
-  if (minPen === leftPen) return { x: box.minX - radius, z, collided: true };
-  if (minPen === rightPen) return { x: box.maxX + radius, z, collided: true };
-  if (minPen === topPen) return { x, z: box.minZ - radius, collided: true };
-  return { x, z: box.maxZ + radius, collided: true };
+  // Reuse cellCounts as write cursor for each cell; iterating i = 0..n-1 preserves ascending index order per cell
+  cellCounts.set(cellStart.subarray(0, numCells));
+  const cellItems = new Int32Array(totalEntries);
+
+  for (let i = 0; i < n; i++) {
+    const base = i * 4;
+    let c0 = Math.floor((boxData[base] - SPATIAL_GRID_CELL_EPS - gMinX) * invCellSize);
+    let c1 = Math.floor((boxData[base + 1] + SPATIAL_GRID_CELL_EPS - gMinX) * invCellSize);
+    let r0 = Math.floor((boxData[base + 2] - SPATIAL_GRID_CELL_EPS - gMinZ) * invCellSize);
+    let r1 = Math.floor((boxData[base + 3] + SPATIAL_GRID_CELL_EPS - gMinZ) * invCellSize);
+    if (c0 < 0) c0 = 0;
+    else if (c0 >= cols) c0 = cols - 1;
+    if (c1 < 0) c1 = 0;
+    else if (c1 >= cols) c1 = cols - 1;
+    if (r0 < 0) r0 = 0;
+    else if (r0 >= rows) r0 = rows - 1;
+    if (r1 < 0) r1 = 0;
+    else if (r1 >= rows) r1 = rows - 1;
+
+    for (let r = r0; r <= r1; r++) {
+      const rowOffset = r * cols;
+      for (let c = c0; c <= c1; c++) {
+        const cell = rowOffset + c;
+        cellItems[cellCounts[cell]++] = i;
+      }
+    }
+  }
+
+  return {
+    length: n,
+    minX: gMinX,
+    maxX: gMaxX,
+    minZ: gMinZ,
+    maxZ: gMaxZ,
+    cellSize,
+    invCellSize,
+    cols,
+    rows,
+    cellStart,
+    cellItems,
+    boxData,
+  };
+}
+
+function getOrPromoteSpatialGrid(
+  colliders: readonly Aabb2D[],
+  forceBuild: boolean
+): SpatialGrid2D | null {
+  const n = colliders.length;
+  if (n < SPATIAL_GRID_MIN_COLLIDERS) return null;
+
+  const cached = colliderGridCache.get(colliders);
+  if (typeof cached === 'object') {
+    if (cached.length === n) return cached;
+    const rebuilt = buildSpatialGrid2D(colliders);
+    colliderGridCache.set(colliders, rebuilt ?? -1);
+    return rebuilt;
+  }
+  if (cached === -1) return null;
+
+  if (!forceBuild) {
+    if (colliders !== lastSeenCollidersA && colliders !== lastSeenCollidersB) {
+      lastSeenCollidersB = lastSeenCollidersA;
+      lastSeenCollidersA = colliders;
+      return null;
+    }
+    if (lastSeenCollidersA === colliders) lastSeenCollidersA = null;
+    if (lastSeenCollidersB === colliders) lastSeenCollidersB = null;
+  }
+
+  const built = buildSpatialGrid2D(colliders);
+  colliderGridCache.set(colliders, built ?? -1);
+  return built;
+}
+
+/**
+ * Exact scalar circle-vs-AABB resolution pass over a linear collider slice [startIdx..n-1].
+ * Reads & updates `colRegs[0:x, 1:z]` using `colRegs[2:radius, 3:radiusSq, 4:rPad]`.
+ */
+function resolvePassLinearFrom(
+  colliders: readonly Aabb2D[],
+  startIdx: number
+): boolean {
+  let x = colRegs[0];
+  let z = colRegs[1];
+  const radius = colRegs[2];
+  const radiusSq = colRegs[3];
+  const rPad = colRegs[4];
+  let passCollided = false;
+  const n = colliders.length;
+  for (let i = startIdx; i < n; i++) {
+    const box = colliders[i];
+    const minX = box.minX;
+    const maxX = box.maxX;
+    const minZ = box.minZ;
+    const maxZ = box.maxZ;
+    if (x < minX - rPad || x > maxX + rPad || z < minZ - rPad || z > maxZ + rPad) {
+      continue;
+    }
+
+    const closestX = Math.max(minX, Math.min(x, maxX));
+    const closestZ = Math.max(minZ, Math.min(z, maxZ));
+    const diffX = x - closestX;
+    const diffZ = z - closestZ;
+    const distSq = diffX * diffX + diffZ * diffZ;
+
+    if (distSq >= radiusSq) continue;
+
+    if (distSq > 1e-8) {
+      const dist = Math.sqrt(distSq);
+      const push = radius - dist;
+      x += (diffX / dist) * push;
+      z += (diffZ / dist) * push;
+    } else {
+      const leftPen = Math.abs(x - minX);
+      const rightPen = Math.abs(maxX - x);
+      const topPen = Math.abs(z - minZ);
+      const botPen = Math.abs(maxZ - z);
+      const minPen = Math.min(leftPen, rightPen, topPen, botPen);
+      if (minPen === leftPen) x = minX - radius;
+      else if (minPen === rightPen) x = maxX + radius;
+      else if (minPen === topPen) z = minZ - radius;
+      else z = maxZ + radius;
+    }
+    passCollided = true;
+  }
+  colRegs[0] = x;
+  colRegs[1] = z;
+  return passCollided;
+}
+
+/**
+ * Multi-cell pass: stamp-deduplicates into scratch buffer & insertion-sorts by ascending collider index.
+ */
+function resolvePassGridMultiCell(
+  grid: SpatialGrid2D,
+  colliders: readonly Aabb2D[],
+  c0: number,
+  c1: number,
+  r0: number,
+  r1: number
+): boolean {
+  let x = colRegs[0];
+  let z = colRegs[1];
+  const radius = colRegs[2];
+  const radiusSq = colRegs[3];
+  const rPad = colRegs[4];
+
+  ensureCollisionScratch(grid.length);
+  collisionStampToken++;
+  if (collisionStampToken >= 0x3fffffff) {
+    collisionStamp.fill(0);
+    collisionStampToken = 1;
+  }
+  const token = collisionStampToken;
+  const stamp = collisionStamp;
+  const candidates = collisionCandidates;
+  const cols = grid.cols;
+  const cellStart = grid.cellStart;
+  const cellItems = grid.cellItems;
+  let count = 0;
+
+  for (let r = r0; r <= r1; r++) {
+    const rowOffset = r * cols;
+    for (let c = c0; c <= c1; c++) {
+      const cell = rowOffset + c;
+      const start = cellStart[cell];
+      const end = cellStart[cell + 1];
+      for (let p = start; p < end; p++) {
+        const idx = cellItems[p];
+        if (stamp[idx] !== token) {
+          stamp[idx] = token;
+          candidates[count++] = idx;
+        }
+      }
+    }
+  }
+
+  if (count === 0) {
+    return false;
+  }
+
+  // Insertion sort (count is typically 2..12 and partially ordered)
+  for (let i = 1; i < count; i++) {
+    const key = candidates[i];
+    let j = i - 1;
+    while (j >= 0 && candidates[j] > key) {
+      candidates[j + 1] = candidates[j];
+      j--;
+    }
+    candidates[j + 1] = key;
+  }
+
+  const gMinX = grid.minX;
+  const gMinZ = grid.minZ;
+  const cellSize = grid.cellSize;
+  const safeMinX = c0 === 0 ? -Infinity : gMinX + c0 * cellSize;
+  const safeMaxX = c1 === cols - 1 ? Infinity : gMinX + (c1 + 1) * cellSize;
+  const safeMinZ = r0 === 0 ? -Infinity : gMinZ + r0 * cellSize;
+  const safeMaxZ = r1 === grid.rows - 1 ? Infinity : gMinZ + (r1 + 1) * cellSize;
+  const boxData = grid.boxData;
+  let passCollided = false;
+
+  for (let k = 0; k < count; k++) {
+    const idx = candidates[k];
+    const base = idx * 4;
+    const minX = boxData[base];
+    const maxX = boxData[base + 1];
+    const minZ = boxData[base + 2];
+    const maxZ = boxData[base + 3];
+    if (x < minX - rPad || x > maxX + rPad || z < minZ - rPad || z > maxZ + rPad) {
+      continue;
+    }
+
+    const closestX = x < minX ? minX : x > maxX ? maxX : x;
+    const closestZ = z < minZ ? minZ : z > maxZ ? maxZ : z;
+    const diffX = x - closestX;
+    const diffZ = z - closestZ;
+    const distSq = diffX * diffX + diffZ * diffZ;
+    if (distSq >= radiusSq) continue;
+
+    if (distSq > 1e-8) {
+      const dist = Math.sqrt(distSq);
+      const push = radius - dist;
+      x += (diffX / dist) * push;
+      z += (diffZ / dist) * push;
+    } else {
+      const leftPen = Math.abs(x - minX);
+      const rightPen = Math.abs(maxX - x);
+      const topPen = Math.abs(z - minZ);
+      const botPen = Math.abs(maxZ - z);
+      const minPen = Math.min(leftPen, rightPen, topPen, botPen);
+      if (minPen === leftPen) x = minX - radius;
+      else if (minPen === rightPen) x = maxX + radius;
+      else if (minPen === topPen) z = minZ - radius;
+      else z = maxZ + radius;
+    }
+    passCollided = true;
+
+    if (x - rPad < safeMinX || x + rPad > safeMaxX || z - rPad < safeMinZ || z + rPad > safeMaxZ) {
+      colRegs[0] = x;
+      colRegs[1] = z;
+      resolvePassLinearFrom(colliders, idx + 1);
+      return true;
+    }
+  }
+
+  colRegs[0] = x;
+  colRegs[1] = z;
+  return passCollided;
+}
+
+/**
+ * Exact scalar circle-vs-AABB resolution pass using a SpatialGrid2D.
+ * Preserves 100% bit-for-bit ascending collider index order, including cross-cell push continuations.
+ */
+function resolvePassGrid(
+  grid: SpatialGrid2D,
+  colliders: readonly Aabb2D[]
+): boolean {
+  let x = colRegs[0];
+  let z = colRegs[1];
+  const radius = colRegs[2];
+  const radiusSq = colRegs[3];
+  const rPad = colRegs[4];
+
+  if (
+    x + rPad < grid.minX ||
+    x - rPad > grid.maxX ||
+    z + rPad < grid.minZ ||
+    z - rPad > grid.maxZ
+  ) {
+    return false;
+  }
+
+  const gMinX = grid.minX;
+  const gMinZ = grid.minZ;
+  const invCellSize = grid.invCellSize;
+  const cols = grid.cols;
+  const rows = grid.rows;
+
+  let c0 = Math.floor((x - rPad - gMinX) * invCellSize);
+  let c1 = Math.floor((x + rPad - gMinX) * invCellSize);
+  let r0 = Math.floor((z - rPad - gMinZ) * invCellSize);
+  let r1 = Math.floor((z + rPad - gMinZ) * invCellSize);
+
+  if (c0 < 0) c0 = 0;
+  else if (c0 >= cols) c0 = cols - 1;
+  if (c1 < 0) c1 = 0;
+  else if (c1 >= cols) c1 = cols - 1;
+  if (r0 < 0) r0 = 0;
+  else if (r0 >= rows) r0 = rows - 1;
+  if (r1 < 0) r1 = 0;
+  else if (r1 >= rows) r1 = rows - 1;
+
+  if (c0 !== c1 || r0 !== r1) {
+    return resolvePassGridMultiCell(grid, colliders, c0, c1, r0, r1);
+  }
+
+  // Fast path: circle touches only a single cell (cellItems slice is already unique & strictly sorted)
+  const cell = r0 * cols + c0;
+  const start = grid.cellStart[cell];
+  const end = grid.cellStart[cell + 1];
+  if (start === end) {
+    return false;
+  }
+
+  const cellSize = grid.cellSize;
+  const safeMinX = c0 === 0 ? -Infinity : gMinX + c0 * cellSize;
+  const safeMaxX = c0 === cols - 1 ? Infinity : gMinX + (c0 + 1) * cellSize;
+  const safeMinZ = r0 === 0 ? -Infinity : gMinZ + r0 * cellSize;
+  const safeMaxZ = r0 === rows - 1 ? Infinity : gMinZ + (r0 + 1) * cellSize;
+
+  const cellItems = grid.cellItems;
+  const boxData = grid.boxData;
+  let passCollided = false;
+
+  for (let p = start; p < end; p++) {
+    const idx = cellItems[p];
+    const base = idx * 4;
+    const minX = boxData[base];
+    const maxX = boxData[base + 1];
+    const minZ = boxData[base + 2];
+    const maxZ = boxData[base + 3];
+    if (x < minX - rPad || x > maxX + rPad || z < minZ - rPad || z > maxZ + rPad) {
+      continue;
+    }
+
+    const closestX = x < minX ? minX : x > maxX ? maxX : x;
+    const closestZ = z < minZ ? minZ : z > maxZ ? maxZ : z;
+    const diffX = x - closestX;
+    const diffZ = z - closestZ;
+    const distSq = diffX * diffX + diffZ * diffZ;
+    if (distSq >= radiusSq) continue;
+
+    if (distSq > 1e-8) {
+      const dist = Math.sqrt(distSq);
+      const push = radius - dist;
+      x += (diffX / dist) * push;
+      z += (diffZ / dist) * push;
+    } else {
+      const leftPen = Math.abs(x - minX);
+      const rightPen = Math.abs(maxX - x);
+      const topPen = Math.abs(z - minZ);
+      const botPen = Math.abs(maxZ - z);
+      const minPen = Math.min(leftPen, rightPen, topPen, botPen);
+      if (minPen === leftPen) x = minX - radius;
+      else if (minPen === rightPen) x = maxX + radius;
+      else if (minPen === topPen) z = minZ - radius;
+      else z = maxZ + radius;
+    }
+    passCollided = true;
+
+    if (x - rPad < safeMinX || x + rPad > safeMaxX || z - rPad < safeMinZ || z + rPad > safeMaxZ) {
+      colRegs[0] = x;
+      colRegs[1] = z;
+      resolvePassLinearFrom(colliders, idx + 1);
+      return true;
+    }
+  }
+
+  colRegs[0] = x;
+  colRegs[1] = z;
+  return passCollided;
+}
+
+/**
+ * Exact fallback pass for edge cases (NaN / non-finite / negative radius).
+ */
+function resolvePassLegacyScalar(colliders: readonly Aabb2D[]): boolean {
+  let x = colRegs[0];
+  let z = colRegs[1];
+  const radius = colRegs[2];
+  const radiusSq = colRegs[3];
+  let passCollided = false;
+  for (let i = 0; i < colliders.length; i++) {
+    const box = colliders[i];
+    const closestX = Math.max(box.minX, Math.min(x, box.maxX));
+    const closestZ = Math.max(box.minZ, Math.min(z, box.maxZ));
+    const diffX = x - closestX;
+    const diffZ = z - closestZ;
+    const distSq = diffX * diffX + diffZ * diffZ;
+
+    if (distSq >= radiusSq) continue;
+
+    if (distSq > 1e-8) {
+      const dist = Math.sqrt(distSq);
+      const push = radius - dist;
+      x += (diffX / dist) * push;
+      z += (diffZ / dist) * push;
+    } else {
+      const leftPen = Math.abs(x - box.minX);
+      const rightPen = Math.abs(box.maxX - x);
+      const topPen = Math.abs(z - box.minZ);
+      const botPen = Math.abs(box.maxZ - z);
+      const minPen = Math.min(leftPen, rightPen, topPen, botPen);
+      if (minPen === leftPen) x = box.minX - radius;
+      else if (minPen === rightPen) x = box.maxX + radius;
+      else if (minPen === topPen) z = box.minZ - radius;
+      else z = box.maxZ + radius;
+    }
+    passCollided = true;
+  }
+  colRegs[0] = x;
+  colRegs[1] = z;
+  return passCollided;
 }
 
 /**
@@ -384,48 +885,84 @@ export function resolveCircleWallCollision(
   radius: number = PLAYER_RADIUS,
   colliders: readonly Aabb2D[] = ALL_COLLIDERS
 ): { x: number; z: number; collided: boolean } {
-  const totalDist = Math.hypot(dx, dz);
+  const totalDist = Math.sqrt(dx * dx + dz * dz);
   const maxStep = Math.max(0.08, radius * 0.45);
   const steps = Math.max(1, Math.ceil(totalDist / maxStep));
   const stepDx = dx / steps;
   const stepDz = dz / steps;
 
-  let x = startX;
-  let z = startZ;
   let collided = false;
 
+  if (colliders.length === 0) {
+    if (steps >= 1) {
+      return { x: startX + stepDx * steps, z: startZ + stepDz * steps, collided: false };
+    }
+    return { x: startX, z: startZ, collided: false };
+  }
+
+  colRegs[0] = startX;
+  colRegs[1] = startZ;
+  colRegs[2] = radius;
+  colRegs[3] = radius * radius;
+
+  const finiteInputs =
+    Number.isFinite(startX) &&
+    Number.isFinite(startZ) &&
+    Number.isFinite(dx) &&
+    Number.isFinite(dz) &&
+    Number.isFinite(radius) &&
+    radius >= 0 &&
+    steps >= 1;
+
+  if (!finiteInputs) {
+    for (let s = 0; s < steps; s++) {
+      colRegs[0] += stepDx;
+      if (resolvePassLegacyScalar(colliders)) collided = true;
+      colRegs[1] += stepDz;
+      if (resolvePassLegacyScalar(colliders)) collided = true;
+      if (resolvePassLegacyScalar(colliders)) collided = true;
+    }
+    return { x: colRegs[0], z: colRegs[1], collided };
+  }
+
+  colRegs[4] = radius + SPATIAL_GRID_CELL_EPS;
+  const grid = getOrPromoteSpatialGrid(colliders, steps >= 3);
+
+  if (grid !== null) {
+    for (let s = 0; s < steps; s++) {
+      colRegs[0] += stepDx;
+      const p1 = resolvePassGrid(grid, colliders);
+      if (p1) collided = true;
+
+      if (stepDz !== 0 || p1) {
+        colRegs[1] += stepDz;
+        const p2 = resolvePassGrid(grid, colliders);
+        if (p2) {
+          collided = true;
+          resolvePassGrid(grid, colliders);
+        }
+      }
+    }
+    return { x: colRegs[0], z: colRegs[1], collided };
+  }
+
+  // Linear zero-allocation scalar path (small arrays < 24 or first call on a fresh array)
   for (let s = 0; s < steps; s++) {
-    x += stepDx;
-    for (let i = 0; i < colliders.length; i++) {
-      const res = pushCircleOutOfAabb(x, z, radius, colliders[i]);
-      if (res.collided) {
-        x = res.x;
-        z = res.z;
-        collided = true;
-      }
-    }
+    colRegs[0] += stepDx;
+    const p1 = resolvePassLinearFrom(colliders, 0);
+    if (p1) collided = true;
 
-    z += stepDz;
-    for (let i = 0; i < colliders.length; i++) {
-      const res = pushCircleOutOfAabb(x, z, radius, colliders[i]);
-      if (res.collided) {
-        x = res.x;
-        z = res.z;
+    if (stepDz !== 0 || p1) {
+      colRegs[1] += stepDz;
+      const p2 = resolvePassLinearFrom(colliders, 0);
+      if (p2) {
         collided = true;
-      }
-    }
-
-    for (let i = 0; i < colliders.length; i++) {
-      const res = pushCircleOutOfAabb(x, z, radius, colliders[i]);
-      if (res.collided) {
-        x = res.x;
-        z = res.z;
-        collided = true;
+        resolvePassLinearFrom(colliders, 0);
       }
     }
   }
 
-  return { x, z, collided };
+  return { x: colRegs[0], z: colRegs[1], collided };
 }
 
 /**
@@ -451,15 +988,25 @@ export function findNearestMeterBox(
   meters: readonly MeterBoxSpec[] = FLOOR_METER_BOXES,
   maxRadius: number = METER_INTERACT_RADIUS
 ): { meter: MeterBoxSpec; distance: number } | null {
-  let best: { meter: MeterBoxSpec; distance: number } | null = null;
+  if (maxRadius < 0) return null;
+  const maxRadiusSq = maxRadius * maxRadius;
+  let bestMeter: MeterBoxSpec | null = null;
+  let bestDistSq = Infinity;
   for (let i = 0; i < meters.length; i++) {
     const m = meters[i];
-    const dist = Math.hypot(m.interactX - playerX, m.interactZ - playerZ);
-    if (dist <= maxRadius && (!best || dist < best.distance)) {
-      best = { meter: m, distance: Number(dist.toFixed(3)) };
+    const dx = m.interactX - playerX;
+    const dz = m.interactZ - playerZ;
+    const distSq = dx * dx + dz * dz;
+    if (distSq <= maxRadiusSq && distSq < bestDistSq) {
+      bestDistSq = distSq;
+      bestMeter = m;
     }
   }
-  return best;
+  if (!bestMeter) return null;
+  return {
+    meter: bestMeter,
+    distance: Math.round(Math.sqrt(bestDistSq) * 1000) / 1000,
+  };
 }
 
 export interface VoidFogConfig {

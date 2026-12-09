@@ -1313,6 +1313,16 @@ export const FLOOR_4_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = 
   },
 ];
 
+const EMPTY_PLACEMENTS: readonly FloorFurniturePlacement[] = [];
+const EMPTY_AABBS: readonly Aabb2D[] = [];
+const placementsByFloorRoomCache = new Map<number, Map<string, readonly FloorFurniturePlacement[]>>();
+const furnitureCollidersCache = new Map<number, readonly Aabb2D[]>();
+
+function round3(value: number): number {
+  const r = Math.round(value * 1000) / 1000;
+  return r === 0 ? 0 : r;
+}
+
 /**
  * Returns curated GLB furniture placements for a given floor (and optionally filtered to a room).
  * Pass `roomKey = ''` to query corridor/courtyard-mounted placements (e.g. 2F corridor clutter,
@@ -1332,9 +1342,24 @@ export function getFloorFurniturePlacements(
           : floorNumber === 4
             ? FLOOR_4_FURNITURE_PLACEMENTS
             : null;
-  if (!list) return [];
+  if (!list) return EMPTY_PLACEMENTS;
   if (roomKey === undefined) return list;
-  return list.filter((p) => p.roomKey === roomKey);
+
+  let byRoom = placementsByFloorRoomCache.get(floorNumber);
+  if (!byRoom) {
+    byRoom = new Map<string, FloorFurniturePlacement[]>();
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      let bucket = byRoom.get(p.roomKey) as FloorFurniturePlacement[] | undefined;
+      if (!bucket) {
+        bucket = [];
+        byRoom.set(p.roomKey, bucket);
+      }
+      bucket.push(p);
+    }
+    placementsByFloorRoomCache.set(floorNumber, byRoom);
+  }
+  return byRoom.get(roomKey) ?? EMPTY_PLACEMENTS;
 }
 
 /**
@@ -1363,24 +1388,42 @@ export function computeFurniturePlacementAabb(
   const roomSeg = placement.roomKey || 'corridor';
   return {
     id: `${floorTag}-${roomSeg}-${placement.id}`,
-    minX: Number((placement.x - halfX).toFixed(3)),
-    maxX: Number((placement.x + halfX).toFixed(3)),
-    minZ: Number((placement.z - halfZ).toFixed(3)),
-    maxZ: Number((placement.z + halfZ).toFixed(3)),
+    minX: round3(placement.x - halfX),
+    maxX: round3(placement.x + halfX),
+    minZ: round3(placement.z - halfZ),
+    maxZ: round3(placement.z + halfZ),
   };
 }
 
 /**
- * Builds the 2D collision AABBs for all solid curated furniture pieces on the specified floor.
+ * Returns the cached immutable 2D collision AABBs for all solid curated furniture pieces on a floor.
+ * Internal callers must never mutate the returned array.
  */
-export function buildFloorFurnitureColliders(floorNumber: number): Aabb2D[] {
+export function getCachedFloorFurnitureColliders(floorNumber: number): readonly Aabb2D[] {
+  let cached = furnitureCollidersCache.get(floorNumber);
+  if (cached) return cached;
+
   const placements = getFloorFurniturePlacements(floorNumber);
+  if (placements.length === 0) {
+    furnitureCollidersCache.set(floorNumber, EMPTY_AABBS);
+    return EMPTY_AABBS;
+  }
   const colliders: Aabb2D[] = [];
   for (let i = 0; i < placements.length; i++) {
     const aabb = computeFurniturePlacementAabb(placements[i], floorNumber);
     if (aabb) colliders.push(aabb);
   }
+  furnitureCollidersCache.set(floorNumber, colliders);
   return colliders;
+}
+
+/**
+ * Builds the 2D collision AABBs for all solid curated furniture pieces on the specified floor.
+ * Returns a fresh shallow array copy so external callers cannot mutate the floor cache.
+ */
+export function buildFloorFurnitureColliders(floorNumber: number): Aabb2D[] {
+  const cached = getCachedFloorFurnitureColliders(floorNumber);
+  return cached.length === 0 ? [] : cached.slice();
 }
 
 /**

@@ -57,6 +57,11 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / Math.max(1e-5, edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
 export const FLASHLIGHT_COOLDOWN_SEC = 0.36;
 
 export interface FlashlightTransitionInput {
@@ -265,7 +270,7 @@ export function stepFlashlightKinematics(
   // Measure actual beam sweep angular speed (rad/s) for dust scintillation & air eddy swirl
   const stepYaw = nextAimYaw - prev.aimYaw;
   const stepPitch = nextAimPitch - prev.aimPitch;
-  const instSweep = Math.hypot(stepYaw, stepPitch) / dt;
+  const instSweep = Math.sqrt(stepYaw * stepYaw + stepPitch * stepPitch) / dt;
   const sweepAlpha = 1 - Math.exp(-7.5 * dt);
   const nextSweepVelocity = clamp(
     prev.sweepVelocity + (Math.min(6.0, instSweep) - prev.sweepVelocity) * sweepAlpha,
@@ -354,16 +359,13 @@ export function computeDustBeamIllumination(
   const dx = particle.x - flashOrigin.x;
   const dy = particle.y - flashOrigin.y;
   const dz = particle.z - flashOrigin.z;
-  const dist = Math.hypot(dx, dy, dz);
-  if (dist < 0.05 || dist > maxRange) return 0;
+  const distSq = dx * dx + dy * dy + dz * dz;
+  if (distSq < 0.0025 || distSq > maxRange * maxRange) return 0;
 
-  const dirLen = Math.hypot(flashDir.x, flashDir.y, flashDir.z) || 1;
+  const dist = Math.sqrt(distSq);
+  const dirLenSq = flashDir.x * flashDir.x + flashDir.y * flashDir.y + flashDir.z * flashDir.z;
+  const dirLen = dirLenSq > 0 ? Math.sqrt(dirLenSq) : 1;
   const cosAngle = (dx * flashDir.x + dy * flashDir.y + dz * flashDir.z) / (dist * dirLen);
-
-  const smoothstep = (edge0: number, edge1: number, x: number) => {
-    const t = clamp((x - edge0) / Math.max(1e-5, edge1 - edge0), 0, 1);
-    return t * t * (3 - 2 * t);
-  };
 
   const cone = smoothstep(cosOuter, cosInner, cosAngle);
   if (cone <= 0) return 0;
