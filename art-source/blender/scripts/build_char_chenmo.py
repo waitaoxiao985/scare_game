@@ -28,7 +28,7 @@ from mathutils import Euler, Matrix, Vector
 # =====================================================================
 # DETERMINISTIC CONSTANTS & CALIBRATION METRICS
 # =====================================================================
-REPO_ROOT = Path(r"D:\scare_game")
+REPO_ROOT = Path(os.environ.get("SCARE_REPO_ROOT") or r"D:\scare_game")
 OUT_MODELS_DIR = REPO_ROOT / "public" / "models"
 OUT_TEX_DIR = OUT_MODELS_DIR / "textures"
 FULL_GLB_PATH = OUT_MODELS_DIR / "char_chenmo.glb"
@@ -2575,7 +2575,7 @@ def build_fp_legs_armature(col):
 
 
 def build_fp_jacket_hem_mesh(mats, col):
-    """Slim dark-blue workwear jacket lower hem (z=0.848..0.916m) with smooth seamless dark-navy convex top closure."""
+    """Slim dark-blue workwear FP torso (z=0.848..1.320m) with a sealed, narrowed chest top."""
     bm = bmesh.new()
     uv = bm.loops.layers.uv.new("UVMap")
     yc = BODY_Y_CENTER_OFFSET
@@ -2589,13 +2589,22 @@ def build_fp_jacket_hem_mesh(mats, col):
             out.append(Vector((p.x * side_scale, ny, p.z)))
         return out
 
-    # Single unified dark-navy jacket hem (z=0.848..0.916m) with smooth gently convex top cap (>46mm above pants top!)
+    # Extend the original waist hem into abdomen/chest; the final ring is fully capped
+    # so looking down from the 1.56m eye height can never reveal a hollow tube.
     outer_rings = [
         slim_ring(0.848,  0.005, 0.86, 1.00),
         slim_ring(0.876,  0.004, 0.82, 0.99),
         slim_ring(0.898,  0.000, 0.75, 0.95),
-        slim_ring(0.910, -0.014, 0.62, 0.84),
-        slim_ring(0.916, -0.042, 0.42, 0.62),
+        slim_ring(0.916, -0.004, 0.78, 0.96),
+        slim_ring(0.950, -0.002, 0.82, 0.98),
+        slim_ring(0.990,  0.000, 0.86, 0.99),
+        slim_ring(1.040,  0.002, 0.88, 1.00),
+        slim_ring(1.100,  0.002, 0.86, 0.99),
+        slim_ring(1.160,  0.001, 0.84, 0.98),
+        slim_ring(1.220,  0.000, 0.82, 0.96),
+        slim_ring(1.270, -0.004, 0.76, 0.92),
+        slim_ring(1.305, -0.014, 0.62, 0.82),
+        slim_ring(1.320, -0.038, 0.36, 0.56),
     ]
     bm_add_loft(bm, uv, outer_rings, "jacket", 0, True, True, True)
     return finalize_bmesh_object("jacket_hem", bm, [mats["cloth"]], col)
@@ -2746,7 +2755,8 @@ def build_fp_legs_scene(mats):
     assert bone_names == FP_LEGS_BONES, f"FP Legs bones mismatch: {bone_names}"
 
     def hem_weights(co):
-        t = smoothstep(0.875, 0.916, co.z) * 0.35
+        # Keep the waist hips-driven, then blend smoothly into the existing spine bone.
+        t = smoothstep(0.875, 1.210, co.z)
         return {"hips": 1.0 - t, "spine": t}
 
     bind_and_weight_mesh(jacket_hem_obj, arm_legs, hem_weights)
@@ -2759,7 +2769,7 @@ def build_fp_legs_scene(mats):
     print(f"[FP Legs] tris={legs_tris}, height={mx.z - mn.z:.4f}m, minZ_B={mn.z:.5f}m, maxZ_B={mx.z:.4f}m")
     assert legs_tris < 4500, f"FP Legs tri budget exceeded: {legs_tris}"
     assert abs(mn.z) <= 0.002, f"FP Legs minZ != 0: {mn.z}"
-    assert mx.z <= 0.925, f"FP Legs maxZ too tall (occludes thighs when looking down): {mx.z}"
+    assert 1.30 <= mx.z <= 1.34, f"FP Legs torso top outside 1.30..1.34m: {mx.z}"
 
     legs_anims = create_fp_legs_animations(arm_legs)
     return col_legs, legs_anims
