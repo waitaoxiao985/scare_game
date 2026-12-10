@@ -1,5 +1,5 @@
-1. 进度：发布 v2.16.1（推送 main 触发 latest Release）：陈默第一人称躯干补全（下摆延伸至 1.320m 封口腹/胸段，hips→spine 平滑蒙皮）。
-2. 改动：build_char_chenmo.py、verify-fp-legs-glb.mjs、char_chenmo_fp_legs.glb、版本/README/发版说明；零 src 改动。
-3. 下一步：v2.16.1 CI 已全绿（EXE 打包 + Pages 均 success，latest 已原子更新至 2.16.1）；推进 4F 专属 GLB 与 5F–7F 家具。
-4. 卡点：无。
-5. Bug：门边件无浮雕平面。
+1. 进度：完成首页恐怖背景音乐改造与接线、重写真人风格 `README.md` 并已本地提交。
+2. 改动：transform_title_bgm.py、room_402_at_midnight.mp3、title_bgm_404.mp3、titleAudioState.ts/.test.ts、ambientAudio.ts、App.tsx、vite.config.ts、README.md、CODEBASE_MAP.md。
+3. 验证：codemap / check（268+23+smoke）/ build / 无头实机（首击淡入、开关、进楼切幕）全绿。
+4. 下一步：玩家实听验收首页 BGM 音量与氛围；按需推进 4F 专属 GLB 与 5F–7F 家具。
+5. 卡点：无。

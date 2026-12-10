@@ -1,13 +1,13 @@
 # 代码仓地图与大文件行号索引（CODEBASE MAP）
 
 > 由 `npm run codemap`（`scripts/generate-code-map.mjs`）自动扫描生成。重大结构改动后请重新运行一次以同步精确行号。
-> 当前统计：业务源码 **107** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **24** 份 · 自动化测试 **46** 份。
+> 当前统计：业务源码 **108** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **24** 份 · 自动化测试 **47** 份。
 
 ## 入口与总控层 (`src/App.tsx`, `CorridorPreview`)
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/App.tsx` | 0-总控 | 1023 | — | `App` |
+| `src/App.tsx` | 0-总控 | 1113 | — | `App` |
 | `src/components/CorridorPreview.tsx` | 0-总控 | 4619 | — | Main gameplay coordinator (Dept 0 — Lead & Integration exclusive). |
 | `src/components/corridorPreviewTypes.ts` | 0-总控 | 50 | — | Shared state, transition, and death-summary interfaces for `CorridorPreview`. |
 | `src/main.tsx` | 0-通用 | 6 | — | — |
@@ -62,6 +62,7 @@
 | `src/utils/radarMapEngine.ts` | 2-核心引擎 | 212 | ✅ | `RadarConfig`, `RADAR_CONFIG`, `ExploredCell`, `RadarExplorationState`, `RadarTelemetryPayload`, `GhostRadarSignal` |
 | `src/utils/ruleEngine.ts` | 2-核心引擎 | 847 | ✅ | `MeterAnomalyMode`, `MASTER_METER_ID`, `TRUE_ENDING_REQUIRED_NOTES`, `MeterUnitDial`, `MeterInspectionManifest`, `FloorRuleScenario` |
 | `src/utils/sceneWarmupEngine.ts` | 3-3D场景 | 161 | ✅ | Pure 3D scene pre-warm stage progression and per-floor physical wetness pro... |
+| `src/utils/titleAudioState.ts` | 2-核心引擎 | 86 | ✅ | 标题页背景音乐与局内楼道底噪的纯状态决策（零 React / 零 Web Audio 依赖）。 |
 | `src/utils/titleMenuNav.ts` | 4-UI音频 | 53 | ✅ | 标题页菜单的键盘焦点流转（纯函数，便于单测）。 |
 | `src/utils/tutorialEngine.ts` | 2-核心引擎 | 461 | ✅ | First-patrol step-by-step tutorial engine for《幸福里 404：夜间抄表守则》. |
 | `src/utils/walkieTalkieEngine.ts` | 2-核心引擎 | 502 | ✅ | 所长对讲机引擎（Walkie-Talkie Engine） |
@@ -137,7 +138,7 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/audio/ambientAudio.ts` | 4-UI音频 | 2093 | — | `ambientAudio` |
+| `src/audio/ambientAudio.ts` | 4-UI音频 | 2216 | — | `ambientAudio` |
 
 ## Electron 桌面端与自动更新 (`desktop/`)
 
@@ -256,55 +257,55 @@
 | L2020 | export function createHandheldFlashlightGroup() |
 | L2305 | export function createStoryNotePickupGroup() |
 
-### `src/audio/ambientAudio.ts` (2093 行 · 4-UI音频)
+### `src/audio/ambientAudio.ts` (2216 行 · 4-UI音频)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L61 | public unlock() |
-| L65 | public setMasterVolume() |
-| L75 | public getMasterVolume() |
-| L79 | public setMuted() |
-| L88 | public isMuted() |
-| L92 | public start() |
-| L127 | public stop() |
-| L147 | public isRunning() |
-| L151 | public playFlashlightClick() |
-| L169 | public playStomp() |
-| L187 | public playPaperFlip() |
-| L213 | public playHorrorTrigger() |
-| L323 | public playHeartbeatPulse() |
-| L395 | public playHallucinationDistortion() |
-| L422 | public playBatteryPickup() |
-| L462 | public playLowBatteryWarning() |
-| L509 | public playBatteryDepleted() |
-| L532 | public playRandomizedFootstep() |
-| L545 | public playFootstepVariant() |
-| L658 | public playGhostWhisper() |
-| L730 | public playCardiacFlatline() |
-| L769 | public playGhostBeamSnap() |
-| L800 | public playGhostBlinkVanish() |
-| L869 | public playKnockDoor() |
-| L892 | public playCoughBehindDoor() |
-| L921 | public playWoodDoorLockedRattle() |
-| L949 | public playKnockBackBehindDoor() |
-| L976 | public playDoorThudBehindDoor() |
-| L1006 | public playFootstepsRetreatBehindDoor() |
-| L1036 | public playRadioCutoffBehindDoor() |
-| L1066 | public playScratchBehindDoor() |
-| L1095 | public playDeadboltClickBehindDoor() |
-| L1117 | public playSignCheck() |
-| L1138 | public playRuleViolationBuzz() |
-| L1162 | public playStairAscend() |
-| L1185 | public playDoorCreak() |
-| L1237 | public playDoorTransitionBed() |
-| L1313 | public playFireDoorHinge() |
-| L1360 | public playDoorTransitionStep() |
-| L1383 | public playDoorLatchClunk() |
-| L1420 | public playLockedDoorRattle() |
-| L1443 | public playKeyPickup() |
-| L1466 | public playUnlockPadlock() |
-| L1487 | public playBreakerThrow() |
-| L1526 | public playWardrobeToggle() |
+| L74 | public unlock() |
+| L78 | public isUnlocked() |
+| L82 | public setMasterVolume() |
+| L92 | public getMasterVolume() |
+| L96 | public setMuted() |
+| L105 | public isMuted() |
+| L109 | public start() |
+| L144 | public stop() |
+| L164 | public isRunning() |
+| L168 | public isTitleBgmActive() |
+| L223 | public startTitleBgm() |
+| L265 | public stopTitleBgm() |
+| L274 | public playFlashlightClick() |
+| L292 | public playStomp() |
+| L310 | public playPaperFlip() |
+| L336 | public playHorrorTrigger() |
+| L446 | public playHeartbeatPulse() |
+| L518 | public playHallucinationDistortion() |
+| L545 | public playBatteryPickup() |
+| L585 | public playLowBatteryWarning() |
+| L632 | public playBatteryDepleted() |
+| L655 | public playRandomizedFootstep() |
+| L668 | public playFootstepVariant() |
+| L781 | public playGhostWhisper() |
+| L853 | public playCardiacFlatline() |
+| L892 | public playGhostBeamSnap() |
+| L923 | public playGhostBlinkVanish() |
+| L992 | public playKnockDoor() |
+| L1015 | public playCoughBehindDoor() |
+| L1044 | public playWoodDoorLockedRattle() |
+| L1072 | public playKnockBackBehindDoor() |
+| L1099 | public playDoorThudBehindDoor() |
+| L1129 | public playFootstepsRetreatBehindDoor() |
+| L1159 | public playRadioCutoffBehindDoor() |
+| L1189 | public playScratchBehindDoor() |
+| L1218 | public playDeadboltClickBehindDoor() |
+| L1240 | public playSignCheck() |
+| L1261 | public playRuleViolationBuzz() |
+| L1285 | public playStairAscend() |
+| L1308 | public playDoorCreak() |
+| L1360 | public playDoorTransitionBed() |
+| L1436 | public playFireDoorHinge() |
+| L1483 | public playDoorTransitionStep() |
+| L1506 | public playDoorLatchClunk() |
+| L1543 | public playLockedDoorRattle() |
 
 ### `src/utils/buildingLayouts.ts` (2010 行 · 2-核心引擎)
 

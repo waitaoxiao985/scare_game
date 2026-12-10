@@ -6,6 +6,9 @@ import {
 } from '../utils/footstepEngine';
 import type { HorrorTriggerType } from '../utils/horrorTriggers';
 
+const TITLE_BGM_URL = new URL('../assets/audio/title_bgm_404.mp3', import.meta.url).href;
+const TITLE_BGM_TARGET_GAIN = 0.34;
+
 /**
  * Procedural Web Audio soundscape & sudden horror sting synthesizer:
  * - 50Hz AC transformer hum (corridor electric meter box)
@@ -20,6 +23,12 @@ class CorridorAmbientAudio {
   private masterGain: GainNode | null = null;
   private ambientGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
+  private titleBgmGain: GainNode | null = null;
+  private titleBgmActive: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private titleBgmBuffer: AudioBuffer | null = null;
+  private titleBgmLoading: Promise<AudioBuffer | null> | null = null;
+  private titleBgmWanted = false;
+  private titleBgmGeneration = 0;
   private humOsc: OscillatorNode | null = null;
   private buzzOsc: OscillatorNode | null = null;
   private running = false;
@@ -50,6 +59,10 @@ class CorridorAmbientAudio {
       this.sfxGain = this.ctx.createGain();
       this.sfxGain.gain.value = 0.85;
       this.sfxGain.connect(this.masterGain);
+
+      this.titleBgmGain = this.ctx.createGain();
+      this.titleBgmGain.gain.value = TITLE_BGM_TARGET_GAIN;
+      this.titleBgmGain.connect(this.masterGain);
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
@@ -60,6 +73,10 @@ class CorridorAmbientAudio {
   /** Unlocks audio context on user gesture (e.g. clicking Start Patrol) so horror stings play reliably */
   public unlock(): void {
     this.ensureContext();
+  }
+
+  public isUnlocked(): boolean {
+    return this.ctx !== null && this.ctx.state === 'running';
   }
 
   public setMasterVolume(percent: number): void {
@@ -146,6 +163,112 @@ class CorridorAmbientAudio {
 
   public isRunning(): boolean {
     return this.running;
+  }
+
+  public isTitleBgmActive(): boolean {
+    return this.titleBgmWanted;
+  }
+
+  private loadTitleBgmBuffer(ctx: AudioContext): Promise<AudioBuffer | null> {
+    if (this.titleBgmBuffer) {
+      return Promise.resolve(this.titleBgmBuffer);
+    }
+    if (this.titleBgmLoading) {
+      return this.titleBgmLoading;
+    }
+    if (typeof fetch !== 'function') {
+      return Promise.resolve(null);
+    }
+    this.titleBgmLoading = fetch(TITLE_BGM_URL)
+      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((raw) => ctx.decodeAudioData(raw))
+      .then((decoded) => {
+        this.titleBgmBuffer = decoded;
+        return decoded;
+      })
+      .catch(() => null)
+      .finally(() => {
+        this.titleBgmLoading = null;
+      });
+    return this.titleBgmLoading;
+  }
+
+  private fadeOutTitleInstance(
+    inst: { source: AudioBufferSourceNode; gain: GainNode },
+    fadeOutSec: number
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const fade = Math.max(0.05, fadeOutSec);
+    inst.gain.gain.cancelScheduledValues(now);
+    inst.gain.gain.setValueAtTime(Math.max(0.0001, inst.gain.gain.value), now);
+    inst.gain.gain.linearRampToValueAtTime(0.0001, now + fade);
+    setTimeout(() => {
+      try {
+        inst.source.stop();
+      } catch {
+        // Ignore already stopped source
+      }
+      try {
+        inst.source.disconnect();
+        inst.gain.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+    }, Math.round((fade + 0.14) * 1000));
+  }
+
+  /** Smoothly fades in the looping 404 horror menu track under masterGain. */
+  public startTitleBgm(fadeInSec = 1.4): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.titleBgmGain) return;
+    if (this.titleBgmWanted) return;
+
+    this.titleBgmWanted = true;
+    const gen = ++this.titleBgmGeneration;
+
+    void this.loadTitleBgmBuffer(ctx).then((buffer) => {
+      if (
+        !buffer ||
+        !this.titleBgmWanted ||
+        gen !== this.titleBgmGeneration ||
+        !this.ctx ||
+        !this.titleBgmGain
+      ) {
+        return;
+      }
+
+      if (this.titleBgmActive) {
+        this.fadeOutTitleInstance(this.titleBgmActive, 0.2);
+        this.titleBgmActive = null;
+      }
+
+      const activeCtx = this.ctx;
+      const now = activeCtx.currentTime;
+      const instanceGain = activeCtx.createGain();
+      instanceGain.gain.setValueAtTime(0.0001, now);
+      instanceGain.gain.linearRampToValueAtTime(1.0, now + Math.max(0.08, fadeInSec));
+      instanceGain.connect(this.titleBgmGain);
+
+      const source = activeCtx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.connect(instanceGain);
+      source.start(now);
+
+      this.titleBgmActive = { source, gain: instanceGain };
+    });
+  }
+
+  /** Smoothly fades out the title menu track (used when entering gameplay or toggling off). */
+  public stopTitleBgm(fadeOutSec = 1.2): void {
+    this.titleBgmWanted = false;
+    this.titleBgmGeneration += 1;
+    if (!this.titleBgmActive) return;
+    const inst = this.titleBgmActive;
+    this.titleBgmActive = null;
+    this.fadeOutTitleInstance(inst, fadeOutSec);
   }
 
   public playFlashlightClick(on: boolean): void {

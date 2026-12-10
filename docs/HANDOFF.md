@@ -1,5 +1,5 @@
-1. 进度：发布 v2.16.0（推送 `main` 触发 `latest` Release）：陈默第一人称低头可见双腿 + 核心引擎性能优化（2F 冷编译 37×、碰撞 44×、女鬼追逐 17×、射线 50×，60Hz 稳态 10.1µs/GC 降 104×，摆门 13.9µs/20×）；`check`(262+23)/`codemap`/`build`/实机 GPU 全绿。
-2. 改动：双腿 GLB/引擎/场景接入、核心引擎 8 文件与 `Corridor3DScene` 性能优化、`bench-core-engine.ts`、发版与 README。
-3. 下一步：关注 v2.16.0 CI 打包；推进 4F 专属 GLB 与 5F–7F 家具。
-4. 卡点：无。
-5. Bug：门边件无浮雕平面。
+1. 进度：完成首页恐怖背景音乐改造与接线、重写真人风格 `README.md` 并已本地提交。
+2. 改动：transform_title_bgm.py、room_402_at_midnight.mp3、title_bgm_404.mp3、titleAudioState.ts/.test.ts、ambientAudio.ts、App.tsx、vite.config.ts、README.md、CODEBASE_MAP.md。
+3. 验证：codemap / check（268+23+smoke）/ build / 无头实机（首击淡入、开关、进楼切幕）全绿。
+4. 下一步：玩家实听验收首页 BGM 音量与氛围；按需推进 4F 专属 GLB 与 5F–7F 家具。
+5. 卡点：无。

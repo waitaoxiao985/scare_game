@@ -62,6 +62,10 @@ import {
   shouldAutoStartPrologue,
 } from './utils/prologueEngine';
 import { nextMenuFocusIndex } from './utils/titleMenuNav';
+import {
+  resolveTitleAudioSync,
+  shouldTriggerTitleGestureAudio,
+} from './utils/titleAudioState';
 
 type GamePhase = 'title' | 'intro' | 'playing' | 'paused' | 'gameover';
 type RunMode = 'patrol' | 'prologue';
@@ -148,6 +152,8 @@ export default function App() {
   const [desktopModalOpen, setDesktopModalOpen] = useState(false);
   const [gameSettings, setGameSettings] = useState<GameSettings>(() => loadGameSettings());
   const [audioOn, setAudioOn] = useState(false);
+  const [hasTitleGesture, setHasTitleGesture] = useState(false);
+  const [titleAudioDismissed, setTitleAudioDismissed] = useState(false);
   const [muted, setMuted] = useState(() => ambientAudio.isMuted());
   const [flashlightOn, setFlashlightOn] = useState(true);
   const [stompTimestamp, setStompTimestamp] = useState(0);
@@ -169,6 +175,7 @@ export default function App() {
   }, []);
 
   const handleQuitDesktop = useCallback(() => {
+    ambientAudio.stopTitleBgm(0.1);
     ambientAudio.stop();
     desktopBridge?.quit();
   }, [desktopBridge]);
@@ -419,14 +426,34 @@ export default function App() {
   }, []);
 
   const toggleAudio = useCallback(() => {
+    if (phase === 'title') {
+      if (audioOn || ambientAudio.isTitleBgmActive()) {
+        ambientAudio.stopTitleBgm(0.35);
+        ambientAudio.stop();
+        setTitleAudioDismissed(true);
+        setAudioOn(false);
+      } else {
+        ambientAudio.unlock();
+        ambientAudio.stop();
+        ambientAudio.startTitleBgm(0.6);
+        setTitleAudioDismissed(false);
+        setHasTitleGesture(true);
+        setAudioOn(true);
+      }
+      return;
+    }
+
     if (ambientAudio.isRunning()) {
       ambientAudio.stop();
+      setTitleAudioDismissed(true);
       setAudioOn(false);
     } else {
+      ambientAudio.stopTitleBgm(0.3);
       ambientAudio.start();
+      setTitleAudioDismissed(false);
       setAudioOn(true);
     }
-  }, []);
+  }, [phase, audioOn]);
 
   const toggleFlashlight = useCallback(() => {
     setFlashlightOn((prev) => {
@@ -515,9 +542,69 @@ export default function App() {
     toggleFullscreen,
   ]);
 
+  // 首页首次有效交互解锁 Web Audio，并由纯状态机驱动首页恐怖背景音乐与局内 50Hz 底噪平滑切换
+  useEffect(() => {
+    if (phase !== 'title' || hasTitleGesture || titleAudioDismissed) return;
+    const handleFirstGesture = (target: EventTarget | null, key?: string) => {
+      const el = target instanceof Element ? target : null;
+      const shouldStart = shouldTriggerTitleGestureAudio({
+        isAudioToggleTarget: Boolean(el?.closest('[data-title-audio-toggle="true"]')),
+        isStartActionTarget: Boolean(
+          el?.closest('[data-start="true"], [data-title-nav-start="true"]')
+        ),
+        key,
+        targetIsInteractiveControl: Boolean(
+          el?.closest('button, a, [role="button"], summary')
+        ),
+      });
+      if (!shouldStart) return;
+      ambientAudio.unlock();
+      setHasTitleGesture(true);
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      handleFirstGesture(e.target);
+    };
+    const onKeyDownGesture = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      handleFirstGesture(e.target, e.key);
+    };
+
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDownGesture, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDownGesture, true);
+    };
+  }, [phase, hasTitleGesture, titleAudioDismissed]);
+
+  useEffect(() => {
+    const plan = resolveTitleAudioSync({
+      phase,
+      bootComplete,
+      hasUserGesture: hasTitleGesture,
+      titleAudioDismissed,
+      audioOn,
+      contextUnlocked: ambientAudio.isUnlocked(),
+    });
+    if (plan.titleBgmAction === 'start') {
+      ambientAudio.stop();
+      ambientAudio.startTitleBgm(1.4);
+    } else if (plan.titleBgmAction === 'stop') {
+      ambientAudio.stopTitleBgm(phase === 'title' ? 0.35 : 1.4);
+      if (phase === 'title') {
+        ambientAudio.stop();
+      }
+    }
+    if (plan.nextAudioOn !== null && plan.nextAudioOn !== audioOn) {
+      setAudioOn(plan.nextAudioOn);
+    }
+  }, [phase, bootComplete, hasTitleGesture, titleAudioDismissed, audioOn]);
+
   // Clean up procedural audio on unmount
   useEffect(() => {
     return () => {
+      ambientAudio.stopTitleBgm(0.1);
       ambientAudio.stop();
     };
   }, []);
@@ -558,6 +645,7 @@ export default function App() {
             <button
               type="button"
               data-testid="continue-checkpoint-btn"
+              data-title-nav-start="true"
               data-title-focusable="true"
               onClick={() => continueFromCheckpoint(savedCheckpoint)}
               className={`title-rise group flex w-full max-w-[330px] cursor-pointer items-center gap-6 border-2 border-[#6ca879]/70 bg-[#10241a]/88 px-6 py-4 text-left shadow-[0_16px_44px_rgba(0,0,0,0.78)] transition-colors duration-150 hover:border-[#8be09d] hover:bg-[#183826] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857] ${
@@ -632,6 +720,7 @@ export default function App() {
             <button
               type="button"
               data-testid="start-prologue-btn"
+              data-title-nav-start="true"
               data-title-focusable="true"
               onClick={() => startPrologueTutorial(true)}
               title="失联之夜 · 新手序章（老周 · 6F）"
@@ -880,10 +969,11 @@ export default function App() {
 
                 <button
                   type="button"
+                  data-title-audio-toggle="true"
                   onClick={toggleAudio}
                   aria-pressed={audioOn}
-                  aria-label={audioOn ? '关闭楼道环境音' : '开启楼道环境音'}
-                  title="开关 1999 楼道环境底噪"
+                  aria-label={audioOn ? '关闭首页背景音乐与环境音' : '开启首页背景音乐与环境音'}
+                  title="开关首页背景音乐 / 1999 楼道环境音"
                   className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#e8dfc0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e2b857]/70"
                 >
                   {audioOn ? (
