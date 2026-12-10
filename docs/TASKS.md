@@ -12,6 +12,7 @@
 - [ ] `[待确认]` 视需要更新 `docs/screenshots/` 中 1F–3F 相关实机截图以展示新版筒子楼、203 豆腐坊、3F 天井护栏与墙门贴花
 
 ## done
+- [x] `设置界面简化改造`：按 `/grill-me` 对齐方案重构 `SettingsModal.tsx`（843→492 行：抽离 `CompactRangeRow`/`CompactToggleRow`、移除 132px `LookPreviewPad` 与冗长解释文案、保留显示模式/画质/FOV/FPS/灵敏度/反转Y/准星开关/主音量一屏直达、将 HUD 字号与准星微调和鼠标死区/平滑/加速度收进默认折叠且自动滚入视野的「高级设置」），并精简 `UpdateSettingsSection.tsx` 空闲态提示行；`codemap`/`check`/`build` 与无头浏览器实机验收全绿
 - [x] `首页恐怖背景音乐改造与接线`：基于 `art-source/audio/room_402_at_midnight.mp3` 无鼓桥段（`120.15–168.15s`）通过 `art-source/audio/transform_title_bgm.py` 降速变调至 `0.55x` 并叠加磁带抖动、`-0.65st` 反向鬼影、`+6st` 三全音冷雾及混凝土长混响，生成 `82.27s` 无缝循环音轨 `src/assets/audio/title_bgm_404.mp3`；新增 `src/utils/titleAudioState.ts/.test.ts`（6 单测）与 `ambientAudio.ts` 独立淡入淡出通道，接入 `App.tsx`（首页首次交互自动淡入、进入局内平滑切回 50Hz 底噪、共用右下角「环境音」开关与总音量）与 `vite.config.ts` PWA 缓存；同步重写精简版 `README.md`；`codemap`/`check`（268+23+smoke）/`build` 及无头实机验证全绿并已本地提交
 - [x] `v2.16.1`（推送 `main` 触发自动发版）：FP 躯干方案 A——`jacket_hem` 延伸至 1.320m 封口腹/胸段、`hips`→`spine` 平滑权重；GLB 257.1 KiB/1432 tris/9 骨/4 clips；GLB 审计 + `fpLegsEngine` 11 单测 + 真 GPU 4 组低头截图全绿；零 src 改动；Paseo worktree `feat/fp-torso-a` 合并发版；CI 双流水线（Windows EXE + Pages）全绿，`latest` Release 与 `latest.json`/`latest.yml` 已原子更新至 2.16.1
 - [x] `v2.16.0`（推送 `main` 触发自动发版）：陈默第一人称低头可见双腿全链路接入（轻量化 `char_chenmo_fp_legs.glb` 4 动作、±38° 死区跟转、全向/倒走步态、`Space` 跺脚、贴墙收拢、衣柜/过场隐藏）+ 核心引擎极限性能优化（2F 冷编译 37–49×、碰撞 44×、射线 50×、女鬼追逐 17×、60Hz 稳态 CPU 10.1µs / GC 降 104×、摆门最坏帧 13.9µs / GC 降 38×），更新 `package.json`/`desktop/package.json`/`docs/release-notes.txt`/`README.md`，完成 `check`(262+23+smoke)/`build` 推送 `main`

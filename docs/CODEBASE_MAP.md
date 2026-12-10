@@ -109,14 +109,14 @@
 | `src/components/PrologueBriefingOverlay.tsx` | 4-UI音频 | 362 | — | `PrologueBriefingOverlay` |
 | `src/components/PrologueClimaxOverlay.tsx` | 4-UI音频 | 309 | — | 序章 · 老周终幕交互演出遮罩 |
 | `src/components/SceneWarmupOverlay.tsx` | 4-UI音频 | 201 | — | `SceneWarmupOverlay` |
-| `src/components/SettingsModal.tsx` | 4-UI音频 | 844 | — | `SettingsModal` |
+| `src/components/SettingsModal.tsx` | 4-UI音频 | 657 | — | `SettingsModal` |
 | `src/components/StoryNoteModal.tsx` | 4-UI音频 | 100 | — | `StoryNoteModal` |
 | `src/components/TitleBootLoader.tsx` | 4-UI音频 | 216 | — | `TitleBootLoader` |
 | `src/components/TitleEmblem.tsx` | 4-UI音频 | 376 | — | `TitleEmblem` |
 | `src/components/TitleUpdateEntry.tsx` | 4-UI音频 | 86 | — | 标题页底部的更新状态入口： |
 | `src/components/UpdateProgressBar.tsx` | 4-UI音频 | 148 | — | `formatSpeed`, `formatEta`, `UpdateProgressBar` |
 | `src/components/UpdatePromptModal.tsx` | 4-UI音频 | 403 | — | `UpdatePromptModal` |
-| `src/components/UpdateSettingsSection.tsx` | 4-UI音频 | 300 | — | `UpdateSettingsSection` |
+| `src/components/UpdateSettingsSection.tsx` | 4-UI音频 | 289 | — | `UpdateSettingsSection` |
 | `src/components/hud/HudAlertBanners.tsx` | 4-UI音频 | 179 | — | HUD · 警告横幅（心率过载倒计时 + 第三条/第四条禁忌） |
 | `src/components/hud/HudAtmosphereOverlays.tsx` | 4-UI音频 | 181 | — | HUD · 全屏氛围遮罩组 |
 | `src/components/hud/HudBatteryGauge.tsx` | 4-UI音频 | 137 | — | Minimalist dynamic-fade 5-cell flashlight battery icon. |

@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  Download,
   ExternalLink,
   FileText,
   RefreshCw,
@@ -282,16 +281,6 @@ export const UpdateSettingsSection: React.FC = () => {
       {stage === 'idle' && state?.lastCheckError && (
         <p className="text-[11px] leading-5 text-[#b79a8f]">
           上次自动检查失败：{state.lastCheckError}
-        </p>
-      )}
-
-      {stage !== 'available' &&
-        stage !== 'ready' &&
-        stage !== 'error' &&
-        stage !== 'rollback' && (
-        <p className="flex items-center gap-1.5 text-[10px] leading-4 text-[#5f7059]">
-          <Download className="h-3 w-3 shrink-0" aria-hidden="true" />
-          下载在后台进行，不会打断游戏；安装完成后自动重启。
         </p>
       )}
     </section>

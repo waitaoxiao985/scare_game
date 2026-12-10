@@ -1,5 +1,5 @@
-1. 进度：完成首页恐怖背景音乐改造与接线、重写真人风格 `README.md` 并已本地提交。
-2. 改动：transform_title_bgm.py、room_402_at_midnight.mp3、title_bgm_404.mp3、titleAudioState.ts/.test.ts、ambientAudio.ts、App.tsx、vite.config.ts、README.md、CODEBASE_MAP.md。
-3. 验证：codemap / check（268+23+smoke）/ build / 无头实机（首击淡入、开关、进楼切幕）全绿。
-4. 下一步：玩家实听验收首页 BGM 音量与氛围；按需推进 4F 专属 GLB 与 5F–7F 家具。
+1. 进度：完成设置弹窗（`SettingsModal`）极简化改造（单屏紧凑主面 + 折叠「高级设置」+ 移除 132px 视角预览板 + 精简更新区空闲提示）。
+2. 改动：src/components/SettingsModal.tsx、src/components/UpdateSettingsSection.tsx、docs/CODEBASE_MAP.md。
+3. 验证：codemap / check（268+23+smoke）/ build / 无头 Chrome 1280×720 一屏无溢出与高级展开重开重置核验全绿。
+4. 下一步：玩家目视确认设置弹窗观感并决定是否提交推送；按需推进 4F 专属 GLB 与 5F–7F 家具。
 5. 卡点：无。
