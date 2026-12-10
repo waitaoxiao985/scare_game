@@ -8,7 +8,7 @@
 
 - **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（纯下载页，游戏本体在 Windows 客户端）
 - **Windows 安装包**：[Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [查看全部 Releases](https://github.com/waitaoxiao985/scare_game/releases/latest)
-- **当前版本**：`v2.16.1`（Electron 桌面客户端 + React / TypeScript / Three.js WebGL2）
+- **当前版本**：`v2.16.2`（Electron 桌面客户端 + React / TypeScript / Three.js WebGL2）
 
 ---
 
@@ -166,7 +166,7 @@ A：不通用。两边的异常图鉴和进度都存在各自来源的 `localSto
 
 ## 最近改动与版本
 
-- **近期工作区（待发版）**：把原曲《room_402_at_midnight》改造成了贴合 404 诡异氛围的首页循环配乐，接入首次交互自动淡入、开局平滑切回楼道 50Hz 底噪以及统一的底部开关控制。
+- **v2.16.2**：加入首页恐怖背景音乐（首次交互自动淡入，进楼平滑切回 50Hz 环境底噪），并把设置弹窗精简成一屏高频开关 + 折叠「高级设置」。
 - **v2.16.1**：补全陈默第一人称俯视时的躯干腹胸段封口与平滑蒙皮，低头看脚不会穿帮。
 - **v2.16.0**：接入陈默第一人称双腿（四向/倒走步态、跺脚与衣柜自动隐藏），并把核心碰撞、射线和女鬼寻路性能做了一轮大幅提速。
 - **v2.15.0**：补全陈默第一人称双臂与手持手电光束联动、3F 雨夜天井道具、4F `13×13` 双环 S 形迷宫与双总闸机关。

@@ -1,5 +1,5 @@
-1. 进度：完成设置弹窗（`SettingsModal`）极简化改造（单屏紧凑主面 + 折叠「高级设置」+ 移除 132px 视角预览板 + 精简更新区空闲提示）。
-2. 改动：src/components/SettingsModal.tsx、src/components/UpdateSettingsSection.tsx、docs/CODEBASE_MAP.md。
-3. 验证：codemap / check（268+23+smoke）/ build / 无头 Chrome 1280×720 一屏无溢出与高级展开重开重置核验全绿。
-4. 下一步：玩家目视确认设置弹窗观感并决定是否提交推送；按需推进 4F 专属 GLB 与 5F–7F 家具。
+1. 进度：发布 v2.16.2（版本号升至 2.16.2 并推送 main 触发 latest Release 自动构建与差量更新）。
+2. 改动：package.json、desktop/package.json、docs/release-notes.txt、README.md、TASKS.md、HANDOFF.md。
+3. 验证：推送前全量 npm run check（268+23+smoke）与 npm run build 已通过，待观察 CI 流水线。
+4. 下一步：关注 Build Windows EXE 与 Pages 部署状态；按需推进 4F 专属 GLB 与 5F–7F 家具。
 5. 卡点：无。
