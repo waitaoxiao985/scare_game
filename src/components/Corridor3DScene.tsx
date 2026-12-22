@@ -107,6 +107,7 @@ import {
   createFloor2TenementProps,
   createFloor3TenementProps,
   createFloor4TenementProps,
+  createFloorCorridorTenementProps,
   createInteractiveDoorGroup,
   createKeyPickupGroup,
   createRoomFurnitureGroup,
@@ -1516,6 +1517,40 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           }
         } else {
           floor4Props.dispose();
+        }
+      } else if (
+        floorData.floorNumber === 5 ||
+        floorData.floorNumber === 6 ||
+        floorData.floorNumber === 7
+      ) {
+        const floorCorridorProps = createFloorCorridorTenementProps(
+          floorData.floorNumber,
+          propModels
+        );
+        if (floorCorridorProps.mountedCount > 0) {
+          enablePropShadows(floorCorridorProps.group);
+          floorRootGroup.add(floorCorridorProps.group);
+          floorDisposers.push(floorCorridorProps.dispose);
+          for (let m = 0; m < floorCorridorProps.reactiveMounts.length; m++) {
+            floorReactiveMounts.push(floorCorridorProps.reactiveMounts[m]);
+          }
+          for (let i = 0; i < floorCorridorProps.items.length; i++) {
+            const item = floorCorridorProps.items[i];
+            const pad = item.radius + 0.5;
+            roomFurnitureCullTargets.push({
+              roomKey: '',
+              group: item.group,
+              cx: item.cx,
+              cz: item.cz,
+              radius: item.radius,
+              minX: item.cx - pad,
+              maxX: item.cx + pad,
+              minZ: item.cz - pad,
+              maxZ: item.cz + pad,
+            });
+          }
+        } else {
+          floorCorridorProps.dispose();
         }
       }
 

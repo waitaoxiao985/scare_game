@@ -38,7 +38,14 @@ export type ReactivePropCategory =
   | 'curtain'
   | 'tv_cabinet'
   | 'bookshelf_radio'
-  | 'folding_screen';
+  | 'folding_screen'
+  | 'mourning_altar'
+  | 'funeral_wreath'
+  | 'costume_rack'
+  | 'burnt_stove'
+  | 'burnt_shrine'
+  | 'drying_rack'
+  | 'master_console';
 
 export interface ReactivePropState {
   id: string;
@@ -98,6 +105,13 @@ const FURNITURE_TO_REACTIVE_CATEGORY: Partial<Record<FurnitureKind, ReactiveProp
   furn_tv_cabinet: 'tv_cabinet',
   furn_bookshelf_radio: 'bookshelf_radio',
   furn_screen: 'folding_screen',
+  furn_501_mourning_altar: 'mourning_altar',
+  furn_501_funeral_wreath: 'funeral_wreath',
+  furn_505_costume_rack: 'costume_rack',
+  furn_603_burnt_stove: 'burnt_stove',
+  furn_404_burnt_shrine: 'burnt_shrine',
+  furn_7f_drying_rack: 'drying_rack',
+  furn_7f_master_console: 'master_console',
 };
 
 const PAPER_EFFIGY_MAX_YAW = [0, 0.2, 0.38, 0.55] as const;
@@ -154,6 +168,44 @@ const TV_EMISSIVE = [0, 0.18, 0.42, 0.78] as const;
 const RADIO_EMISSIVE = [0, 0.22, 0.52, 0.92] as const;
 const MEDIA_DARKEN = [1.0, 0.94, 0.88, 0.82] as const;
 
+// --- 5F–7F 阶段递进道具（零动态光源，仅材质自发光通道） ---
+const MOURNING_ALTAR_YAW = [0, 0.01, 0.02, 0.035] as const;
+const MOURNING_ALTAR_TILT_X = [0, 0.004, 0.009, 0.015] as const;
+const MOURNING_ALTAR_TILT_Z = [0, 0.008, 0.018, 0.028] as const;
+const MOURNING_ALTAR_PRIMARY_HEX = [0xff9e3d, 0xee6c26, 0xd43b18, 0xa81612] as const;
+const MOURNING_ALTAR_PRIMARY_EMISSIVE = [1.4, 1.15, 0.85, 0.55] as const;
+const MOURNING_ALTAR_SECONDARY_EMISSIVE = [0.25, 0.55, 0.95, 1.45] as const;
+const MOURNING_ALTAR_DARKEN = [1.0, 0.94, 0.87, 0.8] as const;
+
+const FUNERAL_WREATH_MAX_YAW = [0, 0.1, 0.22, 0.34] as const;
+const FUNERAL_WREATH_TILT_Z = [0, 0.01, 0.022, 0.035] as const;
+const FUNERAL_WREATH_SWAY_AMP = [0.005, 0.012, 0.024, 0.04] as const;
+const FUNERAL_WREATH_DARKEN = [1.0, 0.93, 0.85, 0.78] as const;
+
+const COSTUME_RACK_MAX_YAW = [0, 0.14, 0.28, 0.42] as const;
+const COSTUME_RACK_TILT_X = [0, 0.015, 0.035, 0.06] as const;
+const COSTUME_RACK_TILT_Z = [0, 0.008, 0.016, 0.026] as const;
+const COSTUME_RACK_SWAY_AMP = [0.008, 0.022, 0.045, 0.075] as const;
+const COSTUME_RACK_DARKEN = [1.0, 0.94, 0.87, 0.8] as const;
+
+const BURNT_STOVE_YAW = [0, 0.01, 0.025, 0.04] as const;
+const BURNT_STOVE_EMISSIVE = [0.55, 0.95, 1.45, 2.05] as const;
+const BURNT_STOVE_DARKEN = [1.0, 0.95, 0.9, 0.84] as const;
+
+const BURNT_SHRINE_YAW = [0, 0.015, 0.035, 0.06] as const;
+const BURNT_SHRINE_TILT_Z = [0, 0.006, 0.014, 0.024] as const;
+const BURNT_SHRINE_EMISSIVE = [0.85, 1.25, 1.75, 2.35] as const;
+const BURNT_SHRINE_DARKEN = [1.0, 0.93, 0.86, 0.78] as const;
+
+const DRYING_RACK_YAW = [0, 0.04, 0.09, 0.15] as const;
+const DRYING_RACK_TILT_Z = [0, 0.008, 0.018, 0.03] as const;
+const DRYING_RACK_SWAY_AMP = [0.012, 0.03, 0.055, 0.09] as const;
+const DRYING_RACK_DARKEN = [1.0, 0.94, 0.88, 0.82] as const;
+
+const MASTER_CONSOLE_TILT_Z = [0, 0.005, 0.012, 0.02] as const;
+const MASTER_CONSOLE_AMBER_EMISSIVE = [0.9, 0.72, 0.52, 0.3] as const;
+const MASTER_CONSOLE_DARKEN = [1.0, 0.95, 0.9, 0.84] as const;
+
 function clamp(v: number, min: number, max: number): number {
   if (!Number.isFinite(v)) return min;
   if (v < min) return min;
@@ -186,6 +238,27 @@ function hashIdToPhaseSeed(id: string): number {
 
 function seedSignOf(phaseSeed: number): number {
   return phaseSeed >= Math.PI ? 1 : -1;
+}
+
+/**
+ * Resolves a silent yaw offset that turns the prop toward the player, clamped to `maxYaw`.
+ * Falls back to a deterministic sign-based half offset when the player stands on the prop.
+ */
+function resolvePlayerFacingYaw(
+  state: ReactivePropState,
+  maxYaw: number,
+  sign: number,
+  playerX: number,
+  playerZ: number,
+): number {
+  const dx = playerX - state.baseX;
+  const dz = playerZ - state.baseZ;
+  if (dx * dx + dz * dz < 1e-6) {
+    return sign * maxYaw * 0.5;
+  }
+  const desiredYaw = Math.atan2(dx, dz);
+  const delta = normalizeAngleRad(desiredYaw - state.baseRotY);
+  return Math.abs(delta) < 0.05 ? sign * maxYaw * 0.45 : clamp(delta, -maxYaw, maxYaw);
 }
 
 /**
@@ -420,6 +493,60 @@ function applySilentStageMutation(
       state.mutatedTiltZ = sign * MEDIA_TILT_Z[stage];
       break;
     }
+    case 'mourning_altar': {
+      state.mutatedYawOffset = sign * MOURNING_ALTAR_YAW[stage];
+      state.mutatedTiltX = MOURNING_ALTAR_TILT_X[stage];
+      state.mutatedTiltZ = sign * MOURNING_ALTAR_TILT_Z[stage];
+      break;
+    }
+    case 'funeral_wreath': {
+      state.mutatedYawOffset =
+        stage === 0
+          ? 0
+          : resolvePlayerFacingYaw(
+              state,
+              FUNERAL_WREATH_MAX_YAW[stage],
+              sign,
+              playerX,
+              playerZ,
+            );
+      state.mutatedTiltX = 0;
+      state.mutatedTiltZ = sign * FUNERAL_WREATH_TILT_Z[stage];
+      break;
+    }
+    case 'costume_rack': {
+      state.mutatedYawOffset =
+        stage === 0
+          ? 0
+          : resolvePlayerFacingYaw(state, COSTUME_RACK_MAX_YAW[stage], sign, playerX, playerZ);
+      state.mutatedTiltX = COSTUME_RACK_TILT_X[stage];
+      state.mutatedTiltZ = sign * COSTUME_RACK_TILT_Z[stage];
+      break;
+    }
+    case 'burnt_stove': {
+      state.mutatedYawOffset = sign * BURNT_STOVE_YAW[stage];
+      state.mutatedTiltX = 0;
+      state.mutatedTiltZ = 0;
+      break;
+    }
+    case 'burnt_shrine': {
+      state.mutatedYawOffset = sign * BURNT_SHRINE_YAW[stage];
+      state.mutatedTiltX = 0;
+      state.mutatedTiltZ = sign * BURNT_SHRINE_TILT_Z[stage];
+      break;
+    }
+    case 'drying_rack': {
+      state.mutatedYawOffset = sign * DRYING_RACK_YAW[stage];
+      state.mutatedTiltX = 0;
+      state.mutatedTiltZ = sign * DRYING_RACK_TILT_Z[stage];
+      break;
+    }
+    case 'master_console': {
+      state.mutatedYawOffset = 0;
+      state.mutatedTiltX = 0;
+      state.mutatedTiltZ = sign * MASTER_CONSOLE_TILT_Z[stage];
+      break;
+    }
   }
 }
 
@@ -624,6 +751,93 @@ export function stepReactiveProp(
         out.primaryEmissiveIntensity = baseLed * pulse;
       }
       out.colorDarkenFactor = MEDIA_DARKEN[liveStage];
+      break;
+    }
+    case 'mourning_altar': {
+      out.primaryEmissiveHex = MOURNING_ALTAR_PRIMARY_HEX[liveStage];
+      const candleJitter =
+        0.92 +
+        0.06 * Math.sin(elapsedSec * (5.3 + liveStage * 1.7) + seed) +
+        0.03 * Math.sin(elapsedSec * (11.9 + liveStage * 2.3) + seed * 1.9);
+      out.primaryEmissiveIntensity = MOURNING_ALTAR_PRIMARY_EMISSIVE[liveStage] * candleJitter;
+      out.secondaryEmissiveHex = 0xd9380a;
+      out.secondaryEmissiveIntensity =
+        MOURNING_ALTAR_SECONDARY_EMISSIVE[liveStage] *
+        (0.88 + 0.12 * Math.sin(elapsedSec * (2.6 + liveStage * 0.9) + seed * 0.6));
+      out.colorDarkenFactor = MOURNING_ALTAR_DARKEN[liveStage];
+      break;
+    }
+    case 'funeral_wreath': {
+      const amp = FUNERAL_WREATH_SWAY_AMP[liveStage];
+      const gust = 0.6 + 0.4 * Math.sin(elapsedSec * (0.8 + liveStage * 0.3) + seed * 0.8);
+      out.rotZ =
+        state.mutatedTiltZ +
+        amp * gust * Math.sin(elapsedSec * (1.35 + liveStage * 0.4) + seed);
+      out.colorDarkenFactor = FUNERAL_WREATH_DARKEN[liveStage];
+      break;
+    }
+    case 'costume_rack': {
+      const amp = COSTUME_RACK_SWAY_AMP[liveStage];
+      const gust = 0.6 + 0.4 * Math.sin(elapsedSec * (0.7 + liveStage * 0.3) + seed * 0.5);
+      out.rotX =
+        state.mutatedTiltX +
+        amp * gust * Math.sin(elapsedSec * (1.25 + liveStage * 0.45) + seed);
+      out.rotZ =
+        state.mutatedTiltZ +
+        amp * 0.75 * gust * Math.cos(elapsedSec * (0.95 + liveStage * 0.35) + seed * 1.3);
+      out.colorDarkenFactor = COSTUME_RACK_DARKEN[liveStage];
+      break;
+    }
+    case 'burnt_stove': {
+      out.primaryEmissiveHex = 0xd9320a;
+      const waveA = Math.sin(elapsedSec * (3.4 + liveStage * 1.5) + seed);
+      const waveB = Math.sin(elapsedSec * (8.3 + liveStage * 2.4) + seed * 1.6);
+      const flicker = 0.86 + 0.14 * waveA + 0.08 * waveB;
+      out.primaryEmissiveIntensity =
+        BURNT_STOVE_EMISSIVE[liveStage] * (flicker > 0.35 ? flicker : 0.35);
+      out.colorDarkenFactor = BURNT_STOVE_DARKEN[liveStage];
+      break;
+    }
+    case 'burnt_shrine': {
+      out.primaryEmissiveHex = 0xd92118;
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * (3.0 + liveStage * 2.6) + seed);
+      out.primaryEmissiveIntensity = BURNT_SHRINE_EMISSIVE[liveStage] * (0.55 + 0.45 * pulse * pulse);
+      out.colorDarkenFactor = BURNT_SHRINE_DARKEN[liveStage];
+      break;
+    }
+    case 'drying_rack': {
+      const amp = DRYING_RACK_SWAY_AMP[liveStage];
+      const gust = 0.6 + 0.4 * Math.sin(elapsedSec * (0.9 + liveStage * 0.35) + seed * 0.9);
+      out.rotX =
+        state.mutatedTiltX +
+        amp * gust * Math.sin(elapsedSec * (1.45 + liveStage * 0.5) + seed);
+      out.rotZ =
+        state.mutatedTiltZ +
+        amp * 0.8 * gust * Math.cos(elapsedSec * (1.05 + liveStage * 0.4) + seed * 1.2);
+      out.colorDarkenFactor = DRYING_RACK_DARKEN[liveStage];
+      break;
+    }
+    case 'master_console': {
+      out.primaryEmissiveHex = 0xff1e12;
+      out.secondaryEmissiveHex = 0xffb833;
+      if (liveStage === 0) {
+        const blink = 0.5 + 0.5 * Math.sin(elapsedSec * 2.4 + seed);
+        out.primaryEmissiveIntensity = 0.08 + 0.42 * blink * blink;
+      } else if (liveStage === 1) {
+        const blink = 0.5 + 0.5 * Math.sin(elapsedSec * 5.2 + seed);
+        out.primaryEmissiveIntensity = 0.15 + 0.85 * blink * blink;
+      } else if (liveStage === 2) {
+        const blink = 0.5 + 0.5 * Math.sin(elapsedSec * 10.5 + seed);
+        out.primaryEmissiveIntensity = 0.2 + 1.45 * blink * blink;
+      } else {
+        const strobe = Math.sin(elapsedSec * 23.0 + seed) + Math.sin(elapsedSec * 37.0 + seed * 1.7);
+        out.primaryEmissiveIntensity = strobe > 0.15 ? 2.2 : 0.2;
+      }
+      const amberBase = MASTER_CONSOLE_AMBER_EMISSIVE[liveStage];
+      const amberJitter =
+        0.9 + 0.1 * Math.sin(elapsedSec * (2.2 + liveStage * 2.4) + seed * 0.8);
+      out.secondaryEmissiveIntensity = amberBase * (amberJitter > 0.5 ? amberJitter : 0.5);
+      out.colorDarkenFactor = MASTER_CONSOLE_DARKEN[liveStage];
       break;
     }
   }

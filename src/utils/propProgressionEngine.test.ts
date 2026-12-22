@@ -196,9 +196,16 @@ describe('getReactivePropCategory and createReactivePropState', () => {
     ['furn_tv_cabinet', 'tv_cabinet'],
     ['furn_bookshelf_radio', 'bookshelf_radio'],
     ['furn_screen', 'folding_screen'],
+    ['furn_501_mourning_altar', 'mourning_altar'],
+    ['furn_501_funeral_wreath', 'funeral_wreath'],
+    ['furn_505_costume_rack', 'costume_rack'],
+    ['furn_603_burnt_stove', 'burnt_stove'],
+    ['furn_404_burnt_shrine', 'burnt_shrine'],
+    ['furn_7f_drying_rack', 'drying_rack'],
+    ['furn_7f_master_console', 'master_console'],
   ];
 
-  it('maps all 14 reactive furniture kinds and returns null for non-reactive kinds', () => {
+  it('maps all 21 reactive furniture kinds and returns null for non-reactive kinds', () => {
     for (const [kind, category] of expectedMapping) {
       assert.equal(getReactivePropCategory(kind), category);
       const state = createReactivePropState({
@@ -335,7 +342,7 @@ describe('stepReactiveProp silent mutation, monotonicity, and zero-GC buffer reu
     assert.ok(Math.abs(crate.mutatedYawOffset) >= 0.03 && Math.abs(crate.mutatedYawOffset) <= 0.12);
   });
 
-  it('produces valid, stage-appropriate behavior across all 14 categories and stages 0..3', () => {
+  it('produces valid, stage-appropriate behavior across all 21 categories and stages 0..3', () => {
     const allKinds: readonly FurnitureKind[] = [
       'furn_405_paper_effigy',
       'furn_401_inner_altar',
@@ -351,6 +358,13 @@ describe('stepReactiveProp silent mutation, monotonicity, and zero-GC buffer reu
       'furn_tv_cabinet',
       'furn_bookshelf_radio',
       'furn_screen',
+      'furn_501_mourning_altar',
+      'furn_501_funeral_wreath',
+      'furn_505_costume_rack',
+      'furn_603_burnt_stove',
+      'furn_404_burnt_shrine',
+      'furn_7f_drying_rack',
+      'furn_7f_master_console',
     ];
     const stages: readonly PropProgressionStage[] = [0, 1, 2, 3];
     const out = createEmptyReactivePropEvalOutput();
@@ -441,5 +455,142 @@ describe('stepReactiveProp silent mutation, monotonicity, and zero-GC buffer reu
     }
     assert.equal(sawStop, true);
     assert.equal(sawSurge, true);
+  });
+});
+
+describe('5F–7F reactive props (costume_rack / burnt_shrine / master_console)', () => {
+  it('locks 505 costume rack while stared at, then silently turns it toward the player', () => {
+    const rack = createReactivePropState({
+      id: 'f5-505-costume-rack',
+      kind: 'furn_505_costume_rack',
+      x: 0,
+      y: 0,
+      z: -4,
+      rotY: 0,
+    })!;
+    const out = createEmptyReactivePropEvalOutput();
+
+    // Player at origin looking straight at the rack (yaw 0) -> IN VIEW, mutation deferred
+    const r1 = stepReactiveProp(rack, 2, 1.0, 0, 0, 0, out);
+    assert.equal(r1, out);
+    assert.equal(out.appliedStage, 0);
+    assert.equal(out.didSilentMutate, false);
+    assert.equal(rack.pendingStage, 2);
+    assert.equal(rack.mutatedYawOffset, 0);
+    assert.equal(rack.mutatedTiltX, 0);
+    assert.equal(rack.mutatedTiltZ, 0);
+
+    // Player turns away and stands to the +X side -> silent mutation toward the player
+    const r2 = stepReactiveProp(rack, 2, 2.0, 2, 0, Math.PI, out);
+    assert.equal(r2, out);
+    assert.equal(out.appliedStage, 2);
+    assert.equal(out.didSilentMutate, true);
+    assert.ok(rack.mutatedYawOffset > 0);
+    assert.ok(rack.mutatedYawOffset <= 0.28 + 1e-9);
+    assert.ok(Math.abs(rack.mutatedTiltX - 0.035) < 1e-9);
+    assert.ok(Math.abs(rack.mutatedTiltZ) > 0.015 && Math.abs(rack.mutatedTiltZ) <= 0.016 + 1e-9);
+
+    // Empty sleeves sway at stage 2; amplitude stays within the stage envelope
+    assert.ok(Math.abs(out.rotX - rack.mutatedTiltX) <= 0.045 + 1e-9);
+    assert.ok(Math.abs(out.rotZ - rack.mutatedTiltZ) <= 0.045 + 1e-9);
+    assert.equal(out.colorDarkenFactor, 0.87);
+
+    // Same stage again -> no duplicate silent mutation
+    stepReactiveProp(rack, 2, 2.5, 2, 0, Math.PI, out);
+    assert.equal(out.didSilentMutate, false);
+  });
+
+  it('intensifies the 404 burnt shrine radio dial pulse as the stage rises', () => {
+    const shrine = createReactivePropState({
+      id: 'f4-404-burnt-shrine',
+      kind: 'furn_404_burnt_shrine',
+      x: 0,
+      y: 0,
+      z: -4,
+      rotY: 0,
+    })!;
+    const out = createEmptyReactivePropEvalOutput();
+
+    let minStage0 = Number.POSITIVE_INFINITY;
+    let maxStage0 = 0;
+    for (let i = 0; i < 24; i += 1) {
+      stepReactiveProp(shrine, 0, 0.2 + i * 0.11, 0, 0, Math.PI, out);
+      assert.equal(out.primaryEmissiveHex, 0xd92118);
+      minStage0 = Math.min(minStage0, out.primaryEmissiveIntensity);
+      maxStage0 = Math.max(maxStage0, out.primaryEmissiveIntensity);
+    }
+
+    let minStage3 = Number.POSITIVE_INFINITY;
+    let maxStage3 = 0;
+    for (let i = 0; i < 24; i += 1) {
+      stepReactiveProp(shrine, 3, 0.2 + i * 0.11, 0, 0, Math.PI, out);
+      minStage3 = Math.min(minStage3, out.primaryEmissiveIntensity);
+      maxStage3 = Math.max(maxStage3, out.primaryEmissiveIntensity);
+    }
+
+    assert.ok(minStage0 > 0);
+    assert.ok(maxStage0 <= 0.85 + 1e-9);
+    assert.ok(minStage3 > maxStage0);
+    assert.ok(maxStage3 <= 2.35 + 1e-9);
+    assert.ok(maxStage3 > 1.9);
+    assert.equal(out.colorDarkenFactor, 0.78);
+    assert.ok(Math.abs(shrine.mutatedYawOffset) > 0.05 && Math.abs(shrine.mutatedYawOffset) <= 0.06);
+    assert.ok(Math.abs(shrine.mutatedTiltZ) > 0.02 && Math.abs(shrine.mutatedTiltZ) <= 0.024 + 1e-9);
+  });
+
+  it('drives both alarm channels of the 7F master console and leaves no residue in a reused buffer', () => {
+    const fan = createReactivePropState({
+      id: 'f3-303-fan',
+      kind: 'furn_303_fan',
+      x: 0,
+      y: 2.4,
+      z: -4,
+      rotY: 0,
+    })!;
+    const consoleProp = createReactivePropState({
+      id: 'f7-master-console',
+      kind: 'furn_7f_master_console',
+      x: 0,
+      y: 0,
+      z: -4,
+      rotY: 0,
+    })!;
+    const out = createEmptyReactivePropEvalOutput();
+
+    // Dirty the shared buffer with a fan step first.
+    stepReactiveProp(fan, 3, 1.3, 0, 0, Math.PI, out);
+    assert.ok(out.fanSpinRadPerSec >= 0);
+
+    const amberByStage: number[] = [];
+    for (const stage of [0, 1, 2, 3] as const) {
+      const returned = stepReactiveProp(consoleProp, stage, 0.4 + stage * 0.5, 0, 0, Math.PI, out);
+      assert.equal(returned, out); // same buffer object (zero GC)
+      assert.equal(out.primaryEmissiveHex, 0xff1e12);
+      assert.equal(out.secondaryEmissiveHex, 0xffb833);
+      assert.ok(out.primaryEmissiveIntensity >= 0 && out.primaryEmissiveIntensity <= 2.2 + 1e-9);
+      assert.ok(out.secondaryEmissiveIntensity > 0);
+      // No residue from the previously stepped fan category.
+      assert.equal(out.fanSpinRadPerSec, 0);
+      assert.equal(out.posYOffset, 0);
+      assert.equal(out.rotX, 0);
+      amberByStage.push(out.secondaryEmissiveIntensity);
+    }
+
+    // Amber lamp fades monotonically as the stage rises.
+    for (let i = 1; i < amberByStage.length; i += 1) {
+      assert.ok(amberByStage[i] < amberByStage[i - 1]);
+    }
+    assert.equal(out.colorDarkenFactor, 0.84);
+    assert.equal(consoleProp.mutatedYawOffset, 0);
+    assert.equal(consoleProp.mutatedTiltX, 0);
+    assert.ok(Math.abs(consoleProp.mutatedTiltZ) > 0.015 && Math.abs(consoleProp.mutatedTiltZ) <= 0.02 + 1e-9);
+
+    // Stage 3 strobes hard up to 2.2 at least once within a short window.
+    let sawStrobe = false;
+    for (let i = 0; i < 40 && !sawStrobe; i += 1) {
+      stepReactiveProp(consoleProp, 3, 2.0 + i * 0.013, 0, 0, Math.PI, out);
+      if (out.primaryEmissiveIntensity > 2.1) sawStrobe = true;
+    }
+    assert.equal(sawStrobe, true);
   });
 });

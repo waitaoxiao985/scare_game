@@ -84,6 +84,14 @@ function isPrimaryEmissiveMatch(category: ReactivePropCategory, mat: THREE.MeshS
       return name === 'M_TV_CRTScreen' || TV_PRIMARY_NAME_RE.test(name);
     case 'bookshelf_radio':
       return name === 'M_Book_RadioFront' || RADIO_PRIMARY_NAME_RE.test(name);
+    case 'mourning_altar':
+      return name === 'MAT_501_CandleFlame' || /candleflame/i.test(name);
+    case 'burnt_stove':
+      return name === 'MAT_603_BurntEmber' || /burntember|ember/i.test(name);
+    case 'burnt_shrine':
+      return name === 'MAT_404_RadioDial' || /radiodial/i.test(name);
+    case 'master_console':
+      return name === 'MAT_7F_ConsoleAlarm' || /consolealarm/i.test(name);
     default:
       return false;
   }
@@ -96,6 +104,10 @@ function isSecondaryEmissiveMatch(category: ReactivePropCategory, mat: THREE.Mes
       return name === 'MAT_403_WarmBulb' || /warmbulb|bulb/i.test(name);
     case 'tv_cabinet':
       return name === 'M_TV_StandbyLED' || TV_SECONDARY_NAME_RE.test(name);
+    case 'mourning_altar':
+      return name === 'MAT_501_IncenseAsh' || /incenseash/i.test(name);
+    case 'master_console':
+      return name === 'MAT_7F_ConsoleAmber' || /consoleamber/i.test(name);
     default:
       return false;
   }
@@ -111,7 +123,14 @@ function categoryUsesColorDarken(category: ReactivePropCategory): boolean {
     category === 'tv_cabinet' ||
     category === 'bookshelf_radio' ||
     category === 'paper_effigy' ||
-    category === 'curtain'
+    category === 'curtain' ||
+    category === 'mourning_altar' ||
+    category === 'funeral_wreath' ||
+    category === 'costume_rack' ||
+    category === 'burnt_stove' ||
+    category === 'burnt_shrine' ||
+    category === 'drying_rack' ||
+    category === 'master_console'
   );
 }
 

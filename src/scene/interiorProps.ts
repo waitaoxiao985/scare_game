@@ -1315,7 +1315,10 @@ export function createRoomFurnitureGroup(
       }
       proceduralGroup.add(bath);
     }
-  } else if (room.archetype === 'electrical' || room.archetype === 'rooftop_pump') {
+  } else if (
+    room.archetype === 'electrical' ||
+    (room.archetype === 'rooftop_pump' && mountedGlbCount === 0)
+  ) {
     if (room.archetype === 'electrical' && templates?.transformer) {
       const transformerGlb = templates.transformer.clone(true);
       transformerGlb.name = `EquipGLB_Transformer_${room.key}`;
@@ -1352,7 +1355,7 @@ export function createRoomFurnitureGroup(
       equip.add(cab, coil, gauge);
       proceduralGroup.add(equip);
     }
-  } else if (room.archetype === 'mourning_hall') {
+  } else if (room.archetype === 'mourning_hall' && mountedGlbCount === 0) {
     // 501 Mourning Altar with white cloth, brass censer, two flickering red/white candles & funeral wreath ring
     const altar = new THREE.Group();
     altar.position.set(room.centerX, 0, room.centerZ);
@@ -1411,7 +1414,7 @@ export function createRoomFurnitureGroup(
     headboard.receiveShadow = true;
     bed.add(frame, mattress, quilt, headboard);
     proceduralGroup.add(bed);
-  } else if (room.archetype === 'room_404') {
+  } else if (room.archetype === 'room_404' && mountedGlbCount === 0) {
     // Iconic Room 404 Interior: Charred table, vintage glowing red-dial radio, pair of red cloth shoes, burnt ledger!
     const shrine = new THREE.Group();
     shrine.position.set(room.centerX, 0, room.centerZ);
@@ -1790,6 +1793,65 @@ export function createFloor4TenementProps(
     if (!tpl) continue;
     const instance = tpl.clone(true);
     instance.name = `Furn4F_Corridor_${p.id}`;
+    instance.position.set(p.x, p.y, p.z);
+    instance.rotation.y = p.rotY;
+    instance.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.receiveShadow = true;
+      if (!p.castShadow) {
+        obj.castShadow = false;
+        obj.userData.noShadowCast = true;
+      } else {
+        obj.castShadow = true;
+      }
+    });
+    group.add(instance);
+    reactiveMounts.push({ placement: p, root: instance });
+    mountedCount++;
+    const radius = p.footprint
+      ? Math.hypot(p.footprint.halfW, p.footprint.halfD)
+      : 1.0;
+    items.push({ group: instance, cx: p.x, cz: p.z, radius });
+  }
+
+  return {
+    group,
+    items,
+    mountedCount,
+    reactiveMounts,
+    dispose: () => {
+      disposeObjectTree(group);
+    },
+  };
+}
+
+/**
+ * Floor-agnostic variant of `createFloor4TenementProps` that mounts corridor-mounted (`roomKey === ''`)
+ * curated GLBs for 5F / 6F / 7F with the same standard 24m distance culling.
+ */
+export function createFloorCorridorTenementProps(
+  floorNumber: 5 | 6 | 7,
+  templates?: PropModelTemplates | null
+): {
+  group: THREE.Group;
+  items: Floor2CorridorCullItem[];
+  mountedCount: number;
+  reactiveMounts: ReactivePropMount[];
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  group.name = `Floor${floorNumber}TenementProps`;
+  const items: Floor2CorridorCullItem[] = [];
+  const reactiveMounts: ReactivePropMount[] = [];
+  let mountedCount = 0;
+  const corridorPlacements = getFloorFurniturePlacements(floorNumber, '');
+
+  for (let i = 0; i < corridorPlacements.length; i++) {
+    const p = corridorPlacements[i];
+    const tpl = getFurnitureTemplate(templates, p.kind);
+    if (!tpl) continue;
+    const instance = tpl.clone(true);
+    instance.name = `Furn${floorNumber}F_Corridor_${p.id}`;
     instance.position.set(p.x, p.y, p.z);
     instance.rotation.y = p.rotY;
     instance.traverse((obj) => {

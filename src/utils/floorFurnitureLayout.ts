@@ -39,7 +39,21 @@ export type FurnitureKind =
   | 'furn_405_paper_effigy'
   | 'furn_405_paper_craft_table'
   | 'furn_405_white_lantern'
-  | 'furn_floor4_corridor_altar';
+  | 'furn_floor4_corridor_altar'
+  | 'furn_501_mourning_altar'
+  | 'furn_501_funeral_wreath'
+  | 'furn_505_opera_trunk'
+  | 'furn_505_costume_rack'
+  | 'furn_5f_fire_pump'
+  | 'furn_603_burnt_stove'
+  | 'furn_6f_water_manifold'
+  | 'furn_404_burnt_shrine'
+  | 'furn_404_charred_bed'
+  | 'furn_7f_water_tank_pump'
+  | 'furn_7f_drying_rack'
+  | 'furn_7f_master_console'
+  | 'furn_7f_roof_ac_unit'
+  | 'furn_7f_roof_antenna_junk';
 
 export interface FurnitureDimensions {
   /** Exported GLB width along local X axis (meters). */
@@ -91,6 +105,23 @@ export const FURNITURE_DIMENSIONS: Readonly<Record<FurnitureKind, FurnitureDimen
   furn_405_paper_craft_table: { widthX: 1.34, heightY: 1.226, depthZ: 0.54 },
   furn_405_white_lantern: { widthX: 0.444, heightY: 0.531, depthZ: 0.444 },
   furn_floor4_corridor_altar: { widthX: 1.177, heightY: 0.762, depthZ: 0.478 },
+  // 5F 1990s mourning-hall & opera-storage props (measured Blender glTF / Three.js dims, minY=0)
+  furn_501_mourning_altar: { widthX: 1.4, heightY: 1.4, depthZ: 0.63 },
+  furn_501_funeral_wreath: { widthX: 0.76, heightY: 1.403, depthZ: 0.464 },
+  furn_505_opera_trunk: { widthX: 1.049, heightY: 0.756, depthZ: 0.559 },
+  furn_505_costume_rack: { widthX: 0.92, heightY: 1.74, depthZ: 0.428 },
+  furn_5f_fire_pump: { widthX: 1.189, heightY: 0.749, depthZ: 0.624 },
+  // 6F 1990s Room-404 fire-truth props (measured Blender glTF / Three.js dims, minY=0)
+  furn_603_burnt_stove: { widthX: 1.37, heightY: 1.12, depthZ: 0.56 },
+  furn_6f_water_manifold: { widthX: 1.28, heightY: 1.4, depthZ: 0.4 },
+  furn_404_burnt_shrine: { widthX: 1.122, heightY: 1.008, depthZ: 0.859 },
+  furn_404_charred_bed: { widthX: 1.85, heightY: 0.819, depthZ: 0.84 },
+  // 7F 1990s open-sky rooftop & master power-room props (measured Blender glTF / Three.js dims, minY=0)
+  furn_7f_water_tank_pump: { widthX: 1.42, heightY: 1.855, depthZ: 0.899 },
+  furn_7f_drying_rack: { widthX: 1.5, heightY: 1.662, depthZ: 0.474 },
+  furn_7f_master_console: { widthX: 1.52, heightY: 1.25, depthZ: 0.596 },
+  furn_7f_roof_ac_unit: { widthX: 1.094, heightY: 1.165, depthZ: 0.76 },
+  furn_7f_roof_antenna_junk: { widthX: 0.957, heightY: 1.846, depthZ: 0.677 },
 };
 
 export interface FurnitureFootprint {
@@ -1378,6 +1409,718 @@ export const FLOOR_4_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = 
   },
 ];
 
+/**
+ * Curated 5F 1990s mourning-hall / opera-storage / fire-pump props across the 4 real 5F rooms:
+ * - Room A (`501 设灵堂屋`, X[-4.71..4.71], Z[-4.71..4.71]): mourning altar + twin wreaths + brazier + armchairs + lanterns
+ * - Room B (`502 守夜偏房`, X[-11.11..-4.89], Z[-11.11..-4.89]): bed + curtain + bookshelf radio + stool + ceiling fan
+ * - Room C (`505 戏服储藏室`, split west/east blocks around the central corridor): trunks + costume racks + stool
+ * - Room D (`消防水泵房`, X[4.89..11.11], Z[-11.11..-4.89]): fire pump + electrical cabinet
+ * - 5F ring corridor (`roomKey: ''`): wreath + corridor altar + wreath
+ */
+export const FLOOR_5_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = [
+  // ---------- Room A: 501 设灵堂屋 (mourning_hall, X[-4.71..4.71], Z[-4.71..4.71]) ----------
+  {
+    id: 'f5-501-altar',
+    kind: 'furn_501_mourning_altar',
+    roomKey: 'A',
+    x: 0.0,
+    y: 0,
+    z: -1.65,
+    rotY: 0, // 灵堂正中供桌，背靠北墙
+    footprint: footprintOf('furn_501_mourning_altar'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-501-wreath-w',
+    kind: 'furn_501_funeral_wreath',
+    roomKey: 'A',
+    x: -3.2,
+    y: 0,
+    z: -1.5,
+    rotY: 0,
+    footprint: footprintOf('furn_501_funeral_wreath'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-501-wreath-e',
+    kind: 'furn_501_funeral_wreath',
+    roomKey: 'A',
+    x: 3.2,
+    y: 0,
+    z: -1.5,
+    rotY: 0,
+    footprint: footprintOf('furn_501_funeral_wreath'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-501-brazier',
+    kind: 'furn_401_brazier',
+    roomKey: 'A',
+    x: 1.55,
+    y: 0,
+    z: 0.45,
+    rotY: 0, // 灵堂烧纸火盆，避开 501 香案侧电表与 bat-5f-2
+    footprint: footprintOf('furn_401_brazier'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-501-armchair-w',
+    kind: 'furn_armchair',
+    roomKey: 'A',
+    x: -4.2,
+    y: 0,
+    z: 0.5,
+    rotY: Math.PI / 2,
+    footprint: footprintOf('furn_armchair'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-501-armchair-e',
+    kind: 'furn_armchair',
+    roomKey: 'A',
+    x: 4.2,
+    y: 0,
+    z: 0.5,
+    rotY: -Math.PI / 2,
+    footprint: footprintOf('furn_armchair'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-501-lantern-w',
+    kind: 'furn_405_white_lantern',
+    roomKey: 'A',
+    x: -2.2,
+    y: 2.66,
+    z: 0.8,
+    rotY: 0, // 吊挂白灯笼（无碰撞）
+    footprint: null,
+    castShadow: false,
+  },
+  {
+    id: 'f5-501-lantern-e',
+    kind: 'furn_405_white_lantern',
+    roomKey: 'A',
+    x: 2.2,
+    y: 2.66,
+    z: 0.8,
+    rotY: 0, // 吊挂白灯笼（无碰撞）
+    footprint: null,
+    castShadow: false,
+  },
+
+  // ---------- Room B: 502 守夜偏房 (bedroom, X[-11.11..-4.89], Z[-11.11..-4.89]) ----------
+  {
+    id: 'f5-502-bed',
+    kind: 'furn_301_bed',
+    roomKey: 'B',
+    x: -9.55,
+    y: 0,
+    z: -5.55,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_301_bed'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-502-curtain',
+    kind: 'furn_301_curtain',
+    roomKey: 'B',
+    x: -5.05,
+    y: 1.25,
+    z: -9.4,
+    rotY: -Math.PI / 2, // 贴东墙门帘，避开 (3,2) 衣柜
+    footprint: footprintOf('furn_301_curtain'),
+    castShadow: false,
+  },
+  {
+    id: 'f5-502-bookshelf',
+    kind: 'furn_bookshelf_radio',
+    roomKey: 'B',
+    x: -7.5,
+    y: 0,
+    z: -5.18,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_bookshelf_radio'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-502-stool',
+    kind: 'furn_stool',
+    roomKey: 'B',
+    x: -5.45,
+    y: 0,
+    z: -5.55,
+    rotY: 0,
+    footprint: footprintOf('furn_stool'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-502-fan',
+    kind: 'furn_303_fan',
+    roomKey: 'B',
+    x: -8.0,
+    y: 2.5,
+    z: -8.0,
+    rotY: 0, // 吊扇（无碰撞）
+    footprint: null,
+    castShadow: false,
+  },
+
+  // ---------- Room C: 505 戏服储藏室 — 西库 (X[-11.11..-4.89], Z[4.89..7.91]) ----------
+  {
+    id: 'f5-505w-trunk',
+    kind: 'furn_505_opera_trunk',
+    roomKey: 'C',
+    x: -8.2,
+    y: 0,
+    z: 5.25,
+    rotY: 0,
+    footprint: footprintOf('furn_505_opera_trunk'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-505w-rack',
+    kind: 'furn_505_costume_rack',
+    roomKey: 'C',
+    x: -5.6,
+    y: 0,
+    z: 5.2,
+    rotY: 0,
+    footprint: footprintOf('furn_505_costume_rack'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-505w-stool',
+    kind: 'furn_stool',
+    roomKey: 'C',
+    x: -8.8,
+    y: 0,
+    z: 7.55,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_stool'),
+    castShadow: true,
+  },
+
+  // ---------- Room C: 505 戏服储藏室 — 东库 (X[4.89..11.11], Z[4.89..7.91]) ----------
+  {
+    id: 'f5-505e-trunk',
+    kind: 'furn_505_opera_trunk',
+    roomKey: 'C',
+    x: 8.1,
+    y: 0,
+    z: 5.25,
+    rotY: 0,
+    footprint: footprintOf('furn_505_opera_trunk'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-505e-rack',
+    kind: 'furn_505_costume_rack',
+    roomKey: 'C',
+    x: 5.65,
+    y: 0,
+    z: 5.2,
+    rotY: 0,
+    footprint: footprintOf('furn_505_costume_rack'),
+    castShadow: true,
+  },
+
+  // ---------- Room D: 消防水泵房 (electrical, X[4.89..11.11], Z[-11.11..-4.89]) ----------
+  {
+    id: 'f5-pump-main',
+    kind: 'furn_5f_fire_pump',
+    roomKey: 'D',
+    x: 7.6,
+    y: 0,
+    z: -10.65,
+    rotY: 0,
+    footprint: footprintOf('furn_5f_fire_pump'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-pump-elec-cabinet',
+    kind: 'furn_elec_cabinet',
+    roomKey: 'D',
+    x: 5.22,
+    y: 0,
+    z: -6.8,
+    rotY: Math.PI / 2, // 贴西墙，避开 (7,3) 总配电闸与 (7,4) 高压表
+    footprint: footprintOf('furn_elec_cabinet'),
+    castShadow: true,
+  },
+
+  // ---------- 5F 环廊 (roomKey: '') ----------
+  {
+    id: 'f5-corr-south-wreath',
+    kind: 'furn_501_funeral_wreath',
+    roomKey: '',
+    x: 6.4,
+    y: 0,
+    z: 14.0,
+    rotY: Math.PI, // 南廊贴南墙
+    footprint: footprintOf('furn_501_funeral_wreath'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-corr-west-altar',
+    kind: 'furn_floor4_corridor_altar',
+    roomKey: '',
+    x: -5.22,
+    y: 0,
+    z: 0.0,
+    rotY: -Math.PI / 2, // 内环西廊贴 501 西墙
+    footprint: footprintOf('furn_floor4_corridor_altar'),
+    castShadow: true,
+  },
+  {
+    id: 'f5-corr-east-wreath',
+    kind: 'furn_501_funeral_wreath',
+    roomKey: '',
+    x: 5.2,
+    y: 0,
+    z: 0.0,
+    rotY: Math.PI / 2, // 内环东廊贴 501 东墙
+    footprint: footprintOf('furn_501_funeral_wreath'),
+    castShadow: true,
+  },
+];
+
+/**
+ * Curated 6F 1990s fire-truth furniture placements across the 8 字错位双环回廊 rooms:
+ * - Room A (`老周留宿间`, X[-11.11..-4.89], Z[1.69..4.71]): desk + stool + bookshelf radio
+ * - Room B (`601 猫眼暗间`, X[4.89..11.11], Z[1.69..4.71]): bed + TV cabinet + curtain
+ * - Room C (`603 焦黑起火点`, X[-11.11..-4.89], Z[-4.71..-1.69]): burnt stove + coal heap
+ * - Room D (`水表控制室`, X[4.89..11.11], Z[-4.71..-1.69]): water manifold + stool
+ * - Room E (`404 室内部`, X[-4.71..4.71], Z[-14.31..-8.09]): burnt shrine + charred bed + brazier + curtain + white lantern
+ * - 6F ring corridor (`roomKey: ''`): south clutter + corridor altar + west clutter
+ */
+export const FLOOR_6_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = [
+  // ---------- Room A: 老周留宿间 (duty_office, X[-11.11..-4.89], Z[1.69..4.71]) ----------
+  {
+    id: 'f6-zhou-desk',
+    kind: 'furn_desk',
+    roomKey: 'A',
+    x: -6.4,
+    y: 0,
+    z: 1.96,
+    rotY: 0,
+    footprint: footprintOf('furn_desk'),
+    castShadow: true,
+    desktopTopY: 0.76,
+  },
+  {
+    id: 'f6-zhou-stool',
+    kind: 'furn_stool',
+    roomKey: 'A',
+    x: -6.4,
+    y: 0,
+    z: 2.58,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_stool'),
+    castShadow: true,
+  },
+  {
+    id: 'f6-zhou-bookshelf',
+    kind: 'furn_bookshelf_radio',
+    roomKey: 'A',
+    x: -8.85,
+    y: 0,
+    z: 1.98,
+    rotY: 0,
+    footprint: footprintOf('furn_bookshelf_radio'),
+    castShadow: true,
+  },
+
+  // ---------- Room B: 601 猫眼暗间 (bedroom, X[4.89..11.11], Z[1.69..4.71]) ----------
+  {
+    id: 'f6-601-bed',
+    kind: 'furn_301_bed',
+    roomKey: 'B',
+    x: 6.45,
+    y: 0,
+    z: 2.18,
+    rotY: 0,
+    footprint: footprintOf('furn_301_bed'),
+    castShadow: true,
+  },
+  {
+    id: 'f6-601-tv',
+    kind: 'furn_tv_cabinet',
+    roomKey: 'B',
+    x: 8.8,
+    y: 0,
+    z: 4.35,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_tv_cabinet'),
+    castShadow: true,
+  },
+  {
+    id: 'f6-601-curtain',
+    kind: 'furn_301_curtain',
+    roomKey: 'B',
+    x: 5.05,
+    y: 1.25,
+    z: 3.45,
+    rotY: Math.PI / 2,
+    footprint: footprintOf('furn_301_curtain'),
+    castShadow: false,
+  },
+
+  // ---------- Room C: 603 焦黑起火点 (kitchen, X[-11.11..-4.89], Z[-4.71..-1.69]) ----------
+  {
+    id: 'f6-603-burnt-stove',
+    kind: 'furn_603_burnt_stove',
+    roomKey: 'C',
+    x: -8.3,
+    y: 0,
+    z: -4.38,
+    rotY: 0,
+    footprint: footprintOf('furn_603_burnt_stove'),
+    castShadow: true,
+  },
+  {
+    id: 'f6-603-coal',
+    kind: 'furn_coal_heap',
+    roomKey: 'C',
+    x: -5.45,
+    y: 0,
+    z: -3.85,
+    rotY: -Math.PI / 2,
+    footprint: footprintOf('furn_coal_heap'),
+    castShadow: true,
+  },
+
+  // ---------- Room D: 水表控制室 (electrical, X[4.89..11.11], Z[-4.71..-1.69]) ----------
+  {
+    id: 'f6-water-manifold',
+    kind: 'furn_6f_water_manifold',
+    roomKey: 'D',
+    x: 5.15,
+    y: 0,
+    z: -3.2,
+    rotY: Math.PI / 2,
+    footprint: footprintOf('furn_6f_water_manifold'),
+    castShadow: true,
+  },
+  {
+    id: 'f6-water-stool',
+    kind: 'furn_stool',
+    roomKey: 'D',
+    x: 8.15,
+    y: 0,
+    z: -4.45,
+    rotY: 0,
+    footprint: footprintOf('furn_stool'),
+    castShadow: true,
+  },
+
+  // ---------- Room E: 404 室内部 (room_404, X[-4.71..4.71], Z[-14.31..-8.09]) ----------
+  {
+    id: 'f6-404-shrine',
+    kind: 'furn_404_burnt_shrine',
+    roomKey: 'E',
+    x: 0.0,
+    y: 0,
+    z: -11.15,
+    rotY: 0,
+    footprint: footprintOf('furn_404_burnt_shrine'),
+    castShadow: true,
+  },
+  {
+    id: 'f6-404-charred-bed',
+    kind: 'furn_404_charred_bed',
+    roomKey: 'E',
+    x: 4.2,
+    y: 0,
+    z: -12.6,
+    rotY: -Math.PI / 2,
+    footprint: footprintOf('furn_404_charred_bed'),
+    castShadow: true,
+  },
+  {
+    id: 'f6-404-brazier',
+    kind: 'furn_401_brazier',
+    roomKey: 'E',
+    x: -3.2,
+    y: 0,
+    z: -9.5,
+    rotY: 0,
+    footprint: footprintOf('furn_401_brazier'),
+    castShadow: true,
+  },
+  {
+    id: 'f6-404-curtain',
+    kind: 'furn_301_curtain',
+    roomKey: 'E',
+    x: -4.55,
+    y: 1.25,
+    z: -10.3,
+    rotY: Math.PI / 2,
+    footprint: footprintOf('furn_301_curtain'),
+    castShadow: false,
+  },
+  {
+    id: 'f6-404-white-lantern',
+    kind: 'furn_405_white_lantern',
+    roomKey: 'E',
+    x: 0.0,
+    y: 2.66,
+    z: -11.15,
+    rotY: 0,
+    footprint: null, // 吊灯（无碰撞）
+    castShadow: false,
+  },
+
+  // ---------- 6F 环廊 (roomKey: '') ----------
+  {
+    id: 'f6-corr-south-clutter',
+    kind: 'furn_floor3_clutter',
+    roomKey: '',
+    x: 6.4,
+    y: 0,
+    z: 14.0,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_floor3_clutter'),
+    castShadow: true,
+  },
+  {
+    id: 'f6-corr-center-altar',
+    kind: 'furn_floor4_corridor_altar',
+    roomKey: '',
+    x: 0.0,
+    y: 0,
+    z: 7.5, // 中廊贴南隔墙（z=7.64 会压到 row8 隔墙碰撞盒，故内收 0.14m）
+    rotY: Math.PI,
+    footprint: footprintOf('furn_floor4_corridor_altar'),
+    castShadow: true,
+  },
+  {
+    id: 'f6-corr-west-clutter',
+    kind: 'furn_corridor_clutter',
+    roomKey: '',
+    x: -9.6,
+    y: 0,
+    z: -14.0,
+    rotY: 0,
+    footprint: footprintOf('furn_corridor_clutter'),
+    castShadow: true,
+  },
+];
+
+/**
+ * Curated 7F open-sky rooftop & master power-room furniture placements:
+ * - Room A (`电梯水箱机房` rooftop_pump, X[-11.11..-4.89], Z[-4.71..1.51]): water tank pump + aux fire pump + elec cabinet
+ * - Room B (`旧物晾晒棚` storage, X[4.89..11.11], Z[-4.71..1.51]): drying rack + shelf cabinet + clutter + stool
+ * - Room C (`天台总配电室` electrical, X[-11.11..-1.69], Z[-14.31..-8.09]): master console + 2 elec cabinets + desk + stool
+ * - 7F open-sky rooftop (`roomKey: ''`): 4 AC units + 2 antenna junk piles (all ground-mounted, no ceiling props)
+ */
+export const FLOOR_7_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = [
+  // ---------- Room A: 电梯水箱机房 (rooftop_pump, X[-11.11..-4.89], Z[-4.71..1.51]) ----------
+  {
+    id: 'f7-tank-main',
+    kind: 'furn_7f_water_tank_pump',
+    roomKey: 'A',
+    x: -8.6,
+    y: 0,
+    z: 0.88,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_7f_water_tank_pump'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-tank-aux-pump',
+    kind: 'furn_5f_fire_pump',
+    roomKey: 'A',
+    x: -10.15,
+    y: 0,
+    z: -4.2,
+    rotY: 0,
+    footprint: footprintOf('furn_5f_fire_pump'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-tank-elec-cabinet',
+    kind: 'furn_elec_cabinet',
+    roomKey: 'A',
+    x: -10.72,
+    y: 0,
+    z: -2.2,
+    rotY: Math.PI / 2,
+    footprint: footprintOf('furn_elec_cabinet'),
+    castShadow: true,
+  },
+
+  // ---------- Room B: 旧物晾晒棚 (storage, X[4.89..11.11], Z[-4.71..1.51]) ----------
+  {
+    id: 'f7-shed-drying-rack',
+    kind: 'furn_7f_drying_rack',
+    roomKey: 'B',
+    x: 8.1,
+    y: 0,
+    z: -4.25,
+    rotY: 0,
+    footprint: footprintOf('furn_7f_drying_rack'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-shed-shelf',
+    kind: 'furn_shelf_cabinet',
+    roomKey: 'B',
+    x: 10.72,
+    y: 0,
+    z: -0.95,
+    rotY: -Math.PI / 2,
+    footprint: footprintOf('furn_shelf_cabinet'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-shed-clutter',
+    kind: 'furn_corridor_clutter',
+    roomKey: 'B',
+    x: 7.3,
+    y: 0,
+    z: 1.12,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_corridor_clutter'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-shed-stool',
+    kind: 'furn_stool',
+    roomKey: 'B',
+    x: 8.1,
+    y: 0,
+    z: -2.0,
+    rotY: 0,
+    footprint: footprintOf('furn_stool'),
+    castShadow: true,
+  },
+
+  // ---------- Room C: 天台总配电室 (electrical, X[-11.11..-1.69], Z[-14.31..-8.09]) ----------
+  {
+    id: 'f7-master-console',
+    kind: 'furn_7f_master_console',
+    roomKey: 'C',
+    x: -6.4,
+    y: 0,
+    z: -13.85,
+    rotY: 0,
+    footprint: footprintOf('furn_7f_master_console'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-master-elec-nw',
+    kind: 'furn_elec_cabinet',
+    roomKey: 'C',
+    x: -8.65,
+    y: 0,
+    z: -13.95,
+    rotY: 0,
+    footprint: footprintOf('furn_elec_cabinet'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-master-elec-w',
+    kind: 'furn_elec_cabinet',
+    roomKey: 'C',
+    x: -10.75,
+    y: 0,
+    z: -9.8,
+    rotY: Math.PI / 2,
+    footprint: footprintOf('furn_elec_cabinet'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-master-desk',
+    kind: 'furn_desk',
+    roomKey: 'C',
+    x: -4.15,
+    y: 0,
+    z: -13.98,
+    rotY: 0,
+    footprint: footprintOf('furn_desk'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-master-stool',
+    kind: 'furn_stool',
+    roomKey: 'C',
+    x: -6.4,
+    y: 0,
+    z: -12.9,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_stool'),
+    castShadow: true,
+  },
+
+  // ---------- 7F open-sky rainy rooftop (roomKey: '', ground-mounted only) ----------
+  {
+    id: 'f7-roof-ac-sw',
+    kind: 'furn_7f_roof_ac_unit',
+    roomKey: '',
+    x: -9.6,
+    y: 0,
+    z: 7.42,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_7f_roof_ac_unit'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-roof-ac-se',
+    kind: 'furn_7f_roof_ac_unit',
+    roomKey: '',
+    x: 9.6,
+    y: 0,
+    z: 7.42,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_7f_roof_ac_unit'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-roof-ac-mid-e',
+    kind: 'furn_7f_roof_ac_unit',
+    roomKey: '',
+    x: 8.0,
+    y: 0,
+    z: -5.35,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_7f_roof_ac_unit'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-roof-ac-nw',
+    kind: 'furn_7f_roof_ac_unit',
+    roomKey: '',
+    x: -13.82,
+    y: 0,
+    z: -6.4,
+    rotY: Math.PI / 2,
+    footprint: footprintOf('furn_7f_roof_ac_unit'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-roof-antenna-w',
+    kind: 'furn_7f_roof_antenna_junk',
+    roomKey: '',
+    x: -6.4,
+    y: 0,
+    z: 10.72,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_7f_roof_antenna_junk'),
+    castShadow: true,
+  },
+  {
+    id: 'f7-roof-antenna-e',
+    kind: 'furn_7f_roof_antenna_junk',
+    roomKey: '',
+    x: 6.4,
+    y: 0,
+    z: 10.72,
+    rotY: Math.PI,
+    footprint: footprintOf('furn_7f_roof_antenna_junk'),
+    castShadow: true,
+  },
+];
+
 const EMPTY_PLACEMENTS: readonly FloorFurniturePlacement[] = [];
 const EMPTY_AABBS: readonly Aabb2D[] = [];
 const placementsByFloorRoomCache = new Map<number, Map<string, readonly FloorFurniturePlacement[]>>();
@@ -1406,7 +2149,13 @@ export function getFloorFurniturePlacements(
           ? FLOOR_3_FURNITURE_PLACEMENTS
           : floorNumber === 4
             ? FLOOR_4_FURNITURE_PLACEMENTS
-            : null;
+            : floorNumber === 5
+              ? FLOOR_5_FURNITURE_PLACEMENTS
+              : floorNumber === 6
+                ? FLOOR_6_FURNITURE_PLACEMENTS
+                : floorNumber === 7
+                  ? FLOOR_7_FURNITURE_PLACEMENTS
+                  : null;
   if (!list) return EMPTY_PLACEMENTS;
   if (roomKey === undefined) return list;
 
@@ -1443,7 +2192,13 @@ export function computeFurniturePlacementAabb(
   const floorTag =
     floorNumber !== undefined
       ? `furn${floorNumber}f`
-      : placement.id.startsWith('f4-')
+      : placement.id.startsWith('f7-')
+        ? 'furn7f'
+        : placement.id.startsWith('f6-')
+        ? 'furn6f'
+        : placement.id.startsWith('f5-')
+        ? 'furn5f'
+        : placement.id.startsWith('f4-')
         ? 'furn4f'
         : placement.id.startsWith('f3-')
           ? 'furn3f'

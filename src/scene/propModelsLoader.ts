@@ -46,6 +46,20 @@ export interface PropModelTemplates {
   furn405PaperCraftTable: THREE.Group | null;
   furn405WhiteLantern: THREE.Group | null;
   furnFloor4CorridorAltar: THREE.Group | null;
+  furn501MourningAltar: THREE.Group | null;
+  furn501FuneralWreath: THREE.Group | null;
+  furn505OperaTrunk: THREE.Group | null;
+  furn505CostumeRack: THREE.Group | null;
+  furn5fFirePump: THREE.Group | null;
+  furn603BurntStove: THREE.Group | null;
+  furn6fWaterManifold: THREE.Group | null;
+  furn404BurntShrine: THREE.Group | null;
+  furn404CharredBed: THREE.Group | null;
+  furn7fWaterTankPump: THREE.Group | null;
+  furn7fDryingRack: THREE.Group | null;
+  furn7fMasterConsole: THREE.Group | null;
+  furn7fRoofAcUnit: THREE.Group | null;
+  furn7fRoofAntennaJunk: THREE.Group | null;
   /** Deduplicated textures across all loaded GLB prop & furniture templates for VRAM pre-upload. */
   textures: readonly THREE.Texture[];
   /** Number of GLB prop & furniture templates successfully loaded (0..PROP_MODEL_TOTAL_COUNT). */
@@ -99,6 +113,20 @@ const PROP_MODEL_FILES = {
   furn405PaperCraftTable: 'prop_405_paper_craft_table_90s.glb',
   furn405WhiteLantern: 'prop_405_white_lantern_90s.glb',
   furnFloor4CorridorAltar: 'prop_floor4_corridor_altar_90s.glb',
+  furn501MourningAltar: 'prop_501_mourning_altar_90s.glb',
+  furn501FuneralWreath: 'prop_501_funeral_wreath_90s.glb',
+  furn505OperaTrunk: 'prop_505_opera_trunk_90s.glb',
+  furn505CostumeRack: 'prop_505_costume_rack_90s.glb',
+  furn5fFirePump: 'prop_5f_fire_pump_90s.glb',
+  furn603BurntStove: 'prop_603_burnt_stove_90s.glb',
+  furn6fWaterManifold: 'prop_6f_water_manifold_90s.glb',
+  furn404BurntShrine: 'prop_404_burnt_shrine_90s.glb',
+  furn404CharredBed: 'prop_404_charred_bed_90s.glb',
+  furn7fWaterTankPump: 'prop_7f_water_tank_pump_90s.glb',
+  furn7fDryingRack: 'prop_7f_drying_rack_90s.glb',
+  furn7fMasterConsole: 'prop_7f_master_console_90s.glb',
+  furn7fRoofAcUnit: 'prop_7f_roof_ac_unit_90s.glb',
+  furn7fRoofAntennaJunk: 'prop_7f_roof_antenna_junk_90s.glb',
 } as const;
 
 type PropModelKey = keyof typeof PROP_MODEL_FILES;
@@ -139,6 +167,20 @@ const FURNITURE_KIND_TO_TEMPLATE_KEY: Readonly<Record<FurnitureKind, PropModelKe
   furn_405_paper_craft_table: 'furn405PaperCraftTable',
   furn_405_white_lantern: 'furn405WhiteLantern',
   furn_floor4_corridor_altar: 'furnFloor4CorridorAltar',
+  furn_501_mourning_altar: 'furn501MourningAltar',
+  furn_501_funeral_wreath: 'furn501FuneralWreath',
+  furn_505_opera_trunk: 'furn505OperaTrunk',
+  furn_505_costume_rack: 'furn505CostumeRack',
+  furn_5f_fire_pump: 'furn5fFirePump',
+  furn_603_burnt_stove: 'furn603BurntStove',
+  furn_6f_water_manifold: 'furn6fWaterManifold',
+  furn_404_burnt_shrine: 'furn404BurntShrine',
+  furn_404_charred_bed: 'furn404CharredBed',
+  furn_7f_water_tank_pump: 'furn7fWaterTankPump',
+  furn_7f_drying_rack: 'furn7fDryingRack',
+  furn_7f_master_console: 'furn7fMasterConsole',
+  furn_7f_roof_ac_unit: 'furn7fRoofAcUnit',
+  furn_7f_roof_antenna_junk: 'furn7fRoofAntennaJunk',
 };
 
 /**
@@ -288,7 +330,10 @@ function prepareTemplateScene(
     key === 'furnLantern' ||
     key === 'furn301Curtain' ||
     key === 'furn405PaperEffigy' ||
-    key === 'furn405WhiteLantern';
+    key === 'furn405WhiteLantern' ||
+    key === 'furn501FuneralWreath' ||
+    key === 'furn505CostumeRack' ||
+    key === 'furn7fDryingRack';
 
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
@@ -436,6 +481,20 @@ export async function loadPropModelTemplates(
     furn405PaperCraftTable: byKey.furn405PaperCraftTable,
     furn405WhiteLantern: byKey.furn405WhiteLantern,
     furnFloor4CorridorAltar: byKey.furnFloor4CorridorAltar,
+    furn501MourningAltar: byKey.furn501MourningAltar,
+    furn501FuneralWreath: byKey.furn501FuneralWreath,
+    furn505OperaTrunk: byKey.furn505OperaTrunk,
+    furn505CostumeRack: byKey.furn505CostumeRack,
+    furn5fFirePump: byKey.furn5fFirePump,
+    furn603BurntStove: byKey.furn603BurntStove,
+    furn6fWaterManifold: byKey.furn6fWaterManifold,
+    furn404BurntShrine: byKey.furn404BurntShrine,
+    furn404CharredBed: byKey.furn404CharredBed,
+    furn7fWaterTankPump: byKey.furn7fWaterTankPump,
+    furn7fDryingRack: byKey.furn7fDryingRack,
+    furn7fMasterConsole: byKey.furn7fMasterConsole,
+    furn7fRoofAcUnit: byKey.furn7fRoofAcUnit,
+    furn7fRoofAntennaJunk: byKey.furn7fRoofAntennaJunk,
     textures,
     loadedCount,
     dispose: () => {

@@ -1943,9 +1943,13 @@ export function buildRoomFurnitureColliders(
     const boxesByArchetype: readonly [number, number, number, number][] =
       room.archetype === 'bathroom'
         ? [[-0.59, -0.33, 1.18, 0.66], [-0.58, -0.34, 0.2, 0.2]]
-        : room.archetype === 'electrical' || room.archetype === 'rooftop_pump'
+        : room.archetype === 'rooftop_pump' &&
+            getFloorFurniturePlacements(floorNumber, room.key).length === 0
           ? [[-0.38, -0.29, 0.76, 0.58], [-0.36, -0.22, 0.72, 0.44]]
-          : room.archetype === 'mourning_hall'
+          : room.archetype === 'electrical'
+            ? [[-0.38, -0.29, 0.76, 0.58], [-0.36, -0.22, 0.72, 0.44]]
+          : room.archetype === 'mourning_hall' &&
+              getFloorFurniturePlacements(floorNumber, room.key).length === 0
             ? [[-0.7, -0.33, 1.4, 0.66]]
             : room.archetype === 'bedroom' &&
                 getFloorFurniturePlacements(floorNumber, room.key).length === 0
