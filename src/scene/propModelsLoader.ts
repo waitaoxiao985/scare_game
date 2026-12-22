@@ -38,6 +38,14 @@ export interface PropModelTemplates {
   furnCoalHeap: THREE.Group | null;
   furnFloor3Clutter: THREE.Group | null;
   furnCourtyardRailing: THREE.Group | null;
+  furn401Brazier: THREE.Group | null;
+  furn401InnerAltar: THREE.Group | null;
+  furn402CoalCrate: THREE.Group | null;
+  furn403EmergencyLamp: THREE.Group | null;
+  furn405PaperEffigy: THREE.Group | null;
+  furn405PaperCraftTable: THREE.Group | null;
+  furn405WhiteLantern: THREE.Group | null;
+  furnFloor4CorridorAltar: THREE.Group | null;
   /** Deduplicated textures across all loaded GLB prop & furniture templates for VRAM pre-upload. */
   textures: readonly THREE.Texture[];
   /** Number of GLB prop & furniture templates successfully loaded (0..PROP_MODEL_TOTAL_COUNT). */
@@ -83,6 +91,14 @@ const PROP_MODEL_FILES = {
   furnCoalHeap: 'prop_coal_heap_90s.glb',
   furnFloor3Clutter: 'prop_floor3_clutter_90s.glb',
   furnCourtyardRailing: 'prop_courtyard_railing_90s.glb',
+  furn401Brazier: 'prop_401_brazier_90s.glb',
+  furn401InnerAltar: 'prop_401_inner_altar_90s.glb',
+  furn402CoalCrate: 'prop_402_coal_crate_90s.glb',
+  furn403EmergencyLamp: 'prop_403_emergency_lamp_90s.glb',
+  furn405PaperEffigy: 'prop_405_paper_effigy_90s.glb',
+  furn405PaperCraftTable: 'prop_405_paper_craft_table_90s.glb',
+  furn405WhiteLantern: 'prop_405_white_lantern_90s.glb',
+  furnFloor4CorridorAltar: 'prop_floor4_corridor_altar_90s.glb',
 } as const;
 
 type PropModelKey = keyof typeof PROP_MODEL_FILES;
@@ -115,6 +131,14 @@ const FURNITURE_KIND_TO_TEMPLATE_KEY: Readonly<Record<FurnitureKind, PropModelKe
   furn_coal_heap: 'furnCoalHeap',
   furn_floor3_clutter: 'furnFloor3Clutter',
   furn_courtyard_railing: 'furnCourtyardRailing',
+  furn_401_brazier: 'furn401Brazier',
+  furn_401_inner_altar: 'furn401InnerAltar',
+  furn_402_coal_crate: 'furn402CoalCrate',
+  furn_403_emergency_lamp: 'furn403EmergencyLamp',
+  furn_405_paper_effigy: 'furn405PaperEffigy',
+  furn_405_paper_craft_table: 'furn405PaperCraftTable',
+  furn_405_white_lantern: 'furn405WhiteLantern',
+  furn_floor4_corridor_altar: 'furnFloor4CorridorAltar',
 };
 
 /**
@@ -262,7 +286,9 @@ function prepareTemplateScene(
     key === 'lockerIron' ||
     key === 'furnScreen' ||
     key === 'furnLantern' ||
-    key === 'furn301Curtain';
+    key === 'furn301Curtain' ||
+    key === 'furn405PaperEffigy' ||
+    key === 'furn405WhiteLantern';
 
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
@@ -402,6 +428,14 @@ export async function loadPropModelTemplates(
     furnCoalHeap: byKey.furnCoalHeap,
     furnFloor3Clutter: byKey.furnFloor3Clutter,
     furnCourtyardRailing: byKey.furnCourtyardRailing,
+    furn401Brazier: byKey.furn401Brazier,
+    furn401InnerAltar: byKey.furn401InnerAltar,
+    furn402CoalCrate: byKey.furn402CoalCrate,
+    furn403EmergencyLamp: byKey.furn403EmergencyLamp,
+    furn405PaperEffigy: byKey.furn405PaperEffigy,
+    furn405PaperCraftTable: byKey.furn405PaperCraftTable,
+    furn405WhiteLantern: byKey.furn405WhiteLantern,
+    furnFloor4CorridorAltar: byKey.furnFloor4CorridorAltar,
     textures,
     loadedCount,
     dispose: () => {

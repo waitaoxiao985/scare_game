@@ -31,6 +31,7 @@ import {
   getFloorFurniturePlacements,
   type FloorFurniturePlacement,
 } from '../utils/floorFurnitureLayout';
+import type { ReactivePropMount } from './propProgressionRig';
 
 function markNoShadowCast(obj: THREE.Object3D): void {
   obj.traverse((child) => {
@@ -1045,10 +1046,15 @@ export function createRoomFurnitureGroup(
   textures: CorridorTextureSet,
   floorNumber = 0,
   templates?: PropModelTemplates | null
-): { group: THREE.Group; lanternGlowMat: THREE.MeshStandardMaterial | null; dispose: () => void } {
+): {
+  group: THREE.Group;
+  lanternGlowMat: THREE.MeshStandardMaterial | null;
+  reactiveMounts: ReactivePropMount[];
+  dispose: () => void;
+} {
   const group = new THREE.Group();
   if (room.cells.length === 0) {
-    return { group, lanternGlowMat: null, dispose: () => {} };
+    return { group, lanternGlowMat: null, reactiveMounts: [], dispose: () => {} };
   }
 
   // Keep GLB furniture clones in a dedicated subtree excluded from mergeStaticSubtreeMeshes
@@ -1059,6 +1065,7 @@ export function createRoomFurnitureGroup(
   proceduralGroup.name = `RoomFurnitureProc_${room.key}`;
 
   const floorPlacements = getFloorFurniturePlacements(floorNumber, room.key);
+  const reactiveMounts: ReactivePropMount[] = [];
   let mountedGlbCount = 0;
   let mountedDeskPlacement: FloorFurniturePlacement | null = null;
   let lanternGlowMat: THREE.MeshStandardMaterial | null = null;
@@ -1110,6 +1117,7 @@ export function createRoomFurnitureGroup(
         emissiveIntensity: 1.45,
         roughness: 0.35,
       });
+      coreMat.userData = { sharedPropMaterial: false };
       const coreMesh = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), coreMat);
       coreMesh.position.set(0, 0.22, 0);
       markNoShadowCast(coreMesh);
@@ -1119,6 +1127,7 @@ export function createRoomFurnitureGroup(
       }
     }
     glbGroup.add(instance);
+    reactiveMounts.push({ placement: p, root: instance });
     mountedGlbCount++;
     if (p.kind === 'furn_desk') {
       mountedDeskPlacement = p;
@@ -1489,6 +1498,7 @@ export function createRoomFurnitureGroup(
   return {
     group,
     lanternGlowMat,
+    reactiveMounts,
     dispose: () => disposeObjectTree(group),
   };
 }
@@ -1638,10 +1648,16 @@ export interface Floor2CorridorCullItem {
  */
 export function createFloor2TenementProps(
   templates?: PropModelTemplates | null
-): { group: THREE.Group; items: Floor2CorridorCullItem[]; dispose: () => void } {
+): {
+  group: THREE.Group;
+  items: Floor2CorridorCullItem[];
+  reactiveMounts: ReactivePropMount[];
+  dispose: () => void;
+} {
   const group = new THREE.Group();
   group.name = 'Floor2TenementProps';
   const items: Floor2CorridorCullItem[] = [];
+  const reactiveMounts: ReactivePropMount[] = [];
   const corridorPlacements = getFloorFurniturePlacements(2, '');
 
   for (let i = 0; i < corridorPlacements.length; i++) {
@@ -1663,6 +1679,7 @@ export function createFloor2TenementProps(
       }
     });
     group.add(instance);
+    reactiveMounts.push({ placement: p, root: instance });
     const radius = p.footprint
       ? Math.hypot(p.footprint.halfW, p.footprint.halfD)
       : 1.0;
@@ -1672,6 +1689,7 @@ export function createFloor2TenementProps(
   return {
     group,
     items,
+    reactiveMounts,
     dispose: () => {
       disposeObjectTree(group);
     },
@@ -1692,11 +1710,13 @@ export function createFloor3TenementProps(
   group: THREE.Group;
   items: Floor2CorridorCullItem[];
   mountedCount: number;
+  reactiveMounts: ReactivePropMount[];
   dispose: () => void;
 } {
   const group = new THREE.Group();
   group.name = 'Floor3TenementProps';
   const items: Floor2CorridorCullItem[] = [];
+  const reactiveMounts: ReactivePropMount[] = [];
   let mountedCount = 0;
   const exteriorPlacements = getFloorFurniturePlacements(3, '');
 
@@ -1719,6 +1739,7 @@ export function createFloor3TenementProps(
       }
     });
     group.add(instance);
+    reactiveMounts.push({ placement: p, root: instance });
     mountedCount++;
 
     // Keep courtyard parapet railings always visible across the 9.6m courtyard void;
@@ -1735,6 +1756,66 @@ export function createFloor3TenementProps(
     group,
     items,
     mountedCount,
+    reactiveMounts,
+    dispose: () => {
+      disposeObjectTree(group);
+    },
+  };
+}
+
+/**
+ * Mounts 4F corridor-mounted 1990s ritual/clutter GLBs (`roomKey === ''` in
+ * `FLOOR_4_FURNITURE_PLACEMENTS`) with standard 24m distance culling.
+ * Shared GLB templates stay unmerged so `disposeObjectTree` preserves shared geometries/materials.
+ */
+export function createFloor4TenementProps(
+  templates?: PropModelTemplates | null
+): {
+  group: THREE.Group;
+  items: Floor2CorridorCullItem[];
+  mountedCount: number;
+  reactiveMounts: ReactivePropMount[];
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  group.name = 'Floor4TenementProps';
+  const items: Floor2CorridorCullItem[] = [];
+  const reactiveMounts: ReactivePropMount[] = [];
+  let mountedCount = 0;
+  const corridorPlacements = getFloorFurniturePlacements(4, '');
+
+  for (let i = 0; i < corridorPlacements.length; i++) {
+    const p = corridorPlacements[i];
+    const tpl = getFurnitureTemplate(templates, p.kind);
+    if (!tpl) continue;
+    const instance = tpl.clone(true);
+    instance.name = `Furn4F_Corridor_${p.id}`;
+    instance.position.set(p.x, p.y, p.z);
+    instance.rotation.y = p.rotY;
+    instance.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.receiveShadow = true;
+      if (!p.castShadow) {
+        obj.castShadow = false;
+        obj.userData.noShadowCast = true;
+      } else {
+        obj.castShadow = true;
+      }
+    });
+    group.add(instance);
+    reactiveMounts.push({ placement: p, root: instance });
+    mountedCount++;
+    const radius = p.footprint
+      ? Math.hypot(p.footprint.halfW, p.footprint.halfD)
+      : 1.0;
+    items.push({ group: instance, cx: p.x, cz: p.z, radius });
+  }
+
+  return {
+    group,
+    items,
+    mountedCount,
+    reactiveMounts,
     dispose: () => {
       disposeObjectTree(group);
     },

@@ -70,9 +70,21 @@ const FLOOR_3_NEW_PROP_FILES: Readonly<Record<string, string>> = {
   furn_courtyard_railing: 'prop_courtyard_railing_90s.glb',
 };
 
+const FLOOR_4_NEW_PROP_FILES: Readonly<Record<string, string>> = {
+  furn_401_brazier: 'prop_401_brazier_90s.glb',
+  furn_401_inner_altar: 'prop_401_inner_altar_90s.glb',
+  furn_402_coal_crate: 'prop_402_coal_crate_90s.glb',
+  furn_403_emergency_lamp: 'prop_403_emergency_lamp_90s.glb',
+  furn_405_paper_effigy: 'prop_405_paper_effigy_90s.glb',
+  furn_405_paper_craft_table: 'prop_405_paper_craft_table_90s.glb',
+  furn_405_white_lantern: 'prop_405_white_lantern_90s.glb',
+  furn_floor4_corridor_altar: 'prop_floor4_corridor_altar_90s.glb',
+};
+
 const TOTAL_1F_GLB_BUDGET_BYTES = 4 * 1024 * 1024; // 4 MB budget for all 10 1F antique GLBs
 const MAX_2F_PROP_GLB_BYTES = 500 * 1024; // 500 KB max budget per 2F prop GLB
 const MAX_3F_PROP_GLB_BYTES = 450 * 1024; // 450 KB (460800 bytes) strict max budget per 3F prop GLB
+const MAX_4F_PROP_GLB_BYTES = 450 * 1024; // 450 KB (460800 bytes) strict max budget per 4F prop GLB
 
 function aabbsOverlap(a: Aabb2D, b: Aabb2D, pad = 0): boolean {
   return (
@@ -206,8 +218,8 @@ function physicalBfsReachablePoints(
   };
 }
 
-test('all 10 1F furn_*.glb, 7 new 2F prop_*_90s.glb, and 8 new 3F prop_*_90s.glb files exist, are valid GLBs, and stay within size budgets', () => {
-  assert.equal(Object.keys(FURNITURE_DIMENSIONS).length, 25, 'Expected 10 1F + 7 2F + 8 3F furniture kinds');
+test('all 10 1F furn_*.glb, 7 new 2F, 8 new 3F, and 8 new 4F prop_*_90s.glb files exist, are valid GLBs, and stay within size budgets', () => {
+  assert.equal(Object.keys(FURNITURE_DIMENSIONS).length, 33, 'Expected 10 1F + 7 2F + 8 3F + 8 4F furniture kinds');
   const modelsDir = path.resolve(process.cwd(), 'public', 'models');
   let total1fBytes = 0;
 
@@ -281,6 +293,29 @@ test('all 10 1F furn_*.glb, 7 new 2F prop_*_90s.glb, and 8 new 3F prop_*_90s.glb
       `${fileName} does not start with valid glTF binary magic header`
     );
   }
+
+  for (const [kind, fileName] of Object.entries(FLOOR_4_NEW_PROP_FILES)) {
+    const filePath = path.join(modelsDir, fileName);
+    assert.equal(fs.existsSync(filePath), true, `Missing 4F exported GLB asset for ${kind}: ${filePath}`);
+    const stat = fs.statSync(filePath);
+    assert.ok(stat.size > 1024, `${fileName} is suspiciously small (${stat.size} bytes)`);
+    assert.ok(
+      stat.size < MAX_4F_PROP_GLB_BYTES,
+      `${fileName} (${(stat.size / 1024).toFixed(1)} KB, ${stat.size} bytes) must be strictly < 450 KB (${MAX_4F_PROP_GLB_BYTES} bytes)`
+    );
+    const header = Buffer.alloc(4);
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      fs.readSync(fd, header, 0, 4, 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+    assert.equal(
+      header.toString('ascii'),
+      'glTF',
+      `${fileName} does not start with valid glTF binary magic header`
+    );
+  }
 });
 
 test('1F, 2F, 3F & 4F furniture placements cover all curated kinds, keep floors 5F–7F empty, and attach colliders properly', () => {
@@ -332,6 +367,7 @@ test('1F, 2F, 3F & 4F furniture placements cover all curated kinds, keep floors 
     if (
       p.kind === 'furn_rug' ||
       p.kind === 'furn_lantern' ||
+      p.kind === 'furn_405_white_lantern' ||
       p.kind === 'furn_303_fan' ||
       p.kind === 'furn_courtyard_railing'
     ) {
@@ -345,18 +381,22 @@ test('1F, 2F, 3F & 4F furniture placements cover all curated kinds, keep floors 
     }
   }
 
-  // 4F v5.0 placeholder placements: all 7 rooms covered, corridor intentionally empty
+  // 4F v5.0 curated placements: all 7 rooms + 4 corridor props + all 8 dedicated 4F GLBs covered
   const f4Placements = getFloorFurniturePlacements(4);
   assert.equal(f4Placements.length, FLOOR_4_FURNITURE_PLACEMENTS.length);
-  assert.equal(f4Placements.length, 22, 'Expected 22 placeholder furniture placements on 4F (5+3+3+3+2+3+3)');
+  assert.equal(f4Placements.length, 26, 'Expected 22 room + 4 corridor furniture placements on 4F');
+  const used4fKinds = new Set(f4Placements.map((p) => p.kind));
+  for (const kind of Object.keys(FLOOR_4_NEW_PROP_FILES) as FurnitureKind[]) {
+    assert.equal(used4fKinds.has(kind), true, `4F prop kind ${kind} is never placed on 4F`);
+  }
   const used4fRooms = new Set(f4Placements.map((p) => p.roomKey));
-  for (const rk of ['A', 'B', 'C', 'D', 'E', 'F', 'G'] as const) {
+  for (const rk of ['A', 'B', 'C', 'D', 'E', 'F', 'G', ''] as const) {
     assert.equal(used4fRooms.has(rk), true, `4F roomKey "${rk}" has no curated furniture placements`);
   }
   assert.equal(
     getFloorFurniturePlacements(4, '').length,
-    0,
-    '4F corridor furniture is deferred to stage 3 (corridor wardrobes come from the blueprint)'
+    4,
+    'Expected 4 corridor ritual/clutter placements via getFloorFurniturePlacements(4, "")'
   );
   for (const p of f4Placements) {
     assert.ok(p.id.startsWith('f4-'), `4F placement ${p.id} must use the f4- id prefix`);
@@ -1324,7 +1364,7 @@ test('two-phase physical BFS on 3F with active furniture colliders verifies 100%
   );
 });
 
-test('4F v5.0 placeholder furniture stays inside its rooms and never blocks doors, wardrobes, meters, dual breakers, keys, note or batteries', () => {
+test('4F v5.0 curated room & corridor furniture stays inside bounds and never blocks doors, wardrobes, meters, dual breakers, keys, note or batteries', () => {
   const floor4 = compileFloorLayout(4);
   const roomByKey = new Map(floor4.rooms.map((r) => [r.key, r]));
   const existingRoomFurniture = buildRoomFurnitureColliders(floor4.rooms, 4);
@@ -1357,20 +1397,36 @@ test('4F v5.0 placeholder furniture stays inside its rooms and never blocks door
       maxZ: p.z + visHalfZ,
     };
 
-    assert.notEqual(p.roomKey, '', `4F placement ${p.id} must belong to a room (corridor is stage 3)`);
-    const room = roomByKey.get(p.roomKey);
-    assert.ok(room, `4F placement ${p.id} references unknown roomKey ${p.roomKey}`);
-    const bounds = computeRoomInteriorBounds(room);
-    assert.ok(
-      visBox.minX >= bounds.minX - 0.005 &&
-        visBox.maxX <= bounds.maxX + 0.005 &&
-        visBox.minZ >= bounds.minZ - 0.005 &&
-        visBox.maxZ <= bounds.maxZ + 0.005,
-      `4F placement ${p.id} (${p.kind}) exceeds room ${p.roomKey} interior bounds ` +
-        `[${bounds.minX}..${bounds.maxX}, ${bounds.minZ}..${bounds.maxZ}]: ` +
-        `got X[${visBox.minX.toFixed(3)}..${visBox.maxX.toFixed(3)}], ` +
-        `Z[${visBox.minZ.toFixed(3)}..${visBox.maxZ.toFixed(3)}]`
-    );
+    if (p.roomKey !== '') {
+      const room = roomByKey.get(p.roomKey);
+      assert.ok(room, `4F placement ${p.id} references unknown roomKey ${p.roomKey}`);
+      const bounds = computeRoomInteriorBounds(room);
+      assert.ok(
+        visBox.minX >= bounds.minX - 0.005 &&
+          visBox.maxX <= bounds.maxX + 0.005 &&
+          visBox.minZ >= bounds.minZ - 0.005 &&
+          visBox.maxZ <= bounds.maxZ + 0.005,
+        `4F placement ${p.id} (${p.kind}) exceeds room ${p.roomKey} interior bounds ` +
+          `[${bounds.minX}..${bounds.maxX}, ${bounds.minZ}..${bounds.maxZ}]: ` +
+          `got X[${visBox.minX.toFixed(3)}..${visBox.maxX.toFixed(3)}], ` +
+          `Z[${visBox.minZ.toFixed(3)}..${visBox.maxZ.toFixed(3)}]`
+      );
+    } else {
+      const cell = worldToCell(p.x, p.z, floor4.gridCols, floor4.gridRows);
+      const ch = floor4.grid[cell.row]?.[cell.col];
+      assert.equal(
+        ch,
+        '.',
+        `4F corridor placement ${p.id} at (${p.x}, ${p.z}) must sit on a corridor '.' cell (got '${ch}')`
+      );
+      for (const wall of floor4.staticWallColliders) {
+        assert.equal(
+          aabbsOverlap(visBox, wall),
+          false,
+          `4F corridor placement ${p.id} clips wall collider ${wall.id}!`
+        );
+      }
+    }
 
     const aabb = computeFurniturePlacementAabb(p, 4);
     if (aabb) {

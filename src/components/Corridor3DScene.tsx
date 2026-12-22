@@ -67,6 +67,12 @@ import {
 } from '../scene/fireDoorTransition';
 import { createFloorWallDecalsGroup, createStairwellAssemblyGroup } from '../scene/floorProps';
 import { createFloorEnvironmentRig, type FloorEnvironmentRig } from '../scene/folkloreEnvironmentRig';
+import {
+  createFloorPropProgressionRig,
+  type FloorPropProgressionRig,
+  type ReactivePropMount,
+} from '../scene/propProgressionRig';
+import type { FloorProgressInput } from '../utils/propProgressionEngine';
 import { computeThemeFogScale, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
 import {
   applyWorldSpaceWetnessShader,
@@ -100,6 +106,7 @@ import {
   createFloor1TenementProps,
   createFloor2TenementProps,
   createFloor3TenementProps,
+  createFloor4TenementProps,
   createInteractiveDoorGroup,
   createKeyPickupGroup,
   createRoomFurnitureGroup,
@@ -1098,6 +1105,19 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let stairDoorRig: FireDoorTransitionRig | null = null;
     let entranceDoorRig: FireDoorTransitionRig | null = null;
     let stairColdLight: THREE.PointLight | null = null;
+    let propProgressionRig: FloorPropProgressionRig | null = null;
+    let lastPropProgStage = -1;
+    let lastPropProgMutated = -1;
+    const propProgressInput: FloorProgressInput = {
+      checkedMeters: 0,
+      totalMeters: 0,
+      collectedKeys: 0,
+      totalKeys: 0,
+      pulledBreakers: 0,
+      totalBreakers: 0,
+      powerRestored: false,
+      floorNumber: 1,
+    };
     /**
      * Per-door swing sign decided at the instant the leaf starts opening: +1 keeps the
      * authored direction, -1 mirrors it so the leaf always swings AWAY from whoever
@@ -1152,6 +1172,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       stairDoorRig = null;
       entranceDoorRig = null;
       stairColdLight = null;
+      propProgressionRig = null;
+      lastPropProgStage = -1;
+      lastPropProgMutated = -1;
 
       if (batchedArch) {
         scene.remove(batchedArch.group);
@@ -1355,12 +1378,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       // 9. Curated 1999 Room Interior Furniture Ensembles (1F, 2F & 3F mount curated GLB furniture)
       let roomLanternGlowMat: THREE.MeshStandardMaterial | null = null;
       let roomLanternKey: string | null = null;
+      const floorReactiveMounts: ReactivePropMount[] = [];
       for (let i = 0; i < floorData.rooms.length; i++) {
         const roomInfo = floorData.rooms[i];
         const furn = createRoomFurnitureGroup(roomInfo, textures, floorData.floorNumber, propModels);
         if (floorData.floorNumber === 1 && furn.lanternGlowMat) {
           roomLanternGlowMat = furn.lanternGlowMat;
           roomLanternKey = roomInfo.key;
+        }
+        for (let m = 0; m < furn.reactiveMounts.length; m++) {
+          floorReactiveMounts.push(furn.reactiveMounts[m]);
         }
         enablePropShadows(furn.group);
         floorRootGroup.add(furn.group);
@@ -1407,6 +1434,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           enablePropShadows(floor2Props.group);
           floorRootGroup.add(floor2Props.group);
           floorDisposers.push(floor2Props.dispose);
+          for (let m = 0; m < floor2Props.reactiveMounts.length; m++) {
+            floorReactiveMounts.push(floor2Props.reactiveMounts[m]);
+          }
           for (let i = 0; i < floor2Props.items.length; i++) {
             const item = floor2Props.items[i];
             const pad = item.radius + 0.5;
@@ -1431,6 +1461,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           enablePropShadows(floor3Props.group);
           floorRootGroup.add(floor3Props.group);
           floorDisposers.push(floor3Props.dispose);
+          for (let m = 0; m < floor3Props.reactiveMounts.length; m++) {
+            floorReactiveMounts.push(floor3Props.reactiveMounts[m]);
+          }
           for (let i = 0; i < floor3Props.items.length; i++) {
             const item = floor3Props.items[i];
             const pad = item.radius + 0.5;
@@ -1449,7 +1482,37 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         } else {
           floor3Props.dispose();
         }
+      } else if (floorData.floorNumber === 4) {
+        const floor4Props = createFloor4TenementProps(propModels);
+        if (floor4Props.mountedCount > 0) {
+          enablePropShadows(floor4Props.group);
+          floorRootGroup.add(floor4Props.group);
+          floorDisposers.push(floor4Props.dispose);
+          for (let m = 0; m < floor4Props.reactiveMounts.length; m++) {
+            floorReactiveMounts.push(floor4Props.reactiveMounts[m]);
+          }
+          for (let i = 0; i < floor4Props.items.length; i++) {
+            const item = floor4Props.items[i];
+            const pad = item.radius + 0.5;
+            roomFurnitureCullTargets.push({
+              roomKey: '',
+              group: item.group,
+              cx: item.cx,
+              cz: item.cz,
+              radius: item.radius,
+              minX: item.cx - pad,
+              maxX: item.cx + pad,
+              minZ: item.cz - pad,
+              maxZ: item.cz + pad,
+            });
+          }
+        } else {
+          floor4Props.dispose();
+        }
       }
+
+      propProgressionRig = createFloorPropProgressionRig(floorReactiveMounts);
+      floorDisposers.push(propProgressionRig.dispose);
 
       const fakeDoorsBuilt = createWallMountedFakeDoors(
         floorData,
@@ -6206,6 +6269,46 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           for (const pl of pooledLights) pl.intensity *= 0.18;
         }
 
+        // 全楼阶段递进环境恶化 + 背身静默突变（零分配每帧驱动）
+        if (propProgressionRig) {
+          propProgressInput.checkedMeters = checkedMeterSet.size;
+          propProgressInput.totalMeters = activeFloor.meters.length;
+          propProgressInput.collectedKeys = collectedKeySet.size;
+          propProgressInput.totalKeys = activeFloor.keys.length;
+          propProgressInput.pulledBreakers = propsRef.current.pulledBreakerIdSet.size;
+          propProgressInput.totalBreakers = activeFloor.breakers.length;
+          propProgressInput.powerRestored = isPowerRestored;
+          propProgressInput.floorNumber = activeFloor.floorNumber;
+          const progSummary = propProgressionRig.update(
+            propProgressInput,
+            elapsed,
+            dt,
+            camState.x,
+            camState.z,
+            camState.yaw
+          );
+          if (isTabooRedHold || isTabooAwaitStomp) {
+            for (const l of lampRigs) {
+              if (!l.isLantern) continue;
+              if (isTabooRedHold) {
+                l.rig.bulbMat.emissive.copy(_crimsonColor);
+                l.rig.bulbMat.emissiveIntensity = 1.15;
+              } else {
+                l.rig.bulbMat.emissive.setHex(0x160a08);
+                l.rig.bulbMat.emissiveIntensity = 0.25;
+              }
+            }
+          }
+          if (
+            progSummary.stage !== lastPropProgStage ||
+            progSummary.mutatedCount !== lastPropProgMutated
+          ) {
+            lastPropProgStage = progSummary.stage;
+            lastPropProgMutated = progSummary.mutatedCount;
+            document.body.dataset.propProgressionStage = `stage:${progSummary.stage},mutated:${progSummary.mutatedCount}`;
+          }
+        }
+
         // 推门演出期间：楼体灯 / 灯泡辉光 / 环境半球光全部让位给门景，
         // 只留绿牌、门面补光与门缝光带；演出结束后下一帧自动恢复。
         if (doorFxActive) {
@@ -6466,6 +6569,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       delete document.body.dataset.shaderWarmed;
       delete document.body.dataset.ghostPrewarmed;
       delete document.body.dataset.rendererClass;
+      delete document.body.dataset.propProgressionStage;
 
       for (let i = cleanupStack.length - 1; i >= 0; i--) {
         cleanupStack[i]();

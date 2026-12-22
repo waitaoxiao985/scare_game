@@ -31,7 +31,15 @@ export type FurnitureKind =
   | 'furn_elec_cabinet'
   | 'furn_coal_heap'
   | 'furn_floor3_clutter'
-  | 'furn_courtyard_railing';
+  | 'furn_courtyard_railing'
+  | 'furn_401_brazier'
+  | 'furn_401_inner_altar'
+  | 'furn_402_coal_crate'
+  | 'furn_403_emergency_lamp'
+  | 'furn_405_paper_effigy'
+  | 'furn_405_paper_craft_table'
+  | 'furn_405_white_lantern'
+  | 'furn_floor4_corridor_altar';
 
 export interface FurnitureDimensions {
   /** Exported GLB width along local X axis (meters). */
@@ -74,6 +82,15 @@ export const FURNITURE_DIMENSIONS: Readonly<Record<FurnitureKind, FurnitureDimen
   furn_coal_heap: { widthX: 1.494, heightY: 0.942, depthZ: 0.984 },
   furn_floor3_clutter: { widthX: 1.584, heightY: 1.106, depthZ: 0.58 },
   furn_courtyard_railing: { widthX: 3.2, heightY: 0.62, depthZ: 0.348 },
+  // 4F v5.0 1990s folklore-horror props (exact measured Blender glTF / Three.js bounding dimensions, minY=0)
+  furn_401_brazier: { widthX: 0.724, heightY: 0.364, depthZ: 0.731 },
+  furn_401_inner_altar: { widthX: 1.17, heightY: 1.418, depthZ: 0.452 },
+  furn_402_coal_crate: { widthX: 0.889, heightY: 0.578, depthZ: 0.562 },
+  furn_403_emergency_lamp: { widthX: 0.71, heightY: 0.78, depthZ: 0.71 },
+  furn_405_paper_effigy: { widthX: 0.614, heightY: 1.46, depthZ: 0.57 },
+  furn_405_paper_craft_table: { widthX: 1.34, heightY: 1.226, depthZ: 0.54 },
+  furn_405_white_lantern: { widthX: 0.444, heightY: 0.531, depthZ: 0.444 },
+  furn_floor4_corridor_altar: { widthX: 1.177, heightY: 0.762, depthZ: 0.478 },
 };
 
 export interface FurnitureFootprint {
@@ -1052,8 +1069,10 @@ export const FLOOR_3_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = 
  * - G `405 纸扎间` (storage)          X[11.29..17.51]  Z[-1.51..4.71]
  *     门 door-4f-paper 在 (11.2, 0) 向东开；钥匙 key-4f-inner (13.15, 0.25)
  *
- * 走廊（roomKey ''）本阶段不摆家具：走廊铁柜由 blueprint 的 wardrobes 负责，
- * 新道具待 401 里屋 / 403 / 405 专属 GLB 到位后再补。
+ * 4F v5.0 终版道具布局（7 间实景房 + 4 处走廊烧纸遗留堆）：
+ * 接入 8 件 4F 专属 90 年代民俗恐怖 PBR GLB（401 铁皮烧纸火盆、401 里屋遗像供案、402 蜂窝煤木箱、
+ * 403 断电双头应急灯茶几、405 民俗纸人、405 纸扎半成品工作台、405 白纸「奠」字丧灯笼、
+ * 4F 走廊角落烧纸遗留堆），全面替换第一阶段占位家具并由 `createFloor4TenementProps` 渲染走廊件。
  */
 export const FLOOR_4_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = [
   // ---------- Room A: 401 烧纸客厅 (living_room, X[-17.51..-11.29], Z[11.29..17.51]) ----------
@@ -1080,14 +1099,14 @@ export const FLOOR_4_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = 
     castShadow: true,
   },
   {
-    id: 'f4-401-tea-table',
-    kind: 'furn_tea_table',
+    id: 'f4-401-brazier',
+    kind: 'furn_401_brazier',
     roomKey: 'A',
     x: -14.2,
     y: 0,
     z: 14.7,
-    rotY: 0, // 烧纸盆占位，压在地毯上
-    footprint: footprintOf('furn_tea_table'),
+    rotY: 0, // 铁皮烧纸火盆（含纸灰余烬、锡箔元宝与破蒲扇），压在地毯上
+    footprint: footprintOf('furn_401_brazier'),
     castShadow: true,
   },
   {
@@ -1126,14 +1145,14 @@ export const FLOOR_4_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = 
     castShadow: true,
   },
   {
-    id: 'f4-401-inner-shelf',
-    kind: 'furn_shelf_cabinet',
+    id: 'f4-401-inner-altar',
+    kind: 'furn_401_inner_altar',
     roomKey: 'B',
-    x: -10.81,
+    x: -10.85,
     y: 0,
-    z: 16.4,
-    rotY: Math.PI / 2, // 背靠西墙 (-11.11) 朝东，避开门扇摆幅
-    footprint: footprintOf('furn_shelf_cabinet'),
+    z: 16.2,
+    rotY: Math.PI / 2, // 背靠西墙 (-11.11) 朝东，黑框遗像供案正对房内与床前，避开门扇摆幅
+    footprint: footprintOf('furn_401_inner_altar'),
     castShadow: true,
   },
   {
@@ -1156,7 +1175,7 @@ export const FLOOR_4_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = 
     x: -13.6,
     y: 0,
     z: 7.0,
-    rotY: 0, // 蜂窝煤堆占位，靠南墙；避开 (-11.2, 6.4) 门扇、(-16.32, 6.64) 笔记与钥匙
+    rotY: 0, // 散煤堆靠南墙；避开 (-11.2, 6.4) 门扇、(-16.32, 6.64) 笔记与钥匙
     footprint: footprintOf('furn_coal_heap'),
     castShadow: true,
   },
@@ -1172,14 +1191,14 @@ export const FLOOR_4_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = 
     castShadow: true,
   },
   {
-    id: 'f4-402-stool',
-    kind: 'furn_stool',
+    id: 'f4-402-coal-crate',
+    kind: 'furn_402_coal_crate',
     roomKey: 'C',
-    x: -13.0,
+    x: -13.35,
     y: 0,
-    z: 4.9,
-    rotY: 0, // 煤箱凳占位，离钥匙 (-12.45, 3.45) 1.3m、离东墙留 1.5m 通道
-    footprint: footprintOf('furn_stool'),
+    z: 4.75,
+    rotY: 0, // 402 专属蜂窝煤木板箱（紧邻弱电机房钥匙 (-12.45, 3.45)，离东墙留 1.6m 通道）
+    footprint: footprintOf('furn_402_coal_crate'),
     castShadow: true,
   },
 
@@ -1196,14 +1215,14 @@ export const FLOOR_4_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = 
     castShadow: true,
   },
   {
-    id: 'f4-403-tea-table',
-    kind: 'furn_tea_table',
+    id: 'f4-403-emergency-lamp',
+    kind: 'furn_403_emergency_lamp',
     roomKey: 'D',
     x: 14.4,
     y: 0,
     z: 14.4,
-    rotY: 0, // 与沙发留 1.47m 通道，保证门→衣柜/副闸/电表全部可达
-    footprint: footprintOf('furn_tea_table'),
+    rotY: 0, // 403 专属断电双头消防应急灯茶几（亮红警灯珠与残光），保证门→衣柜/副闸/电表可达
+    footprint: footprintOf('furn_403_emergency_lamp'),
     castShadow: true,
   },
   {
@@ -1279,37 +1298,83 @@ export const FLOOR_4_FURNITURE_PLACEMENTS: readonly FloorFurniturePlacement[] = 
 
   // ---------- Room G: 405 纸扎间 (storage, X[11.29..17.51], Z[-1.51..4.71]) ----------
   {
-    id: 'f4-405-screen',
-    kind: 'furn_screen',
+    id: 'f4-405-paper-effigy',
+    kind: 'furn_405_paper_effigy',
     roomKey: 'G',
-    x: 14.6,
+    x: 14.55,
     y: 0,
-    z: 0.9,
-    rotY: Math.PI, // 纸人屏风占位，立在钥匙 (13.15, 0.25) 身后 0.89m，不遮挡拾取
-    footprint: footprintOf('furn_screen'),
+    z: 0.45,
+    rotY: -Math.PI / 2, // 405 民俗纸人立像面向西侧房门与钥匙 (13.15, 0.25)，距钥匙 1.1m 不挡拾取
+    footprint: footprintOf('furn_405_paper_effigy'),
     castShadow: true,
   },
   {
-    id: 'f4-405-shelf',
-    kind: 'furn_shelf_cabinet',
+    id: 'f4-405-craft-table',
+    kind: 'furn_405_paper_craft_table',
     roomKey: 'G',
-    x: 17.21,
+    x: 17.2,
     y: 0,
-    z: 3.4,
-    rotY: -Math.PI / 2, // 背靠东墙 (17.51) 朝西
-    footprint: footprintOf('furn_shelf_cabinet'),
+    z: 3.1,
+    rotY: -Math.PI / 2, // 纸扎半成品工作台背靠东墙 (17.51) 朝西
+    footprint: footprintOf('furn_405_paper_craft_table'),
     castShadow: true,
   },
   {
-    id: 'f4-405-lantern',
-    kind: 'furn_lantern',
+    id: 'f4-405-white-lantern',
+    kind: 'furn_405_white_lantern',
     roomKey: 'G',
     x: 14.6,
-    y: 2.7,
-    z: 2.6,
-    rotY: 0, // 纸灯笼占位，吸顶 (3.20 - 0.497 ≈ 2.70m)
+    y: 2.66,
+    z: 2.4,
+    rotY: -Math.PI / 2, // 白纸「奠」字丧灯笼吸顶 (2.66 + 0.531 = 3.191m)，正面朝西正对房门
     footprint: null,
     castShadow: false,
+  },
+
+  // ---------- 4F Corridor Ritual & Clutter Props (roomKey: '') ----------
+  {
+    id: 'f4-corr-south-entry',
+    kind: 'furn_floor4_corridor_altar',
+    roomKey: '',
+    x: 3.2,
+    y: 0,
+    z: 14.8,
+    rotY: 0, // 南廊 (7,11) 贴北实墙 (7,10) 朝南，出生点面西前行右侧第一眼定调
+    footprint: footprintOf('furn_floor4_corridor_altar'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-corr-mid-south',
+    kind: 'furn_floor4_corridor_altar',
+    roomKey: '',
+    x: 0.0,
+    y: 0,
+    z: 5.2,
+    rotY: 0, // 中南环廊 (6,8) 贴北实墙 (6,7) 朝南，远离 402 门、路标与电池
+    footprint: footprintOf('furn_floor4_corridor_altar'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-corr-mid-east',
+    kind: 'furn_floor4_corridor_altar',
+    roomKey: '',
+    x: 3.2,
+    y: 0,
+    z: -2.0,
+    rotY: Math.PI, // 中北环廊 (7,5) 贴南实墙 (7,6) 朝北，通道净宽 >2.4m
+    footprint: footprintOf('furn_floor4_corridor_altar'),
+    castShadow: true,
+  },
+  {
+    id: 'f4-corr-north-west',
+    kind: 'furn_floor4_corridor_altar',
+    roomKey: '',
+    x: -16.0,
+    y: 0,
+    z: -10.8,
+    rotY: 0, // 北廊西拐角 (1,3) 贴北实墙 (1,2) 朝南，远离弱电井与楼梯门禁
+    footprint: footprintOf('furn_floor4_corridor_altar'),
+    castShadow: true,
   },
 ];
 
