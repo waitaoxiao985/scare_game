@@ -120,5 +120,17 @@ describe('hudObjective', () => {
       formatShortInteractPrompt({ ...empty, isAtStairwell: true, ascendAllowed: true })?.label,
       '[E] 上 2F'
     );
+    assert.equal(
+      formatShortInteractPrompt({ ...empty, nearbyEntranceDoor: true })?.label,
+      '[E] 推单元门'
+    );
+    assert.equal(
+      formatShortInteractPrompt({
+        ...empty,
+        nearbyEntranceDoor: true,
+        nearbyEntranceDoorOpen: true,
+      })?.label,
+      '[E] 撑住门'
+    );
   });
 });

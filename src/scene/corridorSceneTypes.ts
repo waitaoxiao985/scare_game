@@ -115,6 +115,13 @@ export interface Corridor3DSceneProps {
   stairDoorToggleTick?: number;
   /** 玩家站到了某扇关闭的楼梯门/单元门前（'out'），或离开（null）。 */
   onNearbyStairDoorChange?: (side: 'out' | 'open' | null) => void;
+  /**
+   * 1F 单元入口大门：父层每次 +1 = 玩家在门前按 E 推门（或门已开时续撑）。
+   * 门扇在帧循环内往玩家对面双向摆开并自动回弹，零逐帧 React 渲染。
+   */
+  entranceDoorToggleTick?: number;
+  /** 玩家准星对准可触达的 1F 单元门（'out' 关闭可推 / 'open' 已开可撑），或离开（null）。 */
+  onNearbyEntranceDoorChange?: (side: 'out' | 'open' | null) => void;
   /** Optional physical door-leaf vibration & micro-shake for wall-mounted fake wooden doors. */
   fakeDoorImpulse?: FakeDoorImpulseEvent | null;
   /** Discrete one-shot first-person arm action trigger (`sign` / `knock` / `pull_breaker` / `flashlight_on`). */

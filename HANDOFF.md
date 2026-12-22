@@ -1,5 +1,5 @@
-1. 进度：发布 v2.17.0（4F 8 件专属 GLB 含断头纸人/黑蒙蒙遗像 + 1F–4F 阶段恶化与背身静默突变，已推送 main 触发自动发版）。
-2. 改动：4F 脚本与 8 GLB、propProgressionEngine(.test).ts、propProgressionRig.ts、interiorProps.ts、Corridor3DScene.tsx、floorFurnitureLayout(.test).ts、package.json、desktop/package.json、docs/release-notes.txt、README.md、CODEBASE_MAP.md。
-3. 验证：codemap + check（277+23+smoke）+ build 全绿。
-4. 下一步：关注 CI 构建与 latest Release 状态；按需推进 5F–7F 家具或 1F 大门交互等 todo。
+1. 进度：完成 1F 单元入口大门双向开门交互与门外封闭小门廊（OpenCode `magpie/auto/minimax-m4` 静默分两步施工 + 总控审查与主枢纽接线，尚未 commit）。
+2. 改动：`buildingLayouts(.test).ts`、`environmentDynamics.ts`、`interactionFocus.ts`、`hudObjective(.test).ts`、`corridorSceneTypes.ts`、`Corridor3DScene.tsx`、`CorridorPreview.tsx`、`CODEBASE_MAP.md`。
+3. 验证：`codemap` + `check`（278+23+smoke）+ `build` 全绿。
+4. 下一步：按需实机验证/本地提交；或顺手排查楼梯防火门 `FIRE_DOOR_SWING_RADIANS` 负号翻向问题，再推进 5F–7F 家具。
 5. 卡点：无。

@@ -18,7 +18,8 @@ export type InteractionFocusKind =
   | 'pickup'
   | 'note'
   | 'residentDoor'
-  | 'stairDoor';
+  | 'stairDoor'
+  | 'entranceDoor';
 
 export interface InteractionBox3 {
   minX: number;

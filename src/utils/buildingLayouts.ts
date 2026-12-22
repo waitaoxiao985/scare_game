@@ -54,6 +54,13 @@ export const STAIR_OUTSIDE_DEPTH = -0.92;
 export const STAIR_DOOR_LEAF_WIDTH = 1.0;
 export const STAIR_DOOR_CLEAR_WIDTH = 1.0;
 export const STAIR_DOOR_OPEN_ANGLE = -1.62;
+/** 1F 单元入口门完全推开角度（正角 = 朝 local -Z = 向南门外摆；配合 doorSwingSignAwayFrom 双向摆开）。 */
+export const ENTRANCE_DOOR_OPEN_ANGLE = 1.62;
+/** 1F 单元门外封闭小门廊宽度 / 深度 / 门外防穿出拦挡带（以门洞中心向南 +Z 计量）。 */
+export const ENTRANCE_BAY_WIDTH = 3.1;
+export const ENTRANCE_BAY_DEPTH = 2.8;
+export const ENTRANCE_BARRIER_NEAR = 1.55;
+export const ENTRANCE_BARRIER_FAR = 1.72;
 
 const ANNEX_VECTORS: Record<CardinalDir, [number, number]> = {
   N: [0, -1],
@@ -245,6 +252,14 @@ export interface CompiledEntranceDoorSpec {
   /** Front (+Z) faces the foyer interior. */
   rotY: number;
   doorCollider: Aabb2D;
+  /** Unit vector pointing from the doorway out into the exterior stoop bay. */
+  dirX: number;
+  dirZ: number;
+  /** Axis-aligned footprint of the exterior vestibule bay (for clamps / validation). */
+  bayCenterX: number;
+  bayCenterZ: number;
+  bayWidth: number;
+  bayDepth: number;
 }
 
 export interface SpecialDoorAngles {
@@ -283,6 +298,19 @@ export function isInsideStairwellBay(
 ): boolean {
   const { depth, lateral } = stairwellLocal(sw, x, z);
   return depth > 0.42 && depth < 1.15 && Math.abs(lateral) < 1.45;
+}
+
+/** True while the player stands inside the 1F unit entrance stoop/vestibule bay (past the doorway). */
+export function isInsideEntranceBay(
+  ent: CompiledEntranceDoorSpec,
+  x: number,
+  z: number
+): boolean {
+  const dx = x - ent.x;
+  const dz = z - ent.z;
+  const depth = dx * ent.dirX + dz * ent.dirZ;
+  const lateral = dx * -ent.dirZ + dz * ent.dirX;
+  return depth > 0.35 && depth < ENTRANCE_BAY_DEPTH && Math.abs(lateral) < ent.bayWidth * 0.5;
 }
 
 export interface CompiledRoomInfo {
@@ -889,6 +917,7 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
   // 2b. Real stairwell annex bay behind the fire door: walkable concrete slab, enclosing
   // side/end walls, and an invisible stair-foot barricade (the flight itself is blocked).
   const stairWorld = cellToWorld(stairCell.col, stairCell.row, gridCols, gridRows);
+  const spawnWorld = cellToWorld(spawnCell.col, spawnCell.row, gridCols, gridRows);
   const [annexX, annexZ] = ANNEX_VECTORS[bp.stairAnnex];
   const stairRotY = Math.atan2(-annexX, -annexZ);
   const stairDoorX = Number((stairWorld.x + annexX * half).toFixed(3));
@@ -968,6 +997,82 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
       maxX: Number((Math.max(b1x, b2x) + exX).toFixed(3)),
       minZ: Number((Math.min(b1z, b2z) - exZ).toFixed(3)),
       maxZ: Number((Math.max(b1z, b2z) + exZ).toFixed(3)),
+    });
+  }
+
+  // 2c. Real 1F unit entrance vestibule bay: walkable concrete stoop slab, three enclosing
+  // concrete walls and an invisible barricade so the player can never walk out into the void.
+  if (bp.entranceDoor) {
+    const ex = spawnWorld.x;
+    const ez = Number((spawnWorld.z + half).toFixed(3));
+    const entDirX = 0;
+    const entDirZ = 1;
+    const entLatX = 1;
+    const entLatZ = 0;
+    const entHalfBay = ENTRANCE_BAY_WIDTH / 2;
+    const entBayCenterX = ex;
+    const entBayCenterZ = Number((ez + ENTRANCE_BAY_DEPTH / 2).toFixed(3));
+
+    slabs.push({
+      id: `slab-f${clamped}-entrance-bay`,
+      col: spawnCell.col,
+      row: spawnCell.row,
+      centerX: entBayCenterX,
+      centerZ: entBayCenterZ,
+      width: ENTRANCE_BAY_WIDTH,
+      depth: ENTRANCE_BAY_DEPTH,
+      material: 'room_concrete',
+      isRoom: false,
+      roomKey: null,
+      hasCeiling: true,
+    });
+
+    for (const side of [1, -1] as const) {
+      const sideX = ex + entLatX * entHalfBay * side;
+      const sideZ = ez + entLatZ * entHalfBay * side;
+      const sideWall = makeEdgeWall(
+        `wall-f${clamped}-entrance-side-${side > 0 ? 'p' : 'n'}`,
+        sideX,
+        sideZ,
+        sideX + entDirX * ENTRANCE_BAY_DEPTH,
+        sideZ + entDirZ * ENTRANCE_BAY_DEPTH,
+        FLOOR_HEIGHT,
+        0,
+        false,
+        true,
+        false,
+        'concrete'
+      );
+      walls.push(sideWall);
+      staticWallColliders.push(wallSpecToAabb(sideWall));
+    }
+    {
+      const endAX = ex + entLatX * entHalfBay + entDirX * ENTRANCE_BAY_DEPTH;
+      const endAZ = ez + entLatZ * entHalfBay + entDirZ * ENTRANCE_BAY_DEPTH;
+      const endBX = ex - entLatX * entHalfBay + entDirX * ENTRANCE_BAY_DEPTH;
+      const endBZ = ez - entLatZ * entHalfBay + entDirZ * ENTRANCE_BAY_DEPTH;
+      const endWall = makeEdgeWall(
+        `wall-f${clamped}-entrance-end`,
+        endAX,
+        endAZ,
+        endBX,
+        endBZ,
+        FLOOR_HEIGHT,
+        0,
+        false,
+        true,
+        false,
+        'concrete'
+      );
+      walls.push(endWall);
+      staticWallColliders.push(wallSpecToAabb(endWall));
+    }
+    staticWallColliders.push({
+      id: `entrance-barrier-f${clamped}`,
+      minX: round3(ex - entHalfBay - 0.12),
+      maxX: round3(ex + entHalfBay + 0.12),
+      minZ: round3(ez + ENTRANCE_BARRIER_NEAR - 0.06),
+      maxZ: round3(ez + ENTRANCE_BARRIER_FAR + 0.06),
     });
   }
 
@@ -1376,8 +1481,6 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
     }
   }
 
-  const spawnWorld = cellToWorld(spawnCell.col, spawnCell.row, gridCols, gridRows);
-
   const stairLabel = clamped >= 7 ? '天台总表核结出口' : `${clamped + 1}F 楼梯间`;
   const faceYaw = Math.atan2(annexX, annexZ);
   const doorHalfThin = 0.1;
@@ -1433,6 +1536,12 @@ export function compileFloorLayout(floorNumber: number): CompiledFloorData {
             minZ: Number((ez - doorHalfThin).toFixed(3)),
             maxZ: Number((ez + doorHalfThin).toFixed(3)),
           },
+          dirX: 0,
+          dirZ: 1,
+          bayCenterX: ex,
+          bayCenterZ: Number((ez + ENTRANCE_BAY_DEPTH / 2).toFixed(3)),
+          bayWidth: ENTRANCE_BAY_WIDTH,
+          bayDepth: ENTRANCE_BAY_DEPTH,
         };
       })()
     : null;
@@ -1515,6 +1624,8 @@ interface FloorRuntimeCache {
   stairOpenNegLeafAabbs: readonly Aabb2D[];
   entranceGeometry: DoorLeafGeometry | null;
   entranceClosedLeafAabbs: readonly Aabb2D[] | null;
+  entranceOpenPosLeafAabbs: readonly Aabb2D[] | null;
+  entranceOpenNegLeafAabbs: readonly Aabb2D[] | null;
   meterEntries: readonly CachedMeterColliderEntry[];
   cellNameTable: readonly (string | undefined)[];
   fallbackCorridorLabel: string;
@@ -1558,6 +1669,12 @@ function getFloorRuntimeCache(floor: CompiledFloorData): FloorRuntimeCache {
 
   const entranceGeometry = entranceDoorGeometry(floor);
   const entranceClosedLeafAabbs = entranceGeometry ? buildDoorLeafAabbs(entranceGeometry, 0) : null;
+  const entranceOpenPosLeafAabbs = entranceGeometry
+    ? buildDoorLeafAabbs(entranceGeometry, ENTRANCE_DOOR_OPEN_ANGLE)
+    : null;
+  const entranceOpenNegLeafAabbs = entranceGeometry
+    ? buildDoorLeafAabbs(entranceGeometry, -ENTRANCE_DOOR_OPEN_ANGLE)
+    : null;
 
   const meterEntries: CachedMeterColliderEntry[] = new Array(floor.meters.length);
   for (let i = 0; i < floor.meters.length; i++) {
@@ -1589,6 +1706,8 @@ function getFloorRuntimeCache(floor: CompiledFloorData): FloorRuntimeCache {
     stairOpenNegLeafAabbs,
     entranceGeometry,
     entranceClosedLeafAabbs,
+    entranceOpenPosLeafAabbs,
+    entranceOpenNegLeafAabbs,
     meterEntries,
     cellNameTable,
     fallbackCorridorLabel: `${floor.floorNumber}F 走廊`,
@@ -1612,6 +1731,9 @@ export function detectFloorLocationName(
   const col = rawCol < 0 ? 0 : rawCol >= cols ? cols - 1 : rawCol;
   const row = rawRow < 0 ? 0 : rawRow >= rows ? rows - 1 : rawRow;
   const ch = floor.grid[row]?.[col] ?? '#';
+  if (floor.entranceDoor && isInsideEntranceBay(floor.entranceDoor, x, z)) {
+    return { label: '1F 单元门外', roomKey: null, isAtStairwell: false };
+  }
   const cache = getFloorRuntimeCache(floor);
   const label = cache.cellNameTable[row * cols + col] ?? cache.fallbackCorridorLabel;
   const roomKey = isRoomChar(ch) ? ch : null;
@@ -1686,6 +1808,10 @@ export function buildActiveFloorColliders(
     if (entranceAngle === 0 && cache.entranceClosedLeafAabbs) {
       pushAllAabbs(result, cache.entranceClosedLeafAabbs);
       result.push(floor.entranceDoor.doorCollider);
+    } else if (entranceAngle === ENTRANCE_DOOR_OPEN_ANGLE && cache.entranceOpenPosLeafAabbs) {
+      pushAllAabbs(result, cache.entranceOpenPosLeafAabbs);
+    } else if (entranceAngle === -ENTRANCE_DOOR_OPEN_ANGLE && cache.entranceOpenNegLeafAabbs) {
+      pushAllAabbs(result, cache.entranceOpenNegLeafAabbs);
     } else {
       appendDoorLeafAabbs(result, cache.entranceGeometry, entranceAngle);
       if (Math.abs(entranceAngle) < 0.08) result.push(floor.entranceDoor.doorCollider);
@@ -1750,7 +1876,7 @@ export function entranceDoorGeometry(floor: CompiledFloorData): DoorLeafGeometry
     x: entrance.x,
     z: entrance.z,
     rotY: entrance.rotY,
-    openAngle: STAIR_DOOR_OPEN_ANGLE,
+    openAngle: ENTRANCE_DOOR_OPEN_ANGLE,
     leafWidth: STAIR_DOOR_LEAF_WIDTH,
     clearWidth: STAIR_DOOR_CLEAR_WIDTH,
     hingeLocalX: -STAIR_DOOR_LEAF_WIDTH / 2,

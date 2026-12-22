@@ -665,6 +665,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   // 'out' = 门关着可推开；'open' = 门已推开，E 重新撑住门。
   const [stairDoorPrompt, setStairDoorPrompt] = useState<'out' | 'open' | null>(null);
   const [stairDoorToggleTick, setStairDoorToggleTick] = useState(0);
+  // 1F 单元入口大门：低频 React 状态（邻近提示 + E 开关刻度），门扇动画全在引擎里。
+  const [entranceDoorPrompt, setEntranceDoorPrompt] = useState<'out' | 'open' | null>(null);
+  const [entranceDoorToggleTick, setEntranceDoorToggleTick] = useState(0);
   const [fpsSample, setFpsSample] = useState<{ fps: number; frameMs: number } | null>(null);
   const [warmupProgress, setWarmupProgress] = useState<{ percent: number; label: string }>(() => ({
     percent: 6,
@@ -1508,7 +1511,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       activePickupId ||
       nearbyNoteId ||
       nearbyDoorSuffix ||
-      stairDoorPrompt
+      stairDoorPrompt ||
+      entranceDoorPrompt
   );
   const nearbyMeter = nearbyMeterId
     ? activeFloor.meters.find((m) => m.id === nearbyMeterId) ?? null
@@ -2450,6 +2454,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       setNearbyBreakerId(null);
       setNearbyWardrobeId(null);
       setStairDoorPrompt(null);
+      setEntranceDoorPrompt(null);
       setBlackoutVerified(false);
       setInspectingMeterId(null);
       setNearbyMeterId(null);
@@ -2526,6 +2531,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       setStairDoorToggleTick((tick) => tick + 1);
       return;
     }
+    if (entranceDoorPrompt) {
+      // 1F 单元入口大门：引擎把门扇往玩家对面推开（3.4s 后自动回弹）；门已开时按 E 重新撑住。
+      setEntranceDoorToggleTick((tick) => tick + 1);
+      return;
+    }
     if (locationInfo.isAtStairwell) {
       if (ascendGate.allowed) {
         ascendFloor();
@@ -2562,6 +2572,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     triedFakeDoorSuffixes,
     triggerFakeDoorImpulse,
     stairDoorPrompt,
+    entranceDoorPrompt,
     locationInfo.isAtStairwell,
     ascendGate.allowed,
     ascendGate.reason,
@@ -3358,6 +3369,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         nearbyWardrobe: Boolean(nearbyWardrobe),
         nearbyStairDoor: stairDoorPrompt !== null,
         nearbyStairDoorOpen: stairDoorPrompt === 'open',
+        nearbyEntranceDoor: entranceDoorPrompt !== null,
+        nearbyEntranceDoorOpen: entranceDoorPrompt === 'open',
         isAtStairwell: locationInfo.isAtStairwell,
         ascendAllowed: ascendGate.allowed,
         floorNumber,
@@ -3376,6 +3389,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       nearbyInteractiveDoor?.requiredKeyLabel,
       nearbyWardrobe,
       stairDoorPrompt,
+      entranceDoorPrompt,
       locationInfo.isAtStairwell,
       ascendGate.allowed,
       floorNumber,
@@ -3502,7 +3516,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
                   ? 'hide-wardrobe-prompt'
                   : stairDoorPrompt
                     ? 'stair-fire-door-prompt'
-                    : 'ascend-stair-prompt';
+                    : entranceDoorPrompt
+                      ? 'entrance-unit-door-prompt'
+                      : 'ascend-stair-prompt';
 
   // ===== JSX 渲染树：3D 场景、常驻氛围覆盖层、HUD 与各类弹窗 =====
   return (
@@ -3525,6 +3541,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         onDoorTransitionComplete={handleDoorTransitionComplete}
         stairDoorToggleTick={stairDoorToggleTick}
         onNearbyStairDoorChange={(side) => setStairDoorPrompt(side)}
+        entranceDoorToggleTick={entranceDoorToggleTick}
+        onNearbyEntranceDoorChange={(side) => setEntranceDoorPrompt(side)}
         fakeDoorImpulse={fakeDoorImpulse}
         fpActionEvent={fpActionEvent}
         scriptedPursuitSpawn={prologuePursuitSpawn}

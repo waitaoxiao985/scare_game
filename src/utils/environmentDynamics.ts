@@ -632,7 +632,7 @@ export function generateFloorEnvDetails(floor: CompiledFloorData): FloorEnvDetai
 
   for (let i = 0; i < slabCount; i++) {
     const slab = slabs[i];
-    if (!slab.hasCeiling || slab.id.endsWith('-stair-bay')) continue;
+    if (!slab.hasCeiling || slab.id.endsWith('-stair-bay') || slab.id.endsWith('-entrance-bay')) continue;
 
     const nSolid = isSolidWallCell(grid, slab.col, slab.row - 1);
     const sSolid = isSolidWallCell(grid, slab.col, slab.row + 1);

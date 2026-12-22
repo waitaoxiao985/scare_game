@@ -10,8 +10,12 @@ import {
   compiledDoorGeometry,
   compileFloorLayout,
   detectFloorLocationName,
+  ENTRANCE_BARRIER_NEAR,
+  ENTRANCE_DOOR_OPEN_ANGLE,
+  entranceDoorGeometry,
   GRID_COLS,
   GRID_ROWS,
+  isInsideEntranceBay,
   isInsideStairwellBay,
   meterDoorGeometry,
   STAIR_BARRIER_NEAR,
@@ -530,13 +534,23 @@ test('all room, stair, entrance and meter door leaves keep colliders at every an
     }
 
     if (floor.entranceDoor) {
-      const colliders = buildActiveFloorColliders(floor, new Set(), null);
-      assert.ok(
-        colliders.some((collider) =>
-          collider.id.startsWith(`door-leaf-col-entrance-door-f${floorNumber}-`)
-        ),
-        'Entrance door leaf collider missing'
-      );
+      for (const ratio of [0, 0.5, 1, -1]) {
+        const entranceAngle = ENTRANCE_DOOR_OPEN_ANGLE * ratio;
+        const colliders = buildActiveFloorColliders(
+          floor,
+          new Set(),
+          null,
+          false,
+          {},
+          { entrance: entranceAngle }
+        );
+        assert.ok(
+          colliders.some((collider) =>
+            collider.id.startsWith(`door-leaf-col-entrance-door-f${floorNumber}-`)
+          ),
+          `Floor ${floorNumber} entrance leaf collider missing at ratio ${ratio}`
+        );
+      }
     }
 
     const meterColliders = buildActiveFloorColliders(floor, new Set(), null);
@@ -752,6 +766,93 @@ test('every floor has a real stairwell annex behind a constant-closed fire door 
       assert.equal(floor.entranceDoor, null);
     }
   }
+});
+
+test('1F unit entrance door swings both ways and opens onto a sealed exterior vestibule bay', () => {
+  const floor = compileFloorLayout(1);
+  const ent = floor.entranceDoor;
+  assert.ok(ent, '1F must have a real unit entrance door');
+  const entrance = ent!;
+  const geo = entranceDoorGeometry(floor);
+  assert.ok(geo, '1F must expose entrance door leaf geometry');
+  const geometry = geo!;
+
+  // 1) Bidirectional swing: foyer side gets +1 (leaf swings out), bay side gets -1 (leaf swings in)
+  assert.equal(doorSwingSignAwayFrom(geometry, entrance.x, entrance.z - 1.0), 1);
+  const posTip = doorLeafTipLocal(geometry, ENTRANCE_DOOR_OPEN_ANGLE);
+  const posTipWorld = doorLocalToWorld(geometry, posTip.x, posTip.z);
+  assert.ok(
+    posTipWorld.z > entrance.z,
+    'positive entrance angle must leave the leaf tip outside the doorway'
+  );
+
+  assert.equal(doorSwingSignAwayFrom(geometry, entrance.x, entrance.z + 1.0), -1);
+  const negTip = doorLeafTipLocal(geometry, -ENTRANCE_DOOR_OPEN_ANGLE);
+  const negTipWorld = doorLocalToWorld(geometry, negTip.x, negTip.z);
+  assert.ok(
+    negTipWorld.z < entrance.z,
+    'negative entrance angle must leave the leaf tip inside the foyer'
+  );
+
+  // 2) Closed door blocks southbound passage; open door lets the player into the sealed bay
+  const closed = buildActiveFloorColliders(floor, new Set(), null, false, {}, {});
+  const open = buildActiveFloorColliders(floor, new Set(), null, false, {}, {
+    entrance: ENTRANCE_DOOR_OPEN_ANGLE,
+  });
+
+  const blocked = resolveCircleWallCollision(
+    entrance.x,
+    entrance.z - 1.0,
+    0,
+    1.6,
+    PLAYER_RADIUS,
+    closed
+  );
+  assert.equal(blocked.collided, true, 'closed 1F entrance door must block passage');
+  assert.ok(blocked.z < entrance.z, 'closed 1F entrance must keep the player inside the foyer');
+
+  const through = resolveCircleWallCollision(
+    entrance.x,
+    entrance.z - 1.0,
+    0,
+    2.2,
+    PLAYER_RADIUS,
+    open
+  );
+  assert.equal(
+    isInsideEntranceBay(entrance, through.x, through.z),
+    true,
+    'open 1F entrance must let the player step into the exterior bay'
+  );
+  const loc = detectFloorLocationName(floor, through.x, through.z);
+  assert.equal(loc.label, '1F 单元门外');
+  assert.equal(loc.roomKey, null);
+  assert.equal(loc.isAtStairwell, false);
+
+  const beyond = resolveCircleWallCollision(
+    entrance.x,
+    entrance.z + 1.0,
+    0,
+    2.4,
+    PLAYER_RADIUS,
+    open
+  );
+  assert.ok(
+    beyond.z < entrance.z + ENTRANCE_BARRIER_NEAR,
+    'the entrance barricade must stop the player before the bay end'
+  );
+
+  // 3) The bay slab exists and the bay clamps onto itself
+  assert.equal(
+    floor.slabs.some((s) => s.id === 'slab-f1-entrance-bay'),
+    true,
+    '1F missing entrance bay slab'
+  );
+  const clamped = clampToCompiledFloor(floor, entrance.x, entrance.z + 1.0);
+  assert.ok(
+    Math.hypot(clamped.x - entrance.x, clamped.z - (entrance.z + 1.0)) < 0.05,
+    'entrance bay interior should clamp onto the bay slab'
+  );
 });
 
 test('all wall-mounted meters, breakers, wardrobes, and signs sit flush against real solid walls (never floating)', () => {

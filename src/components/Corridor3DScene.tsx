@@ -135,6 +135,8 @@ import {
   compileFloorLayout,
   compiledDoorGeometry,
   detectFloorLocationName,
+  ENTRANCE_DOOR_OPEN_ANGLE,
+  entranceDoorGeometry,
   meterDoorGeometry,
   stairDoorGeometry,
   type CompiledDoorSpec,
@@ -352,6 +354,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   onDoorTransitionComplete,
   stairDoorToggleTick = 0,
   onNearbyStairDoorChange,
+  entranceDoorToggleTick = 0,
+  onNearbyEntranceDoorChange,
   fakeDoorImpulse = null,
   fpActionEvent = null,
   scriptedPursuitSpawn = null,
@@ -435,6 +439,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     onDoorTransitionComplete,
     stairDoorToggleTick,
     onNearbyStairDoorChange,
+    entranceDoorToggleTick,
+    onNearbyEntranceDoorChange,
     fakeDoorImpulse,
     fpActionEvent,
     scriptedPursuitSpawn,
@@ -547,6 +553,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.onDoorTransitionComplete = onDoorTransitionComplete;
   propsRef.current.stairDoorToggleTick = stairDoorToggleTick;
   propsRef.current.onNearbyStairDoorChange = onNearbyStairDoorChange;
+  propsRef.current.entranceDoorToggleTick = entranceDoorToggleTick;
+  propsRef.current.onNearbyEntranceDoorChange = onNearbyEntranceDoorChange;
   propsRef.current.fakeDoorImpulse = fakeDoorImpulse;
   propsRef.current.fpActionEvent = fpActionEvent;
   propsRef.current.scriptedPursuitSpawn = scriptedPursuitSpawn;
@@ -2657,6 +2665,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     /** 开门瞬间按玩家所在侧定方向：门扇永远往玩家对面摆（+1 朝楼梯间小间，-1 朝走廊）。 */
     let stairDoorSwingSign: 1 | -1 = 1;
 
+    // 1F 单元入口大门的手动开合状态：帧循环内驱动，门扇永远往玩家对面摆开
+    let entranceDoorAmount = 0; // 0 关闭 .. 1 全开
+    let entranceDoorTarget = 0; // E 推开 = 1；自动回弹 = 0
+    let entranceDoorAutoCloseAt = 0; // 秒（performance 时钟）
+    let entranceDoorToggleKey = propsRef.current.entranceDoorToggleTick ?? 0;
+    let entranceDoorNearReported: 'out' | 'open' | null = null;
+    /** +1 朝 local -Z（向南/门外摆）；-1 朝 local +Z（向北/门厅内摆）。 */
+    let entranceDoorSwingSign: 1 | -1 = 1;
+
     /** 演出收尾：把玩家提交到真实门外的走廊落点（仅当演出锚定真实门）。 */
     const commitDoorFxPose = () => {
       if (!doorFxUseRealDoor) return;
@@ -2766,6 +2783,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let interactionSightVersion = -1;
     let interactionSightBlockers: ReturnType<typeof buildDoorLeafColliders> = [];
     let lastLiveStairDoorAngle = Number.NaN;
+    let lastLiveEntranceDoorAngle = Number.NaN;
     const ghostHoldDoorIds = new Set<string>();
     const closeGuardDoorIds = new Map<string, number>();
     const DOOR_CLOSE_GUARD_MS = 1000;
@@ -2843,6 +2861,16 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         Math.abs(angle - lastLiveStairDoorAngle) > 0.006
       ) {
         lastLiveStairDoorAngle = angle;
+        liveDoorGeometryVersion += 1;
+      }
+    };
+
+    const updateLiveEntranceDoorAngle = (angle: number): void => {
+      if (
+        Number.isNaN(lastLiveEntranceDoorAngle) ||
+        Math.abs(angle - lastLiveEntranceDoorAngle) > 0.006
+      ) {
+        lastLiveEntranceDoorAngle = angle;
         liveDoorGeometryVersion += 1;
       }
     };
@@ -3548,6 +3576,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             stairDoorRig = null; // 旧楼层的 rig 已随 disposeCurrentFloor 销毁，构建时重装
             stairDoorNearReported = null;
             stairDoorSwingSign = 1;
+            entranceDoorAmount = 0;
+            entranceDoorTarget = 0;
+            entranceDoorAutoCloseAt = 0;
+            entranceDoorRig = null;
+            if (entranceDoorNearReported !== null) {
+              entranceDoorNearReported = null;
+              propsRef.current.onNearbyEntranceDoorChange?.(null);
+            }
+            entranceDoorSwingSign = 1;
             savedPreHidePos = null;
             lastHidingWardrobeId = null;
             wardrobeStalkWeight = 0;
@@ -3568,6 +3605,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             for (const key of Object.keys(liveDoorSpeeds)) delete liveDoorSpeeds[key];
             for (const key of Object.keys(liveMeterDoorAngles)) delete liveMeterDoorAngles[key];
             lastLiveStairDoorAngle = Number.NaN;
+            lastLiveEntranceDoorAngle = Number.NaN;
             liveDoorGeometryVersion += 1;
             document.body.dataset.ghostHeldDoors = '';
             document.body.dataset.ghostDoorRequest = '';
@@ -3634,9 +3672,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         // Every leaf keeps its collider at every angle; the cache key includes all leaf angles.
         const currentStairDoorAngle =
           stairDoorAmount * FIRE_DOOR_SWING_RADIANS * stairDoorSwingSign;
+        // 正角 = 朝 local -Z = 门外/南；负角 = 朝 local +Z = 门厅/北（切勿乘负的防火门常量）
+        const currentEntranceDoorAngle =
+          entranceDoorAmount * ENTRANCE_DOOR_OPEN_ANGLE * entranceDoorSwingSign;
         const liveSpecialDoorAngles: SpecialDoorAngles = {
           stair: currentStairDoorAngle,
-          entrance: 0,
+          entrance: currentEntranceDoorAngle,
           meters: liveMeterDoorAngles,
           meterMirrors: liveMeterDoorMirrors,
         };
@@ -3889,8 +3930,144 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
               });
             }
           }
-          if (entranceDoorRig) {
-            entranceDoorRig.update({ reveal: 0.9, openProgress: 0, timeSec: now / 1000 });
+          // ===== 1F 单元入口大门：准星聚焦 / E 推开 / 3.4s 自动回弹 / 邻近上报 =====
+          if (activeFloor.entranceDoor && entranceDoorRig) {
+            const entSpec = activeFloor.entranceDoor;
+            const entRelX = camState.x - entSpec.x;
+            const entRelZ = camState.z - entSpec.z;
+            const entDepth = entRelX * entSpec.dirX + entRelZ * entSpec.dirZ;
+            const entLateral = entRelX * -entSpec.dirZ + entRelZ * entSpec.dirX;
+            const entGeo = entranceDoorGeometry(activeFloor);
+            let entranceDoorFocused = false;
+            if (entGeo) {
+              const entLeafSeg = doorLeafSpanWorld(
+                entGeo,
+                entranceDoorAmount * ENTRANCE_DOOR_OPEN_ANGLE * entranceDoorSwingSign
+              );
+              const entFocusView = {
+                x: camState.x,
+                y: PLAYER_EYE_HEIGHT,
+                z: camState.z,
+                yaw: camState.yaw,
+                pitch: camState.pitch,
+              };
+              const entTarget: InteractionFocusTarget = {
+                id: 'entrance-unit-door',
+                kind: 'entranceDoor',
+                x: (entLeafSeg.x1 + entLeafSeg.x2) * 0.5,
+                y: 1.18,
+                z: (entLeafSeg.z1 + entLeafSeg.z2) * 0.5,
+                distanceX: entSpec.x,
+                distanceZ: entSpec.z,
+                maxDistance: 2.6,
+                orientedBounds: buildOrientedDoorBoxFromSegment(
+                  entLeafSeg.x1,
+                  entLeafSeg.z1,
+                  entLeafSeg.x2,
+                  entLeafSeg.z2,
+                  0,
+                  2.34,
+                  0.12
+                ),
+              };
+              const entRanked = rankFocusedInteractions(entFocusView, [entTarget])[0];
+              entranceDoorFocused =
+                Boolean(entRanked) &&
+                !isRayOccludedByBlockers(
+                  entFocusView,
+                  entRanked.rayDistance,
+                  activeFloor.staticWallColliders
+                );
+            }
+
+            const entToggleTick = propsRef.current.entranceDoorToggleTick ?? 0;
+            if (entToggleTick !== entranceDoorToggleKey) {
+              entranceDoorToggleKey = entToggleTick;
+              const canReachEntrance =
+                !isPaused &&
+                !activeHideId &&
+                entranceDoorFocused &&
+                entDepth > -2.15 &&
+                entDepth < 1.65 &&
+                Math.abs(entLateral) < 1.05;
+              if (!canReachEntrance || !entGeo) {
+                document.body.dataset.entranceDoorPhase = 'unreachable';
+              } else if (entranceDoorTarget > 0.5) {
+                // 门已经开着：E 重新撑住门（续 3.4s 自动回弹）。
+                entranceDoorAutoCloseAt = now / 1000 + 3.4;
+                ambientAudio.playFireDoorHinge(0.45);
+                document.body.dataset.entranceDoorPhase = 'held-open';
+              } else {
+                // 门扇永远往玩家对面摆：门厅内 = +1（往门外/南），门廊内 = -1（往门厅/北）。
+                entranceDoorSwingSign = doorSwingSignAwayFrom(entGeo, camState.x, camState.z);
+                entranceDoorTarget = 1;
+                entranceDoorAutoCloseAt = now / 1000 + 3.4;
+                ambientAudio.playFireDoorHinge(0.72);
+                document.body.dataset.entranceDoorPhase = 'opening';
+              }
+            }
+
+            if (!isPaused) {
+              const wasEntAmount = entranceDoorAmount;
+              if (entranceDoorTarget > 0.5 && now / 1000 >= entranceDoorAutoCloseAt) {
+                const entInDoorway =
+                  Math.abs(entLateral) < 1.05 && Math.abs(entDepth) < 1.34;
+                const entGhostRelX = ghostState.x - entSpec.x;
+                const entGhostRelZ = ghostState.z - entSpec.z;
+                const entGhostDepth = entGhostRelX * entSpec.dirX + entGhostRelZ * entSpec.dirZ;
+                const entGhostLateral =
+                  entGhostRelX * -entSpec.dirZ + entGhostRelZ * entSpec.dirX;
+                const entGhostInDoorway =
+                  Math.abs(entGhostLateral) < 1.05 && Math.abs(entGhostDepth) < 1.34;
+                if (!entInDoorway && !entGhostInDoorway) {
+                  entranceDoorTarget = 0;
+                  document.body.dataset.entranceDoorPhase = 'closing';
+                }
+              }
+              entranceDoorAmount = THREE.MathUtils.damp(
+                entranceDoorAmount,
+                entranceDoorTarget,
+                5.5,
+                dt
+              );
+              if (entranceDoorAmount > 0.995) entranceDoorAmount = 1;
+              if (entranceDoorAmount < 0.004) entranceDoorAmount = 0;
+              if (
+                entranceDoorTarget === 0 &&
+                wasEntAmount > 0.55 &&
+                entranceDoorAmount <= 0.55
+              ) {
+                ambientAudio.playDoorLatchClunk();
+                document.body.dataset.entranceDoorPhase = 'closed';
+              }
+              const entAngle =
+                entranceDoorAmount * ENTRANCE_DOOR_OPEN_ANGLE * entranceDoorSwingSign;
+              entranceDoorRig.setDoorAngle(entAngle);
+              entranceDoorRig.update({
+                reveal: 0.9,
+                openProgress: entranceDoorAmount,
+                timeSec: now / 1000,
+              });
+            }
+
+            const nearEntranceDoor =
+              !activeHideId &&
+              entranceDoorFocused &&
+              entDepth > -2.15 &&
+              entDepth < 1.65 &&
+              Math.abs(entLateral) < 1.05;
+            const entranceDoorPrompt: 'out' | 'open' | null = !nearEntranceDoor
+              ? null
+              : entranceDoorTarget > 0.5
+                ? 'open'
+                : 'out';
+            if (entranceDoorPrompt !== entranceDoorNearReported) {
+              entranceDoorNearReported = entranceDoorPrompt;
+              propsRef.current.onNearbyEntranceDoorChange?.(entranceDoorPrompt);
+            }
+          } else if (entranceDoorNearReported !== null) {
+            entranceDoorNearReported = null;
+            propsRef.current.onNearbyEntranceDoorChange?.(null);
           }
 
           // 门开着时同样给提示（E = 撑住门），避免「门明明开着、按 E 却毫无反应」。
@@ -3914,6 +4091,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         updateLiveStairDoorAngle(stairDoorAmount * FIRE_DOOR_SWING_RADIANS * stairDoorSwingSign);
         liveSpecialDoorAngles.stair =
           stairDoorAmount * FIRE_DOOR_SWING_RADIANS * stairDoorSwingSign;
+        const nextEntranceDoorAngle =
+          entranceDoorAmount * ENTRANCE_DOOR_OPEN_ANGLE * entranceDoorSwingSign;
+        updateLiveEntranceDoorAngle(nextEntranceDoorAngle);
+        liveSpecialDoorAngles.entrance = nextEntranceDoorAngle;
         liveColliders = getLiveColliders(
           activeFloor,
           effectiveOpenDoorSet,
