@@ -8,7 +8,7 @@
 
 - **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（纯下载页，游戏本体在 Windows 客户端）
 - **Windows 安装包**：[Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [查看全部 Releases](https://github.com/waitaoxiao985/scare_game/releases/latest)
-- **当前版本**：`v2.16.2`（Electron 桌面客户端 + React / TypeScript / Three.js WebGL2）
+- **当前版本**：`v2.17.0`（Electron 桌面客户端 + React / TypeScript / Three.js WebGL2）
 
 ---
 
@@ -86,7 +86,7 @@
 | **1F** | 一字筒子长廊 + 后院穿廊 | 从老周传达室起步，102 找钥匙进物业工具房，适合熟悉手电、门锁和查表手感 |
 | **2F** | `13×13` 多环筒子楼（八间房） | 豆腐坊偷电大灶、裁缝间、旧书房、公共澡堂都在这一层，需要两把钥匙串起路线 |
 | **3F** | 四合天井围廊（暴雨漏水） | 整层断电，记得在 301 摸黑找钥匙、去 303 门前按 `R` 敲门核验 |
-| **4F** | `13×13` 双环套 S 形迷宫（七间房） | 双钥匙链 + 「先拉 403 副闸、再拉弱电井主闸」顺序机关，拉反会直接跳闸扣压 |
+| **4F** | `13×13` 双环套 S 形迷宫（七间房） | 双钥匙链 + 「先拉 403 副闸、再拉弱电井主闸」顺序机关，拉反会直接跳闸扣压；随抄表/拉闸进度，断头纸人、黑蒙蒙遗像、火盆与应急灯会背身悄然异变（1F–3F 标志物件同步联动） |
 | **5F** | 中轴灵堂 + 左右对称翼廊 | 香案旁有倒转纸灰表，留意公告栏上盖黑印的假通知 |
 | **6F** | 8 字错位双环回廊 | 焦黑起火点、601 猫眼暗间，还有第一次能真正推门进去的 **404 室** |
 | **7F** | 露天雨夜天台机房群 | 狂风暴雨里拉通总闸，面对「四〇四 · 全楼总表」决定陈默的结局 |

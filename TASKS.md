@@ -3,7 +3,7 @@
 > 三态说明：`doing` 正在推进（工作区已有代码或待收尾） / `todo` 下一步待办 / `done` 已落地并经测试验证。
 
 ## doing
-- [ ] `[待确认]` 4F v5.0 第二阶段收尾：按清单补 401 里屋 / 403 断电套间 / 405 纸扎间专属新 GLB 道具（纸人、蜂窝煤箱、纸扎半成品、断电套间应急灯等），替换 `FLOOR_4_FURNITURE_PLACEMENTS` 里的占位家具；并视需要补 4F 走廊家具（需在 `Corridor3DScene` 侧新增 `createFloor4TenementProps`）
+- （暂无正在进行中的任务）
 
 ## todo
 - [ ] `[待确认]` 1F 入口大门目前是恒闭装饰门（`entranceDoorRig.update({openProgress:0})` + `specialDoorAngles.entrance=0`，无 E 交互）：若要"往玩家对面开"，需先给它加开门交互与目标角
@@ -12,6 +12,9 @@
 - [ ] `[待确认]` 视需要更新 `docs/screenshots/` 中 1F–3F 相关实机截图以展示新版筒子楼、203 豆腐坊、3F 天井护栏与墙门贴花
 
 ## done
+- [x] `v2.17.0`（推送 `main` 触发自动发版）：4F 8 件专属 90s PBR 民俗恐怖 GLB（含断头露竹骨纸人、黑蒙蒙烟熏遗像供案、火盆、应急灯、纸扎台、白灯笼、蜂窝煤箱与 4 处走廊烧纸堆）+ 全楼 1F–4F 阶段递进环境恶化与背身静默突变系统；同步 `package.json`、`desktop/package.json`、`docs/release-notes.txt` 与 `README.md`
+- [x] `4F 纸人/遗像精修 + 全楼阶段递进环境恶化与背身静默突变`：① 改模重导 405 断头纸人（`prop_405_paper_effigy_90s.glb`，249.7KB，去头颅改齐颈深暗空腔+撕裂焦边红纸领+3 根青竹篾骨，同步 `furn_405_paper_effigy.heightY=1.46`）与 401 黑蒙蒙遗像供案（`prop_401_inner_altar_90s.glb`，191.5KB，去眼窝圆点改墨黑烟熏玻璃暗雾轮廓+哑光黑框），8 件 4F GLB 均 103.4–265.1KB（<450KB）、`minY=0` 且 6 个目标材质名完整保留；② 新增纯 TS 零依赖引擎 `src/utils/propProgressionEngine.ts/.test.ts`（9 单测，55/20/25% 进度 4 阶段 + `powerRestored` 置 stage 3 + 14 类响应道具 + 正视锁定/背身静默突变 + 零 GC `out` 复用）；③ 新增 `src/scene/propProgressionRig.ts` 并接入 `interiorProps.ts` 与 `Corridor3DScene.tsx`（零动态光源、克隆材质均标 `sharedPropMaterial: false`、60Hz 零分配驱动、新增只读探针 `document.body.dataset.propProgressionStage`）；`codemap` + `npm run check`（277+23+smoke）+ `npm run build` 全绿
+- [x] `4F v5.0 第二阶段收尾（8 件专属 90s PBR GLB + 走廊道具）`：① 编写无头 Blender 脚本 `art-source/blender/scripts/build_floor4_props_90s.py`，生成 8 件 4F 专属民俗恐怖 PBR GLB（401 铁皮烧纸火盆、401 里屋遗像供案、402 蜂窝煤木板箱、403 断电双头消防应急灯茶几、405 民俗纸人、405 纸扎半成品工作台、405 白纸「奠」字丧灯笼、4F 走廊烧纸遗留堆；单片 103–265 KB，远低于 450 KB 红线）与 4×2 棚拍图 `art-source/references/floor4_props_preview.png` 并目视精修验收；② 接入 `propModelsLoader.ts`（`PROP_MODEL_TOTAL_COUNT=44`）、`floorFurnitureLayout.ts`（7 房替换 + 4 处走廊贴墙摆放，共 26 处）、`interiorProps.ts`（新增 `createFloor4TenementProps`）与 `Corridor3DScene.tsx`；③ 更新 `floorFurnitureLayout.test.ts` 补齐 4F 8 件 GLB 预算、走廊防穿墙与两阶段 BFS 校验；`codemap`/`check`（268+23+smoke）/`build` 全绿；同时确认 `v2.16.2` CI 双流水线与 `latest` Release 发布已全绿到位
 - [x] `v2.16.2`（推送 `main` 触发自动发版）：首页恐怖背景音乐改造接入（`82.27s` 暗黑循环 + 首击淡入 + 切幕回 50Hz 底噪）+ 系统设置界面简化（`SettingsModal` 843→492 行单屏主面与折叠「高级设置」）+ 真人风格重写 `README.md`；同步 `package.json`、`desktop/package.json` 与 `docs/release-notes.txt`
 - [x] `设置界面简化改造`：按 `/grill-me` 对齐方案重构 `SettingsModal.tsx`（843→492 行：抽离 `CompactRangeRow`/`CompactToggleRow`、移除 132px `LookPreviewPad` 与冗长解释文案、保留显示模式/画质/FOV/FPS/灵敏度/反转Y/准星开关/主音量一屏直达、将 HUD 字号与准星微调和鼠标死区/平滑/加速度收进默认折叠且自动滚入视野的「高级设置」），并精简 `UpdateSettingsSection.tsx` 空闲态提示行；`codemap`/`check`/`build` 与无头浏览器实机验收全绿
 - [x] `首页恐怖背景音乐改造与接线`：基于 `art-source/audio/room_402_at_midnight.mp3` 无鼓桥段（`120.15–168.15s`）通过 `art-source/audio/transform_title_bgm.py` 降速变调至 `0.55x` 并叠加磁带抖动、`-0.65st` 反向鬼影、`+6st` 三全音冷雾及混凝土长混响，生成 `82.27s` 无缝循环音轨 `src/assets/audio/title_bgm_404.mp3`；新增 `src/utils/titleAudioState.ts/.test.ts`（6 单测）与 `ambientAudio.ts` 独立淡入淡出通道，接入 `App.tsx`（首页首次交互自动淡入、进入局内平滑切回 50Hz 底噪、共用右下角「环境音」开关与总音量）与 `vite.config.ts` PWA 缓存；同步重写精简版 `README.md`；`codemap`/`check`（268+23+smoke）/`build` 及无头实机验证全绿并已本地提交
