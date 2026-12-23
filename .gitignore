@@ -1,6 +1,7 @@
 node_modules/
 build/
 /models/
+art-source/audio/flowmusic_5f_7f/
 dist/
 dev-dist/
 release/

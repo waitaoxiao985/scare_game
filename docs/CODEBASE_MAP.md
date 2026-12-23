@@ -1,7 +1,7 @@
 # 代码仓地图与大文件行号索引（CODEBASE MAP）
 
 > 由 `npm run codemap`（`scripts/generate-code-map.mjs`）自动扫描生成。重大结构改动后请重新运行一次以同步精确行号。
-> 当前统计：业务源码 **110** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **24** 份 · 自动化测试 **48** 份。
+> 当前统计：业务源码 **112** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **24** 份 · 自动化测试 **49** 份。
 
 ## 入口与总控层 (`src/App.tsx`, `CorridorPreview`)
 
@@ -63,6 +63,7 @@
 | `src/utils/radarMapEngine.ts` | 2-核心引擎 | 212 | ✅ | `RadarConfig`, `RADAR_CONFIG`, `ExploredCell`, `RadarExplorationState`, `RadarTelemetryPayload`, `GhostRadarSignal` |
 | `src/utils/ruleEngine.ts` | 2-核心引擎 | 847 | ✅ | `MeterAnomalyMode`, `MASTER_METER_ID`, `TRUE_ENDING_REQUIRED_NOTES`, `MeterUnitDial`, `MeterInspectionManifest`, `FloorRuleScenario` |
 | `src/utils/sceneWarmupEngine.ts` | 3-3D场景 | 161 | ✅ | Pure 3D scene pre-warm stage progression and per-floor physical wetness pro... |
+| `src/utils/spatialAudioEngine.ts` | 2-核心引擎 | 329 | ✅ | Pure-TypeScript spatial audio mix math for 5F–7F diegetic loop emitters and... |
 | `src/utils/titleAudioState.ts` | 2-核心引擎 | 86 | ✅ | 标题页背景音乐与局内楼道底噪的纯状态决策（零 React / 零 Web Audio 依赖）。 |
 | `src/utils/titleMenuNav.ts` | 4-UI音频 | 53 | ✅ | 标题页菜单的键盘焦点流转（纯函数，便于单测）。 |
 | `src/utils/tutorialEngine.ts` | 2-核心引擎 | 461 | ✅ | First-patrol step-by-step tutorial engine for《幸福里 404：夜间抄表守则》. |
@@ -72,7 +73,7 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 6831 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
+| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 6910 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
 | `src/scene/chenMoFpArms.ts` | 3-3D场景 | 313 | — | Loads and animates Chen Mo's first-person arms viewmodel (`public/models/ch... |
 | `src/scene/chenMoFpLegs.ts` | 3-3D场景 | 277 | — | Loads and animates Chen Mo's first-person lower-body rig (`public/models/ch... |
 | `src/scene/corridorEnvTexture.ts` | 3-3D场景 | 73 | ✅ | Tiny procedural environment map for the corridor's image-based lighting. |
@@ -90,7 +91,7 @@
 | `src/scene/interiorProps.ts` | 3-3D场景 | 2142 | — | `markNoShadowCast`, `getMeshMaterialName`, `disposeObjectTree`, `InteractiveDoorRig`, `hashDoorKey`, `resolveDoorDecalTextures` |
 | `src/scene/propBatchUtils.ts` | 3-3D场景 | 182 | ✅ | `normalizeGeometryForBatch`, `MergeStaticSubtreeOptions`, `mergeStaticSubtreeMeshes`, `countSubtreeMeshes` |
 | `src/scene/propModelsLoader.ts` | 3-3D场景 | 507 | — | `PropModelTemplates`, `PROP_MODEL_TOTAL_COUNT`, `getFurnitureTemplate`, `isSharedPropGeometry`, `isSharedPropMaterial`, `cloneInstanceStandardMaterial` |
-| `src/scene/propProgressionRig.ts` | 3-3D场景 | 420 | — | `ReactivePropMount`, `PropProgressionUpdateResult`, `FloorPropProgressionRig`, `isPrimaryEmissiveMatch`, `isSecondaryEmissiveMatch`, `categoryUsesColorDarken` |
+| `src/scene/propProgressionRig.ts` | 3-3D场景 | 445 | — | `ReactivePropMount`, `PropProgressionUpdateResult`, `FloorPropProgressionRig`, `isPrimaryEmissiveMatch`, `isSecondaryEmissiveMatch`, `categoryUsesColorDarken` |
 | `src/scene/rooftopSky.ts` | 3-3D场景 | 245 | — | 7F 天台夜空（Rooftop Night Sky） |
 | `src/scene/staticFloorBatcher.ts` | 3-3D场景 | 782 | ✅ | `WallShellThemeColors`, `DEFAULT_WALL_SHELL_COLORS`, `FloorBatchMaterials`, `BatchedFloorArchitecture`, `scaleWallBoxUVs`, `scaleFloorPlaneUVs` |
 | `src/scene/wallPlasterTextures.ts` | 3-3D场景 | 285 | — | Photographic 1990s peeling plaster ("墙皮") architectural shell & seamless fa... |
@@ -140,7 +141,8 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/audio/ambientAudio.ts` | 4-UI音频 | 2216 | — | `ambientAudio` |
+| `src/audio/ambientAudio.ts` | 4-UI音频 | 2235 | — | `ambientAudio` |
+| `src/audio/spatialSoundscape.ts` | 4-UI音频 | 377 | — | 5F–7F Web Audio 空间声场播放器（Dept 4 — UI / HUD 与音频体验）。 |
 
 ## Electron 桌面端与自动更新 (`desktop/`)
 
@@ -188,30 +190,30 @@
 
 > **省 Token 使用法**：修改以下大文件前，先从本节定位精确行号区间，再用 `read_file` 只读目标区间，切勿整文件通读。
 
-### `src/components/Corridor3DScene.tsx` (6831 行 · 3-3D场景)
+### `src/components/Corridor3DScene.tsx` (6910 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L673 | STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT |
-| L824 | STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD |
-| L894 | SHARED FLOOR MATERIALS |
-| L975 | DOOR-EDGE WALL MATERIALS (方案 A：与 3D 墙壳同源贴图 + 同主题着色) |
-| L1018 | STAGE 3: FLOOR ARCHITECTURE, PROPS & LIGHTING RIG |
-| L1043 | DYNAMIC COMPILED FLOOR STATE |
-| L1796 | PALE ONRYO FEMALE GHOST + FLOATING DUST |
-| L1819 | DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) |
-| L1861 | FLOOR-TRANSITION FIRE DOOR SET PIECE |
-| L1916 | 1999 HANDHELD FLASHLIGHT + CHEN MO FP ARMS + VOLUMETRIC CONES |
-| L2000 | POST-PROCESSING (HARDWARE GPU ONLY) |
-| L2401 | CAMERA, MOVEMENT, COLLISION & GHOST STATE |
-| L3357 | RENDER LOOP |
-| L3780 | 楼层过渡「推开防火门」：tick 自增即开演 |
-| L3857 | 常闭式防火门：E 推开 / 自动回弹 / 邻近上报（演出期间由脚本驱动） |
-| L3980 | 1F 单元入口大门：准星聚焦 / E 推开 / 3.4s 自动回弹 / 邻近上报 |
-| L4767 | 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 |
-| L4851 | 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 |
-| L6721 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
-| L6737 | STAGE 5: PAINT REAL FIRST PLAYER FRAME & UNVEIL |
+| L675 | STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT |
+| L826 | STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD |
+| L896 | SHARED FLOOR MATERIALS |
+| L977 | DOOR-EDGE WALL MATERIALS (方案 A：与 3D 墙壳同源贴图 + 同主题着色) |
+| L1020 | STAGE 3: FLOOR ARCHITECTURE, PROPS & LIGHTING RIG |
+| L1045 | DYNAMIC COMPILED FLOOR STATE |
+| L1820 | PALE ONRYO FEMALE GHOST + FLOATING DUST |
+| L1843 | DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) |
+| L1885 | FLOOR-TRANSITION FIRE DOOR SET PIECE |
+| L1940 | 1999 HANDHELD FLASHLIGHT + CHEN MO FP ARMS + VOLUMETRIC CONES |
+| L2024 | POST-PROCESSING (HARDWARE GPU ONLY) |
+| L2425 | CAMERA, MOVEMENT, COLLISION & GHOST STATE |
+| L3381 | RENDER LOOP |
+| L3804 | 楼层过渡「推开防火门」：tick 自增即开演 |
+| L3881 | 常闭式防火门：E 推开 / 自动回弹 / 邻近上报（演出期间由脚本驱动） |
+| L4004 | 1F 单元入口大门：准星聚焦 / E 推开 / 3.4s 自动回弹 / 邻近上报 |
+| L4791 | 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 |
+| L4875 | 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 |
+| L6798 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
+| L6814 | STAGE 5: PAINT REAL FIRST PLAYER FRAME & UNVEIL |
 
 ### `src/components/CorridorPreview.tsx` (4637 行 · 0-总控)
 
@@ -310,55 +312,55 @@
 | L2055 | 7F open-sky rainy rooftop (roomKey: '', ground-mounted only) |
 | L2139 | export function getFloorFurniturePlacements() |
 
-### `src/audio/ambientAudio.ts` (2216 行 · 4-UI音频)
+### `src/audio/ambientAudio.ts` (2235 行 · 4-UI音频)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L74 | public unlock() |
-| L78 | public isUnlocked() |
-| L82 | public setMasterVolume() |
-| L92 | public getMasterVolume() |
-| L96 | public setMuted() |
-| L105 | public isMuted() |
-| L109 | public start() |
-| L144 | public stop() |
-| L164 | public isRunning() |
-| L168 | public isTitleBgmActive() |
-| L223 | public startTitleBgm() |
-| L265 | public stopTitleBgm() |
-| L274 | public playFlashlightClick() |
-| L292 | public playStomp() |
-| L310 | public playPaperFlip() |
-| L336 | public playHorrorTrigger() |
-| L446 | public playHeartbeatPulse() |
-| L518 | public playHallucinationDistortion() |
-| L545 | public playBatteryPickup() |
-| L585 | public playLowBatteryWarning() |
-| L632 | public playBatteryDepleted() |
-| L655 | public playRandomizedFootstep() |
-| L668 | public playFootstepVariant() |
-| L781 | public playGhostWhisper() |
-| L853 | public playCardiacFlatline() |
-| L892 | public playGhostBeamSnap() |
-| L923 | public playGhostBlinkVanish() |
-| L992 | public playKnockDoor() |
-| L1015 | public playCoughBehindDoor() |
-| L1044 | public playWoodDoorLockedRattle() |
-| L1072 | public playKnockBackBehindDoor() |
-| L1099 | public playDoorThudBehindDoor() |
-| L1129 | public playFootstepsRetreatBehindDoor() |
-| L1159 | public playRadioCutoffBehindDoor() |
-| L1189 | public playScratchBehindDoor() |
-| L1218 | public playDeadboltClickBehindDoor() |
-| L1240 | public playSignCheck() |
-| L1261 | public playRuleViolationBuzz() |
-| L1285 | public playStairAscend() |
-| L1308 | public playDoorCreak() |
-| L1360 | public playDoorTransitionBed() |
-| L1436 | public playFireDoorHinge() |
-| L1483 | public playDoorTransitionStep() |
-| L1506 | public playDoorLatchClunk() |
-| L1543 | public playLockedDoorRattle() |
+| L76 | public unlock() |
+| L80 | public isUnlocked() |
+| L85 | public getSpatialOutputBus() |
+| L93 | public registerStopListener() |
+| L100 | public setMasterVolume() |
+| L110 | public getMasterVolume() |
+| L114 | public setMuted() |
+| L123 | public isMuted() |
+| L127 | public start() |
+| L162 | public stop() |
+| L183 | public isRunning() |
+| L187 | public isTitleBgmActive() |
+| L242 | public startTitleBgm() |
+| L284 | public stopTitleBgm() |
+| L293 | public playFlashlightClick() |
+| L311 | public playStomp() |
+| L329 | public playPaperFlip() |
+| L355 | public playHorrorTrigger() |
+| L465 | public playHeartbeatPulse() |
+| L537 | public playHallucinationDistortion() |
+| L564 | public playBatteryPickup() |
+| L604 | public playLowBatteryWarning() |
+| L651 | public playBatteryDepleted() |
+| L674 | public playRandomizedFootstep() |
+| L687 | public playFootstepVariant() |
+| L800 | public playGhostWhisper() |
+| L872 | public playCardiacFlatline() |
+| L911 | public playGhostBeamSnap() |
+| L942 | public playGhostBlinkVanish() |
+| L1011 | public playKnockDoor() |
+| L1034 | public playCoughBehindDoor() |
+| L1063 | public playWoodDoorLockedRattle() |
+| L1091 | public playKnockBackBehindDoor() |
+| L1118 | public playDoorThudBehindDoor() |
+| L1148 | public playFootstepsRetreatBehindDoor() |
+| L1178 | public playRadioCutoffBehindDoor() |
+| L1208 | public playScratchBehindDoor() |
+| L1237 | public playDeadboltClickBehindDoor() |
+| L1259 | public playSignCheck() |
+| L1280 | public playRuleViolationBuzz() |
+| L1304 | public playStairAscend() |
+| L1327 | public playDoorCreak() |
+| L1379 | public playDoorTransitionBed() |
+| L1455 | public playFireDoorHinge() |
+| L1502 | public playDoorTransitionStep() |
 
 ### `src/scene/interiorProps.ts` (2142 行 · 3-3D场景)
 

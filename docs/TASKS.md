@@ -6,9 +6,10 @@
 - （暂无正在进行中的任务）
 
 ## todo
-- [ ] `[待确认]` 5F–7F 新场景空间音效与恐怖氛围深化（501 灵堂、505 戏服架背身转向、404 红盘收音机、7F 天台高压台异响联动）
+- （暂无待确认排期）
 
 ## done
+- [x] `5F–7F 空间音效与恐怖氛围深化（Flow Music 全资产管线）`（工作区待提交）：① 全程通过 `flowmusic-cli`（Lyria 4 + `fmusic_stems` 剥离鼓轨）生成并经 `ffmpeg` 后处理封装与逐条听审 4 套无缝 `.ogg` 资产入库 `public/audio/`（总计 1.38 MiB：`f5_mourning_hall_loop.ogg` 47s、`f6_404_radio_opera_loop.ogg` 42.5s 复古 AM 戏腔、`f7_rooftop_hv_loop.ogg` 22s 工业暗黑 50Hz 嗡鸣、`f5_costume_rack_cue.ogg` 4.3s 背身突变异响），脚本归档 `art-source/audio/package_5f_7f_spatial_audio.py` 并在 `.gitignore` 忽略原始大 `.wav`；② 由 `opencode` CLI（`magpie/auto/minimax-m4`）新增纯 TS 零依赖空间音频引擎 `src/utils/spatialAudioEngine.ts/.test.ts`（9 单测，对齐 5F–7F 道具坐标与隔门、四向立体声像、关门低通隔音、stage 0→3 递进与 4.5s 背身突变冷却，全 `out` 复用零 GC）；③ 新增严格零合成 Web Audio 播放器 `src/audio/spatialSoundscape.ts`（仅 `fetch+decodeAudioData` + `BiquadFilterNode` + `StereoPannerNode` + `GainNode`），接入 `ambientAudio.ts` 缓存总线与 `stop()` 停播联动、`propProgressionRig.ts` 最近背身突变事件、`Corridor3DScene.tsx` 60Hz 零分配驱动与 `dataset.spatialAudioState` 探针、`vite.config.ts` PWA `.ogg` 缓存；④ 写入 `AGENTS.md` `flowmusic-cli` 音频红线；`codemap`、`npm run check`（298+23+smoke）、`npm run build`（PWA 110 项预缓存）及真 GPU Chromium 4 轨实机解码与 5F–7F 探针验收 0 错全绿
 - [x] `v2.18.1`（推送 `main` 触发自动发版）：基于 `ed52841`（楼梯防火门双向推门符号与射线框修复 + 4F `bat-4f-3` 入屋与 `(10,3)` 南实墙「404 室」假门 + 真 GPU 全楼验收与 7 张新版实机截图 + `CONTEXT.md` 同步），升级 `package.json`、`desktop/package.json`、`docs/release-notes.txt` 与 `README.md`
 - [x] `楼梯防火门双向符号修复 + 4F 遗留坐标修复 + 真 GPU 全楼验收与截图刷新 + CONTEXT 同步`（已提交 `ed52841`）：① `doorGeometry.ts` 新增 `computeSignedDoorAngle`（强制 `Math.abs(openAngle)` 防负常量反转），`Corridor3DScene.tsx` 修复 4 处手动推楼梯防火门及射线框错位（保留 4904 行换层过场动画不变）；② `floorBlueprints.ts` 将 `bat-4f-3` 迁入 401 里屋 `B` `(3,11)` 零碰撞处，将 4F 敲门点 `04` 迁至正对 404 观察室的 `(10,3)` 南侧实墙 `wall:'S'`（生成真实可推可敲「404 室」假门）；③ `buildingLayouts.test.ts` 新增 2 组双向楼梯门与 4F 坐标单测；④ 真 GPU（ANGLE D3D11）实机目视验收通过：1F 单元门双向推开、电表箱双侧/镜像铰链、门边方案 A 墙皮材质、1F 走廊侧 + 4F 楼梯间内侧双方向推防火门、4F 新挂 404 假门、5F 501 灵堂、6F 404 血光廊与 7F 水箱房/天台，刷新 `docs/screenshots/` 中 7 张新版实机截图（`title`/`settings`/`corridor_entry`/`corridor_patrol`/`floor5_mourning`/`floor6_404`/`floor7_rooftop`）；⑤ 同步 `CONTEXT.md` 至 `v2.18.1` 最新真相源
 - [x] `v2.18.0`（推送 `main` 触发自动发版）：1F 单元大门双向推开与门外封闭门廊（`9e3ee4c`）+ 5F–7F 14 件 90s PBR GLB 与 59 处全楼 1F–7F 100% 实景覆盖 + 阶段递进恶化与背身突变扩至 21 类（`f169641`）；同步 `package.json`、`desktop/package.json`、`docs/release-notes.txt` 与 `README.md`

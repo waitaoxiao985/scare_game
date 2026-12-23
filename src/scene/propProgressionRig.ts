@@ -21,6 +21,9 @@ export interface PropProgressionUpdateResult {
   stage: PropProgressionStage;
   mutatedCount: number;
   trackedCount: number;
+  silentMutatedCategory: ReactivePropCategory | null;
+  silentMutatedX: number;
+  silentMutatedZ: number;
 }
 
 export interface FloorPropProgressionRig {
@@ -283,6 +286,9 @@ export function createFloorPropProgressionRig(
     stage: 0,
     mutatedCount: 0,
     trackedCount: entries.length,
+    silentMutatedCategory: null,
+    silentMutatedX: 0,
+    silentMutatedZ: 0,
   };
 
   let hasCachedStage = false;
@@ -329,6 +335,10 @@ export function createFloorPropProgressionRig(
 
     const targetStage = cachedStage;
     let mutatedCount = 0;
+    let nearestMutatedDistSq = Number.POSITIVE_INFINITY;
+    let nearestMutatedCategory: ReactivePropCategory | null = null;
+    let nearestMutatedX = 0;
+    let nearestMutatedZ = 0;
 
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
@@ -341,6 +351,18 @@ export function createFloorPropProgressionRig(
         cameraYaw,
         evalOut
       );
+
+      if (evalOut.didSilentMutate) {
+        const mdx = entry.state.baseX - playerX;
+        const mdz = entry.state.baseZ - playerZ;
+        const distSq = mdx * mdx + mdz * mdz;
+        if (distSq < nearestMutatedDistSq) {
+          nearestMutatedDistSq = distSq;
+          nearestMutatedCategory = entry.category;
+          nearestMutatedX = entry.state.baseX;
+          nearestMutatedZ = entry.state.baseZ;
+        }
+      }
 
       if (entry.state.appliedStage > 0) {
         mutatedCount++;
@@ -398,6 +420,9 @@ export function createFloorPropProgressionRig(
     summary.stage = targetStage;
     summary.mutatedCount = mutatedCount;
     summary.trackedCount = entries.length;
+    summary.silentMutatedCategory = nearestMutatedCategory;
+    summary.silentMutatedX = nearestMutatedX;
+    summary.silentMutatedZ = nearestMutatedZ;
     return summary;
   };
 

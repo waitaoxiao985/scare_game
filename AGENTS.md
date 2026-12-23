@@ -42,6 +42,7 @@ npm run dist:win                    # 本地打包 Windows NSIS 安装程序
   - 严禁给 WebGL 画布挂全屏 CSS `filter`（调色统一走 `ANALOG_HORROR_FILM_SHADER` GPU uniform）；严禁运行时切换 `flashlight.castShadow` 触发全场景 Shader 重编；全屏氛围遮罩采用常驻挂载 + `opacity: 0`。
   - Blender 4.5.17 无头路径 `F:\Blender\blender-4.5.17-windows-x64\blender.exe -b --factory-startup -P <script.py>`（内置 Python 无 PIL，脚本内用 `numpy` + `bpy.data.images.new()` 生成并 `.pack()` PBR 贴图，系统 `python` 含 Pillow 可二次压缩）；源文件与脚本归档 `art-source/`，运行时 GLB 入库 `public/models/`。高模墙壳不直接投阴影（走隐形低模遮光代理）。
 - **门扇碰撞与准星交互单一真相源**：所有门洞净宽与门扇动态碰撞统一走 `src/utils/doorGeometry.ts`；所有第一人称可交互目标判定统一走 `src/utils/interactionFocus.ts`（准星方向 + 距离 + 视线遮挡）。
+- **音乐与音效资产红线**：所有新增或替换的音乐、BGM、环境氛围音、空间异响与音效素材一律通过 `flowmusic-cli`（`fmusic_*` MCP / `fmusic` CLI）生成真实音频资产接入，严禁自行用 Web Audio API 振荡器或脚本手写合成音乐/音效；本地音频工具仅用于裁剪、转码与响度归一等后处理。
 - **桌面端分发与置顶发布约定**：Windows 仅产出 NSIS 安装程序 `Xingfuli404-Setup-latest.exe`（已下线便携版），公网 GitHub Pages 为纯下载着陆页（仅 Electron 与 `localhost` 可直接进游戏）；发版仅靠修改 `package.json` 版本号与 `docs/release-notes.txt` 后推送 `main` 触发 CI 原子更新置顶 `latest` Release（含 `.blockmap` 差量包与 `latest.yml`/`latest.json`），不再手动打 `v*` Tag。`.gitignore` 仅忽略根目录 `/models/`（勿忽略 `public/models/`），`scripts/build-exe.mjs` 仅拷贝 `build/icon.*`。
 - **叙事与单测不变量**：坚守“楼是认纸的”设定（铅印守则冷公文腔，老周笔记与对讲机写实口语；角色固定陈默、老周、何所长、林素秋、小蒋、齐师傅）；保持 `INTRO_STORY_ACTS` 4 幕、`STORY_NOTES` 6 页（对齐 `storyNoteCell`）、`MASTER_METER_ID = 'meter-7f-master'`、三结局 `normal | true | hidden`。
 

@@ -72,7 +72,9 @@ import {
   type FloorPropProgressionRig,
   type ReactivePropMount,
 } from '../scene/propProgressionRig';
-import type { FloorProgressInput } from '../utils/propProgressionEngine';
+import type { FloorProgressInput, ReactivePropCategory } from '../utils/propProgressionEngine';
+import { spatialSoundscape } from '../audio/spatialSoundscape';
+import type { SpatialListenerInput } from '../utils/spatialAudioEngine';
 import { computeThemeFogScale, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
 import {
   applyWorldSpaceWetnessShader,
@@ -1128,6 +1130,21 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       powerRestored: false,
       floorNumber: 1,
     };
+    let lastSpFloor = -1;
+    let lastSpLoops = -1;
+    let lastSpAudible = -1;
+    let lastSpOccluded = -1;
+    let lastSpCues = -1;
+    const spatialListenerInput: SpatialListenerInput = {
+      x: 0,
+      z: 0,
+      yaw: 0,
+      roomKey: null,
+      stage: 0,
+    };
+    let frameMutatedCat: ReactivePropCategory | null = null;
+    let frameMutatedX = 0;
+    let frameMutatedZ = 0;
     /**
      * Per-door swing sign decided at the instant the leaf starts opening: +1 keeps the
      * authored direction, -1 mirrors it so the leaf always swings AWAY from whoever
@@ -1185,6 +1202,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       propProgressionRig = null;
       lastPropProgStage = -1;
       lastPropProgMutated = -1;
+      spatialSoundscape.stopAll(0.15);
+      lastSpFloor = -1;
+      lastSpLoops = -1;
+      lastSpAudible = -1;
+      lastSpOccluded = -1;
+      lastSpCues = -1;
 
       if (batchedArch) {
         scene.remove(batchedArch.group);
@@ -1557,6 +1580,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
       propProgressionRig = createFloorPropProgressionRig(floorReactiveMounts);
       floorDisposers.push(propProgressionRig.dispose);
+      spatialSoundscape.setFloor(floorData.floorNumber);
 
       const fakeDoorsBuilt = createWallMountedFakeDoors(
         floorData,
@@ -6502,6 +6526,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         }
 
         // 全楼阶段递进环境恶化 + 背身静默突变（零分配每帧驱动）
+        frameMutatedCat = null;
+        frameMutatedX = 0;
+        frameMutatedZ = 0;
         if (propProgressionRig) {
           propProgressInput.checkedMeters = checkedMeterSet.size;
           propProgressInput.totalMeters = activeFloor.meters.length;
@@ -6519,6 +6546,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             camState.z,
             camState.yaw
           );
+          frameMutatedCat = progSummary.silentMutatedCategory;
+          frameMutatedX = progSummary.silentMutatedX;
+          frameMutatedZ = progSummary.silentMutatedZ;
           if (isTabooRedHold || isTabooAwaitStomp) {
             for (const l of lampRigs) {
               if (!l.isLantern) continue;
@@ -6541,6 +6571,51 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           }
         }
 
+        // 5F–7F 空间声场（Flow Music ogg 资产，零合成）+ 背身突变空间异响联动
+        if (!doorFxActive && !deathScareActive) {
+          spatialListenerInput.x = camState.x;
+          spatialListenerInput.z = camState.z;
+          spatialListenerInput.yaw = camState.yaw;
+          spatialListenerInput.roomKey = loc.roomKey;
+          spatialListenerInput.stage =
+            lastPropProgStage >= 0 ? (lastPropProgStage as 0 | 1 | 2 | 3) : 0;
+          const spSummary = spatialSoundscape.update(
+            spatialListenerInput,
+            effectiveOpenDoorSet,
+            true,
+            elapsed
+          );
+          if (frameMutatedCat !== null) {
+            if (
+              spatialSoundscape.playMutationCue(
+                frameMutatedX,
+                frameMutatedZ,
+                frameMutatedCat,
+                spatialListenerInput,
+                elapsed
+              )
+            ) {
+              spSummary.cuePlayCount += 1;
+            }
+          }
+          if (
+            spSummary.floorNumber !== lastSpFloor ||
+            spSummary.emitterCount !== lastSpLoops ||
+            spSummary.audibleCount !== lastSpAudible ||
+            spSummary.occludedCount !== lastSpOccluded ||
+            spSummary.cuePlayCount !== lastSpCues
+          ) {
+            lastSpFloor = spSummary.floorNumber;
+            lastSpLoops = spSummary.emitterCount;
+            lastSpAudible = spSummary.audibleCount;
+            lastSpOccluded = spSummary.occludedCount;
+            lastSpCues = spSummary.cuePlayCount;
+            document.body.dataset.spatialAudioState = `f${spSummary.floorNumber}:loops=${spSummary.emitterCount},audible=${spSummary.audibleCount},occluded=${spSummary.occludedCount},cues=${spSummary.cuePlayCount}`;
+          }
+        } else {
+          spatialSoundscape.silence(0.12);
+        }
+
         // 推门演出期间：楼体灯 / 灯泡辉光 / 环境半球光全部让位给门景，
         // 只留绿牌、门面补光与门缝光带；演出结束后下一帧自动恢复。
         if (doorFxActive) {
@@ -6549,6 +6624,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           for (const l of lampRigs) l.rig.bulbMat.emissive.multiplyScalar(doorDim);
           hemiLight.intensity *= doorFxReduced ? 0.45 : 0.14;
         }
+      } else {
+        spatialSoundscape.silence(0.12);
       }
 
       const currentQuality = propsRef.current.gameSettings.graphicsQuality;
@@ -6802,6 +6879,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       delete document.body.dataset.ghostPrewarmed;
       delete document.body.dataset.rendererClass;
       delete document.body.dataset.propProgressionStage;
+      spatialSoundscape.stopAll(0.08);
+      delete document.body.dataset.spatialAudioState;
 
       for (let i = cleanupStack.length - 1; i >= 0; i--) {
         cleanupStack[i]();

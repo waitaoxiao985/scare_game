@@ -34,6 +34,8 @@ class CorridorAmbientAudio {
   private running = false;
   private muted = false;
   private masterVolume = 0.75;
+  private stopListeners = new Set<() => void>();
+  private spatialBus: { ctx: AudioContext; destination: GainNode } | null = null;
 
   private getEffectiveMasterGain(): number {
     if (this.muted || this.masterVolume <= 0.001) return 0.0001;
@@ -77,6 +79,22 @@ class CorridorAmbientAudio {
 
   public isUnlocked(): boolean {
     return this.ctx !== null && this.ctx.state === 'running';
+  }
+
+  /** Returns the cached shared AudioContext & masterGain bus for external Flow Music spatial playback (zero allocation, zero synthesis). */
+  public getSpatialOutputBus(): { ctx: AudioContext; destination: GainNode } | null {
+    if (!this.ctx || !this.masterGain) return null;
+    if (!this.spatialBus || this.spatialBus.ctx !== this.ctx || this.spatialBus.destination !== this.masterGain) {
+      this.spatialBus = { ctx: this.ctx, destination: this.masterGain };
+    }
+    return this.spatialBus;
+  }
+
+  public registerStopListener(listener: () => void): () => void {
+    this.stopListeners.add(listener);
+    return () => {
+      this.stopListeners.delete(listener);
+    };
   }
 
   public setMasterVolume(percent: number): void {
@@ -142,6 +160,7 @@ class CorridorAmbientAudio {
   }
 
   public stop(): void {
+    for (const listener of this.stopListeners) listener();
     if (!this.running || !this.ctx || !this.ambientGain) return;
     this.running = false;
     const now = this.ctx.currentTime;
