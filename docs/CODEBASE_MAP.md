@@ -1,7 +1,7 @@
 # 代码仓地图与大文件行号索引（CODEBASE MAP）
 
 > 由 `npm run codemap`（`scripts/generate-code-map.mjs`）自动扫描生成。重大结构改动后请重新运行一次以同步精确行号。
-> 当前统计：业务源码 **112** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **24** 份 · 自动化测试 **49** 份。
+> 当前统计：业务源码 **113** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **24** 份 · 自动化测试 **50** 份。
 
 ## 入口与总控层 (`src/App.tsx`, `CorridorPreview`)
 
@@ -63,6 +63,7 @@
 | `src/utils/radarMapEngine.ts` | 2-核心引擎 | 212 | ✅ | `RadarConfig`, `RADAR_CONFIG`, `ExploredCell`, `RadarExplorationState`, `RadarTelemetryPayload`, `GhostRadarSignal` |
 | `src/utils/ruleEngine.ts` | 2-核心引擎 | 847 | ✅ | `MeterAnomalyMode`, `MASTER_METER_ID`, `TRUE_ENDING_REQUIRED_NOTES`, `MeterUnitDial`, `MeterInspectionManifest`, `FloorRuleScenario` |
 | `src/utils/sceneWarmupEngine.ts` | 3-3D场景 | 161 | ✅ | Pure 3D scene pre-warm stage progression and per-floor physical wetness pro... |
+| `src/utils/sfxManifest.ts` | 2-核心引擎 | 122 | ✅ | Flow Music 真实音效样本清单（Dept 4 — UI / HUD 与音频体验）。 |
 | `src/utils/spatialAudioEngine.ts` | 2-核心引擎 | 564 | ✅ | Pure-TypeScript spatial audio mix math for 1F–7F whole-building diegetic lo... |
 | `src/utils/titleAudioState.ts` | 2-核心引擎 | 86 | ✅ | 标题页背景音乐与局内楼道底噪的纯状态决策（零 React / 零 Web Audio 依赖）。 |
 | `src/utils/titleMenuNav.ts` | 4-UI音频 | 53 | ✅ | 标题页菜单的键盘焦点流转（纯函数，便于单测）。 |
@@ -141,7 +142,7 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/audio/ambientAudio.ts` | 4-UI音频 | 2235 | — | `ambientAudio` |
+| `src/audio/ambientAudio.ts` | 4-UI音频 | 860 | — | `clamp`, `ambientAudio` |
 | `src/audio/spatialSoundscape.ts` | 4-UI音频 | 377 | — | 1F–7F 全楼 Web Audio 空间声场播放器（Dept 4 — UI / HUD 与音频体验）。 |
 
 ## Electron 桌面端与自动更新 (`desktop/`)
@@ -312,56 +313,6 @@
 | L2055 | 7F open-sky rainy rooftop (roomKey: '', ground-mounted only) |
 | L2139 | export function getFloorFurniturePlacements() |
 
-### `src/audio/ambientAudio.ts` (2235 行 · 4-UI音频)
-
-| 起始行 | 分区 / 关键函数 |
-| ---: | :--- |
-| L76 | public unlock() |
-| L80 | public isUnlocked() |
-| L85 | public getSpatialOutputBus() |
-| L93 | public registerStopListener() |
-| L100 | public setMasterVolume() |
-| L110 | public getMasterVolume() |
-| L114 | public setMuted() |
-| L123 | public isMuted() |
-| L127 | public start() |
-| L162 | public stop() |
-| L183 | public isRunning() |
-| L187 | public isTitleBgmActive() |
-| L242 | public startTitleBgm() |
-| L284 | public stopTitleBgm() |
-| L293 | public playFlashlightClick() |
-| L311 | public playStomp() |
-| L329 | public playPaperFlip() |
-| L355 | public playHorrorTrigger() |
-| L465 | public playHeartbeatPulse() |
-| L537 | public playHallucinationDistortion() |
-| L564 | public playBatteryPickup() |
-| L604 | public playLowBatteryWarning() |
-| L651 | public playBatteryDepleted() |
-| L674 | public playRandomizedFootstep() |
-| L687 | public playFootstepVariant() |
-| L800 | public playGhostWhisper() |
-| L872 | public playCardiacFlatline() |
-| L911 | public playGhostBeamSnap() |
-| L942 | public playGhostBlinkVanish() |
-| L1011 | public playKnockDoor() |
-| L1034 | public playCoughBehindDoor() |
-| L1063 | public playWoodDoorLockedRattle() |
-| L1091 | public playKnockBackBehindDoor() |
-| L1118 | public playDoorThudBehindDoor() |
-| L1148 | public playFootstepsRetreatBehindDoor() |
-| L1178 | public playRadioCutoffBehindDoor() |
-| L1208 | public playScratchBehindDoor() |
-| L1237 | public playDeadboltClickBehindDoor() |
-| L1259 | public playSignCheck() |
-| L1280 | public playRuleViolationBuzz() |
-| L1304 | public playStairAscend() |
-| L1327 | public playDoorCreak() |
-| L1379 | public playDoorTransitionBed() |
-| L1455 | public playFireDoorHinge() |
-| L1502 | public playDoorTransitionStep() |
-
 ### `src/scene/interiorProps.ts` (2142 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
@@ -507,6 +458,56 @@
 | L794 | export function createRooftopAntennaGroup() |
 | L859 | export function createRainField() |
 | L940 | export function buildFloorDressing() |
+
+### `src/audio/ambientAudio.ts` (860 行 · 4-UI音频)
+
+| 起始行 | 分区 / 关键函数 |
+| ---: | :--- |
+| L102 | public unlock() |
+| L107 | public isUnlocked() |
+| L112 | public getSpatialOutputBus() |
+| L120 | public registerStopListener() |
+| L127 | public setMasterVolume() |
+| L137 | public getMasterVolume() |
+| L141 | public setMuted() |
+| L150 | public isMuted() |
+| L154 | public start() |
+| L185 | public stop() |
+| L199 | public isRunning() |
+| L203 | public isTitleBgmActive() |
+| L258 | public startTitleBgm() |
+| L289 | public stopTitleBgm() |
+| L412 | public playFlashlightClick() |
+| L417 | public playStomp() |
+| L422 | public playPaperFlip() |
+| L427 | public playHorrorTrigger() |
+| L461 | public playHeartbeatPulse() |
+| L495 | public playHallucinationDistortion() |
+| L515 | public playBatteryPickup() |
+| L520 | public playLowBatteryWarning() |
+| L534 | public playBatteryDepleted() |
+| L542 | public playRandomizedFootstep() |
+| L553 | public playFootstepVariant() |
+| L576 | public playGhostWhisper() |
+| L581 | public playCardiacFlatline() |
+| L586 | public playGhostBeamSnap() |
+| L598 | public playGhostBlinkVanish() |
+| L609 | public playKnockDoor() |
+| L620 | public playCoughBehindDoor() |
+| L625 | public playWoodDoorLockedRattle() |
+| L630 | public playKnockBackBehindDoor() |
+| L643 | public playDoorThudBehindDoor() |
+| L648 | public playFootstepsRetreatBehindDoor() |
+| L661 | public playRadioCutoffBehindDoor() |
+| L666 | public playScratchBehindDoor() |
+| L677 | public playDeadboltClickBehindDoor() |
+| L682 | public playSignCheck() |
+| L687 | public playRuleViolationBuzz() |
+| L692 | public playStairAscend() |
+| L697 | public playDoorCreak() |
+| L710 | public playDoorTransitionBed() |
+| L720 | public playFireDoorHinge() |
+| L730 | public playDoorTransitionStep() |
 
 ### `src/scene/folkloreEnvironmentRig.ts` (857 行 · 3-3D场景)
 

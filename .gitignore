@@ -3,6 +3,7 @@ build/
 /models/
 art-source/audio/flowmusic_5f_7f/
 art-source/audio/flowmusic_1f_4f/
+art-source/audio/flowmusic_sfx/
 dist/
 dev-dist/
 release/

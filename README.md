@@ -8,7 +8,7 @@
 
 - **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（纯下载页，游戏本体在 Windows 客户端）
 - **Windows 安装包**：[Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [查看全部 Releases](https://github.com/waitaoxiao985/scare_game/releases/latest)
-- **当前版本**：`v2.20.0`（Electron 桌面客户端 + React / TypeScript / Three.js WebGL2）
+- **当前版本**：`v2.21.0`（Electron 桌面客户端 + React / TypeScript / Three.js WebGL2）
 
 ---
 
@@ -135,13 +135,13 @@ scare_game/
 ├── desktop/               # Electron 主进程、preload 与差量更新器
 ├── docs/                  # 架构说明、代码索引、实机截图与发布说明
 ├── public/
-│   ├── audio/             # 1F–7F 全楼空间恐怖环境音与背身突变异响 OGG（Flow Music 生成）
+│   ├── audio/             # Flow Music 真实音频库：8 套 1F–7F 空间环境音 + 39 个局内 SFX（sfx/）
 │   └── models/            # 运行时加载的 90 年代家具/门窗/角色 GLB 模型
 ├── scripts/               # 单测运行器、codemap 生成、无头 Chrome 验收脚本
 └── src/
     ├── App.tsx            # 启动流程、标题封面、设置与桌面桥接
     ├── assets/            # 封面原画、老楼墙门贴花、字体与首页恐怖 BGM
-    ├── audio/             # Web Audio 程序化音效与首页音乐通道
+    ├── audio/             # 100% Flow Music 真实样本音效引擎、3D 空间声场与首页音乐通道
     ├── components/        # 3D 主场景、HUD、电表/档案/设置等弹窗
     ├── data/              # 六条守则、十二种异常、老周笔记与三结局文案
     ├── scene/             # 墙皮合批、湿地面、女鬼次级物理、陈默第一人称肢体
@@ -168,6 +168,7 @@ A：不通用。两边的异常图鉴和进度都存在各自来源的 `localSto
 
 ## 最近改动与版本
 
+- **v2.21.0**：全量 **44 个局内旧音效 100% 替换为 Flow Music（Lyria 4）真实音频样本**（零振荡器/零手写合成噪音），新增 39 个轻量化 `.ogg`（总计仅 363.8 KiB，涵盖 50Hz 走廊底噪、三类脚步与跺脚、翻页红笔、手电开关与电闸、敲门回敲/锈蚀门轴/防火门、贴耳鬼息、衣柜外鼻息嗅探、门后老者咳嗽、独奏二胡戏腔尖啸、医学心跳双拍与心电停跳长鸣），重构纯样本播放引擎并补齐零合成红线单测与真 GPU 47/47 全音频解码验收。
 - **v2.20.0**：补全 1F–4F 4 套 Flow Music 无鼓空间氛围音（1F 传达室/101 堂屋孤寂大提琴、2F 205 澡堂湿冷瓷砖水滴、3F 天井黑井暴雨低频、4F 烧纸盆/断头纸人铜锣二胡），全楼 **1F–7F 共 8 套 `.ogg` / 13 处空间声源 100% 覆盖**，并支持 2F 澡堂双门任一推开即通透及 2F/4F 收音机 404 戏腔伏笔。
 - **v2.19.0**：上线 5F–7F 专属 Flow Music 3D 空间音效体系（501 灵堂阴冷氛围、404 焦黑老收音机复古 AM 戏腔、7F 高压控制台与水箱泵房工业低频嗡鸣），支持真实左右耳方位、关门隔音低通与推门豁然清晰、阶段递进压迫抬升，以及 505 空袖戏服架/花圈/纸人背身转向时的定向异响提示。
 - **v2.18.1**：修复全楼 1F–7F 楼梯间常闭防火门手动推门反向与射线聚焦框错位（走廊侧/楼梯间内侧双向均往玩家对面摆开），修复 4F 401 里屋电池落点并把 404 观察室门前敲门点升级为贴实墙可试推/可敲门「404 室」假门，同时刷新 7 张新版 1F–7F 与界面实机截图。
