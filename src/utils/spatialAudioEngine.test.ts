@@ -4,6 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { compileFloorLayout } from './buildingLayouts';
 import {
+  FLOOR_1_FURNITURE_PLACEMENTS,
+  FLOOR_2_FURNITURE_PLACEMENTS,
+  FLOOR_3_FURNITURE_PLACEMENTS,
+  FLOOR_4_FURNITURE_PLACEMENTS,
   FLOOR_5_FURNITURE_PLACEMENTS,
   FLOOR_6_FURNITURE_PLACEMENTS,
   FLOOR_7_FURNITURE_PLACEMENTS,
@@ -68,23 +72,21 @@ function expectedDistFactor(spec: SpatialLoopEmitterSpec, dist: number): number 
   return (1 - t) * (1 - t);
 }
 
-test('1F–4F 返回共享空数组零分配；5F/6F/7F 声源坐标与遮挡门对齐楼层布局', () => {
-  const shared = getFloorSpatialLoopEmitters(1);
+test('1F–7F 全楼 13 处声源；越界楼层返回共享冻结空数组；坐标与遮挡门对齐楼层布局', () => {
+  const shared = getFloorSpatialLoopEmitters(0);
   assert.equal(shared.length, 0);
   assert.equal(Object.isFrozen(shared), true);
-  for (const floor of [1, 2, 3, 4]) {
-    const list = getFloorSpatialLoopEmitters(floor);
-    assert.equal(list.length, 0);
-    assert.equal(list, shared, `${floor}F 应复用同一共享空数组`);
-  }
-  assert.equal(getFloorSpatialLoopEmitters(0), shared);
   assert.equal(getFloorSpatialLoopEmitters(8), shared);
-  assert.equal(getFloorSpatialLoopEmitters(5), getFloorSpatialLoopEmitters(5));
+  assert.equal(getFloorSpatialLoopEmitters(-1), shared);
+  assert.equal(getFloorSpatialLoopEmitters(99), shared);
 
-  assert.equal(getFloorSpatialLoopEmitters(5).length, 1);
-  assert.equal(getFloorSpatialLoopEmitters(6).length, 1);
-  assert.equal(getFloorSpatialLoopEmitters(7).length, 2);
-  assert.equal(SPATIAL_LOOP_EMITTERS.length, 4);
+  const expectedCounts = [2, 2, 2, 3, 1, 1, 2] as const;
+  for (let floor = 1; floor <= 7; floor++) {
+    const list = getFloorSpatialLoopEmitters(floor);
+    assert.equal(list.length, expectedCounts[floor - 1], `${floor}F 声源数量不符`);
+    assert.equal(list, getFloorSpatialLoopEmitters(floor), `${floor}F 应命中同一缓存引用`);
+  }
+  assert.equal(SPATIAL_LOOP_EMITTERS.length, 13);
 
   for (const emitter of SPATIAL_LOOP_EMITTERS) {
     assert.equal(getFloorSpatialLoopEmitters(emitter.floorNumber).includes(emitter), true);
@@ -95,6 +97,46 @@ test('1F–4F 返回共享空数组零分配；5F/6F/7F 声源坐标与遮挡门
   }
 
   const pairs = [
+    {
+      emitterId: 'spatial-f1-duty-office',
+      list: FLOOR_1_FURNITURE_PLACEMENTS,
+      placementId: 'duty-desk',
+    },
+    {
+      emitterId: 'spatial-f1-101-parlor',
+      list: FLOOR_1_FURNITURE_PLACEMENTS,
+      placementId: 'living-lantern',
+    },
+    {
+      emitterId: 'spatial-f2-bath-pool',
+      list: FLOOR_2_FURNITURE_PLACEMENTS,
+      placementId: 'f2-bath-pool',
+    },
+    {
+      emitterId: 'spatial-f2-study-radio',
+      list: FLOOR_2_FURNITURE_PLACEMENTS,
+      placementId: 'f2-study-bookshelf-radio',
+    },
+    {
+      emitterId: 'spatial-f3-elec-cabinet',
+      list: FLOOR_3_FURNITURE_PLACEMENTS,
+      placementId: 'f3-elec-cabinet',
+    },
+    {
+      emitterId: 'spatial-f4-401-brazier',
+      list: FLOOR_4_FURNITURE_PLACEMENTS,
+      placementId: 'f4-401-brazier',
+    },
+    {
+      emitterId: 'spatial-f4-405-effigy',
+      list: FLOOR_4_FURNITURE_PLACEMENTS,
+      placementId: 'f4-405-paper-effigy',
+    },
+    {
+      emitterId: 'spatial-f4-obs-radio',
+      list: FLOOR_4_FURNITURE_PLACEMENTS,
+      placementId: 'f4-obs-bookshelf',
+    },
     {
       emitterId: 'spatial-f5-mourning-altar',
       list: FLOOR_5_FURNITURE_PLACEMENTS,
@@ -123,20 +165,86 @@ test('1F–4F 返回共享空数组零分配；5F/6F/7F 声源坐标与遮挡门
     assert.equal(emitter.x, placement.x, `${pair.emitterId} x 未对齐 ${pair.placementId}`);
     assert.equal(emitter.z, placement.z, `${pair.emitterId} z 未对齐 ${pair.placementId}`);
     assert.equal(emitter.interiorRoomKey, placement.roomKey);
+  }
 
-    const floor = compileFloorLayout(emitter.floorNumber);
-    const door = floor.doors.find((d) => d.id === emitter.occludingDoorId);
-    if (!door) {
-      throw new Error(`${emitter.occludingDoorId} 不存在于 ${emitter.floorNumber}F doors`);
+  // 所有遮挡门（单门 / 多门）在 compileFloorLayout(f).doors 中真实存在
+  for (const emitter of SPATIAL_LOOP_EMITTERS) {
+    const doors = compileFloorLayout(emitter.floorNumber).doors;
+    const doorIds: readonly string[] =
+      emitter.occludingDoorIds && emitter.occludingDoorIds.length > 0
+        ? emitter.occludingDoorIds
+        : emitter.occludingDoorId !== null
+          ? [emitter.occludingDoorId]
+          : [];
+    for (const doorId of doorIds) {
+      const door = doors.find((d) => d.id === doorId);
+      if (!door) {
+        throw new Error(`${doorId} 不存在于 ${emitter.floorNumber}F doors`);
+      }
+      assert.equal(door.roomKey, emitter.interiorRoomKey, `${doorId} roomKey 不匹配 ${emitter.id}`);
     }
-    assert.equal(door.roomKey, placement.roomKey);
   }
 });
 
-test('4 个 Flow Music 资产在 public/audio 真实存在且体积介于 10 KiB 与 900 KiB', () => {
+test('2F 205 澡堂双门遮挡：全关遮挡 / 任一门开启即解除 / 室内免遮挡', () => {
+  const spec = emitterById('spatial-f2-bath-pool');
+  assert.deepEqual(spec.occludingDoorIds, ['door-2f-205-w', 'door-2f-205-e']);
+  const out = createEmptySpatialEmitterMixOutput();
+  const outside = makeListener(2.0, 6.4, 0, '');
+
+  evaluateSpatialLoopEmitter(spec, outside, new Set<string>(), out);
+  assert.equal(out.occluded, true);
+  assertClose(out.lowpassHz, spec.occludedLowpassHz, 1e-9);
+
+  evaluateSpatialLoopEmitter(spec, outside, new Set<string>(['door-2f-205-w']), out);
+  assert.equal(out.occluded, false);
+  assertClose(out.lowpassHz, spec.openLowpassHz, 1e-9);
+
+  evaluateSpatialLoopEmitter(spec, outside, new Set<string>(['door-2f-205-e']), out);
+  assert.equal(out.occluded, false);
+  assertClose(out.lowpassHz, spec.openLowpassHz, 1e-9);
+
+  evaluateSpatialLoopEmitter(
+    spec,
+    outside,
+    new Set<string>(['door-2f-205-w', 'door-2f-205-e']),
+    out
+  );
+  assert.equal(out.occluded, false);
+
+  // 人在 205 室内（roomKey='G'）即使双门全关也不遮挡
+  evaluateSpatialLoopEmitter(spec, makeListener(9.6, 8.0, 0, 'G'), new Set<string>(), out);
+  assert.equal(out.occluded, false);
+  assertClose(out.lowpassHz, spec.openLowpassHz, 1e-9);
+});
+
+test('3F 天井露天暴雨永不遮挡；inner_altar 纳入背身突变异响白名单', () => {
+  const spec = emitterById('spatial-f3-courtyard-rain');
+  assert.equal(spec.occludingDoorId, null);
+  assert.equal(spec.interiorRoomKey, null);
+  const out = createEmptySpatialEmitterMixOutput();
+
+  evaluateSpatialLoopEmitter(spec, makeListener(3, 3, 0, ''), new Set<string>(), out);
+  assert.equal(out.occluded, false);
+  assertClose(out.lowpassHz, spec.openLowpassHz, 1e-9);
+  assert.equal(out.audible, true);
+
+  // 任取门全开也不遮挡
+  evaluateSpatialLoopEmitter(
+    spec,
+    makeListener(-3, -3, 0, 'A'),
+    new Set<string>(['door-3f-elec', 'door-3f-301']),
+    out
+  );
+  assert.equal(out.occluded, false);
+
+  assert.equal(SILENT_MUTATION_AUDIO_CATEGORIES.has('inner_altar'), true);
+});
+
+test('8 个 Flow Music 资产在 public/audio 真实存在且体积介于 10 KiB 与 900 KiB', () => {
   const publicDir = path.resolve(process.cwd(), 'public');
   const assetIds = Object.keys(SPATIAL_AUDIO_ASSET_PATHS) as SpatialAudioAssetId[];
-  assert.equal(assetIds.length, 4);
+  assert.equal(assetIds.length, 8);
 
   for (const assetId of assetIds) {
     const relPath = SPATIAL_AUDIO_ASSET_PATHS[assetId];
@@ -298,7 +406,7 @@ test('背身静默突变提示音：类别白名单 / 4.5s 冷却 / 14m 门限 /
 
   assert.equal(SILENT_MUTATION_CUE_COOLDOWN_SEC, 4.5);
   assert.equal(SILENT_MUTATION_CUE_MAX_DIST_M, 14.0);
-  assert.equal(SILENT_MUTATION_AUDIO_CATEGORIES.size, 6);
+  assert.equal(SILENT_MUTATION_AUDIO_CATEGORIES.size, 7);
 
   const targets: readonly ReactivePropCategory[] = [
     'costume_rack',
@@ -307,6 +415,7 @@ test('背身静默突变提示音：类别白名单 / 4.5s 冷却 / 14m 门限 /
     'mourning_altar',
     'burnt_shrine',
     'drying_rack',
+    'inner_altar',
   ];
   for (const category of targets) {
     evaluateSilentMutationCue(category, 0, -3, listener, 100, -1, out);
@@ -381,7 +490,7 @@ test('out 结构体引用复用：60Hz 热路径零额外对象分配', () => {
   }
 
   // 楼层缓存表同样零分配
-  assert.equal(getFloorSpatialLoopEmitters(3), getFloorSpatialLoopEmitters(4));
+  assert.equal(getFloorSpatialLoopEmitters(0), getFloorSpatialLoopEmitters(8));
   assert.equal(getFloorSpatialLoopEmitters(7), getFloorSpatialLoopEmitters(7));
 });
 

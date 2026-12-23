@@ -63,7 +63,7 @@
 | `src/utils/radarMapEngine.ts` | 2-核心引擎 | 212 | ✅ | `RadarConfig`, `RADAR_CONFIG`, `ExploredCell`, `RadarExplorationState`, `RadarTelemetryPayload`, `GhostRadarSignal` |
 | `src/utils/ruleEngine.ts` | 2-核心引擎 | 847 | ✅ | `MeterAnomalyMode`, `MASTER_METER_ID`, `TRUE_ENDING_REQUIRED_NOTES`, `MeterUnitDial`, `MeterInspectionManifest`, `FloorRuleScenario` |
 | `src/utils/sceneWarmupEngine.ts` | 3-3D场景 | 161 | ✅ | Pure 3D scene pre-warm stage progression and per-floor physical wetness pro... |
-| `src/utils/spatialAudioEngine.ts` | 2-核心引擎 | 329 | ✅ | Pure-TypeScript spatial audio mix math for 5F–7F diegetic loop emitters and... |
+| `src/utils/spatialAudioEngine.ts` | 2-核心引擎 | 564 | ✅ | Pure-TypeScript spatial audio mix math for 1F–7F whole-building diegetic lo... |
 | `src/utils/titleAudioState.ts` | 2-核心引擎 | 86 | ✅ | 标题页背景音乐与局内楼道底噪的纯状态决策（零 React / 零 Web Audio 依赖）。 |
 | `src/utils/titleMenuNav.ts` | 4-UI音频 | 53 | ✅ | 标题页菜单的键盘焦点流转（纯函数，便于单测）。 |
 | `src/utils/tutorialEngine.ts` | 2-核心引擎 | 461 | ✅ | First-patrol step-by-step tutorial engine for《幸福里 404：夜间抄表守则》. |
@@ -142,7 +142,7 @@
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
 | `src/audio/ambientAudio.ts` | 4-UI音频 | 2235 | — | `ambientAudio` |
-| `src/audio/spatialSoundscape.ts` | 4-UI音频 | 377 | — | 5F–7F Web Audio 空间声场播放器（Dept 4 — UI / HUD 与音频体验）。 |
+| `src/audio/spatialSoundscape.ts` | 4-UI音频 | 377 | — | 1F–7F 全楼 Web Audio 空间声场播放器（Dept 4 — UI / HUD 与音频体验）。 |
 
 ## Electron 桌面端与自动更新 (`desktop/`)
 

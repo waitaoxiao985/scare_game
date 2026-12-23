@@ -1,6 +1,7 @@
 /**
  * @module spatialAudioEngine
- * Pure-TypeScript spatial audio mix math for 5F–7F diegetic loop emitters and silent-mutation cues
+ * Pure-TypeScript spatial audio mix math for 1F–7F whole-building diegetic loop emitters and
+ * silent-mutation cues
  * (Dept 2 — Core Gameplay). Zero React / Three.js / Web Audio DOM dependencies so
  * `npm test -- src/utils/spatialAudioEngine.test.ts` executes directly under `tsx --test`.
  *
@@ -11,6 +12,10 @@
 import type { PropProgressionStage, ReactivePropCategory } from './propProgressionEngine';
 
 export type SpatialAudioAssetId =
+  | 'f1_duty_tenement_loop'
+  | 'f2_damp_bath_loop'
+  | 'f3_courtyard_rain_loop'
+  | 'f4_paper_ritual_loop'
   | 'f5_mourning_hall_loop'
   | 'f5_costume_rack_cue'
   | 'f6_404_radio_opera_loop'
@@ -19,6 +24,10 @@ export type SpatialAudioAssetId =
 export type SpatialLoopAssetId = Exclude<SpatialAudioAssetId, 'f5_costume_rack_cue'>;
 
 export const SPATIAL_AUDIO_ASSET_PATHS: Readonly<Record<SpatialAudioAssetId, string>> = {
+  f1_duty_tenement_loop: './audio/f1_duty_tenement_loop.ogg',
+  f2_damp_bath_loop: './audio/f2_damp_bath_loop.ogg',
+  f3_courtyard_rain_loop: './audio/f3_courtyard_rain_loop.ogg',
+  f4_paper_ritual_loop: './audio/f4_paper_ritual_loop.ogg',
   f5_mourning_hall_loop: './audio/f5_mourning_hall_loop.ogg',
   f5_costume_rack_cue: './audio/f5_costume_rack_cue.ogg',
   f6_404_radio_opera_loop: './audio/f6_404_radio_opera_loop.ogg',
@@ -27,7 +36,7 @@ export const SPATIAL_AUDIO_ASSET_PATHS: Readonly<Record<SpatialAudioAssetId, str
 
 export interface SpatialLoopEmitterSpec {
   id: string;
-  floorNumber: 5 | 6 | 7;
+  floorNumber: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   assetId: SpatialLoopAssetId;
   x: number;
   z: number;
@@ -36,6 +45,12 @@ export interface SpatialLoopEmitterSpec {
   baseGain: number;
   stageGainBoost: number;
   occludingDoorId: string | null;
+  /**
+   * 多门房间（如 2F 205 公共澡堂）的完整遮挡门集合：
+   * 只有**全部**门均关闭才算遮挡，任一门开启立即解除遮挡。
+   * 省略时回退到单门 `occludingDoorId`。
+   */
+  occludingDoorIds?: readonly string[];
   interiorRoomKey: string | null;
   openLowpassHz: number;
   occludedLowpassHz: number;
@@ -67,6 +82,187 @@ export interface SpatialCueEvalOutput {
   pan: number;
   lowpassHz: number;
 }
+
+/** 1F 传达室值班桌（`duty-desk`）。 */
+const F1_DUTY_OFFICE_EMITTER: SpatialLoopEmitterSpec = {
+  id: 'spatial-f1-duty-office',
+  floorNumber: 1,
+  assetId: 'f1_duty_tenement_loop',
+  x: -2.18,
+  z: 6.15,
+  refDistance: 2.4,
+  maxDistance: 12.0,
+  baseGain: 0.24,
+  stageGainBoost: 0.10,
+  occludingDoorId: 'door-1f-duty',
+  interiorRoomKey: 'A',
+  openLowpassHz: 4400,
+  occludedLowpassHz: 620,
+  occludedGainScale: 0.45,
+  stageCutoffBoostHz: 800,
+  maxPan: 0.72,
+};
+
+/** 1F 101 客厅吊灯（`living-lantern`）。 */
+const F1_101_PARLOR_EMITTER: SpatialLoopEmitterSpec = {
+  id: 'spatial-f1-101-parlor',
+  floorNumber: 1,
+  assetId: 'f1_duty_tenement_loop',
+  x: -8.1,
+  z: -2.85,
+  refDistance: 2.5,
+  maxDistance: 12.5,
+  baseGain: 0.22,
+  stageGainBoost: 0.12,
+  occludingDoorId: 'door-1f-101',
+  interiorRoomKey: 'B',
+  openLowpassHz: 3900,
+  occludedLowpassHz: 580,
+  occludedGainScale: 0.42,
+  stageCutoffBoostHz: 900,
+  maxPan: 0.75,
+};
+
+/** 2F 205 废弃公共澡堂水池（`f2-bath-pool`）——东西双门，任一开门即解除遮挡。 */
+const F2_BATH_POOL_EMITTER: SpatialLoopEmitterSpec = {
+  id: 'spatial-f2-bath-pool',
+  floorNumber: 2,
+  assetId: 'f2_damp_bath_loop',
+  x: 11.15,
+  z: 10.48,
+  refDistance: 2.8,
+  maxDistance: 15.0,
+  baseGain: 0.28,
+  stageGainBoost: 0.12,
+  occludingDoorId: 'door-2f-205-w',
+  occludingDoorIds: ['door-2f-205-w', 'door-2f-205-e'],
+  interiorRoomKey: 'G',
+  openLowpassHz: 5000,
+  occludedLowpassHz: 660,
+  occludedGainScale: 0.44,
+  stageCutoffBoostHz: 900,
+  maxPan: 0.78,
+};
+
+/** 2F 204 漏水旧书房书架收音机（`f2-study-bookshelf-radio`）。 */
+const F2_STUDY_RADIO_EMITTER: SpatialLoopEmitterSpec = {
+  id: 'spatial-f2-study-radio',
+  floorNumber: 2,
+  assetId: 'f6_404_radio_opera_loop',
+  x: 10.65,
+  z: -4.43,
+  refDistance: 2.0,
+  maxDistance: 11.5,
+  baseGain: 0.18,
+  stageGainBoost: 0.12,
+  occludingDoorId: 'door-2f-204',
+  interiorRoomKey: 'F',
+  openLowpassHz: 3400,
+  occludedLowpassHz: 460,
+  occludedGainScale: 0.36,
+  stageCutoffBoostHz: 800,
+  maxPan: 0.80,
+};
+
+/** 3F 露天天井暴雨（无遮挡门，永不遮挡）。 */
+const F3_COURTYARD_RAIN_EMITTER: SpatialLoopEmitterSpec = {
+  id: 'spatial-f3-courtyard-rain',
+  floorNumber: 3,
+  assetId: 'f3_courtyard_rain_loop',
+  x: 0.0,
+  z: 0.0,
+  refDistance: 5.5,
+  maxDistance: 20.5,
+  baseGain: 0.34,
+  stageGainBoost: 0.14,
+  occludingDoorId: null,
+  interiorRoomKey: null,
+  openLowpassHz: 5800,
+  occludedLowpassHz: 5800,
+  occludedGainScale: 1.0,
+  stageCutoffBoostHz: 1000,
+  maxPan: 0.55,
+};
+
+/** 3F 总配电房配电柜（`f3-elec-cabinet`）。 */
+const F3_ELEC_CABINET_EMITTER: SpatialLoopEmitterSpec = {
+  id: 'spatial-f3-elec-cabinet',
+  floorNumber: 3,
+  assetId: 'f7_rooftop_hv_loop',
+  x: 10.65,
+  z: -14.02,
+  refDistance: 2.4,
+  maxDistance: 12.0,
+  baseGain: 0.22,
+  stageGainBoost: 0.14,
+  occludingDoorId: 'door-3f-elec',
+  interiorRoomKey: 'C',
+  openLowpassHz: 3200,
+  occludedLowpassHz: 520,
+  occludedGainScale: 0.44,
+  stageCutoffBoostHz: 900,
+  maxPan: 0.72,
+};
+
+/** 4F 401 烧纸客厅铁皮火盆（`f4-401-brazier`）。 */
+const F4_401_BRAZIER_EMITTER: SpatialLoopEmitterSpec = {
+  id: 'spatial-f4-401-brazier',
+  floorNumber: 4,
+  assetId: 'f4_paper_ritual_loop',
+  x: -14.2,
+  z: 14.7,
+  refDistance: 2.6,
+  maxDistance: 14.0,
+  baseGain: 0.28,
+  stageGainBoost: 0.14,
+  occludingDoorId: 'door-4f-401-out',
+  interiorRoomKey: 'A',
+  openLowpassHz: 4800,
+  occludedLowpassHz: 620,
+  occludedGainScale: 0.40,
+  stageCutoffBoostHz: 950,
+  maxPan: 0.76,
+};
+
+/** 4F 405 纸扎间民俗纸人（`f4-405-paper-effigy`）。 */
+const F4_405_EFFIGY_EMITTER: SpatialLoopEmitterSpec = {
+  id: 'spatial-f4-405-effigy',
+  floorNumber: 4,
+  assetId: 'f4_paper_ritual_loop',
+  x: 14.55,
+  z: 0.45,
+  refDistance: 2.4,
+  maxDistance: 13.5,
+  baseGain: 0.26,
+  stageGainBoost: 0.16,
+  occludingDoorId: 'door-4f-paper',
+  interiorRoomKey: 'G',
+  openLowpassHz: 4600,
+  occludedLowpassHz: 580,
+  occludedGainScale: 0.40,
+  stageCutoffBoostHz: 1100,
+  maxPan: 0.82,
+};
+
+/** 4F 观察室书架收音机（`f4-obs-bookshelf`）。 */
+const F4_OBS_RADIO_EMITTER: SpatialLoopEmitterSpec = {
+  id: 'spatial-f4-obs-radio',
+  floorNumber: 4,
+  assetId: 'f6_404_radio_opera_loop',
+  x: 11.56,
+  z: -15.2,
+  refDistance: 2.0,
+  maxDistance: 12.5,
+  baseGain: 0.22,
+  stageGainBoost: 0.14,
+  occludingDoorId: 'door-4f-obs',
+  interiorRoomKey: 'F',
+  openLowpassHz: 3800,
+  occludedLowpassHz: 480,
+  occludedGainScale: 0.36,
+  stageCutoffBoostHz: 850,
+  maxPan: 0.82,
+};
 
 /** 5F 501 设灵堂屋 — 灵堂正中供桌（`f5-501-altar`）。 */
 const F5_MOURNING_ALTAR_EMITTER: SpatialLoopEmitterSpec = {
@@ -149,15 +345,41 @@ const F7_TANK_PUMP_EMITTER: SpatialLoopEmitterSpec = {
 };
 
 export const SPATIAL_LOOP_EMITTERS: readonly SpatialLoopEmitterSpec[] = Object.freeze([
+  F1_DUTY_OFFICE_EMITTER,
+  F1_101_PARLOR_EMITTER,
+  F2_BATH_POOL_EMITTER,
+  F2_STUDY_RADIO_EMITTER,
+  F3_COURTYARD_RAIN_EMITTER,
+  F3_ELEC_CABINET_EMITTER,
+  F4_401_BRAZIER_EMITTER,
+  F4_405_EFFIGY_EMITTER,
+  F4_OBS_RADIO_EMITTER,
   F5_MOURNING_ALTAR_EMITTER,
   F6_404_RADIO_EMITTER,
   F7_MASTER_CONSOLE_EMITTER,
   F7_TANK_PUMP_EMITTER,
 ]);
 
-/** 1F–4F（及越界楼层）共享的只读空数组，保证零分配。 */
+/** 越界楼层（0、8 等）共享的只读空数组，保证零分配。 */
 const EMPTY_FLOOR_EMITTERS: readonly SpatialLoopEmitterSpec[] = Object.freeze([]);
 
+const FLOOR_1_EMITTERS: readonly SpatialLoopEmitterSpec[] = Object.freeze([
+  F1_DUTY_OFFICE_EMITTER,
+  F1_101_PARLOR_EMITTER,
+]);
+const FLOOR_2_EMITTERS: readonly SpatialLoopEmitterSpec[] = Object.freeze([
+  F2_BATH_POOL_EMITTER,
+  F2_STUDY_RADIO_EMITTER,
+]);
+const FLOOR_3_EMITTERS: readonly SpatialLoopEmitterSpec[] = Object.freeze([
+  F3_COURTYARD_RAIN_EMITTER,
+  F3_ELEC_CABINET_EMITTER,
+]);
+const FLOOR_4_EMITTERS: readonly SpatialLoopEmitterSpec[] = Object.freeze([
+  F4_401_BRAZIER_EMITTER,
+  F4_405_EFFIGY_EMITTER,
+  F4_OBS_RADIO_EMITTER,
+]);
 const FLOOR_5_EMITTERS: readonly SpatialLoopEmitterSpec[] = Object.freeze([F5_MOURNING_ALTAR_EMITTER]);
 const FLOOR_6_EMITTERS: readonly SpatialLoopEmitterSpec[] = Object.freeze([F6_404_RADIO_EMITTER]);
 const FLOOR_7_EMITTERS: readonly SpatialLoopEmitterSpec[] = Object.freeze([
@@ -168,10 +390,10 @@ const FLOOR_7_EMITTERS: readonly SpatialLoopEmitterSpec[] = Object.freeze([
 /** Index = floorNumber (0 槽位占位)。预建缓存表，查询零分配。 */
 const FLOOR_EMITTER_TABLE: readonly (readonly SpatialLoopEmitterSpec[] | undefined)[] = Object.freeze([
   EMPTY_FLOOR_EMITTERS, // 0 (unused)
-  EMPTY_FLOOR_EMITTERS, // 1F
-  EMPTY_FLOOR_EMITTERS, // 2F
-  EMPTY_FLOOR_EMITTERS, // 3F
-  EMPTY_FLOOR_EMITTERS, // 4F
+  FLOOR_1_EMITTERS,
+  FLOOR_2_EMITTERS,
+  FLOOR_3_EMITTERS,
+  FLOOR_4_EMITTERS,
   FLOOR_5_EMITTERS,
   FLOOR_6_EMITTERS,
   FLOOR_7_EMITTERS,
@@ -241,11 +463,23 @@ export function evaluateSpatialLoopEmitter(
     distFactor = (1 - t) * (1 - t);
   }
 
-  // 隔门遮挡：门关着且听者不在声源所在房间内
-  const occluded =
-    spec.occludingDoorId !== null &&
-    !openDoorIds.has(spec.occludingDoorId) &&
-    (spec.interiorRoomKey === null || listener.roomKey !== spec.interiorRoomKey);
+  // 隔门遮挡：听者不在声源所在房间内，且遮挡门全部关闭
+  let occluded = false;
+  if (spec.interiorRoomKey === null || listener.roomKey !== spec.interiorRoomKey) {
+    const doorIds = spec.occludingDoorIds;
+    if (doorIds !== undefined && doorIds.length > 0) {
+      // 多门房间：全部关闭才算遮挡，任一门开启立即解除（零分配 for 循环）
+      occluded = true;
+      for (let i = 0; i < doorIds.length; i++) {
+        if (openDoorIds.has(doorIds[i])) {
+          occluded = false;
+          break;
+        }
+      }
+    } else if (spec.occludingDoorId !== null && !openDoorIds.has(spec.occludingDoorId)) {
+      occluded = true;
+    }
+  }
 
   const stageNorm = Math.max(0, Math.min(3, listener.stage)) / 3;
 
@@ -271,6 +505,7 @@ export const SILENT_MUTATION_AUDIO_CATEGORIES: ReadonlySet<ReactivePropCategory>
   'mourning_altar',
   'burnt_shrine',
   'drying_rack',
+  'inner_altar',
 ]);
 
 export const SILENT_MUTATION_CUE_COOLDOWN_SEC = 4.5;

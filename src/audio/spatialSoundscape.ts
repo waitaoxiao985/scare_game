@@ -1,6 +1,6 @@
 /**
  * @module spatialSoundscape
- * 5F–7F Web Audio 空间声场播放器（Dept 4 — UI / HUD 与音频体验）。
+ * 1F–7F 全楼 Web Audio 空间声场播放器（Dept 4 — UI / HUD 与音频体验）。
  *
  * 严格零合成：本模块绝不创建 `OscillatorNode`、也绝不手写噪声 `AudioBuffer`，
  * 唯一声源是 `public/audio/*.ogg` 里的 Flow Music 资产，经
