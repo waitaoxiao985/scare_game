@@ -1,14 +1,14 @@
 # 《幸福里 404：夜间抄表守则》项目上下文（CONTEXT）
 
-> 最后扫描确认：2026-12-23（基于 `v2.18.1` 生产构建、全量 `npm run check` 与真 GPU 实机验收）。
+> 最后扫描确认：2026-12-23（基于 `v2.19.0` 生产构建、全量 `npm run check` 与真 GPU 实机验收）。
 
 ## 1. 项目是什么
-- **定位**：第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏（仓库名 `xingfuli-404`，当前 `package.json` 版本 `2.18.1`）。
+- **定位**：第一人称复古 3D 像素风 · 中式民俗规则怪谈恐怖游戏（仓库名 `xingfuli-404`，当前 `package.json` 版本 `2.19.0`）。
 - **背景与主角**：1999 年 11 月 27 日深夜 `00:05`，供电所临时抄表员**陈默**（老周徒弟）手持老旧铁壳手电与木夹板，在凌晨 `05:55` 前巡查即将拆迁的幸福里 4 号楼（1F–7F），完成抄表并追查老周失联及 404 室火灾真相。
 - **核心设定**：「楼是认纸的」——纸上签过谁的名字，楼就留谁。
 
 ## 2. 技术栈
-- **前端与 3D 引擎**：`React 19` + `TypeScript 7` + `Three.js 0.187`（WebGL2 + 自定义胶片抖动着色器 `ANALOG_HORROR_FILM_SHADER`）+ `Tailwind CSS v4` + `Web Audio API` 程序化音效（含 `title_bgm_404.mp3` 首页循环曲）+ `Vite 8` + `vite-plugin-pwa`。
+- **前端与 3D 引擎**：`React 19` + `TypeScript 7` + `Three.js 0.187`（WebGL2 + 自定义胶片抖动着色器 `ANALOG_HORROR_FILM_SHADER`）+ `Tailwind CSS v4` + `Flow Music` 真实音频资产（`title_bgm_404.mp3` + 5F–7F 空间音效 `public/audio/*.ogg`）+ Web Audio 空间声场与既有音效 + `Vite 8` + `vite-plugin-pwa`。
 - **资产制作链**：`Blender 4.5.17` 无头脚本（`art-source/blender/scripts/` → `public/models/*.glb`，共 **58** 套 90 年代 PBR 道具 + 陈默全身/第一人称双臂/第一人称双腿/林素秋 GLB）+ Python 贴图生成（`scripts/generate_immersion_decals.py` → `src/assets/textures/decals/`）。
 - **桌面端与 CI**：`Electron 35.7.5` + `electron-builder 26.18.0`（Windows NSIS 安装程序 `Xingfuli404-Setup-latest.exe` + `.blockmap` 差量自更新 + WSH GUI 安装进度窗）、Node 原生 `node:test` + `tsx --test`、GitHub Actions（`.github/workflows/build-windows-exe.yml`、`deploy.yml`）。
 
@@ -19,7 +19,8 @@
 - **叙事与三结局**：何所长 CH-04 非阻塞对讲机（奔跑中亦支持 `1/2/3`/沉默分支）+ 老周 6 页笔记 + 7F「四〇四 · 全楼总表」抉择，通向三结局：`normal`（侥幸下班）/ `true`（404 结案）/ `hidden`（顶替），解锁 `localStorage` 持久异常图鉴。
 
 ## 4. 现在做到哪了
-- **已发布基线（`v2.18.1`，推送 `main` 触发自动发版；基于 `v2.18.0` `15d5e50` 与 `ed52841`）**：
+- **已发布基线（`v2.19.0`，推送 `main` 触发自动发版；含 `v2.18.0` `15d5e50`、`v2.18.1` `ed52841` 与 5F–7F 空间音效 `03d577a`）**：
+  - **5F–7F Flow Music 3D 空间声场与背身突变异响（`v2.19.0` / `03d577a`）**：通过 `flowmusic-cli`（Lyria 4 + `fmusic_stems` 剥离鼓轨）生成 4 套无鼓 `.ogg` 资产入库 `public/audio/`（501 灵堂、404 焦黑 AM 戏腔收音机、7F 高压台/水箱泵房、505 戏服架背身异响），由纯函数 `spatialAudioEngine.ts` + 零合成播放器 `spatialSoundscape.ts` 驱动真实立体声像、关门低通隔音、阶段压迫递进与 4.5s 冷却背身定向提示，60Hz 零堆分配。
   - **1F–7F 全楼 100% 90s PBR 实景覆盖**：全楼 7 层独立可变拓扑（含 1F 一字筒子长廊与双向单元大门/门外封闭门廊、2F `13×13` 八房多环、3F 四合天井漏雨黑井、4F `13×13` 双环套 S 形迷宫与双钥匙/先副后主双闸链、5F 中轴 501 灵堂与 505 戏服双库、6F 错位双环与 404 焦黑遗物室、7F 雨夜露天屋面/水箱泵房/高压控制台），累计 `FURNITURE_DIMENSIONS=47`、`PROP_MODEL_TOTAL_COUNT=58`，均通过空间防穿墙、双向门扇扫掠与两阶段物理 BFS 校验。
   - **全楼阶段递进恶化与背身静默突变**：`propProgressionEngine.ts` + `propProgressionRig.ts` 覆盖 1F–7F 共 **21 类** 响应道具（4 阶段 55/20/25% 进度 + `powerRestored` 置 stage 3，含 405 断头纸人/505 空袖戏服架正视锁定与背身静默转向、501 灵案烛焰转血红、404 红盘收音机脉冲、7F 双警灯爆闪；零新增动态光源、60Hz 零 GC）。
   - **陈默第一人称全身感与门/墙体统一**：接入 `char_chenmo_fp_arms.glb`（7 动作 + 透镜锚点光束对齐）与 `char_chenmo_fp_legs.glb`（4 动作 + ±38° 死区跟转 + 贴墙收拢）；全楼门牌随门扇转动、门边短墙与门楣统一墙壳同源墙皮材质（方案 A）、全楼所有门（房门/单元门/楼梯防火门/电表箱门）均按触发者位置双向往对面摆开。
