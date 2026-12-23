@@ -145,6 +145,7 @@ import {
   type SpecialDoorAngles,
 } from '../utils/buildingLayouts';
 import {
+  computeSignedDoorAngle,
   doorLeafSpanWorld,
   doorSwingSignAwayFrom,
   doorWorldToLocal,
@@ -3705,8 +3706,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
         // Live active colliders (opened doors & active hiding wardrobe removed cleanly).
         // Every leaf keeps its collider at every angle; the cache key includes all leaf angles.
-        const currentStairDoorAngle =
-          stairDoorAmount * FIRE_DOOR_SWING_RADIANS * stairDoorSwingSign;
+        const currentStairDoorAngle = computeSignedDoorAngle(
+          stairDoorAmount,
+          FIRE_DOOR_SWING_RADIANS,
+          stairDoorSwingSign
+        );
         // 正角 = 朝 local -Z = 门外/南；负角 = 朝 local +Z = 门厅/北（切勿乘负的防火门常量）
         const currentEntranceDoorAngle =
           entranceDoorAmount * ENTRANCE_DOOR_OPEN_ANGLE * entranceDoorSwingSign;
@@ -3860,7 +3864,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           const stairGeometry = stairDoorGeometry(activeFloor);
           const stairLeafSeg = doorLeafSpanWorld(
             stairGeometry,
-            stairDoorAmount * FIRE_DOOR_SWING_RADIANS
+            computeSignedDoorAngle(
+              stairDoorAmount,
+              FIRE_DOOR_SWING_RADIANS,
+              stairDoorSwingSign
+            )
           );
           const stairFocusView = {
             x: camState.x,
@@ -3956,7 +3964,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             }
             if (stairDoorRig) {
               stairDoorRig.setDoorAngle(
-                stairDoorAmount * FIRE_DOOR_SWING_RADIANS * stairDoorSwingSign
+                computeSignedDoorAngle(
+                  stairDoorAmount,
+                  FIRE_DOOR_SWING_RADIANS,
+                  stairDoorSwingSign
+                )
               );
               stairDoorRig.update({
                 reveal: 0.9,
@@ -4123,9 +4135,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           }
         }
 
-        updateLiveStairDoorAngle(stairDoorAmount * FIRE_DOOR_SWING_RADIANS * stairDoorSwingSign);
-        liveSpecialDoorAngles.stair =
-          stairDoorAmount * FIRE_DOOR_SWING_RADIANS * stairDoorSwingSign;
+        const nextStairDoorAngle = computeSignedDoorAngle(
+          stairDoorAmount,
+          FIRE_DOOR_SWING_RADIANS,
+          stairDoorSwingSign
+        );
+        updateLiveStairDoorAngle(nextStairDoorAngle);
+        liveSpecialDoorAngles.stair = nextStairDoorAngle;
         const nextEntranceDoorAngle =
           entranceDoorAmount * ENTRANCE_DOOR_OPEN_ANGLE * entranceDoorSwingSign;
         updateLiveEntranceDoorAngle(nextEntranceDoorAngle);

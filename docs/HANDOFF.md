@@ -1,5 +1,5 @@
-1. 进度：发布 `v2.18.0`（1F 单元大门双向推开与封闭门廊 `9e3ee4c` + 5F–7F 14 件 90s PBR GLB/59 处布局/全楼 1F–7F 实景覆盖与 21 类阶段恶化 `f169641`，推送 `main` 触发自动发版）。
-2. 改动：`package.json`、`desktop/package.json`、`docs/release-notes.txt`、`README.md`、`HANDOFF.md`、`TASKS.md`。
-3. 验证：`codemap` + `check`（287+23+smoke）+ `build` 全绿。
-4. 下一步：关注 `v2.18.0` CI 构建与 `latest` Release 到位状态；按需推进楼梯防火门负号摆向修复与 5F–7F 实机截图刷新。
+1. 进度：通过 `opencode` CLI（`magpie/auto/minimax-m4`）修复楼梯防火门双向推门符号与 4F 两处遗留坐标，完成真 GPU 全楼视觉验收并刷新 7 张 `docs/screenshots/` 截图与 `CONTEXT.md`（均待本地提交）。
+2. 改动：`doorGeometry.ts`、`Corridor3DScene.tsx`、`floorBlueprints.ts`、`buildingLayouts.test.ts`、`docs/screenshots/`（7 图）、`CONTEXT.md`、`TASKS.md`、`HANDOFF.md`、`docs/CODEBASE_MAP.md`。
+3. 验证：`codemap` + `check`（289+23+smoke）+ `build`（1.99s）+ 真 GPU 实机（1F/4F 双向推防火门、4F 假 404 门、电表箱镜像铰链、门边墙皮、5F–7F 实景）0 错全绿。
+4. 下一步：由用户确认是否本地提交（或发 `v2.18.1`），以及是否推进 5F–7F 空间音效深化。
 5. 卡点：无。

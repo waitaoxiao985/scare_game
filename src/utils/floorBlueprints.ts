@@ -1087,7 +1087,7 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     batteries: [
       { id: 'bat-4f-1', label: '北廊电池', col: 7, row: 3 },
       { id: 'bat-4f-2', label: '中廊西电池', col: 1, row: 5 },
-      { id: 'bat-4f-3', label: '401 里屋电池', col: 3, row: 9 },
+      { id: 'bat-4f-3', label: '401 里屋电池', col: 3, row: 11, dx: 0.35, dz: -0.2 },
       { id: 'bat-4f-4', label: '中廊电池', col: 5, row: 9 },
       { id: 'bat-4f-5', label: '东廊电池', col: 9, row: 5 },
       { id: 'bat-4f-6', label: '南廊电池', col: 8, row: 8 },
@@ -1097,7 +1097,7 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     storyNoteCell: { col: 1, row: 8, roomLabel: '402 堆煤储物间' },
     residentDoors: [
       { unitSuffix: '03', col: 9, row: 10 },
-      { unitSuffix: '04', col: 9, row: 3 },
+      { unitSuffix: '04', col: 10, row: 3, wall: 'S' },
     ],
     signs: [
       {

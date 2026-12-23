@@ -35,7 +35,7 @@
 | `src/utils/corridorUrlParams.ts` | 2-核心引擎 | 96 | ✅ | Pure URL debug-query parsers and floor clock formatter used by `CorridorPre... |
 | `src/utils/coverRenderer.ts` | 3-3D场景 | 145 | ✅ | [0, 8, 2, 10], |
 | `src/utils/desktopUpdater.ts` | 2-核心引擎 | 251 | — | 桌面客户端自更新的渲染层适配器与共享状态。 |
-| `src/utils/doorGeometry.ts` | 2-核心引擎 | 440 | — | Shared door-leaf geometry. |
+| `src/utils/doorGeometry.ts` | 2-核心引擎 | 454 | — | Shared door-leaf geometry. |
 | `src/utils/environmentDynamics.ts` | 3-3D场景 | 1562 | ✅ | Pure environment detail placement, damped pendulum physics, and per-floor |
 | `src/utils/fixedStep.ts` | 2-核心引擎 | 100 | ✅ | 固定步长累加器（Fixed-Step Accumulator） |
 | `src/utils/flashlightDustEngine.ts` | 3-3D场景 | 536 | ✅ | `DUST_PARTICLE_COUNT`, `DustParticleAttributes`, `FlashlightKinematicState`, `FlashlightKinematicInput`, `FlashlightKinematicOutput`, `CorridorDustPointCloud` |
@@ -72,7 +72,7 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 6815 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
+| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 6831 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
 | `src/scene/chenMoFpArms.ts` | 3-3D场景 | 313 | — | Loads and animates Chen Mo's first-person arms viewmodel (`public/models/ch... |
 | `src/scene/chenMoFpLegs.ts` | 3-3D场景 | 277 | — | Loads and animates Chen Mo's first-person lower-body rig (`public/models/ch... |
 | `src/scene/corridorEnvTexture.ts` | 3-3D场景 | 73 | ✅ | Tiny procedural environment map for the corridor's image-based lighting. |
@@ -188,30 +188,30 @@
 
 > **省 Token 使用法**：修改以下大文件前，先从本节定位精确行号区间，再用 `read_file` 只读目标区间，切勿整文件通读。
 
-### `src/components/Corridor3DScene.tsx` (6815 行 · 3-3D场景)
+### `src/components/Corridor3DScene.tsx` (6831 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L672 | STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT |
-| L823 | STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD |
-| L893 | SHARED FLOOR MATERIALS |
-| L974 | DOOR-EDGE WALL MATERIALS (方案 A：与 3D 墙壳同源贴图 + 同主题着色) |
-| L1017 | STAGE 3: FLOOR ARCHITECTURE, PROPS & LIGHTING RIG |
-| L1042 | DYNAMIC COMPILED FLOOR STATE |
-| L1795 | PALE ONRYO FEMALE GHOST + FLOATING DUST |
-| L1818 | DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) |
-| L1860 | FLOOR-TRANSITION FIRE DOOR SET PIECE |
-| L1915 | 1999 HANDHELD FLASHLIGHT + CHEN MO FP ARMS + VOLUMETRIC CONES |
-| L1999 | POST-PROCESSING (HARDWARE GPU ONLY) |
-| L2400 | CAMERA, MOVEMENT, COLLISION & GHOST STATE |
-| L3356 | RENDER LOOP |
-| L3776 | 楼层过渡「推开防火门」：tick 自增即开演 |
-| L3853 | 常闭式防火门：E 推开 / 自动回弹 / 邻近上报（演出期间由脚本驱动） |
-| L3968 | 1F 单元入口大门：准星聚焦 / E 推开 / 3.4s 自动回弹 / 邻近上报 |
-| L4751 | 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 |
-| L4835 | 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 |
-| L6705 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
-| L6721 | STAGE 5: PAINT REAL FIRST PLAYER FRAME & UNVEIL |
+| L673 | STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT |
+| L824 | STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD |
+| L894 | SHARED FLOOR MATERIALS |
+| L975 | DOOR-EDGE WALL MATERIALS (方案 A：与 3D 墙壳同源贴图 + 同主题着色) |
+| L1018 | STAGE 3: FLOOR ARCHITECTURE, PROPS & LIGHTING RIG |
+| L1043 | DYNAMIC COMPILED FLOOR STATE |
+| L1796 | PALE ONRYO FEMALE GHOST + FLOATING DUST |
+| L1819 | DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) |
+| L1861 | FLOOR-TRANSITION FIRE DOOR SET PIECE |
+| L1916 | 1999 HANDHELD FLASHLIGHT + CHEN MO FP ARMS + VOLUMETRIC CONES |
+| L2000 | POST-PROCESSING (HARDWARE GPU ONLY) |
+| L2401 | CAMERA, MOVEMENT, COLLISION & GHOST STATE |
+| L3357 | RENDER LOOP |
+| L3780 | 楼层过渡「推开防火门」：tick 自增即开演 |
+| L3857 | 常闭式防火门：E 推开 / 自动回弹 / 邻近上报（演出期间由脚本驱动） |
+| L3980 | 1F 单元入口大门：准星聚焦 / E 推开 / 3.4s 自动回弹 / 邻近上报 |
+| L4767 | 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 |
+| L4851 | 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 |
+| L6721 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
+| L6737 | STAGE 5: PAINT REAL FIRST PLAYER FRAME & UNVEIL |
 
 ### `src/components/CorridorPreview.tsx` (4637 行 · 0-总控)
 

@@ -19,6 +19,8 @@ import {
   isInsideStairwellBay,
   meterDoorGeometry,
   STAIR_BARRIER_NEAR,
+  STAIR_DOOR_OPEN_ANGLE,
+  stairDoorGeometry,
   stairwellLocal,
   worldToCell,
   type CompiledFloorData,
@@ -26,6 +28,7 @@ import {
 import { PLAYER_RADIUS, resolveCircleWallCollision } from './floorLayout';
 import {
   computeDoorGap,
+  computeSignedDoorAngle,
   doorLeafTipLocal,
   doorLocalToWorld,
   doorSwingSignAwayFrom,
@@ -1117,5 +1120,100 @@ test('1F–7F mount room plaques directly on door leaves rather than duplicating
       );
     }
   }
+});
+
+test('stair fire door manual push always swings away from player on both corridor and stairwell sides', () => {
+  for (let floorNumber = 1; floorNumber <= 7; floorNumber++) {
+    const floor = compileFloorLayout(floorNumber);
+    const geo = stairDoorGeometry(floor);
+
+    // 走廊侧：玩家站在 local +Z 侧，门扇必须朝 local -Z（楼梯间小间）摆开
+    const corridor = doorLocalToWorld(geo, 0, 1.0);
+    const corridorSign = doorSwingSignAwayFrom(geo, corridor.x, corridor.z);
+    assert.equal(corridorSign, 1, `F${floorNumber} corridor side must resolve swing sign +1`);
+    const corridorAngle = computeSignedDoorAngle(1, STAIR_DOOR_OPEN_ANGLE, corridorSign);
+    assert.ok(
+      corridorAngle > 0,
+      `F${floorNumber} corridor push must yield a positive angle (got ${corridorAngle})`
+    );
+    const corridorTip = doorLeafTipLocal(geo, corridorAngle);
+    assert.ok(
+      corridorTip.z < -0.9,
+      `F${floorNumber} corridor push must swing the leaf to local -Z (tip z=${corridorTip.z.toFixed(3)})`
+    );
+    const corridorColliders = buildActiveFloorColliders(floor, new Set(), null, false, {}, {
+      stair: corridorAngle,
+    });
+    const corridorRes = resolveCircleWallCollision(
+      corridor.x,
+      corridor.z,
+      0,
+      0,
+      0.34,
+      corridorColliders
+    );
+    assert.equal(
+      corridorRes.collided,
+      false,
+      `F${floorNumber} corridor-side player must not be swept by the leaf it just pushed open`
+    );
+
+    // 楼梯间内侧：玩家站在 local -Z 侧，门扇必须朝 local +Z（走廊）摆开
+    const inside = doorLocalToWorld(geo, 0, -0.86);
+    const insideSign = doorSwingSignAwayFrom(geo, inside.x, inside.z);
+    assert.equal(insideSign, -1, `F${floorNumber} stairwell side must resolve swing sign -1`);
+    const insideAngle = computeSignedDoorAngle(1, STAIR_DOOR_OPEN_ANGLE, insideSign);
+    assert.ok(
+      insideAngle < 0,
+      `F${floorNumber} stairwell push must yield a negative angle (got ${insideAngle})`
+    );
+    const insideTip = doorLeafTipLocal(geo, insideAngle);
+    assert.ok(
+      insideTip.z > 0.9,
+      `F${floorNumber} stairwell push must swing the leaf to local +Z (tip z=${insideTip.z.toFixed(3)})`
+    );
+    const insideColliders = buildActiveFloorColliders(floor, new Set(), null, false, {}, {
+      stair: insideAngle,
+    });
+    const insideRes = resolveCircleWallCollision(inside.x, inside.z, 0, 0, 0.34, insideColliders);
+    assert.equal(
+      insideRes.collided,
+      false,
+      `F${floorNumber} stairwell-side player must not be swept by the leaf it just pushed open`
+    );
+  }
+});
+
+test('4F bat-4f-3 sits inside room 401 inner (B) and 4F resident door 04 mounts onto solid south wall', () => {
+  const f4 = compileFloorLayout(4);
+  const allOpen = new Set(f4.doors.map((d) => d.id));
+
+  const battery = f4.batteries.find((b) => b.id === 'bat-4f-3');
+  assert.ok(battery, '4F must keep the bat-4f-3 pickup');
+  const batteryCell = worldToCell(battery.x, battery.z, f4.gridCols, f4.gridRows);
+  assert.equal(
+    f4.grid[batteryCell.row]?.[batteryCell.col],
+    'B',
+    `bat-4f-3 must land inside 401 里屋 (B), got '${f4.grid[batteryCell.row]?.[batteryCell.col]}' at (${batteryCell.col},${batteryCell.row})`
+  );
+  const batteryRes = resolveCircleWallCollision(
+    battery.x,
+    battery.z,
+    0,
+    0,
+    PLAYER_RADIUS,
+    buildActiveFloorColliders(f4, allOpen, null)
+  );
+  assert.equal(batteryRes.collided, false, 'bat-4f-3 must not overlap any active collider');
+
+  const door04 = f4.residentDoors.find((d) => d.unitSuffix === '04');
+  assert.ok(door04, '4F must keep the 04 resident-door knock anchor');
+  assert.equal(door04.wall, 'S', '4F door 04 must mount a real wall-mounted fake door');
+  const doorCell = worldToCell(door04.x, door04.z, f4.gridCols, f4.gridRows);
+  assert.equal(
+    f4.grid[doorCell.row + 1]?.[doorCell.col],
+    '#',
+    `4F door 04 south cell (${doorCell.col},${doorCell.row + 1}) must be a solid wall, got '${f4.grid[doorCell.row + 1]?.[doorCell.col]}'`
+  );
 });
 

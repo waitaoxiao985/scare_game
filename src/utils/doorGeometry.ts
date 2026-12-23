@@ -162,6 +162,20 @@ export function doorSwingSignAwayFrom(door: DoorLeafGeometry, x: number, z: numb
   return doorPlaneDepth(door, x, z) >= 0 ? 1 : -1;
 }
 
+/**
+ * Signed swing angle for bidirectional doors.
+ * Uses `Math.abs(openAngle)` so negative cinematic constants (e.g. `STAIR_DOOR_OPEN_ANGLE = -1.62`)
+ * never invert `doorSwingSignAwayFrom`.
+ */
+export function computeSignedDoorAngle(
+  openAmount: number,
+  openAngle: number,
+  swingSign: 1 | -1
+): number {
+  if (openAmount === 0) return 0;
+  return openAmount * Math.abs(openAngle) * swingSign;
+}
+
 export function doorHingeWorld(door: DoorLeafGeometry): { x: number; z: number } {
   return doorLocalToWorld(door, door.hingeLocalX, door.planeLocalZ ?? 0);
 }
