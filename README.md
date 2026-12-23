@@ -8,7 +8,7 @@
 
 - **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（纯下载页，游戏本体在 Windows 客户端）
 - **Windows 安装包**：[Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [查看全部 Releases](https://github.com/waitaoxiao985/scare_game/releases/latest)
-- **当前版本**：`v2.18.0`（Electron 桌面客户端 + React / TypeScript / Three.js WebGL2）
+- **当前版本**：`v2.18.1`（Electron 桌面客户端 + React / TypeScript / Three.js WebGL2）
 
 ---
 
@@ -30,7 +30,7 @@
 | :---: | :---: | :---: |
 | ![标题封面](docs/screenshots/title.png) | ![场景预热](docs/screenshots/scene_warmup.png) | ![1F 走廊](docs/screenshots/corridor_entry.png) |
 
-| 4F 双环迷宫 | 5F 白事回廊 | 6F 404 门前 |
+| 4F 双环迷宫 | 5F 501 设灵堂屋 | 6F 404 门前血光廊 |
 | :---: | :---: | :---: |
 | ![4F 双环迷宫](docs/screenshots/corridor_patrol.png) | ![5F 白事层](docs/screenshots/floor5_mourning.png) | ![6F 404 回廊](docs/screenshots/floor6_404.png) |
 
@@ -166,6 +166,7 @@ A：不通用。两边的异常图鉴和进度都存在各自来源的 `localSto
 
 ## 最近改动与版本
 
+- **v2.18.1**：修复全楼 1F–7F 楼梯间常闭防火门手动推门反向与射线聚焦框错位（走廊侧/楼梯间内侧双向均往玩家对面摆开），修复 4F 401 里屋电池落点并把 404 观察室门前敲门点升级为贴实墙可试推/可敲门「404 室」假门，同时刷新 7 张新版 1F–7F 与界面实机截图。
 - **v2.18.0**：补全 5F–7F 全部 14 件 90 年代专属 PBR 道具与 59 处实景布局（501 灵堂、505 戏服库、603 起火点、404 室内部、7F 水箱房/高压控制台/雨夜屋面，达成 1F–7F 全楼实景覆盖），将阶段恶化与背身静默突变扩至全楼 21 类物件，并为 1F 单元入口大门补齐双向推开交互与门外封闭小门廊。
 - **v2.17.0**：实装 4F 双环迷宫 8 件专属民俗恐怖 3D 道具（含断头露竹骨纸人、黑蒙蒙烟熏遗像供案、火盆与应急灯），上线全楼 4 阶段递进环境恶化与背身静默突变系统。
 - **v2.16.2**：加入首页恐怖背景音乐（首次交互自动淡入，进楼平滑切回 50Hz 环境底噪），并把设置弹窗精简成一屏高频开关 + 折叠「高级设置」。
