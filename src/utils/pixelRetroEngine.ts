@@ -1,32 +1,32 @@
 /**
- * 1999 VHS 录像带《恶魔轮盘》级粗像素风底层纯函数引擎（零 DOM / 零 React / 零 Three.js）
- * ------------------------------------------------------------------------------------
+ * 1999 VHS 录像带 540p 清晰像素风底层纯函数引擎（零 DOM / 零 React / 零 Three.js）
+ * -------------------------------------------------------------------------------
  * 统一服务于 1F–7F 楼道与暗室录像带桌：
- *   - 垂直分辨率锁定 270p（16:9 精确 480×270），片元着色开销大幅削减，粗像素块一眼立住
- *   - 10–14 级粗色阶断层 + 0.95–1.15 强 4×4 Bayer 棋盘抖动，还原《Buckshot Roulette》质感
- *   - 统一导出共享默认常量，保证楼道与暗室桌面处于同一套粗像素复古宇宙
+ *   - 垂直分辨率锁定 540p（16:9 精确 960×540），兼顾粗粝复古像素颗粒与中远距中文字清晰可读
+ *   - 12–18 级克制复古色阶断层 + 0.74–0.94 4×4 Bayer 有序抖动，暗部有味、字画不糊
+ *   - 统一导出共享默认常量，保证楼道与暗室桌面处于同一套清晰像素复古宇宙
  */
 
-/** 《恶魔轮盘》级粗像素目标垂直分辨率（16:9 下为 480×270） */
-export const TAPE_PIXEL_TARGET_HEIGHT = 270;
+/** 540p 清晰像素目标垂直分辨率（16:9 下精确 960×540：保留像素颗粒同时保证中文字清晰可读） */
+export const TAPE_PIXEL_TARGET_HEIGHT = 540;
 
-const MIN_BUFFER_WIDTH = 320;
-const MAX_BUFFER_WIDTH = 640;
-const MIN_BUFFER_HEIGHT = 200;
-const MAX_BUFFER_HEIGHT = 300;
+const MIN_BUFFER_WIDTH = 640;
+const MAX_BUFFER_WIDTH = 1024;
+const MIN_BUFFER_HEIGHT = 450;
+const MAX_BUFFER_HEIGHT = 560;
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
 
-/** 楼道与暗室桌共享的《恶魔轮盘》粗像素默认基线参数 */
+/** 楼道与暗室桌共享的 540p 清晰像素默认基线参数 */
 export const BUCKSHOT_PIXEL_DEFAULTS = {
   targetHeight: TAPE_PIXEL_TARGET_HEIGHT,
-  width: 480,
-  height: 270,
-  colorLevels: 12.0,
-  ditherStrength: 1.02,
+  width: 960,
+  height: 540,
+  colorLevels: 16.0,
+  ditherStrength: 0.78,
   vhsTracking: 0.12,
-  scanlineStrength: 0.13,
-  crtCurvature: 0.048,
+  scanlineStrength: 0.085,
+  crtCurvature: 0.038,
   minRoughness: 0.78,
 } as const;
 
@@ -66,9 +66,9 @@ function clamp01(v: number): number {
 }
 
 /**
- * 按视口宽高比锁定 270p 粗像素垂直高度，输出低分辨率离屏缓冲尺寸与等效 DPR。
- * - height 钳制在 [200, 300]（默认 270）
- * - width  钳制在 [320, 640]（16:9 下精确 480）
+ * 按视口宽高比锁定 540p 清晰像素垂直高度，输出低分辨率离屏缓冲尺寸与等效 DPR。
+ * - height 钳制在 [450, 560]（默认 540）
+ * - width  钳制在 [640, 1024]（16:9 下精确 960）
  * - dprScale 钳制在 [0.1, 1.0]
  */
 export function computeTapePixelBufferSize(
@@ -92,12 +92,12 @@ export function computeTapePixelBufferSize(
 }
 
 /**
- * 将恐惧/受惊信号映射为《恶魔轮盘》级粗像素 + VHS 磁带后处理 uniform 参数：
- * - colorLevels：13.5（平静）→ 10.0（高压受惊），始终处于 10–14 级硬朗色阶断层
- * - ditherStrength：0.96（平静）→ 1.15（高压受惊），强 4×4 Bayer 棋盘点阵过渡
- * - vhsTracking：常态克制 0.11，受惊/鬼注视/过载时激增至 0.88
- * - scanlineStrength：270p 像素行对齐隔行扫描线 [0.125..0.18]
- * - crtCurvature：微弧 CRT 管角 [0.048..0.064]
+ * 将恐惧/受惊信号映射为 540p 清晰像素 + VHS 磁带后处理 uniform 参数：
+ * - colorLevels：17.0（平静）→ 12.0（极度受惊），钳制 [12.0, 18.0]
+ * - ditherStrength：0.74（平静）→ 0.94（极度受惊），钳制 [0.72, 0.96]
+ * - vhsTracking：常态克制 0.10，受惊/鬼注视/过载时激增至 0.84
+ * - scanlineStrength：0.075 → 0.125（克制柔和，避免横扫线切碎中文字小笔画）
+ * - crtCurvature：微弧 CRT 管角 [0.038..0.054]
  */
 export function computeVhsRetroUniforms(input: VhsRetroUniformInput): VhsRetroUniformState {
   const pixelResolutionX = Math.round(
@@ -124,35 +124,27 @@ export function computeVhsRetroUniforms(input: VhsRetroUniformInput): VhsRetroUn
 
   const dread = clamp01(tension * 0.45 + trigger * 0.85 + gaze * 0.65 + overload * 0.9);
 
-  // Buckshot-style coarse color banding: 13.5 at calm resting -> 10.0 under acute terror
-  const colorLevels = Number(clamp(13.5 - dread * 3.5, 10.0, 14.0).toFixed(2));
+  // Crisp retro color quantization: 17.0 at calm exploration -> 12.0 under extreme terror [12..18]
+  const colorLevels = Number(clamp(17.0 - dread * 5.0, 12.0, 18.0).toFixed(2));
 
-  // Bold 4x4 Bayer checkerboard dithering [0.95..1.15]
-  const ditherStrength = Number(
-    clamp(
-      0.96 + tension * 0.08 + gaze * 0.05 + trigger * 0.04 + overload * 0.05,
-      0.95,
-      1.15
-    ).toFixed(4)
-  );
+  // Ordered 4x4 Bayer dithering [0.72..0.96]: 0.74 calm -> 0.94 extreme terror
+  const ditherStrength = Number(clamp(0.74 + dread * 0.2, 0.72, 0.96).toFixed(4));
 
-  // VHS tracking wobble & tape interference: restrained baseline, dramatic spike during scares
+  // VHS tracking wobble & tape interference: restrained baseline, sharp spike during scares
   const vhsTracking = Number(
     clamp(
-      0.11 + trigger * 0.38 + gaze * 0.25 + overload * 0.32 + tension * 0.12,
-      0.11,
-      0.88
+      0.1 + trigger * 0.36 + gaze * 0.24 + overload * 0.3 + tension * 0.12,
+      0.1,
+      0.84
     ).toFixed(4)
   );
 
-  // Pixel-aligned CRT scanlines tuned for 270p vertical resolution
-  const scanlineStrength = Number(
-    clamp(0.125 + tension * 0.025 + trigger * 0.015 + overload * 0.02, 0.12, 0.18).toFixed(4)
-  );
+  // Restrained CRT scanlines [0.075..0.125] so Chinese strokes stay crisp at 540p
+  const scanlineStrength = Number(clamp(0.075 + dread * 0.05, 0.075, 0.125).toFixed(4));
 
-  // Restrained CRT glass curvature with slight dread breathing
+  // Gentle CRT glass curvature with subtle panic pulse
   const crtCurvature = Number(
-    clamp(0.048 + trigger * 0.008 + overload * 0.008, 0.048, 0.064).toFixed(4)
+    clamp(0.038 + trigger * 0.007 + overload * 0.007, 0.038, 0.054).toFixed(4)
   );
 
   return {
@@ -167,8 +159,8 @@ export function computeVhsRetroUniforms(input: VhsRetroUniformInput): VhsRetroUn
 }
 
 /**
- * 供暗室录像带桌（`tapeDeskScene.ts`）直接复用的同规格《恶魔轮盘》粗像素 uniform 预设。
- * 保持 480×270 / 12 级色阶 / 强 4×4 Bayer 抖动与楼道 100% 同源，同时把 VHS 撕裂与曲率收得更稳重。
+ * 供暗室录像带桌（`tapeDeskScene.ts`）直接复用的同规格 540p 清晰像素 uniform 预设。
+ * 保持 960×540 / 16 级色阶 / 0.78 Bayer 抖动与楼道同源，同时收低磁带追踪与曲率确保桌面磁带字清晰。
  */
 export function createDeskVhsRetroUniforms(
   width: number = BUCKSHOT_PIXEL_DEFAULTS.width,
@@ -177,7 +169,7 @@ export function createDeskVhsRetroUniforms(
   const base = computeVhsRetroUniforms({
     width,
     height,
-    tension: 0.12,
+    tension: 0.1,
     triggerIntensity: 0,
     ghostGazeIntensity: 0,
     overloadRatio: 0,
@@ -186,9 +178,9 @@ export function createDeskVhsRetroUniforms(
     ...base,
     colorLevels: BUCKSHOT_PIXEL_DEFAULTS.colorLevels,
     ditherStrength: BUCKSHOT_PIXEL_DEFAULTS.ditherStrength,
-    vhsTracking: 0.04,
-    scanlineStrength: 0.11,
-    crtCurvature: 0.026,
+    vhsTracking: 0.035,
+    scanlineStrength: 0.075,
+    crtCurvature: 0.024,
   };
 }
 

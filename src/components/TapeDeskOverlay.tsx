@@ -252,7 +252,7 @@ export const TapeDeskOverlay: React.FC<TapeDeskOverlayProps> = ({
       data-tape-desk-phase={deskState.step}
       className="fixed inset-0 z-40 select-none overflow-hidden bg-[#030305] text-[#e8dfc9]"
     >
-      {/* 480x270 Buckshot-Roulette coarse-pixel 3D darkroom canvas */}
+      {/* 960x540 crisp pixel-retro 3D darkroom canvas */}
       <div
         ref={canvasHostRef}
         className="absolute inset-0 h-full w-full"

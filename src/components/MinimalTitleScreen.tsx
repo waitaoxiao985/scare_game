@@ -1,20 +1,34 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { TitleEmblem } from './TitleEmblem';
-import { nextMenuFocusIndex } from '../utils/titleMenuNav';
+import {
+  buildTitleMenuItems,
+  nextMenuFocusIndex,
+  type TitleMenuItem,
+} from '../utils/titleMenuNav';
 
 export interface MinimalTitleScreenProps {
+  /**
+   * True when the player has not yet completed the 6F prologue tutorial (`xingfuli404.prologue.v2`).
+   * Places「新手教程」at index 0 as the primary highlighted entry; hides it completely once false.
+   */
+  showTutorial?: boolean;
   /** Saved floor checkpoint (1–7); when present, shows `继续巡楼 · XF` above `开始巡楼`. */
   checkpointFloor?: number | null;
   /** True inside standalone Electron desktop client (shows `退出游戏`). */
   isDesktop?: boolean;
   /** True on public GitHub Pages where only the Windows installer download is exposed. */
   webDownloadOnly?: boolean;
+  /**
+   * When true (e.g. boot loader dismissed & no modal open), moves keyboard focus onto the
+   * primary first menu item so Enter/Space activates it immediately.
+   */
+  autoFocusPrimary?: boolean;
   /** Windows Setup.exe installer URL (used when `webDownloadOnly` is true). */
   downloadUrl?: string;
   /** Optional GitHub Releases URL (used when `webDownloadOnly` is true). */
   releasesUrl?: string;
-  /** Quiet corner version label (e.g. `v2.21.0`). */
+  /** Quiet corner version label (e.g. `v2.22.0`). */
   versionLabel?: string;
   /** Optional accent color forwarded to `TitleEmblem`. */
   accentHex?: string;
@@ -22,6 +36,7 @@ export interface MinimalTitleScreenProps {
   logoVariant?: 'ink' | 'ember';
   /** Optional background stage element (e.g. `<CoverStage />`); defaults to darkroom CRT void. */
   backdrop?: React.ReactNode;
+  onStartTutorial?: () => void;
   onStartPatrol: () => void;
   onContinueCheckpoint?: () => void;
   onOpenArchive: () => void;
@@ -33,30 +48,47 @@ export interface MinimalTitleScreenProps {
  * Ultra-minimal Buckshot Roulette / Inscryption inspired title screen for 《幸福里 404》.
  *
  * Strips away all peripheral toolbars, carousel dots, badges, and status chrome so the player
- * faces only the dark archival backdrop, weathered hand-brushed title lockup, and 3–5 crisp
- * keyboard-navigable text commands.
+ * faces only the dark archival backdrop, weathered hand-brushed title lockup, and 3–6 crisp
+ * keyboard-navigable text commands driven by `buildTitleMenuItems`.
  */
 export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
+  showTutorial = false,
   checkpointFloor = null,
   isDesktop = false,
   webDownloadOnly = false,
+  autoFocusPrimary = false,
   downloadUrl = '',
   releasesUrl = '',
   versionLabel,
   accentHex = '#c93c32',
   logoVariant = 'ember',
   backdrop,
+  onStartTutorial,
   onStartPatrol,
   onContinueCheckpoint,
   onOpenArchive,
   onOpenSettings,
   onQuit,
 }) => {
-  const hasCheckpoint =
-    typeof checkpointFloor === 'number' &&
-    Number.isFinite(checkpointFloor) &&
-    checkpointFloor >= 1 &&
-    Boolean(onContinueCheckpoint);
+  const menuItems = useMemo(
+    () =>
+      buildTitleMenuItems({
+        showTutorial,
+        checkpointFloor,
+        isDesktop,
+        hasContinueHandler: Boolean(onContinueCheckpoint),
+        hasQuitHandler: Boolean(onQuit),
+      }),
+    [showTutorial, checkpointFloor, isDesktop, onContinueCheckpoint, onQuit]
+  );
+
+  const primaryItemId = menuItems[0]?.id ?? 'start';
+  const primaryButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (webDownloadOnly || !autoFocusPrimary) return;
+    primaryButtonRef.current?.focus({ preventScroll: true });
+  }, [webDownloadOnly, autoFocusPrimary, primaryItemId]);
 
   const handleMenuKeyDown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
     if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
@@ -78,6 +110,32 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
     event.preventDefault();
     items[nextIndex]?.focus();
   }, []);
+
+  const handleItemClick = useCallback(
+    (item: TitleMenuItem) => {
+      switch (item.id) {
+        case 'tutorial':
+          onStartTutorial?.();
+          return;
+        case 'continue':
+          onContinueCheckpoint?.();
+          return;
+        case 'start':
+          onStartPatrol();
+          return;
+        case 'archive':
+          onOpenArchive();
+          return;
+        case 'settings':
+          onOpenSettings();
+          return;
+        case 'quit':
+          onQuit?.();
+          return;
+      }
+    },
+    [onStartTutorial, onContinueCheckpoint, onStartPatrol, onOpenArchive, onOpenSettings, onQuit]
+  );
 
   const itemBaseClass =
     'group relative flex w-fit cursor-pointer items-center gap-3.5 py-2 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-6 focus-visible:outline-[#d9bd82]/75';
@@ -169,105 +227,44 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
               className="title-rise flex flex-col items-start gap-1.5"
               style={{ animationDelay: '180ms' }}
             >
-              {hasCheckpoint && (
-                <button
-                  type="button"
-                  data-testid="continue-checkpoint-btn"
-                  data-title-nav-start="true"
-                  data-title-focusable="true"
-                  onClick={onContinueCheckpoint}
-                  className={`${itemBaseClass} font-serif-cn text-[22px] font-semibold tracking-[0.26em] text-[#f5efe0] hover:text-white sm:text-2xl`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="inline-block w-3 text-sm text-[#d94136] transition-transform duration-150 group-hover:translate-x-1 group-focus-visible:translate-x-1"
+              {menuItems.map((item, idx) => {
+                const isFirst = idx === 0;
+                const typographyClass = item.isPrimary
+                  ? 'text-[22px] font-semibold tracking-[0.28em] text-[#f5efe0] hover:text-white sm:text-2xl'
+                  : item.subtle
+                    ? 'mt-1 text-[16px] tracking-[0.26em] text-[#837e72] hover:text-[#e28c83]'
+                    : item.id === 'start' || item.id === 'continue'
+                      ? 'text-[17px] tracking-[0.26em] text-[#b8b2a2] hover:text-[#f5efe0]'
+                      : 'text-[17px] tracking-[0.26em] text-[#a7a192] hover:text-[#f5efe0]';
+
+                const indicatorClass = item.isPrimary
+                  ? 'text-[#d94136] opacity-100'
+                  : 'text-[#c93c32] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100';
+
+                return (
+                  <button
+                    key={item.id}
+                    ref={isFirst ? primaryButtonRef : undefined}
+                    type="button"
+                    data-testid={item.testId}
+                    data-start={item.dataStart ? 'true' : undefined}
+                    data-title-nav-start={item.navStart ? 'true' : undefined}
+                    data-title-focusable="true"
+                    onClick={() => handleItemClick(item)}
+                    className={`${itemBaseClass} font-serif-cn ${typographyClass}`}
                   >
-                    ▸
-                  </span>
-                  <span className="transition-transform duration-150 group-hover:translate-x-1 group-focus-visible:translate-x-1">
-                    继续巡楼 · {checkpointFloor}F
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                data-start="true"
-                data-title-focusable="true"
-                onClick={onStartPatrol}
-                className={`${itemBaseClass} font-serif-cn ${
-                  hasCheckpoint
-                    ? 'text-[17px] tracking-[0.26em] text-[#b8b2a2] hover:text-[#f5efe0]'
-                    : 'text-[22px] font-semibold tracking-[0.28em] text-[#f5efe0] hover:text-white sm:text-2xl'
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`inline-block w-3 text-sm transition-all duration-150 group-hover:translate-x-1 group-focus-visible:translate-x-1 ${
-                    hasCheckpoint
-                      ? 'text-[#c93c32] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
-                      : 'text-[#d94136] opacity-100'
-                  }`}
-                >
-                  ▸
-                </span>
-                <span className="transition-transform duration-150 group-hover:translate-x-1 group-focus-visible:translate-x-1">
-                  开始巡楼
-                </span>
-              </button>
-
-              <button
-                type="button"
-                data-title-focusable="true"
-                onClick={onOpenArchive}
-                className={`${itemBaseClass} font-serif-cn text-[17px] tracking-[0.26em] text-[#a7a192] hover:text-[#f5efe0]`}
-              >
-                <span
-                  aria-hidden="true"
-                  className="inline-block w-3 text-sm text-[#c93c32] opacity-0 transition-all duration-150 group-hover:translate-x-1 group-hover:opacity-100 group-focus-visible:translate-x-1 group-focus-visible:opacity-100"
-                >
-                  ▸
-                </span>
-                <span className="transition-transform duration-150 group-hover:translate-x-1 group-focus-visible:translate-x-1">
-                  异常档案
-                </span>
-              </button>
-
-              <button
-                type="button"
-                data-title-focusable="true"
-                onClick={onOpenSettings}
-                className={`${itemBaseClass} font-serif-cn text-[17px] tracking-[0.26em] text-[#a7a192] hover:text-[#f5efe0]`}
-              >
-                <span
-                  aria-hidden="true"
-                  className="inline-block w-3 text-sm text-[#c93c32] opacity-0 transition-all duration-150 group-hover:translate-x-1 group-hover:opacity-100 group-focus-visible:translate-x-1 group-focus-visible:opacity-100"
-                >
-                  ▸
-                </span>
-                <span className="transition-transform duration-150 group-hover:translate-x-1 group-focus-visible:translate-x-1">
-                  系统设置
-                </span>
-              </button>
-
-              {isDesktop && onQuit && (
-                <button
-                  type="button"
-                  data-title-focusable="true"
-                  onClick={onQuit}
-                  className={`${itemBaseClass} mt-1 font-serif-cn text-[16px] tracking-[0.26em] text-[#837e72] hover:text-[#e28c83]`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="inline-block w-3 text-sm text-[#c93c32] opacity-0 transition-all duration-150 group-hover:translate-x-1 group-hover:opacity-100 group-focus-visible:translate-x-1 group-focus-visible:opacity-100"
-                  >
-                    ▸
-                  </span>
-                  <span className="transition-transform duration-150 group-hover:translate-x-1 group-focus-visible:translate-x-1">
-                    退出游戏
-                  </span>
-                </button>
-              )}
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block w-3 text-sm transition-all duration-150 group-hover:translate-x-1 group-focus-visible:translate-x-1 ${indicatorClass}`}
+                    >
+                      ▸
+                    </span>
+                    <span className="transition-transform duration-150 group-hover:translate-x-1 group-focus-visible:translate-x-1">
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
             </nav>
           )}
         </div>

@@ -8,7 +8,7 @@
 
 - **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（纯下载页，游戏本体在 Windows 客户端）
 - **Windows 安装包**：[Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [查看全部 Releases](https://github.com/waitaoxiao985/scare_game/releases/latest)
-- **当前版本**：`v2.22.0`（Electron 桌面客户端 + React / TypeScript / Three.js WebGL2）
+- **当前版本**：`v2.22.1`（Electron 桌面客户端 + React / TypeScript / Three.js WebGL2）
 
 ---
 
@@ -26,21 +26,25 @@
 
 ## 游戏画面
 
-| 极简标题界面 | 暗室台灯录像带桌（270p 像素） | 1F 红漆艺术墙字走廊 |
+| 极简标题界面（新手教程置顶） | 暗室台灯录像带桌（540p 清晰像素） | 1F 红漆墙字与门牌夹板（540p） |
 | :---: | :---: | :---: |
 | ![标题封面](docs/screenshots/title.png) | ![暗室录像带桌](docs/screenshots/tape_desk.png) | ![1F 走廊](docs/screenshots/corridor_entry.png) |
 
-| 启动强制预载片头 | 5F 501 设灵堂屋 | 6F 404 大油漆墙字与 VHS 框 |
+| 受损磁带倒地马赛克过场 | 后台就绪 · 真实 3D 缓缓起身 | 6F 404 大油漆墙字与 VHS 框 |
 | :---: | :---: | :---: |
-| ![启动预载片头](docs/screenshots/scene_warmup.png) | ![5F 白事层](docs/screenshots/floor5_mourning.png) | ![6F 404 回廊](docs/screenshots/floor6_404.png) |
+| ![受损磁带倒地马赛克](docs/screenshots/tape_corrupt_intro.png) | ![真实 3D 贴地起身](docs/screenshots/stage_b_standup.png) | ![6F 404 回廊](docs/screenshots/floor6_404.png) |
 
-| 7F 雨夜天台 | 电表箱特写核对 | 衣柜门缝窥视 |
+| 启动强制预载片头 | 5F 501 设灵堂屋 | 7F 雨夜天台 |
 | :---: | :---: | :---: |
-| ![7F 天台](docs/screenshots/floor7_rooftop.png) | ![电表特写](docs/screenshots/meter_box.png) | ![衣柜躲鬼](docs/screenshots/wardrobe_peek.png) |
+| ![启动预载片头](docs/screenshots/scene_warmup.png) | ![5F 白事层](docs/screenshots/floor5_mourning.png) | ![7F 天台](docs/screenshots/floor7_rooftop.png) |
 
-| 《夜间抄表守则》夹板 | 异常档案与 404 卷宗 | 系统设置 |
+| 电表箱特写核对 | 衣柜门缝窥视 | 《夜间抄表守则》夹板 |
 | :---: | :---: | :---: |
-| ![抄表守则](docs/screenshots/clipboard.png) | ![异常档案](docs/screenshots/archive.png) | ![系统设置](docs/screenshots/settings.png) |
+| ![电表特写](docs/screenshots/meter_box.png) | ![衣柜躲鬼](docs/screenshots/wardrobe_peek.png) | ![抄表守则](docs/screenshots/clipboard.png) |
+
+| 异常档案与 404 卷宗 | 系统设置 | |
+| :---: | :---: | :---: |
+| ![异常档案](docs/screenshots/archive.png) | ![系统设置](docs/screenshots/settings.png) | |
 
 ---
 
@@ -48,7 +52,7 @@
 
 这游戏没有小地图和雷达，认路全靠刷在斑驳墙皮上的超大油漆艺术字与门上小门牌。每一层都是一盘独立的 1999 封存录像带，大致按这个节奏跑：
 
-1. **暗室插带进楼**：点「开始巡楼」后走近漆黑木桌、点亮老台灯，拿起对应楼层的 VHS 录像带插进录像机进入 270p 像素磁带世界；若中途死亡，需要回桌把出事的录像带拔出、倒带包回牛皮纸盒再重新塞入。
+1. **暗室插带与受损过场入楼**：首次进入可先玩置顶的「新手教程」（完成后主菜单自动隐藏）；点「开始巡楼」后走近漆黑木桌、点亮老台灯，挑好清晰标明的 1F–7F VHS 录像带插入录像机，伴随一段「倒地睁眼 + 中央受损马赛克」过场静默完成后台 3D 加载与预热，随后角色在 540p 像素走廊中缓缓撑地起身正式开查；若中途死亡，需要回桌把出事的录像带拔出、倒带包回牛皮纸盒再重新塞入。
 2. **找钥匙、推门进屋**：不少门挂着铁链锁，得先在开放房间或传达室翻出黄铜钥匙。
 3. **开表核对（别乱签字）**：按 `E` 打开铁皮电表箱特写。铝盘慢速正转、读数对得上台账，按 `E` 签字；要是看到疯转火花、倒转渗灰、满箱人名或者整层停电独户亮红灯，**千万别签**，按 `Q` 拒签记异常——**签错异常表会直接死**。
 4. **应付楼里的忌讳**：

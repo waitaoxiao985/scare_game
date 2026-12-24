@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { ANALOG_HORROR_FILM_SHADER, computeHorrorPostParams } from './postProcessEngine';
+import { applyPixelRetroMaterials } from '../scene/pixelMaterialPass';
 
 test('computeHorrorPostParams stays subtle and crisp at calm resting exploration', () => {
   const calm = computeHorrorPostParams({
@@ -92,15 +94,15 @@ test('ANALOG_HORROR_FILM_SHADER preserves legacy uniforms and exposes VHS pixel-
   assert.equal(u.uHallucInvert.value, 0);
   assert.equal(u.uHallucTintAmount.value, 0);
 
-  // New Buckshot-style 270p pixel-retro & VHS uniforms and defaults
+  // New 540p crisp pixel-retro & VHS uniforms and defaults
   assert.equal(u.uPixelEnabled.value, 1.0);
-  assert.equal(u.uPixelResolution.value.x, 480);
-  assert.equal(u.uPixelResolution.value.y, 270);
-  assert.equal(u.uColorLevels.value, 12.0);
-  assert.equal(u.uDitherStrength.value, 1.02);
+  assert.equal(u.uPixelResolution.value.x, 960);
+  assert.equal(u.uPixelResolution.value.y, 540);
+  assert.equal(u.uColorLevels.value, 16.0);
+  assert.equal(u.uDitherStrength.value, 0.78);
   assert.equal(u.uVhsTracking.value, 0.12);
-  assert.equal(u.uScanlineStrength.value, 0.13);
-  assert.equal(u.uCrtCurvature.value, 0.048);
+  assert.equal(u.uScanlineStrength.value, 0.085);
+  assert.equal(u.uCrtCurvature.value, 0.038);
 
   // Fragment shader contains CRT curvature, crushed shadows, Bayer 4x4 dithering, VHS head-switching & scanlines
   const frag = ANALOG_HORROR_FILM_SHADER.fragmentShader;
@@ -111,4 +113,68 @@ test('ANALOG_HORROR_FILM_SHADER preserves legacy uniforms and exposes VHS pixel-
   assert.match(frag, /0\.028/);
   assert.match(frag, /uColorLevels/);
   assert.match(frag, /uScanlineStrength/);
+});
+
+test('applyPixelRetroMaterials preserves mipmapped minFilter on text/clipboard textures while keeping wall textures nearest', () => {
+  const root = new THREE.Group();
+
+  // 1. Regular corridor wall mesh -> NearestFilter + mipmaps off + normalMap stripped + roughness >= 0.78
+  const wallTex = new THREE.Texture();
+  const wallNormal = new THREE.Texture();
+  const wallMat = new THREE.MeshStandardMaterial({
+    name: 'corridor_plaster',
+    map: wallTex,
+    normalMap: wallNormal,
+    roughness: 0.35,
+  });
+  const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), wallMat);
+  wallMesh.name = 'wall_segment';
+  root.add(wallMesh);
+
+  // 2. Chen Mo left-hand clipboard nested 2 levels beneath clipboard_left -> LinearMipmapLinearFilter + Nearest mag
+  const clipboardRoot = new THREE.Group();
+  clipboardRoot.name = 'clipboard_left';
+  const paperHolder = new THREE.Group();
+  paperHolder.name = 'holder_inner';
+  const rulesTex = new THREE.Texture();
+  const rulesMat = new THREE.MeshStandardMaterial({ name: 'sheet_mat', map: rulesTex, roughness: 0.4 });
+  const rulesMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.3), rulesMat);
+  rulesMesh.name = 'mesh_01';
+  paperHolder.add(rulesMesh);
+  clipboardRoot.add(paperHolder);
+  root.add(clipboardRoot);
+
+  // 3. Texture explicitly flagged with __preserveTextReadability (even on a generic node)
+  const plaqueTex = new THREE.Texture();
+  plaqueTex.userData = { __preserveTextReadability: true };
+  const plaqueMat = new THREE.MeshStandardMaterial({ name: 'generic_mat', map: plaqueTex });
+  const plaqueMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.2), plaqueMat);
+  plaqueMesh.name = 'generic_plane';
+  root.add(plaqueMesh);
+
+  const count = applyPixelRetroMaterials(root);
+  assert.equal(count, 3);
+
+  // Wall gets crunchy NearestFilter + stripped normal map + matte roughness
+  assert.equal(wallTex.minFilter, THREE.NearestFilter);
+  assert.equal(wallTex.magFilter, THREE.NearestFilter);
+  assert.equal(wallTex.generateMipmaps, false);
+  assert.equal(wallTex.anisotropy, 1);
+  assert.equal(wallMat.normalMap, null);
+  assert.ok(wallMat.roughness >= 0.78);
+
+  // Clipboard child (2 levels under clipboard_left) preserves mipmapped minFilter + anisotropy 4
+  assert.equal(rulesTex.minFilter, THREE.LinearMipmapLinearFilter);
+  assert.equal(rulesTex.magFilter, THREE.NearestFilter);
+  assert.equal(rulesTex.generateMipmaps, true);
+  assert.equal(rulesTex.anisotropy, 4);
+
+  // Explicitly flagged texture preserves mipmapped minFilter + anisotropy 4
+  assert.equal(plaqueTex.minFilter, THREE.LinearMipmapLinearFilter);
+  assert.equal(plaqueTex.magFilter, THREE.NearestFilter);
+  assert.equal(plaqueTex.generateMipmaps, true);
+  assert.equal(plaqueTex.anisotropy, 4);
+
+  // Idempotent on second pass
+  assert.equal(applyPixelRetroMaterials(root), 0);
 });

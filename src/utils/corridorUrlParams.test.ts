@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   formatClockForFloor,
   isDoorTransitionDisabledFromUrl,
+  parseCorruptIntroFromUrl,
   parseDebugAllMetersFromUrl,
   parseDisableRandomTriggersFromUrl,
   parseDoorTransitionForcedCauseFromUrl,
@@ -42,6 +43,10 @@ describe('corridorUrlParams', () => {
     assert.equal(isDoorTransitionDisabledFromUrl(''), false);
     assert.equal(parseDoorTransitionForcedCauseFromUrl('?doortransition=swap'), 'floor_swap');
     assert.equal(parseDoorTransitionForcedCauseFromUrl('?doortransition=0'), null);
+    assert.equal(parseCorruptIntroFromUrl('?corruptintro=1'), true);
+    assert.equal(parseCorruptIntroFromUrl('?corruptintro=0'), false);
+    assert.equal(parseCorruptIntroFromUrl('?autostart=1'), false);
+    assert.equal(parseCorruptIntroFromUrl(''), false);
   });
 
   it('formats 1F to 7F patrol clock monotonically', () => {

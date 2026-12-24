@@ -1,14 +1,14 @@
 # 代码仓地图与大文件行号索引（CODEBASE MAP）
 
 > 由 `npm run codemap`（`scripts/generate-code-map.mjs`）自动扫描生成。重大结构改动后请重新运行一次以同步精确行号。
-> 当前统计：业务源码 **122** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **24** 份 · 自动化测试 **54** 份。
+> 当前统计：业务源码 **124** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **24** 份 · 自动化测试 **56** 份。
 
 ## 入口与总控层 (`src/App.tsx`, `CorridorPreview`)
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/App.tsx` | 0-总控 | 964 | — | `buildClearedFloorsUpTo`, `parseInitialTapeDeskFromUrl`, `App` |
-| `src/components/CorridorPreview.tsx` | 0-总控 | 4635 | — | Main gameplay coordinator (Dept 0 — Lead & Integration exclusive). |
+| `src/App.tsx` | 0-总控 | 996 | — | `buildClearedFloorsUpTo`, `parseInitialTapeDeskFromUrl`, `App` |
+| `src/components/CorridorPreview.tsx` | 0-总控 | 4708 | — | Main gameplay coordinator (Dept 0 — Lead & Integration exclusive). |
 | `src/components/corridorPreviewTypes.ts` | 0-总控 | 50 | — | Shared state, transition, and death-summary interfaces for `CorridorPreview`. |
 | `src/main.tsx` | 0-通用 | 6 | — | — |
 
@@ -32,7 +32,7 @@
 | `src/utils/breakerChain.ts` | 2-核心引擎 | 101 | ✅ | 4F v5.0「先副后主」双总闸链的纯规则判定（零 React / 零 Three.js，可直接 `npm test -- breakerChain.... |
 | `src/utils/buildingLayouts.ts` | 2-核心引擎 | 1819 | ✅ | Grid compiler & dynamic door/furniture collider builder for all 7 floors (D... |
 | `src/utils/cameraLookEngine.ts` | 3-3D场景 | 338 | ✅ | `CameraLookConfig`, `CAMERA_LOOK_CONFIG`, `PointerLockFilterState`, `SanitizedLookDelta`, `SanitizedDragResult`, `LookDynamicsOptions` |
-| `src/utils/corridorUrlParams.ts` | 2-核心引擎 | 96 | ✅ | Pure URL debug-query parsers and floor clock formatter used by `CorridorPre... |
+| `src/utils/corridorUrlParams.ts` | 2-核心引擎 | 104 | ✅ | Pure URL debug-query parsers and floor clock formatter used by `CorridorPre... |
 | `src/utils/coverRenderer.ts` | 3-3D场景 | 145 | ✅ | [0, 8, 2, 10], |
 | `src/utils/desktopUpdater.ts` | 2-核心引擎 | 251 | — | 桌面客户端自更新的渲染层适配器与共享状态。 |
 | `src/utils/doorGeometry.ts` | 2-核心引擎 | 454 | — | Shared door-leaf geometry. |
@@ -56,7 +56,7 @@
 | `src/utils/interactionFocus.ts` | 2-核心引擎 | 1290 | ✅ | Shared crosshair-center 3D interaction focus (single source of truth). |
 | `src/utils/introSequenceEngine.ts` | 2-核心引擎 | 335 | ✅ | `BootMilestone`, `CRT_BOOT_MILESTONES`, `CRT_BOOT_MIN_DURATION_MS`, `BootProgressSnapshot`, `evaluateBootProgress`, `IntroAudioCue` |
 | `src/utils/noiseTexture.ts` | 3-3D场景 | 46 | — | Boot-time baked grain tile for the darkness-hallucination overlay. |
-| `src/utils/pixelRetroEngine.ts` | 2-核心引擎 | 207 | ✅ | 1999 VHS 录像带《恶魔轮盘》级粗像素风底层纯函数引擎（零 DOM / 零 React / 零 Three.js） |
+| `src/utils/pixelRetroEngine.ts` | 2-核心引擎 | 199 | ✅ | 1999 VHS 录像带 540p 清晰像素风底层纯函数引擎（零 DOM / 零 React / 零 Three.js） |
 | `src/utils/playerPoseStore.ts` | 2-核心引擎 | 50 | — | 玩家位姿广播（Player Pose Store） |
 | `src/utils/postProcessEngine.ts` | 3-3D场景 | 403 | ✅ | `HorrorPostInput`, `HorrorPostParams`, `clamp01`, `computeHorrorPostParams`, `ANALOG_HORROR_FILM_SHADER`, `createVolumetricBeamMaterial` |
 | `src/utils/prologueEngine.ts` | 2-核心引擎 | 774 | ✅ | 老周 6F 失联之夜序章引擎（Prologue Engine） |
@@ -67,9 +67,10 @@
 | `src/utils/sfxManifest.ts` | 2-核心引擎 | 131 | ✅ | 局内真实音效样本清单（Dept 4 — UI / HUD 与音频体验）。 |
 | `src/utils/spatialAudioEngine.ts` | 2-核心引擎 | 564 | ✅ | Pure-TypeScript spatial audio mix math for 1F–7F whole-building diegetic lo... |
 | `src/utils/startupPreloadEngine.ts` | 2-核心引擎 | 230 | ✅ | Pure TypeScript startup mandatory preload & 3-card cinematic splash state e... |
+| `src/utils/tapeCorruptIntroEngine.ts` | 2-核心引擎 | 356 | ✅ | Pure TypeScript state machine & camera-pose curves for the Stage-A / Stage-B |
 | `src/utils/tapeDeskEngine.ts` | 2-核心引擎 | 805 | ✅ | Pure TypeScript state machine for the Buckshot-Roulette-style darkroom VHS ... |
 | `src/utils/titleAudioState.ts` | 2-核心引擎 | 86 | ✅ | 标题页背景音乐与局内楼道底噪的纯状态决策（零 React / 零 Web Audio 依赖）。 |
-| `src/utils/titleMenuNav.ts` | 4-UI音频 | 53 | ✅ | 标题页菜单的键盘焦点流转（纯函数，便于单测）。 |
+| `src/utils/titleMenuNav.ts` | 4-UI音频 | 176 | ✅ | 标题页菜单结构与键盘焦点流转（纯函数，零 DOM / 零 React 依赖，便于单测）。 |
 | `src/utils/tutorialEngine.ts` | 2-核心引擎 | 455 | ✅ | First-patrol step-by-step tutorial engine for《幸福里 404：夜间抄表守则》. |
 | `src/utils/walkieTalkieEngine.ts` | 2-核心引擎 | 502 | ✅ | 所长对讲机引擎（Walkie-Talkie Engine） |
 
@@ -77,13 +78,13 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 6496 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
+| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 6610 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
 | `src/scene/chenMoFpArms.ts` | 3-3D场景 | 313 | — | Loads and animates Chen Mo's first-person arms viewmodel (`public/models/ch... |
 | `src/scene/chenMoFpLegs.ts` | 3-3D场景 | 277 | — | Loads and animates Chen Mo's first-person lower-body rig (`public/models/ch... |
 | `src/scene/corridorEnvTexture.ts` | 3-3D场景 | 73 | ✅ | Tiny procedural environment map for the corridor's image-based lighting. |
 | `src/scene/corridorModels.ts` | 3-3D场景 | 2380 | — | `markNoShadowCast`, `getMeshMaterialName`, `createMeterSparkGroup`, `MeterBoxRig`, `Door404Rig`, `CorridorLampRig` |
-| `src/scene/corridorSceneTypes.ts` | 3-3D场景 | 226 | — | Public telemetry payloads, component props, and stateless helpers shared with |
-| `src/scene/corridorTextures.ts` | 3-3D场景 | 2686 | — | `ResidentUnitId`, `KoupiDecalKind`, `CorridorDecalTextures`, `CorridorTextureSet`, `createCanvas`, `buildSobelNormalData` |
+| `src/scene/corridorSceneTypes.ts` | 3-3D场景 | 237 | — | Public telemetry payloads, component props, and stateless helpers shared with |
+| `src/scene/corridorTextures.ts` | 3-3D场景 | 2719 | — | `ResidentUnitId`, `KoupiDecalKind`, `CorridorDecalTextures`, `CorridorTextureSet`, `createCanvas`, `buildSobelNormalData` |
 | `src/scene/fireDoorTransition.ts` | 3-3D场景 | 361 | — | Procedural "push open the fire door" set piece used by the floor-transition |
 | `src/scene/floorDressing.ts` | 3-3D场景 | 993 | — | 楼层程序化装饰组（Floor Dressing） |
 | `src/scene/floorProps.ts` | 3-3D场景 | 892 | — | Composite 8-part 1999 Residential Security Iron Door (Units 101..107). |
@@ -94,13 +95,13 @@
 | `src/scene/ghostPresentation.ts` | 3-3D场景 | 605 | ✅ | `ExtendedGhostBehaviorMode`, `GhostImpactKind`, `ExtendedGhostRuntimeState`, `ExtendedGhostStepInput`, `ExtendedGhostStepOutput`, `NormalizedGhostStepSignals` |
 | `src/scene/globalAssetPreloader.ts` | 3-3D场景 | 382 | — | App-wide singleton asset preloader executed during the mandatory startup sp... |
 | `src/scene/interiorProps.ts` | 3-3D场景 | 2151 | — | `markNoShadowCast`, `getMeshMaterialName`, `disposeObjectTree`, `InteractiveDoorRig`, `hashDoorKey`, `resolveDoorDecalTextures` |
-| `src/scene/pixelMaterialPass.ts` | 3-3D场景 | 156 | — | 1999 VHS 录像带《恶魔轮盘》粗像素场景材质通道（Pixel-Retro Material Pass） |
+| `src/scene/pixelMaterialPass.ts` | 3-3D场景 | 221 | — | 1999 VHS 录像带 540p 清晰像素风场景材质通道（Pixel-Retro Material Pass） |
 | `src/scene/propBatchUtils.ts` | 3-3D场景 | 182 | ✅ | `normalizeGeometryForBatch`, `MergeStaticSubtreeOptions`, `mergeStaticSubtreeMeshes`, `countSubtreeMeshes` |
 | `src/scene/propModelsLoader.ts` | 3-3D场景 | 507 | — | `PropModelTemplates`, `PROP_MODEL_TOTAL_COUNT`, `getFurnitureTemplate`, `isSharedPropGeometry`, `isSharedPropMaterial`, `cloneInstanceStandardMaterial` |
 | `src/scene/propProgressionRig.ts` | 3-3D场景 | 445 | — | `ReactivePropMount`, `PropProgressionUpdateResult`, `FloorPropProgressionRig`, `isPrimaryEmissiveMatch`, `isSecondaryEmissiveMatch`, `categoryUsesColorDarken` |
 | `src/scene/rooftopSky.ts` | 3-3D场景 | 245 | — | 7F 天台夜空（Rooftop Night Sky） |
 | `src/scene/staticFloorBatcher.ts` | 3-3D场景 | 782 | ✅ | `WallShellThemeColors`, `DEFAULT_WALL_SHELL_COLORS`, `FloorBatchMaterials`, `BatchedFloorArchitecture`, `scaleWallBoxUVs`, `scaleFloorPlaneUVs` |
-| `src/scene/tapeDeskScene.ts` | 3-3D场景 | 2029 | — | Buckshot-Roulette-style coarse-pixel 3D darkroom desk hub (Reality Desk Hub). |
+| `src/scene/tapeDeskScene.ts` | 3-3D场景 | 2057 | — | Buckshot-Roulette-style coarse-pixel 3D darkroom desk hub (Reality Desk Hub). |
 | `src/scene/wallPlasterTextures.ts` | 3-3D场景 | 285 | — | Photographic 1990s peeling plaster ("墙皮") architectural shell & seamless fa... |
 
 ## HUD 与弹窗 / 过场 UI 层 (`src/components/`)
@@ -115,13 +116,14 @@
 | `src/components/FloorMinimap.tsx` | 4-UI音频 | 200 | — | `FloorMinimap` |
 | `src/components/FloorTransitionOverlay.tsx` | 4-UI音频 | 208 | — | `useSmoothProgress`, `FloorTransitionOverlay` |
 | `src/components/MeterInspectModal.tsx` | 4-UI音频 | 357 | — | `MeterInspectModal` |
-| `src/components/MinimalTitleScreen.tsx` | 4-UI音频 | 288 | — | `MinimalTitleScreenProps`, `MinimalTitleScreen` |
+| `src/components/MinimalTitleScreen.tsx` | 4-UI音频 | 285 | — | `MinimalTitleScreenProps`, `MinimalTitleScreen` |
 | `src/components/OpeningIntroOverlay.tsx` | 4-UI音频 | 373 | — | `OpeningIntroOverlay` |
 | `src/components/PrologueBriefingOverlay.tsx` | 4-UI音频 | 362 | — | `PrologueBriefingOverlay` |
 | `src/components/PrologueClimaxOverlay.tsx` | 4-UI音频 | 309 | — | 序章 · 老周终幕交互演出遮罩 |
 | `src/components/SceneWarmupOverlay.tsx` | 4-UI音频 | 201 | — | `SceneWarmupOverlay` |
 | `src/components/SettingsModal.tsx` | 4-UI音频 | 657 | — | `SettingsModal` |
 | `src/components/StoryNoteModal.tsx` | 4-UI音频 | 100 | — | `StoryNoteModal` |
+| `src/components/TapeCorruptIntroOverlay.tsx` | 4-UI音频 | 676 | — | `TapeCorruptIntroOverlayProps`, `makeRng`, `drawCorridorView`, `drawCenterCorruptMosaic`, `drawVhsOsd`, `TapeCorruptIntroOverlay` |
 | `src/components/TapeDeskOverlay.tsx` | 4-UI音频 | 380 | — | `TapeDeskOverlayProps`, `playCueAudio`, `TapeDeskOverlay` |
 | `src/components/TitleBootLoader.tsx` | 4-UI音频 | 380 | — | `TitleBootLoader` |
 | `src/components/TitleEmblem.tsx` | 4-UI音频 | 376 | — | `TitleEmblem` |
@@ -200,44 +202,44 @@
 
 > **省 Token 使用法**：修改以下大文件前，先从本节定位精确行号区间，再用 `read_file` 只读目标区间，切勿整文件通读。
 
-### `src/components/Corridor3DScene.tsx` (6496 行 · 3-3D场景)
+### `src/components/Corridor3DScene.tsx` (6610 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L676 | STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT |
-| L826 | STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD |
-| L897 | SHARED FLOOR MATERIALS |
-| L978 | DOOR-EDGE WALL MATERIALS (方案 A：与 3D 墙壳同源贴图 + 同主题着色) |
-| L1021 | STAGE 3: FLOOR ARCHITECTURE, PROPS & LIGHTING RIG |
-| L1046 | DYNAMIC COMPILED FLOOR STATE |
-| L1760 | PALE ONRYO FEMALE GHOST + FLOATING DUST |
-| L1784 | DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) |
-| L1826 | FLOOR-TRANSITION FIRE DOOR SET PIECE |
-| L1881 | 1999 HANDHELD FLASHLIGHT + CHEN MO FP ARMS + VOLUMETRIC CONES |
-| L1948 | POST-PROCESSING (HARDWARE GPU ONLY) |
-| L2373 | CAMERA, MOVEMENT, COLLISION & GHOST STATE |
-| L3293 | RENDER LOOP |
-| L3709 | 楼层过渡「推开防火门」：tick 自增即开演 |
-| L4401 | 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 |
-| L4485 | 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 |
-| L6382 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
-| L6400 | STAGE 5: PAINT REAL FIRST PLAYER FRAME & UNVEIL |
+| L687 | STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT |
+| L839 | STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD |
+| L910 | SHARED FLOOR MATERIALS |
+| L991 | DOOR-EDGE WALL MATERIALS (方案 A：与 3D 墙壳同源贴图 + 同主题着色) |
+| L1034 | STAGE 3: FLOOR ARCHITECTURE, PROPS & LIGHTING RIG |
+| L1059 | DYNAMIC COMPILED FLOOR STATE |
+| L1773 | PALE ONRYO FEMALE GHOST + FLOATING DUST |
+| L1797 | DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) |
+| L1839 | FLOOR-TRANSITION FIRE DOOR SET PIECE |
+| L1894 | 1999 HANDHELD FLASHLIGHT + CHEN MO FP ARMS + VOLUMETRIC CONES |
+| L1961 | POST-PROCESSING (HARDWARE GPU ONLY) |
+| L2386 | CAMERA, MOVEMENT, COLLISION & GHOST STATE |
+| L3334 | RENDER LOOP |
+| L3779 | 楼层过渡「推开防火门」：tick 自增即开演 |
+| L4472 | 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 |
+| L4556 | 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 |
+| L6475 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
+| L6493 | STAGE 5: 6-FRAME GPU WARM-UP GATE & UNVEIL |
 
-### `src/components/CorridorPreview.tsx` (4635 行 · 0-总控)
+### `src/components/CorridorPreview.tsx` (4708 行 · 0-总控)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L819 | 死亡演出（突脸）调度：演出期间仍保持 phase='playing'，播完才 onCardiacArrest |
-| L1055 | 所长对讲机 |
-| L1176 | Tutorial progression: derive next step from live floor state |
-| L1290 | Stomp full-screen warm flash: bright snap then slow fade |
-| L1367 | Dynamic battery layer: static floor layout + low-battery emergency respawns |
-| L1377 | First-patrol tutorial hint & 3D Waypoint Beacon |
-| L2041 | 交互决策：电表签字 / 拒签 / 敲门 / 主交互 E |
-| L2724 | 固定步长游戏逻辑（1/20s，由 <Corridor3DScene> 的帧循环驱动） |
-| L2842 | 每秒一次：走廊滞留 / 电量消耗 / 暗处累积 / 应急电池补给 |
-| L2895 | Low-battery emergency battery replenish (anti-softlock) |
-| L3497 | JSX 渲染树：3D 场景、常驻氛围覆盖层、HUD 与各类弹窗 |
+| L878 | 死亡演出（突脸）调度：演出期间仍保持 phase='playing'，播完才 onCardiacArrest |
+| L1116 | 所长对讲机 |
+| L1237 | Tutorial progression: derive next step from live floor state |
+| L1351 | Stomp full-screen warm flash: bright snap then slow fade |
+| L1428 | Dynamic battery layer: static floor layout + low-battery emergency respawns |
+| L1438 | First-patrol tutorial hint & 3D Waypoint Beacon |
+| L2102 | 交互决策：电表签字 / 拒签 / 敲门 / 主交互 E |
+| L2785 | 固定步长游戏逻辑（1/20s，由 <Corridor3DScene> 的帧循环驱动） |
+| L2903 | 每秒一次：走廊滞留 / 电量消耗 / 暗处累积 / 应急电池补给 |
+| L2956 | Low-battery emergency battery replenish (anti-softlock) |
+| L3558 | JSX 渲染树：3D 场景、常驻氛围覆盖层、HUD 与各类弹窗 |
 
 ### `src/utils/ghostEngine.ts` (2868 行 · 2-核心引擎)
 
@@ -256,17 +258,17 @@
 | L1705 | export function findGhostGridPath() |
 | L2363 | export function stepGhostBehavior() |
 
-### `src/scene/corridorTextures.ts` (2686 行 · 3-3D场景)
+### `src/scene/corridorTextures.ts` (2719 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
 | L96 | export function buildSobelNormalData() |
-| L262 | export function createCorridorTextures() |
-| L1777 | export function createDynamicPlaqueTexture() |
-| L1822 | export function preloadWallPaintFont() |
-| L2429 | export function createDirectionalSignTexture() |
-| L2547 | export function createFloorStencilTexture() |
-| L2658 | export function createExitLightboxTexture() |
+| L274 | export function createCorridorTextures() |
+| L1798 | export function createDynamicPlaqueTexture() |
+| L1850 | export function preloadWallPaintFont() |
+| L2457 | export function createDirectionalSignTexture() |
+| L2576 | export function createFloorStencilTexture() |
+| L2688 | export function createExitLightboxTexture() |
 
 ### `src/scene/corridorModels.ts` (2380 行 · 3-3D场景)
 
@@ -351,11 +353,11 @@
 | L1841 | export function createFloorCorridorTenementProps() |
 | L1912 | export function createWallMountedFakeDoors() |
 
-### `src/scene/tapeDeskScene.ts` (2029 行 · 3-3D场景)
+### `src/scene/tapeDeskScene.ts` (2057 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L656 | export function mountTapeDeskScene() |
+| L683 | export function mountTapeDeskScene() |
 
 ### `src/utils/buildingLayouts.ts` (1819 行 · 2-核心引擎)
 

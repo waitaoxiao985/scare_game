@@ -40,8 +40,8 @@ import { FloorTransitionOverlay } from './FloorTransitionOverlay';
 import { MeterInspectModal } from './MeterInspectModal';
 import { SceneWarmupOverlay } from './SceneWarmupOverlay';
 import { StoryNoteModal } from './StoryNoteModal';
+import { TapeCorruptIntroOverlay } from './TapeCorruptIntroOverlay';
 import type { ClipboardPatrolSummary } from './ClipboardModal';
-import { isGlobalAssetsPreloaded } from '../scene/globalAssetPreloader';
 import { computePrimaryObjective, formatShortInteractPrompt } from '../utils/hudObjective';
 import { FLOOR_THEMES, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
 import { SCENE_WARMUP_STAGES } from '../utils/sceneWarmupEngine';
@@ -206,7 +206,11 @@ import type {
   DoorTransitionRuntime,
   FloorCurtainState,
 } from './corridorPreviewTypes';
-import type { FakeDoorImpulseEvent, FpArmsActionEvent } from '../scene/corridorSceneTypes';
+import type {
+  CorruptIntroScenePhase,
+  FakeDoorImpulseEvent,
+  FpArmsActionEvent,
+} from '../scene/corridorSceneTypes';
 import {
   Corridor3DScene,
   type ActiveHorrorTriggerState,
@@ -378,6 +382,10 @@ interface CorridorPreviewProps {
   initialCheckpoint?: RunCheckpoint | null;
   /** Optional floor override when entering from the HD 3D tape desk without a saved checkpoint. */
   initialFloor?: number;
+  /** When true, plays Stage A (2D damaged-VHS fall + central mosaic) -> Stage B (1.85s 3D stand-up). */
+  playTapeCorruptIntro?: boolean;
+  /** Increments on each tape insertion / floor entry to cleanly reset the damaged-VHS intro. */
+  tapeIntroNonce?: number;
   paused: boolean;
   gameOver: boolean;
   clipboardOpen: boolean;
@@ -426,6 +434,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   mode = 'patrol',
   initialCheckpoint = null,
   initialFloor,
+  playTapeCorruptIntro = false,
+  tapeIntroNonce = 0,
   paused,
   gameOver,
   clipboardOpen,
@@ -664,6 +674,55 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [isSprinting, setIsSprinting] = useState(false);
   const [floorTransition, setFloorTransition] = useState<FloorCurtainState | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
+  const shouldPlayCorruptIntro = !isPrologue && playTapeCorruptIntro;
+  const [corruptIntroPhase, setCorruptIntroPhase] = useState<CorruptIntroScenePhase>(() =>
+    shouldPlayCorruptIntro ? 'stage_a' : 'none'
+  );
+  const prevTapeIntroKeyRef = useRef<string>(`${floorNumber}:${tapeIntroNonce}`);
+  useEffect(() => {
+    const nextKey = `${floorNumber}:${tapeIntroNonce}`;
+    if (nextKey === prevTapeIntroKeyRef.current) return;
+    prevTapeIntroKeyRef.current = nextKey;
+    if (shouldPlayCorruptIntro) {
+      setSceneReady(false);
+      setCorruptIntroPhase('stage_a');
+    } else {
+      setCorruptIntroPhase('none');
+    }
+  }, [floorNumber, tapeIntroNonce, shouldPlayCorruptIntro]);
+
+  const handleTapeIntroStageAComplete = useCallback(() => {
+    setCorruptIntroPhase('stage_b');
+    if (typeof document !== 'undefined') {
+      document.body.dataset.tapeIntroPhase = 'standing_up';
+    }
+  }, []);
+
+  const handleTapeIntroStandUpComplete = useCallback(() => {
+    setCorruptIntroPhase('none');
+    if (typeof document !== 'undefined') {
+      document.body.dataset.tapeIntroPhase = '';
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (corruptIntroPhase === 'stage_b') {
+      document.body.dataset.tapeIntroPhase = 'standing_up';
+    } else if (corruptIntroPhase === 'none') {
+      if (document.body.dataset.tapeIntroPhase === 'standing_up') {
+        document.body.dataset.tapeIntroPhase = '';
+      }
+    }
+  }, [corruptIntroPhase]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof document !== 'undefined' && document.body.dataset.tapeIntroPhase === 'standing_up') {
+        document.body.dataset.tapeIntroPhase = '';
+      }
+    };
+  }, []);
   // 独立录像带空间：已彻底移除推门入场过场、楼梯防火门与 1F 身后单元大门（保留过渡完成/清理接口兼容）
   const [doorTransition, setDoorTransition] = useState<DoorTransitionRuntime | null>(null);
   const [doorTransitionTick] = useState(0);
@@ -842,7 +901,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     fakeDeathVisible ||
     settingsOpen;
   const animateMeterDoor = inspectingMeterId !== null;
-  const isSceneFrozen = paused || !sceneReady || gameOver || runComplete || isModalOverlayOpen;
+  const isCorruptIntroActive = corruptIntroPhase !== 'none';
+  const isEnginePaused = paused || gameOver || runComplete || isModalOverlayOpen;
+  const isSceneFrozen = isEnginePaused || !sceneReady || isCorruptIntroActive;
   const isWalkieSpeaking = useGameSelector((s) => s.walkieView !== null);
   const showPointerLockHint =
     !isSceneFrozen && doorTransition === null && pointerLockStatus.engaged && !pointerLockStatus.active;
@@ -3499,8 +3560,10 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     <>
       {/* Live Full-Viewport Multi-Room Modular 3D 1999 Residential Floor Scene */}
       <Corridor3DScene
-        paused={isSceneFrozen}
+        paused={isEnginePaused}
         suspendLoop={introCovering}
+        corruptIntroPhase={corruptIntroPhase}
+        onStandUpComplete={handleTapeIntroStandUpComplete}
         animateMeterDoor={animateMeterDoor}
         floorNumber={floorNumber}
         spawnOverride={sceneSpawnOverride}
@@ -3565,9 +3628,19 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         gameSettings={gameSettings}
       />
 
-      {/* Real 3D WebGL Engine & Ghost Shader Pre-Warm Curtain (skipped once global startup preload finishes) */}
+      {/* Stage A Damaged-VHS Cutscene (pure 2D Canvas: fall -> eyes-open lying + central mosaic waiting for 6-frame 3D warm-up) */}
+      {corruptIntroPhase === 'stage_a' && (
+        <TapeCorruptIntroOverlay
+          floor={floorNumber}
+          sceneReady={sceneReady}
+          floorTitle={activeFloor.topologyTitle}
+          onStageAComplete={handleTapeIntroStageAComplete}
+        />
+      )}
+
+      {/* Real 3D WebGL Engine & 6-Frame GPU Warm-Up Curtain (shown when entering directly without damaged-tape cutscene) */}
       <SceneWarmupOverlay
-        visible={!sceneReady && !isGlobalAssetsPreloaded()}
+        visible={corruptIntroPhase === 'none' && !sceneReady}
         percent={warmupProgress.percent}
         label={warmupProgress.label}
       />
@@ -3721,14 +3794,14 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         floorNumber={floorNumber}
         clockString={clockString}
         isPrologue={isPrologue}
-        hidden={Boolean(doorTransition) || introCovering || !sceneReady}
+        hidden={Boolean(doorTransition) || introCovering || !sceneReady || corruptIntroPhase === 'stage_a'}
       />
 
       {/* World-Matched Playing HUD (zero backdrop-filter over WebGL)。
-          推门演出期间整层 HUD 淡出并禁用指针命中，演出结束自动恢复。 */}
+          受损磁带倒地/站起过场期间整层 HUD 淡出并禁用指针命中，站起完毕自动恢复。 */}
       <div
         className={`pointer-events-none fixed inset-0 z-20 transition-opacity duration-200 ${
-          doorTransition ? 'door-transition-hidden opacity-0' : 'opacity-100'
+          doorTransition || isCorruptIntroActive ? 'door-transition-hidden opacity-0' : 'opacity-100'
         }`}
         data-testid="playing-hud"
         style={getHudFontStyle(gameSettings.hudTextSize)}

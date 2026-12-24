@@ -42,8 +42,9 @@ import {
 import {
   loadPrologueCompleted,
   savePrologueCompleted,
-  shouldAutoStartPrologue,
 } from './utils/prologueEngine';
+import { parseCorruptIntroFromUrl } from './utils/corridorUrlParams';
+import { resolvePrimaryTitleAction } from './utils/titleMenuNav';
 import {
   resolveTitleAudioSync,
   shouldTriggerTitleGestureAudio,
@@ -193,6 +194,13 @@ export default function App() {
     parseInitialTapeDeskFromUrl()
   );
   const [targetFloorOverride, setTargetFloorOverride] = useState<number | null>(null);
+  const [prologueDone, setPrologueDone] = useState<boolean>(() => loadPrologueCompleted());
+  const [playTapeCorruptIntro, setPlayTapeCorruptIntro] = useState<boolean>(() =>
+    parseCorruptIntroFromUrl()
+  );
+  const [tapeIntroNonce, setTapeIntroNonce] = useState<number>(() =>
+    parseCorruptIntroFromUrl() ? 1 : 0
+  );
   const [slideIndex, setSlideIndex] = useState(0);
   const [voltageCutTick, setVoltageCutTick] = useState(0);
   const [carouselCycleKey, setCarouselCycleKey] = useState(0);
@@ -335,6 +343,11 @@ export default function App() {
         window.history.replaceState({}, '', url.toString());
       }
     }
+    const wantsCorruptIntro = parseCorruptIntroFromUrl();
+    setPlayTapeCorruptIntro(wantsCorruptIntro);
+    if (wantsCorruptIntro) {
+      setTapeIntroNonce((n) => n + 1);
+    }
     setClipboardOpen(false);
     setArchiveOpen(false);
     setSettingsOpen(false);
@@ -425,6 +438,8 @@ export default function App() {
       setSavedCheckpoint(loadRunCheckpoint());
       setResumeCheckpoint(nextCheckpoint);
       setTargetFloorOverride(clampedFloor);
+      setPlayTapeCorruptIntro(true);
+      setTapeIntroNonce((n) => n + 1);
       setRunMode('patrol');
       setSessionKey((k) => k + 1);
       setPhase('playing');
@@ -462,6 +477,7 @@ export default function App() {
     setArchiveOpen(false);
     setSettingsOpen(false);
     setFlashlightOn(true);
+    setPlayTapeCorruptIntro(false);
     clearRunCheckpoint();
     setSavedCheckpoint(null);
     setResumeCheckpoint(null);
@@ -491,6 +507,7 @@ export default function App() {
 
   const finishPrologueIntoMainIntro = useCallback(() => {
     savePrologueCompleted();
+    setPrologueDone(loadPrologueCompleted());
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       if (url.searchParams.has('prologue')) {
@@ -520,11 +537,6 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-    const search = typeof window !== 'undefined' ? window.location.search : '';
-    if (shouldAutoStartPrologue(search, loadPrologueCompleted())) {
-      startPrologueTutorial(true);
-      return;
-    }
     clearRunCheckpoint();
     setSavedCheckpoint(null);
     setResumeCheckpoint(null);
@@ -539,7 +551,7 @@ export default function App() {
     document.body.dataset.mode = 'patrol';
     ambientAudio.unlock();
     ambientAudio.playPaperFlip();
-  }, [startPrologueTutorial]);
+  }, []);
 
   const handleBootComplete = useCallback(() => {
     setBootComplete(true);
@@ -604,6 +616,7 @@ export default function App() {
       // 结算幕布由 CorridorPreview 自行渲染，但 App 的全局快捷键仍在：
       // 用 dataset 标记冻结 F/Tab/标题快捷键，也顺手挡掉长按 repeat。
       if (e.repeat || document.body.dataset.runComplete === '1') return;
+      const inTapeIntro = Boolean(document.body.dataset.tapeIntroPhase);
 
       if (e.key === 'F11' && !isDesktopExe) {
         e.preventDefault();
@@ -613,6 +626,7 @@ export default function App() {
 
       if (
         e.key.toLowerCase() === 'f' &&
+        !inTapeIntro &&
         phase !== 'gameover' &&
         phase !== 'intro' &&
         phase !== 'tape_desk' &&
@@ -626,6 +640,7 @@ export default function App() {
 
       if (
         e.key === 'Tab' &&
+        !inTapeIntro &&
         !archiveOpen &&
         !settingsOpen &&
         bootComplete &&
@@ -646,10 +661,18 @@ export default function App() {
 
       if (phase === 'title' && bootComplete && !clipboardOpen && !archiveOpen && !settingsOpen) {
         if (e.key === 'Enter' || e.key === ' ') {
-          // 焦点在按钮/链接上时交给原生激活，避免一次回车同时触发「继续」与「新开」。
+          // 焦点在按钮/链接上时交给原生激活，避免一次回车同时触发多项。
           if (target?.closest('button, a, [role="button"], summary')) return;
           e.preventDefault();
-          if (savedCheckpoint) {
+          const primaryAction = resolvePrimaryTitleAction({
+            showTutorial: !prologueDone,
+            checkpointFloor: savedCheckpoint?.floorNumber ?? null,
+            isDesktop: isDesktopExe,
+            hasContinueHandler: Boolean(savedCheckpoint),
+          });
+          if (primaryAction === 'tutorial') {
+            startPrologueTutorial(true);
+          } else if (primaryAction === 'continue' && savedCheckpoint) {
             continueFromCheckpoint(savedCheckpoint);
           } else {
             startPatrol();
@@ -668,7 +691,9 @@ export default function App() {
     settingsOpen,
     isDesktopExe,
     webDownloadOnly,
+    prologueDone,
     savedCheckpoint,
+    startPrologueTutorial,
     startPatrol,
     continueFromCheckpoint,
     toggleFlashlight,
@@ -805,6 +830,7 @@ export default function App() {
             setTapeDeskState(null);
             setTargetFloorOverride(null);
             setSavedCheckpoint(loadRunCheckpoint());
+            setPrologueDone(loadPrologueCompleted());
             setPatrolSummary(null);
             setPhase('title');
             document.body.dataset.state = 'title';
@@ -816,9 +842,11 @@ export default function App() {
       {/* ================= MINIMAL TITLE SCREEN (BUCKSHOT / INSCRYPTION STYLE) ================= */}
       {phase === 'title' && (
         <MinimalTitleScreen
+          showTutorial={!prologueDone}
           checkpointFloor={savedCheckpoint?.floorNumber ?? null}
           isDesktop={isDesktopExe}
           webDownloadOnly={webDownloadOnly}
+          autoFocusPrimary={bootComplete && !archiveOpen && !settingsOpen && !clipboardOpen}
           downloadUrl={WINDOWS_SETUP_EXE_URL}
           releasesUrl={WINDOWS_RELEASES_URL}
           versionLabel={APP_DISPLAY_VERSION}
@@ -835,6 +863,7 @@ export default function App() {
               preloadUrls={CAROUSEL_IMAGE_URLS}
             />
           }
+          onStartTutorial={() => startPrologueTutorial(true)}
           onStartPatrol={startPatrol}
           onContinueCheckpoint={
             savedCheckpoint ? () => continueFromCheckpoint(savedCheckpoint) : undefined
@@ -863,6 +892,8 @@ export default function App() {
           mode={runMode}
           initialCheckpoint={runMode === 'patrol' ? resumeCheckpoint : null}
           initialFloor={runMode === 'patrol' ? (targetFloorOverride ?? undefined) : undefined}
+          playTapeCorruptIntro={runMode === 'patrol' ? playTapeCorruptIntro : false}
+          tapeIntroNonce={tapeIntroNonce}
           paused={phase === 'intro' || phase === 'paused'}
           introCovering={phase === 'intro'}
           gameOver={phase === 'gameover'}
@@ -930,6 +961,7 @@ export default function App() {
             setTapeDeskState(null);
             setTargetFloorOverride(null);
             setSavedCheckpoint(loadRunCheckpoint());
+            setPrologueDone(loadPrologueCompleted());
             setPatrolSummary(null);
             setPhase('title');
           }}

@@ -1,26 +1,27 @@
 # 《幸福里 404：夜间抄表守则》项目上下文（CONTEXT）
 
-> 最后扫描确认：2026-12-24（基于 `v2.22.0` 生产构建、全量 `npm run check` 与 RTX 4060 真 GPU 实机验收）。
+> 最后扫描确认：2026-12-24（基于 `v2.22.1` 生产构建、全量 `npm run check` 与 RTX 4060 真 GPU 实机验收）。
 
 ## 1. 项目是什么
-- **定位**：第一人称复古 270p《恶魔轮盘》粗像素 3D · 录像带戏中戏 · 中式民俗规则怪谈恐怖游戏（仓库名 `xingfuli-404`，当前 `package.json` 版本 `2.22.0`）。
+- **定位**：第一人称复古 540p《恶魔轮盘》像素 3D · 录像带戏中戏 · 中式民俗规则怪谈恐怖游戏（仓库名 `xingfuli-404`，当前 `package.json` 版本 `2.22.1`）。
 - **背景与主角**：1999 年 11 月 27 日深夜 `00:05`，供电所临时抄表员**陈默**（老周徒弟）手持老旧铁壳手电与木夹板，在凌晨 `05:55` 前巡查即将拆迁的幸福里 4 号楼（1F–7F），完成抄表并追查老周失联及 404 室火灾真相。
 - **核心设定**：「楼是认纸的」——纸上签过谁的名字，楼就留谁。
 
 ## 2. 技术栈
-- **前端与 3D 引擎**：`React 19` + `TypeScript 7` + `Three.js 0.187`（WebGL2 + `480×270` 粗像素缓冲 + 12 级色深量化 + 4×4 Bayer 棋盘抖动 `ANALOG_HORROR_FILM_SHADER` + `pixelMaterialPass` 轻量化材质）+ `Tailwind CSS v4` + **100% 零手写合成真实音频体系**（Flow Music `title_bgm_404.mp3` + 1F–7F 8 套空间氛围 `.ogg` + 43 套局内/VCR `.ogg`，其中物理拟音与 VCR 机械音均为逐页核验 CC0 1.0 真录音，见 `docs/AUDIO_SOURCES.md`）+ SIL OFL《钟齐志莽行书》油漆艺术墙字（`WallPaintBrush.woff2`，见 `docs/FONT_SOURCES.md`）+ `Vite 8` + `vite-plugin-pwa`。
+- **前端与 3D 引擎**：`React 19` + `TypeScript 7` + `Three.js 0.187`（WebGL2 + `960×540` 清晰像素缓冲 + 16 级色深量化 + 4×4 Bayer 棋盘抖动 `ANALOG_HORROR_FILM_SHADER` + `pixelMaterialPass` 轻量化材质与文本贴图防断笔画保护）+ `Tailwind CSS v4` + **100% 零手写合成真实音频体系**（Flow Music `title_bgm_404.mp3` + 1F–7F 8 套空间氛围 `.ogg` + 43 套局内/VCR `.ogg`，其中物理拟音与 VCR 机械音均为逐页核验 CC0 1.0 真录音，见 `docs/AUDIO_SOURCES.md`）+ SIL OFL《钟齐志莽行书》油漆艺术墙字（`WallPaintBrush.woff2`，见 `docs/FONT_SOURCES.md`）+ `Vite 8` + `vite-plugin-pwa`。
 - **资产制作链**：`Blender 4.5.17` 无头脚本（`art-source/blender/scripts/` → `public/models/*.glb`，共 **58** 套 90 年代道具 + 陈默 5 指第一人称双臂 + 林素秋 GLB；已停用下身双腿以省 VRAM 并适配未来多人联机）+ Python 贴图生成（`scripts/generate_immersion_decals.py` → `src/assets/textures/decals/`）。
 - **桌面端与 CI**：`Electron 35.7.5` + `electron-builder 26.18.0`（Windows NSIS 安装程序 `Xingfuli404-Setup-latest.exe` + `.blockmap` 差量自更新 + WSH GUI 安装进度窗）、Node 原生 `node:test` + `tsx --test`、GitHub Actions（`.github/workflows/build-windows-exe.yml`、`deploy.yml`）。
 
 ## 3. 核心玩法
-- **单层主循环**：启动强制预载片头（首帧自动播 BGM）→ 极简主菜单 → 270p 暗室台灯木桌（走近落座开台灯，挑对应录像带插入 VCR 进入像素磁带世界；无传统楼梯与身后大门）→ 探索安全期（首次查表/拉闸前暂停女鬼与禁忌）→ 搜屋找铜钥匙 → 按 `E` 开电表箱特写核对（正常表 `E` 签字，异常表 `Q` 拒签，**签错异常表立即触发鬼脸突脸判死**，死亡回桌拔带倒带包好重插）→ 找到配电间按 `E` 拉闸（4F 需先副后主双闸链）→ 本盘录像带自动 `END OF TAPE` 封存退仓回暗室换下一层磁带（7F 查完总表决定三结局）。
+- **单层主循环**：启动强制预载片头（首帧自动播 BGM）→ 极简主菜单（未完成教程含更新后恒把「新手教程」置顶在「开始巡楼」上方，通关后持久化隐藏）→ 540p 暗室台灯木桌（走近落座开台灯，挑对应清晰录像带插入 VCR）→ 两段式入楼过场（Stage A 纯 2D 像素侧摔躺地睁眼 + 中央受损马赛克无限兜底至后台 3D 完成编译与 6 帧 GPU 暖帧 → Stage B 1.85s 真实 3D 贴地歪斜缓缓撑地起身；无传统楼梯与身后大门）→ 探索安全期（首次查表/拉闸前暂停女鬼与禁忌）→ 搜屋找铜钥匙 → 按 `E` 开电表箱特写核对（正常表 `E` 签字，异常表 `Q` 拒签，**签错异常表立即触发鬼脸突脸判死**，死亡回桌拔带倒带包好重插）→ 找到配电间按 `E` 拉闸（4F 需先副后主双闸链）→ 本盘录像带自动 `END OF TAPE` 封存退仓回暗室换下一层磁带（7F 查完总表决定三结局）。
 - **规则与异常**：6 条守则 + 12 种民俗异常（白事挽联、猫眼反窥、红绣花鞋、404 门缝鬼手、电弧疯转、倒转渗灰、黑印假通知；以及红灯按 `F` 关灯静立后 `Space` 跺脚、戏腔低头盯地、停电找红灯户按 `R` 敲门核验）。
 - **女鬼与躲避**：女鬼**林素秋**带 35 骨次级物理，在拐角窥视、可主动推门追捕并具 0.14s 瞬灭闪退；靠近屋内衣柜或走廊铁柜按 `E` 躲入自动熄灯，被追至柜外窥探时须按住 `Space` 屏息。
 - **叙事与三结局**：何所长 CH-04 非阻塞对讲机（奔跑中亦支持 `1/2/3`/沉默分支）+ 老周 6 页笔记 + 7F「四〇四 · 全楼总表」抉择，通向三结局：`normal`（侥幸下班）/ `true`（404 结案）/ `hidden`（顶替），解锁 `localStorage` 持久异常图鉴。
 
 ## 4. 现在做到哪了
-- **已发布基线（`v2.22.0`，推送 `main` 触发自动发版；含《恶魔轮盘》270p 全像素转型、暗室台灯录像带桌、超大油漆艺术墙字、独立去楼梯空间与两大 Bug 根除）**：
-  - **《恶魔轮盘》270p 全宇宙像素风 + 超大油漆艺术墙字 + 暗室台灯录像带桌（`v2.22.0`）**：全楼道与暗室桌统一 `480×270` 粗像素缓冲 + 12 级色深断层 + 强 4×4 Bayer 棋盘抖动 + 剥离 `normalMap`/`bumpMap`/`aoMap` + 停用第一人称双腿仅留 5 指双臂（6F **165.5 FPS**）；引入 SIL OFL《钟齐志莽行书》（108.4 KiB）把走廊绿牌改为 `2.55×1.05m` 透明垂流油漆墙字；新建启动 3 幕片头+强制预载条（桌面首帧自动播 BGM）、极简主菜单 `MinimalTitleScreen` 与 270p 暗室走近落座开灯选带闭环（开局插带 / 死亡拔带倒带重包 / 过关自动 `END OF TAPE` 退仓换带）；彻底移除 1F–7F 楼梯/出口灯箱与 1F 身后大门；修复 6F 序章 404 女鬼 BFS 阻塞与消失死锁，并亲耳试听重制 25 条瑕疵音效为 CC0 1.0 真录音（共 51 轨 `.ogg` 全解码 0 错）。
+- **已发布基线（`v2.22.1`，推送 `main` 触发自动发版；Wave 3 实测体验精修 + 540p 清晰像素风 + 两段式受损磁带入楼过场）**：
+  - **主菜单新手教程三段逻辑 + 540p 清晰像素风防断笔画 + 两段式受损磁带倒地马赛克过场（`v2.22.1`）**：① `MinimalTitleScreen.tsx` + `titleMenuNav.ts` + `App.tsx` 恢复「新手教程」，未完成过 6F 序章（含版本更新后）恒在「开始巡楼」上方首项，通关后由 `xingfuli404.prologue.v2` 持久化隐藏，点击「开始巡楼」不再劫持进序章；② `pixelRetroEngine.ts`/`postProcessEngine.ts`/`tapeDeskScene.ts` 全线升至 `960×540`（16 级色深 + 0.78 Bayer 抖动），`pixelMaterialPass.ts` 与 `corridorTextures.ts` 对 `clipboard_left`、门牌、物业通知栏与 7 盘磁带标签/盒套/托盘保留 `LinearMipmapLinearFilter` + `magFilter=NearestFilter` + 高对比加粗字形，中远距清晰无断笔画；③ 新增零 GPU 抢占的纯 2D 像素过场 `tapeCorruptIntroEngine.ts` + `TapeCorruptIntroOverlay.tsx`（侧摔躺地睁眼凝视前方 + 正中央动态受损马赛克无限等待后台就绪）与 `Corridor3DScene.tsx` 6 帧 GPU 暖帧门禁 + 1.85s 真实 3D 缓缓起身，彻底消除入楼卡顿（RTX 4060 实测站起后 102.9 FPS，Max 18.3ms，0 错误）。
+  - **《恶魔轮盘》像素化底座 + 超大油漆艺术墙字 + 暗室台灯录像带桌（`v2.22.0`）**：全楼道与暗室桌统一 `480×270` 粗像素缓冲 + 12 级色深断层 + 强 4×4 Bayer 棋盘抖动 + 剥离 `normalMap`/`bumpMap`/`aoMap` + 停用第一人称双腿仅留 5 指双臂（6F **165.5 FPS**）；引入 SIL OFL《钟齐志莽行书》（108.4 KiB）把走廊绿牌改为 `2.55×1.05m` 透明垂流油漆墙字；新建启动 3 幕片头+强制预载条（桌面首帧自动播 BGM）、极简主菜单 `MinimalTitleScreen` 与 270p 暗室走近落座开灯选带闭环（开局插带 / 死亡拔带倒带重包 / 过关自动 `END OF TAPE` 退仓换带）；彻底移除 1F–7F 楼梯/出口灯箱与 1F 身后大门；修复 6F 序章 404 女鬼 BFS 阻塞与消失死锁，并亲耳试听重制 25 条瑕疵音效为 CC0 1.0 真录音（共 51 轨 `.ogg` 全解码 0 错）。
   - **全量 44 个局内音效 100% Flow Music 真实样本化（`v2.21.0`）**：将 `src/audio/ambientAudio.ts`（2,234→861 行）彻底重构为纯样本 Web Audio 播放引擎，通过 `flowmusic-cli`（Lyria 4，8 套母带分轨听审）与 `package_sfx_bank.py` 封装 **39 个**真实 `.ogg` 入库 `public/audio/sfx/`（仅 363.8 KiB，涵盖 50Hz 走廊底噪、脚步/跺脚、纸笔签字、手电/电闸/门锁、门后异响、贴耳低语、衣柜嗅探、老者咳嗽、独奏二胡戏腔尖啸、心跳双拍与心电停跳），`sfxManifest.test.ts` 静态锁死零 `createOscillator`/零手写噪音，真 GPU Chromium 47/47 `.ogg` 全轨解码 0 错通过。
   - **1F–7F 全楼 100% Flow Music 3D 空间声场与背身突变异响（`v2.19.0`–`v2.20.0`）**：通过 `flowmusic-cli`（Lyria 4 + `fmusic_stems` 剥离鼓轨）生成 **8 套**无鼓 `.ogg` 资产入库 `public/audio/`，覆盖 1F–7F 共 **13 处**空间声源（1F 传达室/101 堂屋、2F 205 双门澡堂/204 收音机、3F 天井暴雨/总配电房、4F 401 烧纸盆/405 断头纸人/404 观察室、5F 501 灵堂、6F 404 AM 戏腔收音机、7F 高压台/水箱泵房），由纯函数 `spatialAudioEngine.ts` + 零合成播放器 `spatialSoundscape.ts` 驱动真实立体声像、单/多门低通隔音、阶段压迫递进与 4.5s 冷却背身定向提示（含 `inner_altar`、`costume_rack`、`paper_effigy` 等），60Hz 零堆分配。
   - **1F–7F 全楼 100% 90s PBR 实景覆盖**：全楼 7 层独立可变拓扑（含 1F 一字筒子长廊与双向单元大门/门外封闭门廊、2F `13×13` 八房多环、3F 四合天井漏雨黑井、4F `13×13` 双环套 S 形迷宫与双钥匙/先副后主双闸链、5F 中轴 501 灵堂与 505 戏服双库、6F 错位双环与 404 焦黑遗物室、7F 雨夜露天屋面/水箱泵房/高压控制台），累计 `FURNITURE_DIMENSIONS=47`、`PROP_MODEL_TOTAL_COUNT=58`，均通过空间防穿墙、双向门扇扫掠与两阶段物理 BFS 校验。

@@ -86,6 +86,14 @@ export function parseDoorTransitionForcedCauseFromUrl(search?: string): DoorTran
   return getSearchParams(search)?.get('doortransition') === 'swap' ? 'floor_swap' : null;
 }
 
+/**
+ * ?corruptintro=1 — 强制触发「受损磁带倒地马赛克 → 3D 缓慢站起」入层过场（用于独立验收）。
+ * 常规从暗室插带进入楼层默认触发；`?autostart=1` 且未带本参数时跳过以兼容既有脚本。
+ */
+export function parseCorruptIntroFromUrl(search?: string): boolean {
+  return getSearchParams(search)?.get('corruptintro') === '1';
+}
+
 /** Maps floor number (1F–7F) onto the patrol timeline (1999-11-27 00:05 → 05:55). */
 export function formatClockForFloor(floor: number): string {
   const totalMin = 5 + Math.round(((floor - 1) / (MAX_FLOOR - 1)) * 350);

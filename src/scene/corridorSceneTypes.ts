@@ -60,10 +60,21 @@ export interface FakeDoorImpulseEvent {
   cameraShake?: number;
 }
 
+export type CorruptIntroScenePhase = 'none' | 'stage_a' | 'stage_b';
+
 export interface Corridor3DSceneProps {
   paused: boolean;
   /** Suspends render loop after prewarm completes (used while OpeningIntroOverlay covers viewport) */
   suspendLoop?: boolean;
+  /**
+   * Damaged-VHS floor-entry cutscene phase:
+   * - `'stage_a'`: 2D damaged-tape overlay is covering the screen while 3D warms up; camera locked to lying pose.
+   * - `'stage_b'`: Real 3D 1.85s two-beat stand-up from floor (`computeFloorStandUpPose`).
+   * - `'none'`: Normal first-person exploration.
+   */
+  corruptIntroPhase?: CorruptIntroScenePhase;
+  /** Fires once when the 1.85s Stage B 3D stand-up finishes and hands control to the player. */
+  onStandUpComplete?: () => void;
   flashlightOn: boolean;
   /** Active building floor (1..7), compiled dynamically with unique winding topology & enterable rooms */
   floorNumber?: number;

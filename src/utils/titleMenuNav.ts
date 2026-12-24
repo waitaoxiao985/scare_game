@@ -1,5 +1,5 @@
 /**
- * 标题页菜单的键盘焦点流转（纯函数，便于单测）。
+ * 标题页菜单结构与键盘焦点流转（纯函数，零 DOM / 零 React 依赖，便于单测）。
  * ------------------------------------------------------------------
  * 标题页把「主行动 + 次级入口」收进一个 nav，方向键在菜单项之间移动焦点，
  * Tab / Shift+Tab 仍走浏览器原生顺序；页脚工具条不参与方向键环绕。
@@ -13,8 +13,131 @@ export type MenuNavKey =
   | 'Home'
   | 'End';
 
+export type TitleMenuItemId =
+  | 'tutorial'
+  | 'continue'
+  | 'start'
+  | 'archive'
+  | 'settings'
+  | 'quit';
+
+export interface TitleMenuItem {
+  readonly id: TitleMenuItemId;
+  readonly label: string;
+  /** 列表第 1 项：默认大号高亮主项 + 红色 ▸ 指示符 + 默认 Enter/Space 焦点项。 */
+  readonly isPrimary: boolean;
+  readonly testId?: 'start-tutorial-btn' | 'continue-checkpoint-btn';
+  /** 仅「开始巡楼」挂载 `data-start="true"`，兼容自动化探针。 */
+  readonly dataStart?: boolean;
+  /** 点击后立刻切离标题页（用于阻止标题页首击 BGM 误闪播）。 */
+  readonly navStart?: boolean;
+  /** 弱化样式（如桌面端「退出游戏」）。 */
+  readonly subtle?: boolean;
+}
+
+export interface BuildTitleMenuItemsInput {
+  /**
+   * 首次进游戏 / 尚未完成 6F 序章新手教程时为 true（持久化在 `xingfuli404.prologue.v2`）。
+   * 只要未完成教程（含跨版本更新），「新手教程」始终排在「开始巡楼」最上方成为第 1 主项；
+   * 完成后（`showTutorial === false`）彻底隐藏。
+   */
+  showTutorial?: boolean;
+  /** 已保存的楼层检查点（1–7）；有效时展示「继续巡楼 · XF」。 */
+  checkpointFloor?: number | null;
+  /** 是否在独立桌面端运行（为 true 时在末尾展示「退出游戏」）。 */
+  isDesktop?: boolean;
+  /** 调用方是否传入了继续巡楼回调（默认 true，便于纯单测只传 checkpointFloor）。 */
+  hasContinueHandler?: boolean;
+  /** 调用方是否传入了退出游戏回调（默认 true，便于纯单测只传 isDesktop）。 */
+  hasQuitHandler?: boolean;
+}
+
 const FORWARD_KEYS: readonly string[] = ['ArrowDown', 'ArrowRight'];
 const BACKWARD_KEYS: readonly string[] = ['ArrowUp', 'ArrowLeft'];
+
+function isValidCheckpointFloor(floor: number | null | undefined): floor is number {
+  return typeof floor === 'number' && Number.isFinite(floor) && floor >= 1;
+}
+
+/**
+ * 按三段显示规则构造极简主菜单项列表（总项数 3–6 项）：
+ * 1. `showTutorial === true`：「新手教程」（`start-tutorial-btn`）强制排第 1 位并成为高亮主项；
+ * 2. `showTutorial === false`：「新手教程」彻底消失，由「继续巡楼 · XF」（有存档时）或「开始巡楼」排第 1 位；
+ * 3. 「开始巡楼」始终保留且带 `dataStart: true`，与「新手教程」彻底分离。
+ */
+export function buildTitleMenuItems(
+  input: BuildTitleMenuItemsInput
+): readonly TitleMenuItem[] {
+  const showTutorial = Boolean(input.showTutorial);
+  const hasContinue =
+    isValidCheckpointFloor(input.checkpointFloor) && input.hasContinueHandler !== false;
+  const showQuit = Boolean(input.isDesktop) && input.hasQuitHandler !== false;
+
+  const items: TitleMenuItem[] = [];
+
+  if (showTutorial) {
+    items.push({
+      id: 'tutorial',
+      label: '新手教程',
+      isPrimary: true,
+      testId: 'start-tutorial-btn',
+      navStart: true,
+    });
+  }
+
+  if (hasContinue) {
+    items.push({
+      id: 'continue',
+      label: `继续巡楼 · ${Math.floor(input.checkpointFloor as number)}F`,
+      isPrimary: !showTutorial,
+      testId: 'continue-checkpoint-btn',
+      navStart: true,
+    });
+  }
+
+  items.push({
+    id: 'start',
+    label: '开始巡楼',
+    isPrimary: !showTutorial && !hasContinue,
+    dataStart: true,
+  });
+
+  items.push({
+    id: 'archive',
+    label: '异常档案',
+    isPrimary: false,
+  });
+
+  items.push({
+    id: 'settings',
+    label: '系统设置',
+    isPrimary: false,
+  });
+
+  if (showQuit) {
+    items.push({
+      id: 'quit',
+      label: '退出游戏',
+      isPrimary: false,
+      subtle: true,
+    });
+  }
+
+  return items;
+}
+
+/**
+ * 解析当前标题页的默认 Enter / Space 主行动 ID（恒与 `buildTitleMenuItems` 第 1 项一致）。
+ */
+export function resolvePrimaryTitleAction(
+  input: BuildTitleMenuItemsInput
+): 'tutorial' | 'continue' | 'start' {
+  const first = buildTitleMenuItems(input)[0];
+  if (first?.id === 'tutorial' || first?.id === 'continue') {
+    return first.id;
+  }
+  return 'start';
+}
 
 /**
  * 计算下一个应聚焦的菜单下标。

@@ -93,10 +93,10 @@ export function computeHorrorPostParams(input: HorrorPostInput): HorrorPostParam
 }
 
 /**
- * Custom 1999 Chinese Analog-Film + Buckshot-Style 270p Pixel-Retro VHS ShaderPass:
+ * Custom 1999 Chinese Analog-Film + 540p Crisp Pixel-Retro VHS ShaderPass:
  * - Restrained CRT glass corner curvature with deep tube bezel mask
- * - 480x270 pixel-grid sampling, crisp pixel-aligned VHS head-switching noise & tracking tears
- * - High-contrast crushed shadow floor + bold 4x4 Bayer checkerboard dithering + 12-level quantization
+ * - 960x540 pixel-grid sampling, crisp pixel-aligned VHS head-switching noise & tracking tears
+ * - High-contrast crushed shadow floor + 4x4 Bayer ordered dithering + 16-level retro quantization
  * - Fine animated analog film grain, radial RGB chromatic aberration & darkness hallucination grade
  */
 export const ANALOG_HORROR_FILM_SHADER = {
@@ -116,14 +116,14 @@ export const ANALOG_HORROR_FILM_SHADER = {
     uHallucInvert: { value: 0 },
     uHallucTint: { value: new THREE.Color(0x000000) },
     uHallucTintAmount: { value: 0 },
-    // Buckshot-style 270p VHS pixel-retro uniforms (shared by corridor & reality desk)
+    // 540p crisp VHS pixel-retro uniforms (shared by corridor & reality desk)
     uPixelEnabled: { value: 1.0 },
-    uPixelResolution: { value: new THREE.Vector2(480, 270) },
-    uColorLevels: { value: 12.0 },
-    uDitherStrength: { value: 1.02 },
+    uPixelResolution: { value: new THREE.Vector2(960, 540) },
+    uColorLevels: { value: 16.0 },
+    uDitherStrength: { value: 0.78 },
     uVhsTracking: { value: 0.12 },
-    uScanlineStrength: { value: 0.13 },
-    uCrtCurvature: { value: 0.048 },
+    uScanlineStrength: { value: 0.085 },
+    uCrtCurvature: { value: 0.038 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -287,11 +287,11 @@ export const ANALOG_HORROR_FILM_SHADER = {
 
       // 3. Buckshot-style high-contrast dark crush + bold 4x4 Bayer checkerboard dithering + coarse quantization
       if (uPixelEnabled > 0.5) {
-        // Crush murky shadow floor to deep ink-black while punching flashlight/lamp falloff contrast
+        // Crush murky shadow floor to deep ink-black while keeping dark enamel plaques & notices legible
         float preLuma = dot(color, vec3(0.299, 0.587, 0.114));
-        float shadowCrush = smoothstep(0.012, 0.068, preLuma);
-        color *= mix(0.28, 1.0, shadowCrush);
-        color = clamp((color - 0.018) * 1.09 + 0.014, 0.0, 1.0);
+        float shadowCrush = smoothstep(0.010, 0.058, preLuma);
+        color *= mix(0.32, 1.0, shadowCrush);
+        color = clamp((color - 0.014) * 1.07 + 0.012, 0.0, 1.0);
 
         // Crisp pixel-locked VHS head-switching snow & tracking static
         if (headBand > 0.001) {
@@ -305,13 +305,13 @@ export const ANALOG_HORROR_FILM_SHADER = {
 
         float levels = max(4.0, uColorLevels);
         float ditherLuma = dot(color, vec3(0.299, 0.587, 0.114));
-        // Bold checkerboard Bayer spread spanning a full quantization step across lamp & flashlight gradients
+        // Bold Bayer grit in shadows & lamp falloff; restrained over bright text/clipboards for stroke legibility
         float ditherAmp =
-          (uDitherStrength / levels) * mix(1.24, 0.92, smoothstep(0.24, 0.86, ditherLuma));
+          (uDitherStrength / levels) * mix(1.20, 0.78, smoothstep(0.24, 0.82, ditherLuma));
         float bayer = bayer4x4(pixGrid);
         color = floor(clamp(color + bayer * ditherAmp, 0.0, 1.0) * levels + 0.5) / levels;
 
-        // Pixel-row aligned alternating CRT scanlines (Nyquist-safe at 270p 1:1 buffer & upscaled canvases)
+        // Pixel-row aligned alternating CRT scanlines (Nyquist-safe at 540p 1:1 buffer & upscaled canvases)
         float scanlineMask = 0.5 - 0.5 * cos((crtUv.y * pixRes.y - 0.5) * 3.14159265);
         color *= 1.0 - scanlineMask * uScanlineStrength;
       }

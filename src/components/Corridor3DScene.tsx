@@ -41,6 +41,11 @@ import {
   TAPE_PIXEL_TARGET_HEIGHT,
 } from '../utils/pixelRetroEngine';
 import {
+  computeFloorStandUpPose,
+  FLOOR_STAND_UP_DURATION_MS,
+  type FloorStandUpPose,
+} from '../utils/tapeCorruptIntroEngine';
+import {
   computeFpArmsCameraOffset,
   computeFpArmsVisibility,
   createInitialFpArmsQueueState,
@@ -334,6 +339,8 @@ const _lanternWarmColor = new THREE.Color(0xff9a3c);
 export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   paused,
   suspendLoop = false,
+  corruptIntroPhase = 'none',
+  onStandUpComplete,
   flashlightOn,
   floorNumber = 1,
   openMeterIds,
@@ -412,6 +419,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   const propsRef = useRef({
     paused,
     suspendLoop,
+    corruptIntroPhase,
+    onStandUpComplete,
     flashlightOn,
     floorNumber,
     openMeterIdsRef: openMeterIds,
@@ -497,6 +506,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
   propsRef.current.paused = paused;
   propsRef.current.suspendLoop = suspendLoop;
+  propsRef.current.corruptIntroPhase = corruptIntroPhase;
+  propsRef.current.onStandUpComplete = onStandUpComplete;
   propsRef.current.gameSettings = gameSettings;
   propsRef.current.flashlightOn = flashlightOn;
   propsRef.current.floorNumber = floorNumber;
@@ -787,6 +798,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         0.08,
         72
       );
+      // YXZ Euler order guarantees camera.rotation.z applies true local-forward roll at every yaw angle.
+      camera.rotation.order = 'YXZ';
       markStage('rendererAndIBL');
 
       // Helper to upload every unique texture in an object tree in small per-frame batches
@@ -2642,6 +2655,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let doorFxExitYaw = camState.yaw;
     let doorFxCommitDone = false;
 
+    // Damaged-VHS Stage A (lying immobilized) / Stage B (1.85s real 3D stand-up) runtime tracking
+    let prevCorruptIntroPhase: 'none' | 'stage_a' | 'stage_b' =
+      propsRef.current.corruptIntroPhase ?? 'none';
+    let standUpElapsedMs = 0;
+    let standUpCompleteFired = false;
+
     // 常闭式防火门（真实楼梯间门）的手动开合状态：帧循环内驱动，不经过 React 状态
     let stairDoorAmount = 0; // 0 关闭 .. 1 全开
     let stairDoorTarget = 0; // E 推开 = 1；自动回弹 = 0
@@ -3090,7 +3109,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (propsRef.current.paused || e.button !== 0) return;
+      if (
+        propsRef.current.paused ||
+        (propsRef.current.corruptIntroPhase ?? 'none') !== 'none' ||
+        e.button !== 0
+      ) {
+        return;
+      }
       if (isPointerLocked()) {
         // Left-click never triggers object interaction (prevents accidental clicks during mouse look).
         return;
@@ -3111,7 +3136,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (propsRef.current.paused || doorFxActive) {
+      if (
+        propsRef.current.paused ||
+        doorFxActive ||
+        (propsRef.current.corruptIntroPhase ?? 'none') !== 'none'
+      ) {
         if (isDragging) cancelActiveDrag();
         return;
       }
@@ -3199,7 +3228,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         (e.clientX - pointerDownX) * (e.clientX - pointerDownX) +
         (e.clientY - pointerDownY) * (e.clientY - pointerDownY);
       cancelActiveDrag();
-      if (moveDistSq < 36 && !propsRef.current.paused && !doorFxActive && !isPointerLocked()) {
+      if (
+        moveDistSq < 36 &&
+        !propsRef.current.paused &&
+        !doorFxActive &&
+        (propsRef.current.corruptIntroPhase ?? 'none') === 'none' &&
+        !isPointerLocked()
+      ) {
         requestLookLock();
       }
     };
@@ -3209,7 +3244,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       cancelActiveDrag();
     };
     const onDoubleClick = (e: MouseEvent) => {
-      if (propsRef.current.paused || doorFxActive) return;
+      if (
+        propsRef.current.paused ||
+        doorFxActive ||
+        (propsRef.current.corruptIntroPhase ?? 'none') !== 'none'
+      ) {
+        return;
+      }
       e.preventDefault();
       if (document.pointerLockElement === renderer.domElement) {
         // Deliberate release: the parent pauses and opens settings.
@@ -3625,10 +3666,39 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       }
 
       if (!isPaused && !floorSwapInFlight) {
+        const activeCorruptIntro = propsRef.current.corruptIntroPhase ?? 'none';
+        const isCorruptStageA = activeCorruptIntro === 'stage_a';
+        const isCorruptStageB = activeCorruptIntro === 'stage_b';
+        const isCorruptIntro = isCorruptStageA || isCorruptStageB;
+        if (activeCorruptIntro !== prevCorruptIntroPhase) {
+          prevCorruptIntroPhase = activeCorruptIntro;
+          standUpElapsedMs = 0;
+          standUpCompleteFired = false;
+          if (isCorruptIntro) {
+            keys.clear();
+            cancelActiveDrag();
+          }
+        }
+
+        let standUpPose: FloorStandUpPose | null = null;
+        if (isCorruptStageA) {
+          standUpPose = computeFloorStandUpPose(0);
+        } else if (isCorruptStageB) {
+          standUpElapsedMs += dt * 1000;
+          const progress01 = Math.min(1, standUpElapsedMs / FLOOR_STAND_UP_DURATION_MS);
+          standUpPose = computeFloorStandUpPose(progress01);
+          if (progress01 >= 1 && !standUpCompleteFired) {
+            standUpCompleteFired = true;
+            propsRef.current.onStandUpComplete?.();
+          }
+        }
+
         elapsed += dt;
 
-        // 固定步长的游戏逻辑（压力 / 禁忌 / 过载 / 电量 / 暗处），取代旧的 setInterval
-        fixedStep.advance(dt, (stepDt) => propsRef.current.onFixedStep?.(stepDt));
+        // 固定步长的游戏逻辑（压力 / 禁忌 / 过载 / 电量 / 暗处），受损磁带过场/站起期间保持冻结
+        if (!isCorruptIntro) {
+          fixedStep.advance(dt, (stepDt) => propsRef.current.onFixedStep?.(stepDt));
+        }
         // Advance world-space wet puddle micro-ripple timer (active on 3F & 7F)
         floorWetnessUniforms.uWetTime.value = elapsed;
 
@@ -3807,7 +3877,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         prologueScareWasActive = isPrologueJumpScare;
 
         // 1. Free-look keyboard turning & wardrobe peek yaw clamp (tightens when ghost stalks louvers)
-        if (!isPrologueJumpScare && !isDeathScare && !doorFxActive) {
+        if (!isPrologueJumpScare && !isDeathScare && !doorFxActive && !isCorruptIntro) {
           const turnInput =
             (keys.has('arrowleft') || keys.has('q') ? 1 : 0) - (keys.has('arrowright') ? 1 : 0);
           if (turnInput !== 0) {
@@ -3841,8 +3911,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         let isSprintingNow = false;
         let playerVx = 0;
         let playerVz = 0;
-        if (isPrologueJumpScare || isDeathScare || doorFxActive) {
-          // Force player to halt completely during the 404 door lunge & tackle / death scare / door push
+        if (isPrologueJumpScare || isDeathScare || doorFxActive || isCorruptIntro) {
+          // Force player to halt completely during cutscenes, death scare, or damaged-VHS stand-up
           isStationary = true;
           isSprintingNow = false;
         } else if (hidingWardrobe) {
@@ -4001,6 +4071,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const prevGhostStateForFreeze = ghostState;
         const freezeAmbientGhost =
           isPrologueJumpScare ||
+          isCorruptIntro ||
           (Boolean(propsRef.current.pauseAmbientGhost) && ghostState.mode === 'hidden');
         const ghostVisiblePreStep =
           ghostState.mode !== 'hidden' && ghostState.opacity > 0.03;
@@ -4840,45 +4911,56 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           Math.sin(elapsed * 49) * fakeDoorCamShakeAmp * 0.032 +
           stalkCam.rollOffset +
           hitShake.roll;
-        const bobY = prefersReducedMotion || hidingWardrobe || isPrologueJumpScare || isDeathScare || doorFxActive ? 0 : Math.sin(camState.walkPhase) * 0.024;
+        const bobY = prefersReducedMotion || hidingWardrobe || isPrologueJumpScare || isDeathScare || doorFxActive || isCorruptIntro ? 0 : Math.sin(camState.walkPhase) * 0.024;
         const eyeY =
           scareEyeYOverride !== null
             ? scareEyeYOverride
-            : hidingWardrobe
-              ? 1.48 + stalkCam.eyeYOffset
-              : 1.56 + (doorFxActive ? doorFxCamBob : bobY);
+            : standUpPose !== null
+              ? standUpPose.eyeY
+              : hidingWardrobe
+                ? 1.48 + stalkCam.eyeYOffset
+                : 1.56 + (doorFxActive ? doorFxCamBob : bobY);
 
         const doorCamActive = doorFxActive && !doorFxReduced;
         const effYaw =
           isPrologueJumpScare || isDeathScare
             ? camState.yaw + scareShakeYaw
-            : doorCamActive
-              ? camState.yaw + doorFxYawSway
-              : camState.yaw + shakeYaw;
+            : standUpPose !== null
+              ? camState.yaw
+              : doorCamActive
+                ? camState.yaw + doorFxYawSway
+                : camState.yaw + shakeYaw;
         const rawEffPitch = isPrologueJumpScare || isDeathScare
           ? camState.pitch + scareShakePitch
-          : doorCamActive
-            ? camState.pitch + doorFxPitchOffset
-            : camState.pitch + shakePitch;
+          : standUpPose !== null
+            ? camState.pitch + standUpPose.pitchOffsetRad
+            : doorCamActive
+              ? camState.pitch + doorFxPitchOffset
+              : camState.pitch + shakePitch;
         // Clamp effective pitch strictly inside ±89.25° so shake at ±89° never crosses ±90° and flips camera.
         const effPitch = Math.max(-1.558, Math.min(1.558, rawEffPitch));
-        const cosPitch = Math.cos(effPitch);
-        const dirX = -Math.sin(effYaw) * cosPitch;
-        const dirY = Math.sin(effPitch);
-        const dirZ = -Math.cos(effYaw) * cosPitch;
+        const effRoll =
+          isPrologueJumpScare || isDeathScare
+            ? scareRollOverride
+            : standUpPose !== null
+              ? -standUpPose.rollRad
+              : doorCamActive
+                ? 0
+                : shakeRoll;
 
-        // 推门演出期间镜头沿门轴方向平移（黑幕期间也保持对准门景），其余时间钉在玩家身上。
-        // 演出期间相机沿缓存的门轴方向前进（黑幕里 yaw 会原地转向出口，不能再用 yaw 反推）。
-        const camPoseX = camState.x + (doorCamActive ? doorFxMoveDirX * doorFxCamForward : 0);
-        const camPoseZ = camState.z + (doorCamActive ? doorFxMoveDirZ * doorFxCamForward : 0);
+        // Lateral brace sway during Stage B stand-up projects along camera right (+cos(yaw), -sin(yaw)).
+        const swayRightX = standUpPose !== null ? Math.cos(effYaw) * standUpPose.swayX : 0;
+        const swayRightZ = standUpPose !== null ? -Math.sin(effYaw) * standUpPose.swayX : 0;
+        const camPoseX =
+          camState.x +
+          (doorCamActive ? doorFxMoveDirX * doorFxCamForward : 0) +
+          swayRightX;
+        const camPoseZ =
+          camState.z +
+          (doorCamActive ? doorFxMoveDirZ * doorFxCamForward : 0) +
+          swayRightZ;
         camera.position.set(camPoseX, eyeY, camPoseZ);
-        _targetLook.set(camPoseX + dirX * 5.0, eyeY + dirY * 5.0, camPoseZ + dirZ * 5.0);
-        camera.lookAt(_targetLook);
-        camera.rotation.z += isPrologueJumpScare || isDeathScare
-          ? scareRollOverride
-          : doorCamActive
-            ? 0
-            : shakeRoll;
+        camera.rotation.set(effPitch, effYaw, effRoll, 'YXZ');
 
         if (rooftopSky) {
           rooftopSky.update(elapsed, camState.x, camState.z, eyeY);
@@ -4954,14 +5036,17 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const justTurnedFlashlightOn = flashEffectivelyOn && !prevFlashEffectivelyOn;
         prevFlashEffectivelyOn = flashEffectivelyOn;
 
+        const armLiftRatio = standUpPose !== null ? standUpPose.armLiftRatio : 1;
         if (chenMoFpArms) {
           handheldFlashlight.group.visible = false;
-          const fpVisible = computeFpArmsVisibility({
-            hidingWardrobe: Boolean(hidingWardrobe),
-            doorFxActive,
-            isPrologueJumpScare,
-            isDeathScare,
-          });
+          const fpVisible =
+            armLiftRatio > 0.01 &&
+            computeFpArmsVisibility({
+              hidingWardrobe: Boolean(hidingWardrobe),
+              doorFxActive,
+              isPrologueJumpScare,
+              isDeathScare,
+            });
           chenMoFpArms.group.visible = fpVisible;
           const fpStep = stepFpArmsActionQueue(fpArmsQueueState, {
             incomingEvent: propsRef.current.fpActionEvent ?? null,
@@ -4984,7 +5069,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             flashEffectivelyOn,
             reducedMotion: prefersReducedMotion,
           });
-          chenMoFpArms.group.position.set(fpOffset.x, fpOffset.y, fpOffset.z);
+          const armDropY = standUpPose !== null ? (1 - armLiftRatio) * -0.44 : 0;
+          const armDropZ = standUpPose !== null ? (1 - armLiftRatio) * 0.16 : 0;
+          const armTiltX = standUpPose !== null ? (1 - armLiftRatio) * -0.58 : 0;
+          chenMoFpArms.group.position.set(
+            fpOffset.x,
+            fpOffset.y + armDropY,
+            fpOffset.z + armDropZ
+          );
+          chenMoFpArms.group.rotation.x = armTiltX;
           chenMoFpArms.update(dt, lastLitIntensityMult, _flashColorScratch, flashEffectivelyOn);
           chenMoFpArms.group.updateMatrixWorld(true);
           chenMoFpArms.lensAnchor.getWorldPosition(_lensWorldPos);
@@ -4994,7 +5087,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           flashlightSpill.position.copy(_lensWorldPos);
           flashlightSpill.target.position.copy(_flashTarget);
         } else {
-          handheldFlashlight.group.visible = !hidingWardrobe;
+          handheldFlashlight.group.visible = !hidingWardrobe && armLiftRatio > 0.01;
           handheldFlashlight.group.position
             .copy(camera.position)
             .addScaledVector(_camRight, 0.195 + swayRight)
@@ -6397,19 +6490,40 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       document.body.dataset.shaderWarmed = '1';
       document.body.dataset.ghostPrewarmed = '1';
 
-      // ================= STAGE 5: PAINT REAL FIRST PLAYER FRAME & UNVEIL =================
+      // ================= STAGE 5: 6-FRAME GPU WARM-UP GATE & UNVEIL =================
       reportStage('first_frame');
       await yieldPaint();
       if (disposed) return;
 
-      // Two settled paints: the first creates the composer/shadow render targets, the second
-      // draws into the exact pipeline the play loop will keep using. This is what makes the
-      // hand-off from the curtain to gameplay a clean cut instead of a one-frame stall.
-      renderFrame();
-      await yieldPaint();
+      // If entering behind Stage A damaged-VHS overlay, lock initial warmup camera to the exact
+      // lying-on-floor pose so Stage A -> Stage B hands off with zero perspective jump.
+      if ((propsRef.current.corruptIntroPhase ?? 'none') === 'stage_a') {
+        const lyingPose = computeFloorStandUpPose(0);
+        camera.position.set(camState.x, lyingPose.eyeY, camState.z);
+        camera.rotation.set(
+          Math.max(-1.558, Math.min(1.558, camState.pitch + lyingPose.pitchOffsetRad)),
+          camState.yaw,
+          -lyingPose.rollRad,
+          'YXZ'
+        );
+        camera.updateMatrixWorld(true);
+        if (chenMoFpArms) chenMoFpArms.group.visible = false;
+      }
+
+      // Mandatory 6-frame GPU warm-up gate: render 6 real full-pipeline frames through
+      // EffectComposer (shadow map + 540p pixel-retro filmPass) before reporting `sceneReady`,
+      // guaranteeing textures, shadow targets and shader pipelines are 100% resident on the GPU.
+      const WARMUP_GPU_FRAMES = 6;
+      for (let wf = 0; wf < WARMUP_GPU_FRAMES; wf++) {
+        if (disposed) return;
+        updateRoomFurnitureCulling(camState.x, camState.z);
+        renderFrame();
+        (renderer.getContext() as WebGL2RenderingContext).flush();
+        if (wf < WARMUP_GPU_FRAMES - 1) {
+          await yieldPaint();
+        }
+      }
       if (disposed) return;
-      renderFrame();
-      (renderer.getContext() as WebGL2RenderingContext).flush();
 
       lastNow = performance.now();
       document.body.dataset.sceneReady = '1';

@@ -230,30 +230,42 @@ function createNormalMapFromHeightCanvas(
   return tex;
 }
 
+function markReadableTextTexture<T extends THREE.Texture>(tex: T): T {
+  tex.userData = { ...(tex.userData || {}), __preserveTextReadability: true };
+  return tex;
+}
+
 function buildEnamelPlaqueTexture(
   label: string,
   maxAnisotropy: number,
   accentBorder = '#d4bc80'
 ): THREE.CanvasTexture {
-  const [pCanvas, pCtx] = createCanvas(224, 96);
-  pCtx.fillStyle = '#1a3626';
-  pCtx.fillRect(0, 0, 224, 96);
-  pCtx.fillStyle = 'rgba(72, 34, 18, 0.35)';
-  pCtx.fillRect(0, 0, 26, 20);
-  pCtx.fillRect(198, 76, 26, 20);
+  const [pCanvas, pCtx] = createCanvas(384, 160);
+  pCtx.fillStyle = '#142f20';
+  pCtx.fillRect(0, 0, 384, 160);
+  pCtx.fillStyle = 'rgba(72, 34, 18, 0.32)';
+  pCtx.fillRect(0, 0, 42, 32);
+  pCtx.fillRect(342, 128, 42, 32);
   pCtx.strokeStyle = accentBorder;
-  pCtx.lineWidth = 5;
-  pCtx.strokeRect(5, 5, 214, 86);
-  pCtx.fillStyle = '#f2e8ce';
-  pCtx.font = 'bold 54px monospace';
+  pCtx.lineWidth = 8;
+  pCtx.strokeRect(8, 8, 368, 144);
+  pCtx.font = '900 96px "Microsoft YaHei", "SimHei", monospace';
   pCtx.textAlign = 'center';
   pCtx.textBaseline = 'middle';
-  pCtx.fillText(label, 112, 50);
+  pCtx.lineJoin = 'round';
+  pCtx.strokeStyle = '#08150d';
+  pCtx.lineWidth = 7;
+  pCtx.strokeText(label, 192, 84);
+  pCtx.fillStyle = '#fff8e6';
+  pCtx.fillText(label, 192, 84);
 
   const tex = new THREE.CanvasTexture(pCanvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAnisotropy;
-  return tex;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = Math.max(maxAnisotropy, 4);
+  return markReadableTextTexture(tex);
 }
 
 /**
@@ -737,35 +749,39 @@ export function createCorridorTextures(
   const coupletMap = loadDecalTex(DECAL_URLS.chunlianNormal);
 
   // 5. Enamel Door Plaques (404 sealed decal + 101..104 decals, 105..107 procedural fallback)
-  const doorPlaqueMap = loadDecalTex(DECAL_URLS.doorplate404);
+  const doorPlaqueMap = markReadableTextTexture(loadDecalTex(DECAL_URLS.doorplate404));
   const unitPlaques: Record<ResidentUnitId, THREE.Texture> = {
-    '101': loadDecalTex(DECAL_URLS.doorplate101),
-    '102': loadDecalTex(DECAL_URLS.doorplate102),
-    '103': loadDecalTex(DECAL_URLS.doorplate103),
-    '104': loadDecalTex(DECAL_URLS.doorplate104),
+    '101': markReadableTextTexture(loadDecalTex(DECAL_URLS.doorplate101)),
+    '102': markReadableTextTexture(loadDecalTex(DECAL_URLS.doorplate102)),
+    '103': markReadableTextTexture(loadDecalTex(DECAL_URLS.doorplate103)),
+    '104': markReadableTextTexture(loadDecalTex(DECAL_URLS.doorplate104)),
     '105': buildEnamelPlaqueTexture('105', maxAnisotropy, '#9eb59c'),
     '106': buildEnamelPlaqueTexture('106', maxAnisotropy, '#9eb59c'),
     '107': buildEnamelPlaqueTexture('107', maxAnisotropy, '#9eb59c'),
   };
 
-  // 6. 1999 Residential Bulletin Board Texture (512x352 crisp backing + notice_normal.png left slot)
-  const [bCanvas, bCtx] = createCanvas(512, 352);
+  // 6. 1999 Residential Bulletin Board Texture (768x528 crisp backing + notice_normal.png left slot)
+  const [bCanvas, bCtx] = createCanvas(768, 528);
   const drawBulletinBackdrop = (noticeImg?: CanvasImageSource | null) => {
     bCtx.save();
-    bCtx.scale(2, 2);
-    bCtx.fillStyle = '#1a3827';
+    bCtx.scale(3, 3);
+    bCtx.fillStyle = '#153121';
     bCtx.fillRect(0, 0, 256, 176);
-    bCtx.fillStyle = '#8b231d';
-    bCtx.fillRect(0, 0, 256, 32);
-    bCtx.fillStyle = '#f2e6c6';
-    bCtx.font = 'bold 16px serif';
+    bCtx.fillStyle = '#7e1a15';
+    bCtx.fillRect(0, 0, 256, 33);
+    bCtx.font = '900 16.5px "Microsoft YaHei", "SimHei", "Noto Serif SC", serif';
     bCtx.textAlign = 'center';
-    bCtx.fillText('幸福里 4 号楼 物业通知栏', 128, 22);
+    bCtx.lineJoin = 'round';
+    bCtx.strokeStyle = '#2b0907';
+    bCtx.lineWidth = 2.4;
+    bCtx.strokeText('幸福里 4 号楼 物业通知栏', 128, 22.5);
+    bCtx.fillStyle = '#fff5db';
+    bCtx.fillText('幸福里 4 号楼 物业通知栏', 128, 22.5);
 
     if (noticeImg) {
       bCtx.drawImage(noticeImg, 14, 40, 94, 125);
     } else {
-      bCtx.fillStyle = '#dfd4b2';
+      bCtx.fillStyle = '#ebe1c4';
       bCtx.fillRect(14, 40, 94, 125);
     }
     // Red thumbtack above left notice
@@ -775,19 +791,19 @@ export function createCorridorTextures(
     bCtx.fill();
 
     const sideNotices = [
-      { x: 126, y: 44, w: 114, h: 58, bg: '#e6c8a8', title: '停水检修公告' },
-      { x: 130, y: 110, w: 108, h: 52, bg: '#d4d9c8', title: '切勿直视拐角' },
+      { x: 124, y: 44, w: 118, h: 58, bg: '#f0dbc0', title: '停水检修公告' },
+      { x: 128, y: 110, w: 112, h: 52, bg: '#e3e8d8', title: '切勿直视拐角' },
     ];
     sideNotices.forEach((n) => {
       bCtx.fillStyle = n.bg;
       bCtx.fillRect(n.x, n.y, n.w, n.h);
-      bCtx.fillStyle = '#25211c';
-      bCtx.font = 'bold 12px sans-serif';
+      bCtx.fillStyle = '#12100c';
+      bCtx.font = '900 13.5px "Microsoft YaHei", "SimHei", sans-serif';
       bCtx.textAlign = 'left';
-      bCtx.fillText(n.title, n.x + 8, n.y + 20);
-      bCtx.fillStyle = 'rgba(42, 38, 32, 0.55)';
+      bCtx.fillText(n.title, n.x + 7, n.y + 21);
+      bCtx.fillStyle = 'rgba(28, 24, 18, 0.62)';
       for (let line = 0; line < Math.floor((n.h - 28) / 11); line++) {
-        bCtx.fillRect(n.x + 8, n.y + 30 + line * 11, n.w - 20 - (line % 2) * 14, 3);
+        bCtx.fillRect(n.x + 8, n.y + 31 + line * 11, n.w - 18 - (line % 2) * 14, 3);
       }
       bCtx.fillStyle = '#a8231c';
       bCtx.beginPath();
@@ -798,17 +814,22 @@ export function createCorridorTextures(
   };
   drawBulletinBackdrop(null);
 
-  const bulletinBoardMap = new THREE.CanvasTexture(bCanvas);
+  const bulletinBoardMap = markReadableTextTexture(new THREE.CanvasTexture(bCanvas));
   bulletinBoardMap.colorSpace = THREE.SRGBColorSpace;
-  bulletinBoardMap.anisotropy = maxAnisotropy;
+  bulletinBoardMap.minFilter = THREE.LinearMipmapLinearFilter;
+  bulletinBoardMap.magFilter = THREE.NearestFilter;
+  bulletinBoardMap.generateMipmaps = true;
+  bulletinBoardMap.anisotropy = Math.max(maxAnisotropy, 4);
 
-  const noticeNormal = loadDecalTex(DECAL_URLS.noticeNormal, (loaded) => {
-    const img = loaded.image as CanvasImageSource | undefined;
-    if (img) {
-      drawBulletinBackdrop(img);
-      bulletinBoardMap.needsUpdate = true;
-    }
-  });
+  const noticeNormal = markReadableTextTexture(
+    loadDecalTex(DECAL_URLS.noticeNormal, (loaded) => {
+      const img = loaded.image as CanvasImageSource | undefined;
+      if (img) {
+        drawBulletinBackdrop(img);
+        bulletinBoardMap.needsUpdate = true;
+      }
+    })
+  );
 
   const decals: CorridorDecalTextures = {
     fuNormal: loadDecalTex(DECAL_URLS.fuNormal),
@@ -818,10 +839,10 @@ export function createCorridorTextures(
     chunlianFaded: loadDecalTex(DECAL_URLS.chunlianFaded),
     chunlianMourning: loadDecalTex(DECAL_URLS.chunlianMourning),
     chunlianBlood: loadDecalTex(DECAL_URLS.chunlianBlood),
-    posterSafetyNormal: loadDecalTex(DECAL_URLS.posterSafetyNormal),
-    posterSafetyBurnt: loadDecalTex(DECAL_URLS.posterSafetyBurnt),
+    posterSafetyNormal: markReadableTextTexture(loadDecalTex(DECAL_URLS.posterSafetyNormal)),
+    posterSafetyBurnt: markReadableTextTexture(loadDecalTex(DECAL_URLS.posterSafetyBurnt)),
     noticeNormal,
-    noticeFakeBlackstamp: loadDecalTex(DECAL_URLS.noticeFakeBlackstamp),
+    noticeFakeBlackstamp: markReadableTextTexture(loadDecalTex(DECAL_URLS.noticeFakeBlackstamp)),
     koupi: {
       疏通: loadDecalTex(DECAL_URLS.koupiDredge),
       开锁: loadDecalTex(DECAL_URLS.koupiUnlock),
@@ -1779,26 +1800,33 @@ export function createDynamicPlaqueTexture(
   maxAnisotropy: number,
   is404 = false
 ): THREE.CanvasTexture {
-  const [c, ctx] = createCanvas(288, 112);
-  ctx.fillStyle = is404 ? '#4a1210' : '#183625';
-  ctx.fillRect(0, 0, 288, 112);
-  ctx.fillStyle = 'rgba(72, 34, 18, 0.35)';
-  ctx.fillRect(0, 0, 28, 22);
-  ctx.fillRect(260, 90, 28, 22);
-  ctx.strokeStyle = is404 ? '#e88b72' : '#d4bc80';
-  ctx.lineWidth = 5;
-  ctx.strokeRect(6, 6, 276, 100);
-  ctx.fillStyle = is404 ? '#ffd6c8' : '#f4ead2';
-  const fontSize = code.length > 5 ? 34 : code.length > 3 ? 40 : 54;
-  ctx.font = `bold ${fontSize}px "Noto Serif SC", serif`;
+  const [c, ctx] = createCanvas(512, 192);
+  ctx.fillStyle = is404 ? '#420d0b' : '#122c1e';
+  ctx.fillRect(0, 0, 512, 192);
+  ctx.fillStyle = 'rgba(72, 34, 18, 0.30)';
+  ctx.fillRect(0, 0, 48, 36);
+  ctx.fillRect(464, 156, 48, 36);
+  ctx.strokeStyle = is404 ? '#f29b82' : '#e2cc90';
+  ctx.lineWidth = 9;
+  ctx.strokeRect(10, 10, 492, 172);
+  const fontSize = code.length > 6 ? 56 : code.length > 4 ? 66 : code.length > 3 ? 76 : 96;
+  ctx.font = `900 ${fontSize}px "Microsoft YaHei", "SimHei", "Noto Serif SC", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(code, 144, 58);
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = is404 ? '#1e0403' : '#07140c';
+  ctx.lineWidth = 7;
+  ctx.strokeText(code, 256, 100, 460);
+  ctx.fillStyle = is404 ? '#ffe8df' : '#fff8e8';
+  ctx.fillText(code, 256, 100, 460);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAnisotropy;
-  return tex;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = Math.max(maxAnisotropy, 4);
+  return markReadableTextTexture(tex);
 }
 
 const WALL_PAINT_FONT_FAMILY = 'WallPaintBrush';
@@ -2536,6 +2564,7 @@ export function createDirectionalSignTexture(
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
   tex.anisotropy = 1;
+  tex.userData = { ...(tex.userData || {}), __preserveTextReadability: true };
   registerWallSignFontRedraw(tex, paint);
   return tex;
 }
@@ -2648,6 +2677,7 @@ export function createFloorStencilTexture(
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
   tex.anisotropy = 1;
+  tex.userData = { ...(tex.userData || {}), __preserveTextReadability: true };
   registerWallSignFontRedraw(tex, paint);
   return tex;
 }
@@ -2679,7 +2709,10 @@ export function createExitLightboxTexture(
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAnisotropy;
-  return tex;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = Math.max(maxAnisotropy, 4);
+  return markReadableTextTexture(tex);
 }
 

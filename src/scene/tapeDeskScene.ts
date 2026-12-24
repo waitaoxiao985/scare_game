@@ -2,8 +2,9 @@
  * @module tapeDeskScene
  * Buckshot-Roulette-style coarse-pixel 3D darkroom desk hub (Reality Desk Hub).
  *
- * Renders at 480x270 coarse pixel resolution (NearestFilter + CSS `.pixel-retro-canvas` +
- * full-screen 4x4 Bayer ordered dithering & 12-level color quantization pass) with:
+ * Renders at 960x540 crisp pixel-retro resolution (NearestFilter canvas + CSS `.pixel-retro-canvas` +
+ * full-screen 4x4 Bayer ordered dithering & 16-level color quantization pass; text/label textures use
+ * mipmapped minFilter + anisotropy=4 to prevent broken CJK strokes while wood/walls keep NearestFilter) with:
  * - Walk-in -> sit-down -> desk-lamp click-ON intro sequence (`entering_room`, 2.4s, acceleratable)
  * - Seated POV breathing sway + Buckshot-Roulette head-parallax camera feel
  * - High-contrast warm vintage desk lamp pool casting bold Bayer-dithered shadow edges
@@ -78,16 +79,16 @@ interface ActiveAnimation {
   clearedStackIndex: number;
 }
 
-const DESK_PIXEL_TARGET_HEIGHT = 270;
-const DESK_COLOR_LEVELS = 12.0;
-const DESK_DITHER_STRENGTH = 1.05;
+const DESK_PIXEL_TARGET_HEIGHT = 540;
+const DESK_COLOR_LEVELS = 16.0;
+const DESK_DITHER_STRENGTH = 0.78;
 
 function computeDeskPixelSize(cssW: number, cssH: number): { width: number; height: number } {
   const safeW = Math.max(1, cssW);
   const safeH = Math.max(1, cssH);
   const aspect = Math.max(0.6, Math.min(2.6, safeW / safeH));
-  const height = Math.max(200, Math.min(300, DESK_PIXEL_TARGET_HEIGHT));
-  const width = Math.max(320, Math.min(640, Math.round(height * aspect)));
+  const height = Math.max(450, Math.min(560, DESK_PIXEL_TARGET_HEIGHT));
+  const width = Math.max(640, Math.min(1024, Math.round(height * aspect)));
   return { width, height };
 }
 
@@ -96,6 +97,20 @@ function configurePixelTexture<T extends THREE.Texture>(tex: T): T {
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
   tex.anisotropy = 1;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Preserves sharp CJK strokes & high-contrast typography on VHS labels, kraft sleeves,
+ * tray nameplate, VCR front fascia, and CRT screen while still keeping pixelated magFilter.
+ */
+function configureCrispLabelTexture<T extends THREE.Texture>(tex: T): T {
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 4;
+  tex.userData = { ...(tex.userData || {}), __preserveTextReadability: true };
   tex.needsUpdate = true;
   return tex;
 }
@@ -279,182 +294,194 @@ function createWoodDeskTexture(): THREE.CanvasTexture {
 
 function createVcrFrontTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
+  canvas.width = 1024;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  const bg = ctx.createLinearGradient(0, 0, 0, 128);
+  const bg = ctx.createLinearGradient(0, 0, 0, 256);
   bg.addColorStop(0, '#202328');
   bg.addColorStop(0.5, '#15171b');
   bg.addColorStop(1, '#0e1013');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 512, 128);
+  ctx.fillRect(0, 0, 1024, 256);
 
   ctx.fillStyle = '#32363f';
-  ctx.fillRect(0, 9, 512, 2);
+  ctx.fillRect(0, 18, 1024, 4);
   ctx.fillStyle = '#08090b';
-  ctx.fillRect(0, 11, 512, 2);
+  ctx.fillRect(0, 22, 1024, 4);
 
-  ctx.fillStyle = '#c4cbd4';
-  ctx.font = 'bold 13px "IBM Plex Mono", monospace';
-  ctx.fillText('VHS HQ · HI-FI', 18, 31);
+  ctx.fillStyle = '#cfd6df';
+  ctx.font = 'bold 26px "IBM Plex Mono", monospace';
+  ctx.fillText('VHS HQ · HI-FI', 36, 62);
 
-  ctx.fillStyle = '#858c96';
-  ctx.font = '10px "IBM Plex Mono", monospace';
-  ctx.fillText('NV-404A  1999 ARCHIVE DECK', 18, 114);
+  ctx.fillStyle = '#929aa4';
+  ctx.font = 'bold 19px "IBM Plex Mono", monospace';
+  ctx.fillText('NV-404A  1999 ARCHIVE DECK', 36, 228);
 
   // Cassette slot bezel graphic aligned with 3D slotMouth
-  ctx.strokeStyle = '#444952';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(92, 32, 214, 46);
+  ctx.strokeStyle = '#484e58';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(184, 65, 428, 90);
   ctx.fillStyle = '#060708';
-  ctx.fillRect(94, 34, 210, 42);
+  ctx.fillRect(188, 69, 420, 82);
 
-  ctx.fillStyle = '#9aa2ac';
-  ctx.font = 'bold 10px "IBM Plex Mono", monospace';
-  ctx.fillText('VIDEO CASSETTE', 148, 60);
+  ctx.fillStyle = '#a4acb6';
+  ctx.font = 'bold 20px "IBM Plex Mono", monospace';
+  ctx.fillText('VIDEO CASSETTE', 298, 118);
 
   // Right-side green VFD counter window
   ctx.fillStyle = '#05110b';
-  ctx.fillRect(336, 28, 154, 44);
-  ctx.strokeStyle = '#2d3833';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(336, 28, 154, 44);
+  ctx.fillRect(672, 56, 308, 88);
+  ctx.strokeStyle = '#323f39';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(672, 56, 308, 88);
 
-  ctx.fillStyle = '#52f0a8';
-  ctx.font = 'bold 18px "IBM Plex Mono", monospace';
-  ctx.fillText('CH-04 00:05', 348, 56);
+  ctx.fillStyle = '#58f6ae';
+  ctx.font = 'bold 36px "IBM Plex Mono", monospace';
+  ctx.fillText('CH-04 00:05', 694, 112);
 
   const buttons = ['EJECT', 'REW', 'PLAY', 'STOP'];
   buttons.forEach((lbl, idx) => {
-    const bx = 336 + idx * 39;
+    const bx = 672 + idx * 78;
     ctx.fillStyle = '#252930';
-    ctx.fillRect(bx, 84, 35, 20);
-    ctx.strokeStyle = '#454b56';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(bx, 84, 35, 20);
-    ctx.fillStyle = '#b6bec8';
-    ctx.font = 'bold 8px "IBM Plex Mono", monospace';
-    ctx.fillText(lbl, bx + 4, 97);
+    ctx.fillRect(bx, 168, 70, 40);
+    ctx.strokeStyle = '#4c5360';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx, 168, 70, 40);
+    ctx.fillStyle = '#c2cad4';
+    ctx.font = 'bold 15px "IBM Plex Mono", monospace';
+    ctx.fillText(lbl, bx + 9, 194);
   });
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return configurePixelTexture(tex);
+  return configureCrispLabelTexture(tex);
 }
 
 function createKraftSleeveTexture(meta: TapeMetadata): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 160;
+  canvas.width = 512;
+  canvas.height = 320;
   const ctx = canvas.getContext('2d')!;
 
-  const g = ctx.createLinearGradient(0, 0, 256, 160);
-  g.addColorStop(0, '#bc9868');
-  g.addColorStop(0.55, '#a88352');
-  g.addColorStop(1, '#8a663b');
+  const g = ctx.createLinearGradient(0, 0, 512, 320);
+  g.addColorStop(0, '#c09c6c');
+  g.addColorStop(0.55, '#aa8554');
+  g.addColorStop(1, '#8c683d');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 256, 160);
+  ctx.fillRect(0, 0, 512, 320);
 
   let s = meta.floor * 7919 + 31337;
   const rand = () => {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 4294967296;
   };
-  for (let i = 0; i < 240; i++) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(55,34,16,0.1)' : 'rgba(240,218,180,0.08)';
-    ctx.fillRect(rand() * 256, rand() * 160, 2 + rand() * 5, 1 + rand() * 2);
+  for (let i = 0; i < 360; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(55,34,16,0.09)' : 'rgba(244,222,184,0.08)';
+    ctx.fillRect(rand() * 512, rand() * 320, 3 + rand() * 9, 2 + rand() * 3);
   }
 
-  ctx.strokeStyle = 'rgba(42, 26, 14, 0.65)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(8, 8, 240, 144);
+  ctx.strokeStyle = 'rgba(38, 22, 10, 0.72)';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(14, 14, 484, 292);
 
-  // Colored accent header strip
+  // Colored archive band at top
   ctx.fillStyle = meta.accentHex;
-  ctx.globalAlpha = 0.34;
-  ctx.fillRect(12, 12, 232, 26);
+  ctx.globalAlpha = 0.42;
+  ctx.fillRect(20, 20, 472, 46);
   ctx.globalAlpha = 1;
 
+  ctx.fillStyle = '#1b1108';
+  ctx.font = 'bold 24px "Microsoft YaHei", "SimHei", "Noto Serif SC", sans-serif';
+  ctx.fillText('城南供电所 · 幸福里四号楼', 32, 52);
+
+  // Bright high-contrast ivory paper label card so text reads effortlessly from seated POV
+  ctx.fillStyle = '#f7efd8';
+  ctx.fillRect(24, 76, 464, 196);
+  ctx.strokeStyle = '#2b1e12';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(24, 76, 464, 196);
+
+  // Left color-code bar on label card
+  ctx.fillStyle = meta.accentHex;
+  ctx.fillRect(26, 78, 18, 192);
+
+  // Clean horizontal divider between tape number and Chinese title
+  ctx.strokeStyle = 'rgba(52, 68, 88, 0.34)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(56, 178);
+  ctx.lineTo(474, 178);
+  ctx.stroke();
+
+  // Extra-large bold tape code `01 · 1F`..`07 · 7F`
+  ctx.fillStyle = '#0c0907';
+  ctx.font = '900 76px "IBM Plex Mono", "Consolas", monospace';
+  ctx.fillText(meta.code, 58, 156);
+
+  // Enlarged bold Chinese floor title
+  ctx.fillStyle = '#17100a';
+  ctx.font = 'bold 46px "Microsoft YaHei", "SimHei", "Noto Serif SC", sans-serif';
+  ctx.fillText(meta.labelTitle, 58, 242);
+
   ctx.fillStyle = '#24170c';
-  ctx.font = 'bold 12px "Noto Serif SC", "SimSun", serif';
-  ctx.fillText('城南供电所 · 幸福里四号楼', 18, 30);
-
-  // High-contrast cream paper card (optimized for crisp readability at 480x270!)
-  ctx.fillStyle = '#eee5ca';
-  ctx.fillRect(16, 44, 224, 88);
-  ctx.strokeStyle = 'rgba(48, 34, 20, 0.55)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(16, 44, 224, 88);
-
-  // Extra-bold high-contrast code `01 · 1F`
-  ctx.fillStyle = '#120e0a';
-  ctx.font = 'bold 34px "IBM Plex Mono", "Courier New", monospace';
-  ctx.fillText(meta.code, 24, 86);
-
-  // Bold floor title
-  ctx.fillStyle = '#231810';
-  ctx.font = 'bold 18px "Noto Serif SC", "SimHei", serif';
-  ctx.fillText(meta.labelTitle, 24, 118);
-
-  ctx.fillStyle = '#332214';
-  ctx.font = 'bold 10px "IBM Plex Mono", monospace';
-  ctx.fillText(`${meta.archiveStamp}  VHS`, 18, 146);
+  ctx.font = 'bold 20px "IBM Plex Mono", monospace';
+  ctx.fillText(`${meta.archiveStamp}   VHS E-180`, 30, 298);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return configurePixelTexture(tex);
+  return configureCrispLabelTexture(tex);
 }
 
 function createCassetteTopLabelTexture(meta: TapeMetadata): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 96;
+  canvas.width = 512;
+  canvas.height = 192;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#f0e7cc';
-  ctx.fillRect(0, 0, 256, 96);
+  ctx.fillStyle = '#f8f0da';
+  ctx.fillRect(0, 0, 512, 192);
 
   ctx.fillStyle = meta.accentHex;
-  ctx.fillRect(0, 0, 14, 96);
+  ctx.fillRect(0, 0, 26, 192);
 
-  ctx.strokeStyle = 'rgba(65, 86, 112, 0.32)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(54, 72, 96, 0.35)';
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(20, 50);
-  ctx.lineTo(246, 50);
+  ctx.moveTo(38, 102);
+  ctx.lineTo(494, 102);
   ctx.stroke();
 
-  ctx.fillStyle = '#120e0a';
-  ctx.font = 'bold 34px "IBM Plex Mono", monospace';
-  ctx.fillText(meta.code, 22, 40);
+  ctx.fillStyle = '#0c0907';
+  ctx.font = '900 74px "IBM Plex Mono", "Consolas", monospace';
+  ctx.fillText(meta.code, 42, 84);
 
-  ctx.fillStyle = '#241a12';
-  ctx.font = 'bold 20px "Noto Serif SC", "SimHei", serif';
-  ctx.fillText(meta.labelTitle, 22, 78);
+  ctx.fillStyle = '#17100a';
+  ctx.font = 'bold 46px "Microsoft YaHei", "SimHei", "Noto Serif SC", sans-serif';
+  ctx.fillText(meta.labelTitle, 42, 162);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return configurePixelTexture(tex);
+  return configureCrispLabelTexture(tex);
 }
 
 function createRedSealStampTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 192;
-  canvas.height = 96;
+  canvas.width = 256;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, 192, 96);
+  ctx.clearRect(0, 0, 256, 128);
 
   ctx.save();
-  ctx.translate(96, 48);
+  ctx.translate(128, 64);
   ctx.rotate(-0.14);
 
-  ctx.strokeStyle = 'rgba(196, 36, 28, 0.96)';
-  ctx.lineWidth = 5;
-  ctx.strokeRect(-78, -30, 156, 60);
+  ctx.strokeStyle = 'rgba(202, 36, 28, 0.96)';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(-104, -40, 208, 80);
 
-  ctx.fillStyle = 'rgba(196, 36, 28, 0.96)';
-  ctx.font = 'bold 28px "Noto Serif SC", "SimHei", serif';
+  ctx.fillStyle = 'rgba(202, 36, 28, 0.96)';
+  ctx.font = 'bold 40px "Microsoft YaHei", "SimHei", "Noto Serif SC", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('已阅封存', 0, 2);
@@ -462,33 +489,33 @@ function createRedSealStampTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return configurePixelTexture(tex);
+  return configureCrispLabelTexture(tex);
 }
 
 function createClearedTrayPlateTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 80;
+  canvas.width = 512;
+  canvas.height = 160;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#16231b';
-  ctx.fillRect(0, 0, 256, 80);
-  ctx.strokeStyle = '#c4a062';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(5, 5, 246, 70);
+  ctx.fillStyle = '#14221a';
+  ctx.fillRect(0, 0, 512, 160);
+  ctx.strokeStyle = '#d4ae6a';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(8, 8, 496, 144);
 
-  ctx.fillStyle = '#f0dfb4';
-  ctx.font = 'bold 24px "Noto Serif SC", "SimHei", serif';
+  ctx.fillStyle = '#faf0d2';
+  ctx.font = 'bold 50px "Microsoft YaHei", "SimHei", "Noto Serif SC", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('已通关 · 封存托盘', 128, 42);
+  ctx.fillText('已通关 · 封存托盘', 256, 84);
 
-  ctx.fillStyle = '#a4b5a2';
-  ctx.font = 'bold 12px "IBM Plex Mono", monospace';
-  ctx.fillText('CLEARED ARCHIVE', 128, 64);
+  ctx.fillStyle = '#b4c6b2';
+  ctx.font = 'bold 24px "IBM Plex Mono", monospace';
+  ctx.fillText('CLEARED ARCHIVE', 256, 130);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return configurePixelTexture(tex);
+  return configureCrispLabelTexture(tex);
 }
 
 function createDustParticleTexture(): THREE.CanvasTexture {
@@ -507,8 +534,8 @@ class CrtScreenRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly imgData: ImageData;
-  private readonly w = 160;
-  private readonly h = 120;
+  private readonly w = 256;
+  private readonly h = 192;
   private rng = 991127;
 
   constructor() {
@@ -517,7 +544,7 @@ class CrtScreenRenderer {
     this.canvas.height = this.h;
     this.ctx = this.canvas.getContext('2d')!;
     this.imgData = this.ctx.createImageData(this.w, this.h);
-    this.texture = configurePixelTexture(new THREE.CanvasTexture(this.canvas));
+    this.texture = configureCrispLabelTexture(new THREE.CanvasTexture(this.canvas));
     this.texture.colorSpace = THREE.SRGBColorSpace;
   }
 
@@ -547,12 +574,12 @@ class CrtScreenRenderer {
     const baseG = (isFault ? 12 : isPlay ? 32 : 22) * dimScale;
     const baseB = (isFault ? 12 : isPlay ? 48 : 28) * dimScale;
     const snowAmp = (isFault ? 95 : isPlay ? 44 + zoomProgress * 80 : isRew ? 76 : 54) * dimScale;
-    const rollBandY = Math.floor(((timeSec * (isRew ? 130 : 28)) % h + h) % h);
+    const rollBandY = Math.floor(((timeSec * (isRew ? 190 : 38)) % h + h) % h);
 
     for (let y = 0; y < h; y++) {
-      const scanDim = y % 2 === 0 ? 1.0 : 0.68;
+      const scanDim = y % 2 === 0 ? 1.0 : 0.72;
       const bandDist = Math.abs(y - rollBandY);
-      const tearBoost = bandDist < (isRew ? 9 : 4) ? (isRew ? 52 : 28) * dimScale : 0;
+      const tearBoost = bandDist < (isRew ? 14 : 6) ? (isRew ? 52 : 28) * dimScale : 0;
       for (let x = 0; x < w; x++) {
         const idx = (y * w + x) * 4;
         const n = (this.nextRand() / 255) * snowAmp + tearBoost;
@@ -567,14 +594,14 @@ class CrtScreenRenderer {
 
     const vg = this.ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.22, w * 0.5, h * 0.5, w * 0.66);
     vg.addColorStop(0, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, 'rgba(0,0,0,0.66)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.64)');
     this.ctx.fillStyle = vg;
     this.ctx.fillRect(0, 0, w, h);
 
     if (dimStandby) {
-      this.ctx.fillStyle = 'rgba(130, 180, 152, 0.42)';
-      this.ctx.font = 'bold 11px "IBM Plex Mono", monospace';
-      this.ctx.fillText('VIDEO-1', 10, 20);
+      this.ctx.fillStyle = 'rgba(130, 180, 152, 0.45)';
+      this.ctx.font = 'bold 17px "IBM Plex Mono", monospace';
+      this.ctx.fillText('VIDEO-1', 16, 32);
       this.texture.needsUpdate = true;
       return;
     }
@@ -585,58 +612,58 @@ class CrtScreenRenderer {
 
     this.ctx.textAlign = 'left';
     if (mode === 'static_standby') {
-      this.ctx.fillStyle = 'rgba(186, 236, 208, 0.88)';
-      this.ctx.font = 'bold 12px "IBM Plex Mono", monospace';
-      this.ctx.fillText('VIDEO-1  SP', 10, 20);
+      this.ctx.fillStyle = 'rgba(186, 236, 208, 0.92)';
+      this.ctx.font = 'bold 19px "IBM Plex Mono", monospace';
+      this.ctx.fillText('VIDEO-1  SP', 16, 32);
       if (blinkOn) {
-        this.ctx.fillStyle = 'rgba(218, 240, 228, 0.78)';
-        this.ctx.font = 'bold 11px "IBM Plex Mono", monospace';
-        this.ctx.fillText('WAIT TAPE...', 10, 108);
+        this.ctx.fillStyle = 'rgba(218, 240, 228, 0.82)';
+        this.ctx.font = 'bold 16px "IBM Plex Mono", monospace';
+        this.ctx.fillText('WAIT TAPE...', 16, 174);
       }
     } else if (mode === 'fault_jam') {
       this.ctx.fillStyle = blinkOn ? '#ff5248' : '#a8221c';
-      this.ctx.font = 'bold 13px "IBM Plex Mono", monospace';
-      this.ctx.fillText('ERR // JAM', 10, 22);
+      this.ctx.font = 'bold 21px "IBM Plex Mono", monospace';
+      this.ctx.fillText('ERR // JAM', 16, 34);
       this.ctx.fillStyle = '#f8d8d0';
-      this.ctx.font = 'bold 11px "IBM Plex Mono", monospace';
-      this.ctx.fillText(tapeCode, 10, 42);
+      this.ctx.font = 'bold 17px "IBM Plex Mono", monospace';
+      this.ctx.fillText(tapeCode, 16, 64);
       if (deathLabel) {
-        this.ctx.fillStyle = 'rgba(255, 202, 188, 0.94)';
-        this.ctx.font = 'bold 10px "Noto Serif SC", serif';
-        this.ctx.fillText(deathLabel.slice(0, 12), 10, 90);
+        this.ctx.fillStyle = 'rgba(255, 202, 188, 0.95)';
+        this.ctx.font = 'bold 15px "Microsoft YaHei", "SimHei", sans-serif';
+        this.ctx.fillText(deathLabel.slice(0, 14), 16, 144);
       }
       this.ctx.fillStyle = '#ffbcb0';
-      this.ctx.font = 'bold 10px "IBM Plex Mono", monospace';
-      this.ctx.fillText('PRESS EJECT', 10, 109);
+      this.ctx.font = 'bold 15px "IBM Plex Mono", monospace';
+      this.ctx.fillText('PRESS EJECT', 16, 174);
     } else if (mode === 'eject') {
       this.ctx.fillStyle = '#f8de90';
-      this.ctx.font = 'bold 14px "IBM Plex Mono", monospace';
-      this.ctx.fillText('EJECT ⏏', 10, 24);
-      this.ctx.fillStyle = 'rgba(248, 232, 194, 0.9)';
-      this.ctx.font = 'bold 11px "IBM Plex Mono", monospace';
-      this.ctx.fillText(tapeCode, 10, 44);
+      this.ctx.font = 'bold 22px "IBM Plex Mono", monospace';
+      this.ctx.fillText('EJECT ⏏', 16, 38);
+      this.ctx.fillStyle = 'rgba(248, 232, 194, 0.92)';
+      this.ctx.font = 'bold 17px "IBM Plex Mono", monospace';
+      this.ctx.fillText(tapeCode, 16, 68);
     } else if (mode === 'rewind') {
       this.ctx.fillStyle = '#f8d67e';
-      this.ctx.font = 'bold 14px "IBM Plex Mono", monospace';
-      this.ctx.fillText('◀◀ REWIND', 10, 24);
-      this.ctx.fillStyle = 'rgba(240, 244, 232, 0.9)';
-      this.ctx.font = 'bold 11px "IBM Plex Mono", monospace';
-      this.ctx.fillText(`${tapeCode} 00:00`, 10, 44);
+      this.ctx.font = 'bold 22px "IBM Plex Mono", monospace';
+      this.ctx.fillText('◀◀ REWIND', 16, 38);
+      this.ctx.fillStyle = 'rgba(240, 244, 232, 0.92)';
+      this.ctx.font = 'bold 17px "IBM Plex Mono", monospace';
+      this.ctx.fillText(`${tapeCode} 00:00`, 16, 68);
     } else {
       this.ctx.fillStyle = '#7effb6';
-      this.ctx.font = 'bold 15px "IBM Plex Mono", monospace';
-      this.ctx.fillText('PLAY ▶', 10, 24);
+      this.ctx.font = 'bold 24px "IBM Plex Mono", monospace';
+      this.ctx.fillText('PLAY ▶', 16, 38);
       this.ctx.fillStyle = '#e0faec';
-      this.ctx.font = 'bold 12px "IBM Plex Mono", monospace';
-      this.ctx.fillText(tapeCode, 10, 42);
+      this.ctx.font = 'bold 18px "IBM Plex Mono", monospace';
+      this.ctx.fillText(tapeCode, 16, 66);
       if (meta) {
-        this.ctx.fillStyle = 'rgba(232, 248, 238, 0.95)';
-        this.ctx.font = 'bold 12px "Noto Serif SC", serif';
-        this.ctx.fillText(`${meta.code}`, 10, 92);
+        this.ctx.fillStyle = 'rgba(232, 248, 238, 0.96)';
+        this.ctx.font = 'bold 18px "Microsoft YaHei", "SimHei", sans-serif';
+        this.ctx.fillText(`${meta.code} ${meta.labelTitle}`, 16, 146);
       }
-      this.ctx.fillStyle = 'rgba(186, 240, 208, 0.9)';
-      this.ctx.font = 'bold 10px "IBM Plex Mono", monospace';
-      this.ctx.fillText('1999-11-27 SP', 10, 109);
+      this.ctx.fillStyle = 'rgba(186, 240, 208, 0.92)';
+      this.ctx.font = 'bold 15px "IBM Plex Mono", monospace';
+      this.ctx.fillText('1999-11-27 SP', 16, 174);
 
       if (mode === 'zoom_enter' && zoomProgress > 0.65) {
         const flash = (zoomProgress - 0.65) / 0.35;
@@ -663,7 +690,7 @@ export function mountTapeDeskScene(
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const animScale = prefersReducedMotion ? 0.38 : 1.0;
 
-  // 1. Coarse-pixel Buckshot Roulette WebGLRenderer (480x270 + NearestFilter + `.pixel-retro-canvas`)
+  // 1. Crisp 960x540 pixel-retro WebGLRenderer (`setPixelRatio(1)` + `.pixel-retro-canvas`)
   const cssW = container.clientWidth || window.innerWidth;
   const cssH = Math.max(1, container.clientHeight || window.innerHeight);
   let pixelBuf = computeDeskPixelSize(cssW, cssH);
@@ -679,7 +706,7 @@ export function mountTapeDeskScene(
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.16;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.BasicShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const canvas = renderer.domElement;
   canvas.classList.add('pixel-retro-canvas');
@@ -690,7 +717,7 @@ export function mountTapeDeskScene(
   canvas.style.touchAction = 'none';
   container.appendChild(canvas);
 
-  // Offscreen linear HDR render target + full-screen 4x4 Bayer + 12-level color quantization pass
+  // Offscreen linear HDR render target + full-screen 4x4 Bayer + 16-level color quantization pass
   const renderTarget = new THREE.WebGLRenderTarget(pixelBuf.width, pixelBuf.height, {
     minFilter: THREE.NearestFilter,
     magFilter: THREE.NearestFilter,
@@ -741,8 +768,9 @@ export function mountTapeDeskScene(
   lampSpot.position.set(-0.44, 0.395, -0.13);
   lampSpot.target.position.set(-0.02, 0.02, 0.04);
   lampSpot.castShadow = true;
-  lampSpot.shadow.mapSize.set(512, 512);
-  lampSpot.shadow.bias = -0.0007;
+  lampSpot.shadow.mapSize.set(1024, 1024);
+  lampSpot.shadow.bias = -0.0005;
+  lampSpot.shadow.normalBias = 0.015;
   lampSpot.shadow.camera.near = 0.1;
   lampSpot.shadow.camera.far = 3.2;
   scene.add(lampSpot);
