@@ -137,12 +137,12 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
   {
     floorNumber: 1,
     topologyTitle: '一字筒子主长廊',
-    topologySubtitle: '南大门门厅与老周传达室、28.8m 筒子主廊、101 两进堂屋、南北通门水房与后院单车穿廊',
+    topologySubtitle: '南门厅与老周传达室、28.8m 筒子主廊、101 两进堂屋、南北通门水房与后院单车穿廊',
     spawnYaw: 0,
     stairRotY: Math.PI / 2,
     stairAnnex: 'E',
     stairExitYaw: 0,
-    entranceDoor: true,
+    entranceDoor: false,
     grid: [
       '###########',
       '###########',
@@ -331,15 +331,14 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     ],
     signs: [
       { id: 'sign-1f-entry', kind: 'floor_stencil', text: '1F 幸福里四号楼', subtext: '南门厅 · 查验本层四处电表', col: 5, row: 7, wall: 'W' },
-      { id: 'sign-1f-mid', kind: 'directional', text: '← 101 堂屋 · 102 · 西连廊', subtext: '水房 · 工具房 · 楼梯间 →', col: 5, row: 5, wall: 'N' },
-      { id: 'sign-1f-rear', kind: 'directional', text: '← 西连廊 · 后院单车穿廊', subtext: '水房后门 · 东端楼梯 →', col: 4, row: 2, wall: 'N' },
-      { id: 'sign-1f-exit', kind: 'exit_lightbox', text: '安全出口 · 2F 楼梯', subtext: 'EXIT', col: 9, row: 5, wall: 'E' },
+      { id: 'sign-1f-mid', kind: 'directional', text: '← 101 堂屋 · 102', subtext: '水房 · 物业工具房 →', col: 5, row: 5, wall: 'N' },
+      { id: 'sign-1f-rear', kind: 'directional', text: '← 后院单车穿廊', subtext: '水房后门 · 东段回廊 →', col: 4, row: 2, wall: 'N' },
     ],
     corridorNames: (c, r) => {
-      if (r >= 6 && c === 5) return '1F 单元门厅';
+      if (r >= 6 && c === 5) return '1F 南门厅';
       if (r <= 2) return '1F 北侧后院单车穿廊';
       if (c <= 1) return '1F 西连廊';
-      if (c >= 9) return r <= 4 ? '1F 东端楼梯间' : '1F 东段主廊';
+      if (c >= 9) return r <= 4 ? '1F 东端暗角' : '1F 东段主廊';
       return '1F 筒子主长廊';
     },
   },
@@ -620,12 +619,11 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
       { id: 'sign-2f-west', kind: 'directional', text: '↑ 203 豆腐坊 · 北外环廊', subtext: '← 201 套间 · 202 →', col: 1, row: 6, wall: 'W' },
       { id: 'sign-2f-north', kind: 'directional', text: '← 203 豆腐坊', subtext: '二楼配电间 →', col: 6, row: 1, wall: 'E' },
       { id: 'sign-2f-center', kind: 'floor_stencil', text: '2F 中央穿堂', subtext: '202 双门通道 · 204 书房 →', col: 7, row: 6, wall: 'N' },
-      { id: 'sign-2f-east', kind: 'directional', text: '↑ 二楼配电间', subtext: '205 澡堂 · 3F 楼梯 ↓', col: 11, row: 4, wall: 'E' },
-      { id: 'sign-2f-exit', kind: 'exit_lightbox', text: '安全出口 · 3F 楼梯', subtext: '需配电间拉闸通电', col: 10, row: 11, wall: 'S' },
+      { id: 'sign-2f-east', kind: 'directional', text: '↑ 二楼配电间', subtext: '205 澡堂 · 东外环廊 ↓', col: 11, row: 4, wall: 'E' },
     ],
     corridorNames: (c, r) => {
       if (r === 1) return '2F 北外环廊';
-      if (r >= 10) return c >= 10 ? '2F 东南楼梯间' : '2F 南主穿堂';
+      if (r >= 10) return c >= 10 ? '2F 东南折角廊' : '2F 南主穿堂';
       if (c === 1) return '2F 西外环廊';
       if (c === 11) return '2F 东外环廊';
       if (r === 4) return '2F 北中穿堂';
@@ -800,12 +798,11 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
       { id: 'sign-3f-entry', kind: 'floor_stencil', text: '3F 断电层 · 中空天井', subtext: '全层拉闸 · 301寻钥匙进总配电房', col: 5, row: 9, wall: 'S' },
       { id: 'sign-3f-n', kind: 'directional', text: '← 303 断电套间', subtext: '三楼总配电房 →', col: 5, row: 1, wall: 'N' },
       { id: 'sign-3f-e', kind: 'directional', text: '↑ 总配电房', subtext: '储煤间 ↓', col: 8, row: 4, wall: 'E' },
-      { id: 'sign-3f-exit', kind: 'exit_lightbox', text: '安全出口 · 4F 楼梯', subtext: '拉闸后开启', col: 1, row: 5, wall: 'W' },
     ],
     corridorNames: (c, r) => {
       if (r <= 3) return '3F 天井北围廊';
       if (r >= 7) return '3F 天井南围廊';
-      if (c <= 3) return c === 1 ? '3F 西翼楼梯间' : '3F 天井西围廊';
+      if (c <= 3) return c === 1 ? '3F 西翼深廊' : '3F 天井西围廊';
       return '3F 天井东围廊';
     },
   },
@@ -1123,26 +1120,17 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
         // 规格给的是 (5,3) 墙 S —— (5,4) 是走廊格，南侧没有墙。改挂同一排的 (4,3) 南墙（(4,4) 是实墙）。
         id: 'sign-4f-n',
         kind: 'directional',
-        text: '← 5F 楼梯间 · 弱电机房 ↑',
+        text: '← 403 空置套间 · 弱电机房 ↑',
         subtext: '404 观察室 →',
         col: 4,
         row: 3,
         wall: 'S',
       },
-      {
-        id: 'sign-4f-exit',
-        kind: 'exit_lightbox',
-        text: '安全出口 · 5F 楼梯',
-        subtext: '拉主闸后开启',
-        col: 2,
-        row: 1,
-        wall: 'N',
-      },
     ],
     corridorNames: (c, r) => {
       if (r >= 10) return '4F 南折返廊';
       if (r >= 6) return '4F 中段双环廊';
-      if (r <= 2 && c <= 3) return '4F 西北楼梯间';
+      if (r <= 2 && c <= 3) return '4F 西北折角廊';
       return '4F 北折返廊';
     },
   },
@@ -1310,7 +1298,7 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
       { id: 'bat-5f-2', label: '501 灵堂供桌下电池', col: 5, row: 5 },
       { id: 'bat-5f-3', label: '西翼环廊电池', col: 1, row: 4 },
       { id: 'bat-5f-4', label: '东翼环廊电池', col: 9, row: 5 },
-      { id: 'bat-5f-5', label: '北楼梯口电池', col: 4, row: 1 },
+      { id: 'bat-5f-5', label: '北廊尽头电池', col: 4, row: 1 },
       { id: 'bat-5f-6', label: '505 东库戏箱电池', col: 8, row: 7 },
     ],
     storyNoteCell: { col: 4, row: 6, roomLabel: '501 设灵堂屋' },
@@ -1322,10 +1310,9 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     signs: [
       { id: 'sign-5f-entry', kind: 'floor_stencil', text: '5F 白事层 · 中轴灵堂', subtext: '切勿轻信黑章补充通知', col: 5, row: 9, wall: 'S' },
       { id: 'sign-5f-mid', kind: 'directional', text: '← 西翼 502 偏房', subtext: '东翼消防泵房 →', col: 4, row: 7, wall: 'N' },
-      { id: 'sign-5f-exit', kind: 'exit_lightbox', text: '安全出口 · 6F 404回廊', subtext: '需泵房拉闸', col: 3, row: 1, wall: 'N' },
     ],
     corridorNames: (c, r) => {
-      if (r <= 1) return '5F 北翼楼梯间';
+      if (r <= 1) return '5F 北翼回廊';
       if (r >= 9) return '5F 南白事门厅';
       if (c <= 2) return '5F 西翼白事环廊';
       if (c >= 8) return '5F 东翼白事环廊';
@@ -1517,11 +1504,10 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     signs: [
       { id: 'sign-6f-entry', kind: 'floor_stencil', text: '6F 404 错位双环', subtext: '603 寻焦黑钥匙 · 推开 404 铁门', col: 5, row: 9, wall: 'S' },
       { id: 'sign-6f-w', kind: 'directional', text: '↑ 603 起火点 · 404 室', subtext: '老周留宿间 →', col: 1, row: 5, wall: 'W' },
-      { id: 'sign-6f-e', kind: 'directional', text: '↑ 7F 天台楼梯 · 水表室', subtext: '← 601 猫眼暗间', col: 9, row: 5, wall: 'E' },
-      { id: 'sign-6f-exit', kind: 'exit_lightbox', text: '安全出口 · 7F 天台', subtext: '拉闸且查完 404', col: 8, row: 1, wall: 'N' },
+      { id: 'sign-6f-e', kind: 'directional', text: '↑ 6F 水表控制室', subtext: '← 601 猫眼暗间', col: 9, row: 5, wall: 'E' },
     ],
     corridorNames: (c, r) => {
-      if (r <= 1 && c >= 8) return '6F 东北天台楼梯间';
+      if (r <= 1 && c >= 8) return '6F 东北水表廊';
       if (r <= 3 && c >= 3 && c <= 7) return '6F 404 门前血光廊';
       if (r >= 9) return '6F 南环入口廊';
       if (c <= 2) return '6F 西环廊';
@@ -1667,7 +1653,7 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
       { id: 'wardrobe-7f-corridor', label: '7F 屋面防雨储物铁柜', col: 5, row: 2, backWall: 'W', roomKey: '' },
     ],
     batteries: [
-      { id: 'bat-7f-1', label: '天台入口雨地电池', col: 5, row: 8 },
+      { id: 'bat-7f-1', label: '天台南侧雨地电池', col: 5, row: 8 },
       { id: 'bat-7f-2', label: '水箱机房门口电池', col: 4, row: 6 },
       { id: 'bat-7f-3', label: '晾晒棚角落电池', col: 7, row: 4 },
       { id: 'bat-7f-4', label: '总配电室外雨池电池', col: 5, row: 3 },
@@ -1676,11 +1662,11 @@ export const FLOOR_BLUEPRINTS: readonly FloorBlueprint[] = [
     residentDoors: [{ unitSuffix: '404', col: 7, row: 1 }],
     signs: [
       { id: 'sign-7f-entry', kind: 'floor_stencil', text: '7F 顶层露天屋面', subtext: '水箱房寻钥匙 · 全楼总闸在总配电室', col: 5, row: 9, wall: 'S' },
-      { id: 'sign-7f-exit', kind: 'exit_lightbox', text: '天台总表核结出口', subtext: 'FINISH PATROL', col: 9, row: 1, wall: 'N' },
+      { id: 'sign-7f-mid', kind: 'directional', text: '↑ 天台总配电室', subtext: '← 水箱机房 · 晾晒棚 →', col: 4, row: 4, wall: 'W' },
     ],
     corridorNames: (c, r) => {
-      if (r <= 2 && c >= 6) return '7F 天台出口屋面';
-      if (r >= 8) return '7F 天台入口平台';
+      if (r <= 2 && c >= 6) return '7F 北侧总配电屋面';
+      if (r >= 8) return '7F 南侧露天屋面';
       if (c <= 4) return '7F 西侧雨夜屋面';
       return '7F 东侧雨夜屋面';
     },

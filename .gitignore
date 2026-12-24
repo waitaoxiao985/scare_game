@@ -4,6 +4,8 @@ build/
 art-source/audio/flowmusic_5f_7f/
 art-source/audio/flowmusic_1f_4f/
 art-source/audio/flowmusic_sfx/
+art-source/audio/cc0_foley/
+art-source/audio/cc0_vcr/
 dist/
 dev-dist/
 release/

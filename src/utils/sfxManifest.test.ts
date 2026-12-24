@@ -60,6 +60,10 @@ const SFX_METHODS = [
   'playWalkieSquelch',
   'playRedPenScratch',
   'playPrologue3DJumpScare',
+  'playVcrInsert',
+  'playVcrEject',
+  'playVcrWrapCase',
+  'playVcrRewind',
 ] as const;
 
 const LIFECYCLE_METHODS = [
@@ -79,9 +83,9 @@ const LIFECYCLE_METHODS = [
   'stopTitleBgm',
 ] as const;
 
-test('manifest：39 项、无重复且路径严格为 ./audio/sfx/<id>.ogg', () => {
-  assert.equal(ALL_SFX_ASSET_IDS.length, 39);
-  assert.equal(new Set(ALL_SFX_ASSET_IDS).size, 39);
+test('manifest：43 项、无重复且路径严格为 ./audio/sfx/<id>.ogg', () => {
+  assert.equal(ALL_SFX_ASSET_IDS.length, 43);
+  assert.equal(new Set(ALL_SFX_ASSET_IDS).size, 43);
   assert.deepEqual(Object.keys(SFX_ASSET_PATHS).sort(), [...ALL_SFX_ASSET_IDS].sort());
 
   for (const id of ALL_SFX_ASSET_IDS) {
@@ -100,7 +104,7 @@ test('manifest：16 个核心预加载 ID 全部合法且无重复', () => {
   }
 });
 
-test('磁盘完整性：39 个 .ogg 全部存在、体积在 [2048, 262144] 且总体积 < 1 MiB', () => {
+test('磁盘完整性：43 个 .ogg 全部存在、体积在 [2048, 262144] 且总体积 < 1 MiB', () => {
   let total = 0;
   for (const id of ALL_SFX_ASSET_IDS as readonly SfxAssetId[]) {
     const file = path.join(SFX_DIR, `${id}.ogg`);
@@ -123,7 +127,7 @@ test('红线守卫：ambientAudio.ts 与 spatialSoundscape.ts 零手写合成', 
   }
 });
 
-test('公开接口回归守卫：43 个 SFX 方法 + 生命周期方法 + 单例导出', () => {
+test('公开接口回归守卫：47 个 SFX 方法 + 生命周期方法 + 单例导出', () => {
   const source = fs.readFileSync(AMBIENT_AUDIO_SRC, 'utf8');
   for (const name of SFX_METHODS) {
     assert.ok(
@@ -141,4 +145,19 @@ test('公开接口回归守卫：43 个 SFX 方法 + 生命周期方法 + 单例
     source.includes('export const ambientAudio = new CorridorAmbientAudio()'),
     '缺少 ambientAudio 单例导出'
   );
+});
+
+test('听感回归守卫：playFootstepVariant 严禁误叠加 door_creak 刺耳门轴声', () => {
+  const source = fs.readFileSync(AMBIENT_AUDIO_SRC, 'utf8');
+  const match = source.match(/public\s+playFootstepVariant\s*\([\s\S]*?\n  \}/);
+  assert.ok(match, '未找到 playFootstepVariant 方法体');
+  const body = match[0];
+  assert.equal(
+    body.includes('door_creak'),
+    false,
+    'playFootstepVariant 严禁叠加 door_creak，否则走路时会周期性发出尖锐开门声'
+  );
+  assert.ok(body.includes("'footstep_concrete'"), 'playFootstepVariant 缺少 footstep_concrete');
+  assert.ok(body.includes("'footstep_damp'"), 'playFootstepVariant 缺少 footstep_damp');
+  assert.ok(body.includes("'footstep_creak'"), 'playFootstepVariant 缺少 footstep_creak');
 });

@@ -93,10 +93,11 @@ export function computeHorrorPostParams(input: HorrorPostInput): HorrorPostParam
 }
 
 /**
- * Custom 1999 Chinese Analog-Film Post-Processing ShaderPass:
- * - Fine animated analog film grain (1999 low-light camcorder feel without muddying details)
- * - Radial heart-rate & ghost-gaze RGB chromatic aberration (center stays razor sharp)
- * - Subtle edge lens breathing warp & darkroom vignette
+ * Custom 1999 Chinese Analog-Film + Buckshot-Style 270p Pixel-Retro VHS ShaderPass:
+ * - Restrained CRT glass corner curvature with deep tube bezel mask
+ * - 480x270 pixel-grid sampling, crisp pixel-aligned VHS head-switching noise & tracking tears
+ * - High-contrast crushed shadow floor + bold 4x4 Bayer checkerboard dithering + 12-level quantization
+ * - Fine animated analog film grain, radial RGB chromatic aberration & darkness hallucination grade
  */
 export const ANALOG_HORROR_FILM_SHADER = {
   uniforms: {
@@ -115,6 +116,14 @@ export const ANALOG_HORROR_FILM_SHADER = {
     uHallucInvert: { value: 0 },
     uHallucTint: { value: new THREE.Color(0x000000) },
     uHallucTintAmount: { value: 0 },
+    // Buckshot-style 270p VHS pixel-retro uniforms (shared by corridor & reality desk)
+    uPixelEnabled: { value: 1.0 },
+    uPixelResolution: { value: new THREE.Vector2(480, 270) },
+    uColorLevels: { value: 12.0 },
+    uDitherStrength: { value: 1.02 },
+    uVhsTracking: { value: 0.12 },
+    uScanlineStrength: { value: 0.13 },
+    uCrtCurvature: { value: 0.048 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -138,12 +147,30 @@ export const ANALOG_HORROR_FILM_SHADER = {
     uniform float uHallucInvert;
     uniform vec3 uHallucTint;
     uniform float uHallucTintAmount;
+    uniform float uPixelEnabled;
+    uniform vec2 uPixelResolution;
+    uniform float uColorLevels;
+    uniform float uDitherStrength;
+    uniform float uVhsTracking;
+    uniform float uScanlineStrength;
+    uniform float uCrtCurvature;
     varying vec2 vUv;
 
     float hash12(vec2 p) {
       vec3 p3 = fract(vec3(p.xyx) * 0.1031);
       p3 += dot(p3, p3.yzx + 33.33);
       return fract((p3.x + p3.y) * p3.z);
+    }
+
+    // Branchless 4x4 Bayer ordered dithering in [-0.46875, +0.46875] (GLSL ES 1.00/3.00 safe).
+    float bayer2(vec2 a) {
+      a = floor(a);
+      return fract(a.x * 0.5 + a.y * a.y * 0.75);
+    }
+
+    float bayer4x4(vec2 pixelCoord) {
+      vec2 p = floor(pixelCoord);
+      return bayer2(p * 0.5) * 0.25 + bayer2(p) - 0.46875;
     }
 
     // Rodrigues rotation around the RGB luminance axis: cheap hue rotation.
@@ -154,17 +181,79 @@ export const ANALOG_HORROR_FILM_SHADER = {
     }
 
     void main() {
-      vec2 centered = vUv - 0.5;
+      // 1. Restrained CRT corner curvature + deep ink-black tube bezel mask outside [0, 1]
+      vec2 crtUv = vUv;
+      if (uCrtCurvature > 0.0001) {
+        vec2 dc = (vUv - 0.5) * 2.0;
+        vec2 dcSq = dc * dc;
+        dc.x *= 1.0 + dcSq.y * uCrtCurvature;
+        dc.y *= 1.0 + dcSq.x * uCrtCurvature * 1.15;
+        crtUv = dc * 0.5 + 0.5;
+      }
+
+      if (crtUv.x < 0.0 || crtUv.x > 1.0 || crtUv.y < 0.0 || crtUv.y > 1.0) {
+        gl_FragColor = vec4(0.004, 0.005, 0.004, 1.0);
+        return;
+      }
+
+      vec2 edgeAbs = abs(crtUv - 0.5) * 2.0;
+      float tubeEdge = smoothstep(1.0, 0.964, max(edgeAbs.x, edgeAbs.y));
+
+      vec2 centered = crtUv - 0.5;
       float r2 = dot(centered, centered);
 
       // Subtle optical barrel breathing under extreme panic
-      vec2 warpedUv = vUv + centered * r2 * uLensWarp;
-      vec2 clampedUv = clamp(warpedUv, vec2(0.001), vec2(0.999));
+      vec2 sampleUv = crtUv + centered * r2 * uLensWarp;
+
+      vec2 pixRes = max(uPixelResolution, vec2(64.0));
+      vec2 pixGrid = floor(crtUv * pixRes);
+      float headBand = 0.0;
+      float headSpark = 0.0;
+      float trackHighlight = 0.0;
+
+      // 2. 270p VHS pixel-grid snapping, crisp bottom head-switching strip & tracking tear
+      if (uPixelEnabled > 0.5) {
+        float rowId = pixGrid.y;
+        float tapeTick = floor(uTime * 18.0);
+
+        // Crisp pixel-aligned bottom VHS head-switching tear strip (crtUv.y < 0.028 ~ 7 rows at 270p)
+        if (crtUv.y < 0.028) {
+          headBand = 1.0 - smoothstep(0.0, 0.028, crtUv.y);
+          float rowRand = hash12(vec2(rowId * 1.37, tapeTick));
+          float headPixels = floor((rowRand - 0.5) * headBand * (5.5 + uVhsTracking * 10.0) + 0.5);
+          sampleUv.x += headPixels / pixRes.x;
+          headSpark = hash12(vec2(pixGrid.x, rowId + tapeTick * 17.0));
+        }
+
+        // Occasional integer-pixel VHS tracking interference band driven by uVhsTracking
+        float trackCenter = fract(uTime * (0.11 + uVhsTracking * 0.18));
+        float bandDist = abs(crtUv.y - trackCenter);
+        float bandMask = smoothstep(0.042 + uVhsTracking * 0.052, 0.0, bandDist);
+        float lineJitter = hash12(vec2(rowId * 0.73, floor(uTime * 24.0))) - 0.5;
+        float tearGate = step(
+          0.91 - uVhsTracking * 0.38,
+          hash12(vec2(floor(rowId * 0.35), floor(uTime * 15.0)))
+        );
+        float shiftPx = floor(
+          (bandMask * lineJitter * 3.2 + tearGate * lineJitter * 7.5) * uVhsTracking + 0.5
+        );
+        sampleUv.x += shiftPx / pixRes.x;
+        trackHighlight = (bandMask * 0.45 + tearGate * 0.55) * uVhsTracking;
+
+        // Quantize UV to razor-sharp low-res pixel centers
+        sampleUv = (floor(sampleUv * pixRes) + 0.5) / pixRes;
+      }
+
+      vec2 clampedUv = clamp(sampleUv, vec2(0.001), vec2(0.999));
 
       // Radial RGB chromatic aberration stronger toward edges, center remains crisp
       float dist = sqrt(r2);
       vec2 dir = dist > 0.0001 ? centered / dist : vec2(0.0);
       vec2 chromaOffset = dir * uChromaShift * smoothstep(0.08, 0.72, dist);
+      if (uPixelEnabled > 0.5) {
+        // Snap chroma shift to integer low-res pixels so 270p stays crunchy, never blurry
+        chromaOffset = floor(chromaOffset * pixRes + 0.5) / pixRes;
+      }
 
       float r = texture2D(tDiffuse, clamp(clampedUv + chromaOffset, vec2(0.001), vec2(0.999))).r;
       float g = texture2D(tDiffuse, clampedUv).g;
@@ -173,13 +262,14 @@ export const ANALOG_HORROR_FILM_SHADER = {
 
       // Fine 1999 nocturnal film grain (stronger in shadows, avoids blowing out highlights)
       float frameSeed = floor(uTime * 24.0) * 0.173;
-      float grain = hash12(gl_FragCoord.xy + vec2(frameSeed * 97.0, frameSeed * 53.0)) - 0.5;
+      vec2 grainCoord = uPixelEnabled > 0.5 ? pixGrid : gl_FragCoord.xy;
+      float grain = hash12(grainCoord + vec2(frameSeed * 97.0, frameSeed * 53.0)) - 0.5;
       float luma = dot(color, vec3(0.299, 0.587, 0.114));
       float shadowWeight = mix(1.0, 0.42, clamp(luma * 1.4, 0.0, 1.0));
       color += grain * uGrainAmount * shadowWeight;
 
-      // Subtle cool-shadow film tint + optical edge vignette
-      float vig = smoothstep(0.32, 0.92, dist);
+      // Optical edge vignette
+      float vig = smoothstep(0.30, 0.92, dist);
       color *= 1.0 - vig * uVignetteStrength;
 
       // Darkness-hallucination grade (in-shader, zero DOM compositing cost)
@@ -193,6 +283,42 @@ export const ANALOG_HORROR_FILM_SHADER = {
         h *= uHallucBright;
         h = mix(h, uHallucTint, uHallucTintAmount);
         color = mix(color, h, uHallucMix);
+      }
+
+      // 3. Buckshot-style high-contrast dark crush + bold 4x4 Bayer checkerboard dithering + coarse quantization
+      if (uPixelEnabled > 0.5) {
+        // Crush murky shadow floor to deep ink-black while punching flashlight/lamp falloff contrast
+        float preLuma = dot(color, vec3(0.299, 0.587, 0.114));
+        float shadowCrush = smoothstep(0.012, 0.068, preLuma);
+        color *= mix(0.28, 1.0, shadowCrush);
+        color = clamp((color - 0.018) * 1.09 + 0.014, 0.0, 1.0);
+
+        // Crisp pixel-locked VHS head-switching snow & tracking static
+        if (headBand > 0.001) {
+          float snowMix = headBand * (0.18 + uVhsTracking * 0.26) * smoothstep(0.42, 0.92, headSpark);
+          color = mix(color, vec3(0.62, 0.65, 0.60), snowMix);
+        }
+        if (trackHighlight > 0.08) {
+          float staticDot = hash12(grainCoord + vec2(frameSeed * 31.0, frameSeed * 71.0));
+          color += vec3(0.09, 0.10, 0.09) * trackHighlight * step(0.74, staticDot);
+        }
+
+        float levels = max(4.0, uColorLevels);
+        float ditherLuma = dot(color, vec3(0.299, 0.587, 0.114));
+        // Bold checkerboard Bayer spread spanning a full quantization step across lamp & flashlight gradients
+        float ditherAmp =
+          (uDitherStrength / levels) * mix(1.24, 0.92, smoothstep(0.24, 0.86, ditherLuma));
+        float bayer = bayer4x4(pixGrid);
+        color = floor(clamp(color + bayer * ditherAmp, 0.0, 1.0) * levels + 0.5) / levels;
+
+        // Pixel-row aligned alternating CRT scanlines (Nyquist-safe at 270p 1:1 buffer & upscaled canvases)
+        float scanlineMask = 0.5 - 0.5 * cos((crtUv.y * pixRes.y - 0.5) * 3.14159265);
+        color *= 1.0 - scanlineMask * uScanlineStrength;
+      }
+
+      // Deep bevel falloff into the outer CRT tube bezel
+      if (uCrtCurvature > 0.0001) {
+        color *= mix(0.24, 1.0, tubeEdge);
       }
 
       gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);

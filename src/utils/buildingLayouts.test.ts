@@ -10,25 +10,17 @@ import {
   compiledDoorGeometry,
   compileFloorLayout,
   detectFloorLocationName,
-  ENTRANCE_BARRIER_NEAR,
-  ENTRANCE_DOOR_OPEN_ANGLE,
   entranceDoorGeometry,
   GRID_COLS,
   GRID_ROWS,
-  isInsideEntranceBay,
   isInsideStairwellBay,
   meterDoorGeometry,
-  STAIR_BARRIER_NEAR,
-  STAIR_DOOR_OPEN_ANGLE,
-  stairDoorGeometry,
-  stairwellLocal,
   worldToCell,
   type CompiledFloorData,
 } from './buildingLayouts';
 import { PLAYER_RADIUS, resolveCircleWallCollision } from './floorLayout';
 import {
   computeDoorGap,
-  computeSignedDoorAngle,
   doorLeafTipLocal,
   doorLocalToWorld,
   doorSwingSignAwayFrom,
@@ -496,7 +488,7 @@ test('player circle cannot cross a half-open room door through the leaf or narro
   }
 });
 
-test('all room, stair, entrance and meter door leaves keep colliders at every angle', () => {
+test('all room and meter door leaves keep colliders at every angle (and zero stair/entrance door colliders exist)', () => {
   for (let floorNumber = 1; floorNumber <= 7; floorNumber++) {
     const floor = compileFloorLayout(floorNumber);
     for (const door of floor.doors) {
@@ -518,48 +510,22 @@ test('all room, stair, entrance and meter door leaves keep colliders at every an
       }
     }
 
-    for (const ratio of [0, 0.5, 1]) {
-      const stairAngle = -1.62 * ratio;
-      const colliders = buildActiveFloorColliders(
-        floor,
-        new Set(),
-        null,
-        false,
-        {},
-        { stair: stairAngle }
-      );
-      assert.ok(
-        colliders.some((collider) =>
-          collider.id.startsWith(`door-leaf-col-stair-door-f${floorNumber}-`)
-        ),
-        `Floor ${floorNumber} stair leaf collider missing at ${ratio}`
-      );
-    }
+    const baseColliders = buildActiveFloorColliders(floor, new Set(), null);
+    assert.equal(
+      baseColliders.some(
+        (c) =>
+          c.id.startsWith('door-col-stair-') ||
+          c.id.startsWith('door-leaf-col-stair-door-') ||
+          c.id.startsWith('door-col-entrance-') ||
+          c.id.startsWith('door-leaf-col-entrance-door-')
+      ),
+      false,
+      `Floor ${floorNumber} must not emit retired stairwell or entrance door colliders`
+    );
 
-    if (floor.entranceDoor) {
-      for (const ratio of [0, 0.5, 1, -1]) {
-        const entranceAngle = ENTRANCE_DOOR_OPEN_ANGLE * ratio;
-        const colliders = buildActiveFloorColliders(
-          floor,
-          new Set(),
-          null,
-          false,
-          {},
-          { entrance: entranceAngle }
-        );
-        assert.ok(
-          colliders.some((collider) =>
-            collider.id.startsWith(`door-leaf-col-entrance-door-f${floorNumber}-`)
-          ),
-          `Floor ${floorNumber} entrance leaf collider missing at ratio ${ratio}`
-        );
-      }
-    }
-
-    const meterColliders = buildActiveFloorColliders(floor, new Set(), null);
     for (const meter of floor.meters) {
       assert.ok(
-        meterColliders.some((collider) =>
+        baseColliders.some((collider) =>
           collider.id.startsWith(`door-leaf-col-meter-door-${meter.id}-`)
         ),
         `Floor ${floorNumber} meter ${meter.id} leaf collider missing`
@@ -665,196 +631,85 @@ test('detectFloorLocationName and clampToCompiledFloor resolve accurate room nam
   }
 });
 
-test('every floor has a real stairwell annex behind a constant-closed fire door with correct anchors', () => {
+test('every floor 1F-7F is an independent sealed VHS tape space with zero stairs, zero exit lightboxes, and no behind-spawn door', () => {
   for (let f = 1; f <= 7; f++) {
     const floor = compileFloorLayout(f);
     const sw = floor.stairwell;
-    assert.equal(floor.grid[sw.row][sw.col], 'X');
+    assert.equal(floor.isIndependentTapeSpace, true, `F${f} must be marked independent tape space`);
+    assert.equal(floor.entranceDoor, null, `F${f} must not have a behind-spawn entranceDoor`);
+    assert.equal(entranceDoorGeometry(floor), null, `F${f} entranceDoorGeometry must be null`);
 
-    // Door plane sits exactly on the 'X' cell's annex edge
-    const cellC = cellToWorld(sw.col, sw.row, floor.gridCols, floor.gridRows);
-    assert.ok(Math.abs(sw.doorX - (cellC.x + sw.dirX * CELL_SIZE * 0.5)) < 0.01);
-    assert.ok(Math.abs(sw.doorZ - (cellC.z + sw.dirZ * CELL_SIZE * 0.5)) < 0.01);
-
-    // Yaw conventions: faceYaw looks from inside toward the door; rig +Z faces the cell
-    assert.ok(Math.abs(-Math.sin(sw.faceYaw) + sw.dirX) < 1e-6, `F${f} faceYaw X`);
-    assert.ok(Math.abs(-Math.cos(sw.faceYaw) + sw.dirZ) < 1e-6, `F${f} faceYaw Z`);
-    assert.ok(Math.abs(Math.sin(sw.rotY) + sw.dirX) < 1e-6, `F${f} rotY X`);
-    assert.ok(Math.abs(Math.cos(sw.rotY) + sw.dirZ) < 1e-6, `F${f} rotY Z`);
-
-    // Inside / outside anchor points are collision-free against the live collider set
-    const allOpen = new Set(floor.doors.map((d) => d.id));
-    const closed = buildActiveFloorColliders(floor, allOpen, null);
-    const open = buildActiveFloorColliders(floor, allOpen, null, true);
-    const insideRes = resolveCircleWallCollision(sw.insideX, sw.insideZ, 0, 0, 0.34, open);
-    assert.equal(insideRes.collided, false, `F${f} inside anchor overlaps colliders`);
-    const outsideRes = resolveCircleWallCollision(sw.outsideX, sw.outsideZ, 0, 0, 0.3, closed);
-    assert.equal(outsideRes.collided, false, `F${f} outside anchor overlaps colliders`);
-
-    // Constant-closed door must physically stop the player from entering the bay
-    const blocked = resolveCircleWallCollision(
-      sw.outsideX,
-      sw.outsideZ,
-      sw.dirX * 1.4,
-      sw.dirZ * 1.4,
-      0.34,
-      closed
-    );
-    assert.equal(blocked.collided, true, `F${f} closed stair door should block passage`);
-    assert.ok(
-      stairwellLocal(sw, blocked.x, blocked.z).depth < 0.06,
-      `F${f} closed stair door must keep the player outside the bay`
-    );
-
-    // Opened door must allow the player through into the ascend pocket
-    const through = resolveCircleWallCollision(
-      sw.outsideX,
-      sw.outsideZ,
-      sw.dirX * 1.4,
-      sw.dirZ * 1.4,
-      0.34,
-      open
-    );
+    // Zero stairwell / entrance annex slabs or barriers
     assert.equal(
-      isInsideStairwellBay(sw, through.x, through.z),
-      true,
-      `F${f} open stair door must reach the stair-foot pocket`
-    );
-
-    // The stair-foot barricade prevents climbing the visible flight
-    const climb = resolveCircleWallCollision(
-      sw.insideX,
-      sw.insideZ,
-      sw.dirX * 2.0,
-      sw.dirZ * 2.0,
-      0.34,
-      open
-    );
-    assert.ok(
-      stairwellLocal(sw, climb.x, climb.z).depth < STAIR_BARRIER_NEAR,
-      `F${f} stair-foot barricade should stop the player before the flight`
-    );
-
-    // The bay slab exists and the inside anchor clamps onto it
-    assert.equal(
-      floor.slabs.some((s) => s.id === `slab-f${f}-stair-bay`),
-      true,
-      `F${f} missing stair bay slab`
-    );
-    const clamped = clampToCompiledFloor(floor, sw.insideX, sw.insideZ);
-    assert.ok(
-      Math.hypot(clamped.x - sw.insideX, clamped.z - sw.insideZ) < 0.05,
-      `F${f} inside anchor should clamp onto the bay slab`
-    );
-
-    // Ascend prompt semantics: only inside the bay counts as "at the stairwell"
-    assert.equal(detectFloorLocationName(floor, sw.insideX, sw.insideZ).isAtStairwell, true);
-    assert.equal(
-      detectFloorLocationName(
-        floor,
-        sw.doorX - sw.dirX * 1.6,
-        sw.doorZ - sw.dirZ * 1.6
-      ).isAtStairwell,
+      floor.slabs.some((s) => s.id.includes('stair-bay') || s.id.includes('entrance-bay')),
       false,
-      `F${f} corridor in front of the closed door must not count as stairwell`
+      `F${f} must not generate stair-bay or entrance-bay slabs`
+    );
+    assert.equal(
+      floor.staticWallColliders.some(
+        (c) => c.id.startsWith('stair-barrier-') || c.id.startsWith('entrance-barrier-')
+      ),
+      false,
+      `F${f} must not generate stair or entrance barricades`
     );
 
-    // 1F entrance doorway exists; upper floors do not
-    if (f === 1) {
-      assert.ok(floor.entranceDoor, '1F should have a real unit entrance door');
-      const ent = floor.entranceDoor!;
-      const entRes = resolveCircleWallCollision(ent.x, ent.z, 0, -1.6, 0.3, closed);
-      assert.equal(entRes.collided, true, '1F entrance door should block passage');
-    } else {
-      assert.equal(floor.entranceDoor, null);
+    // Zero exit_lightbox signs and zero "楼梯" text across signs, cellNames, batteries & stairExit label
+    assert.equal(
+      floor.signs.some((s) => s.kind === 'exit_lightbox'),
+      false,
+      `F${f} must not emit any exit_lightbox sign`
+    );
+    for (const sign of floor.signs) {
+      assert.doesNotMatch(
+        `${sign.text} ${sign.subtext ?? ''}`,
+        /楼梯/,
+        `F${f} sign ${sign.id} must not mention 楼梯`
+      );
     }
+    for (const cellName of Object.values(floor.cellNames)) {
+      assert.doesNotMatch(cellName, /楼梯/, `F${f} corridor name "${cellName}" must not mention 楼梯`);
+    }
+    for (const bat of floor.batteries) {
+      assert.doesNotMatch(bat.label, /楼梯/, `F${f} battery "${bat.label}" must not mention 楼梯`);
+    }
+    assert.doesNotMatch(floor.stairExit.label, /楼梯/, `F${f} stairExit label must not mention 楼梯`);
+
+    // Exterior edge of the former 'X' cell is sealed solid (blocks walking out into the void)
+    const allOpen = new Set(floor.doors.map((d) => d.id));
+    const colliders = buildActiveFloorColliders(floor, allOpen, null);
+    const safeAnchor = resolveCircleWallCollision(sw.outsideX, sw.outsideZ, 0, 0, 0.3, colliders);
+    assert.equal(safeAnchor.collided, false, `F${f} legacy anchor must remain collision-free inside corridor`);
+    const sealedEdge = resolveCircleWallCollision(
+      sw.outsideX,
+      sw.outsideZ,
+      sw.dirX * 1.6,
+      sw.dirZ * 1.6,
+      PLAYER_RADIUS,
+      colliders
+    );
+    assert.equal(sealedEdge.collided, true, `F${f} sealed exterior wall must block walking into void`);
+
+    // Location queries never report a stairwell bay or 1F exterior doorway
+    assert.equal(isInsideStairwellBay(sw, sw.outsideX, sw.outsideZ), false);
+    assert.equal(detectFloorLocationName(floor, sw.outsideX, sw.outsideZ).isAtStairwell, false);
+    assert.notEqual(detectFloorLocationName(floor, floor.spawn.x, floor.spawn.z).label, '1F 单元门外');
   }
-});
 
-test('1F unit entrance door swings both ways and opens onto a sealed exterior vestibule bay', () => {
-  const floor = compileFloorLayout(1);
-  const ent = floor.entranceDoor;
-  assert.ok(ent, '1F must have a real unit entrance door');
-  const entrance = ent!;
-  const geo = entranceDoorGeometry(floor);
-  assert.ok(geo, '1F must expose entrance door leaf geometry');
-  const geometry = geo!;
-
-  // 1) Bidirectional swing: foyer side gets +1 (leaf swings out), bay side gets -1 (leaf swings in)
-  assert.equal(doorSwingSignAwayFrom(geometry, entrance.x, entrance.z - 1.0), 1);
-  const posTip = doorLeafTipLocal(geometry, ENTRANCE_DOOR_OPEN_ANGLE);
-  const posTipWorld = doorLocalToWorld(geometry, posTip.x, posTip.z);
-  assert.ok(
-    posTipWorld.z > entrance.z,
-    'positive entrance angle must leave the leaf tip outside the doorway'
-  );
-
-  assert.equal(doorSwingSignAwayFrom(geometry, entrance.x, entrance.z + 1.0), -1);
-  const negTip = doorLeafTipLocal(geometry, -ENTRANCE_DOOR_OPEN_ANGLE);
-  const negTipWorld = doorLocalToWorld(geometry, negTip.x, negTip.z);
-  assert.ok(
-    negTipWorld.z < entrance.z,
-    'negative entrance angle must leave the leaf tip inside the foyer'
-  );
-
-  // 2) Closed door blocks southbound passage; open door lets the player into the sealed bay
-  const closed = buildActiveFloorColliders(floor, new Set(), null, false, {}, {});
-  const open = buildActiveFloorColliders(floor, new Set(), null, false, {}, {
-    entrance: ENTRANCE_DOOR_OPEN_ANGLE,
-  });
-
-  const blocked = resolveCircleWallCollision(
-    entrance.x,
-    entrance.z - 1.0,
+  // 1F spawn behind-wall (+Z south of spawn) is a complete solid wall — no doorway or stoop behind spawn!
+  const f1 = compileFloorLayout(1);
+  const f1Colliders = buildActiveFloorColliders(f1, new Set(), null);
+  const walkBackSouth = resolveCircleWallCollision(
+    f1.spawn.x,
+    f1.spawn.z,
     0,
-    1.6,
+    CELL_SIZE,
     PLAYER_RADIUS,
-    closed
+    f1Colliders
   );
-  assert.equal(blocked.collided, true, 'closed 1F entrance door must block passage');
-  assert.ok(blocked.z < entrance.z, 'closed 1F entrance must keep the player inside the foyer');
-
-  const through = resolveCircleWallCollision(
-    entrance.x,
-    entrance.z - 1.0,
-    0,
-    2.2,
-    PLAYER_RADIUS,
-    open
-  );
-  assert.equal(
-    isInsideEntranceBay(entrance, through.x, through.z),
-    true,
-    'open 1F entrance must let the player step into the exterior bay'
-  );
-  const loc = detectFloorLocationName(floor, through.x, through.z);
-  assert.equal(loc.label, '1F 单元门外');
-  assert.equal(loc.roomKey, null);
-  assert.equal(loc.isAtStairwell, false);
-
-  const beyond = resolveCircleWallCollision(
-    entrance.x,
-    entrance.z + 1.0,
-    0,
-    2.4,
-    PLAYER_RADIUS,
-    open
-  );
+  assert.equal(walkBackSouth.collided, true, '1F south wall behind spawn must be sealed solid');
   assert.ok(
-    beyond.z < entrance.z + ENTRANCE_BARRIER_NEAR,
-    'the entrance barricade must stop the player before the bay end'
-  );
-
-  // 3) The bay slab exists and the bay clamps onto itself
-  assert.equal(
-    floor.slabs.some((s) => s.id === 'slab-f1-entrance-bay'),
-    true,
-    '1F missing entrance bay slab'
-  );
-  const clamped = clampToCompiledFloor(floor, entrance.x, entrance.z + 1.0);
-  assert.ok(
-    Math.hypot(clamped.x - entrance.x, clamped.z - (entrance.z + 1.0)) < 0.05,
-    'entrance bay interior should clamp onto the bay slab'
+    walkBackSouth.z < f1.spawn.z + CELL_SIZE * 0.5,
+    '1F sealed behind-spawn wall must keep the player inside the foyer'
   );
 });
 
@@ -1119,68 +974,6 @@ test('1F–7F mount room plaques directly on door leaves rather than duplicating
         `Floor ${f} door ${d.id} must carry a non-empty plaqueCode for its door-leaf plaque`
       );
     }
-  }
-});
-
-test('stair fire door manual push always swings away from player on both corridor and stairwell sides', () => {
-  for (let floorNumber = 1; floorNumber <= 7; floorNumber++) {
-    const floor = compileFloorLayout(floorNumber);
-    const geo = stairDoorGeometry(floor);
-
-    // 走廊侧：玩家站在 local +Z 侧，门扇必须朝 local -Z（楼梯间小间）摆开
-    const corridor = doorLocalToWorld(geo, 0, 1.0);
-    const corridorSign = doorSwingSignAwayFrom(geo, corridor.x, corridor.z);
-    assert.equal(corridorSign, 1, `F${floorNumber} corridor side must resolve swing sign +1`);
-    const corridorAngle = computeSignedDoorAngle(1, STAIR_DOOR_OPEN_ANGLE, corridorSign);
-    assert.ok(
-      corridorAngle > 0,
-      `F${floorNumber} corridor push must yield a positive angle (got ${corridorAngle})`
-    );
-    const corridorTip = doorLeafTipLocal(geo, corridorAngle);
-    assert.ok(
-      corridorTip.z < -0.9,
-      `F${floorNumber} corridor push must swing the leaf to local -Z (tip z=${corridorTip.z.toFixed(3)})`
-    );
-    const corridorColliders = buildActiveFloorColliders(floor, new Set(), null, false, {}, {
-      stair: corridorAngle,
-    });
-    const corridorRes = resolveCircleWallCollision(
-      corridor.x,
-      corridor.z,
-      0,
-      0,
-      0.34,
-      corridorColliders
-    );
-    assert.equal(
-      corridorRes.collided,
-      false,
-      `F${floorNumber} corridor-side player must not be swept by the leaf it just pushed open`
-    );
-
-    // 楼梯间内侧：玩家站在 local -Z 侧，门扇必须朝 local +Z（走廊）摆开
-    const inside = doorLocalToWorld(geo, 0, -0.86);
-    const insideSign = doorSwingSignAwayFrom(geo, inside.x, inside.z);
-    assert.equal(insideSign, -1, `F${floorNumber} stairwell side must resolve swing sign -1`);
-    const insideAngle = computeSignedDoorAngle(1, STAIR_DOOR_OPEN_ANGLE, insideSign);
-    assert.ok(
-      insideAngle < 0,
-      `F${floorNumber} stairwell push must yield a negative angle (got ${insideAngle})`
-    );
-    const insideTip = doorLeafTipLocal(geo, insideAngle);
-    assert.ok(
-      insideTip.z > 0.9,
-      `F${floorNumber} stairwell push must swing the leaf to local +Z (tip z=${insideTip.z.toFixed(3)})`
-    );
-    const insideColliders = buildActiveFloorColliders(floor, new Set(), null, false, {}, {
-      stair: insideAngle,
-    });
-    const insideRes = resolveCircleWallCollision(inside.x, inside.z, 0, 0, 0.34, insideColliders);
-    assert.equal(
-      insideRes.collided,
-      false,
-      `F${floorNumber} stairwell-side player must not be swept by the leaf it just pushed open`
-    );
   }
 });
 

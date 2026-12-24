@@ -1801,70 +1801,854 @@ export function createDynamicPlaqueTexture(
   return tex;
 }
 
+const WALL_PAINT_FONT_FAMILY = 'WallPaintBrush';
+const WALL_PAINT_FONT_URL = new URL('../assets/fonts/WallPaintBrush.woff2', import.meta.url).href;
+const WALL_PAINT_FONT_STACK = `"${WALL_PAINT_FONT_FAMILY}", "Ma Shan Zheng", "SimHei", "Microsoft YaHei", serif`;
+
+interface PendingWallSignRedraw {
+  redraw: () => void;
+  detach: () => void;
+}
+
+let wallPaintFontLoaded = false;
+let wallPaintFontPromise: Promise<boolean> | null = null;
+const pendingWallSignRedraws = new Set<PendingWallSignRedraw>();
+
 /**
- * Diegetic corridor directional wayfinding board (white-on-green 1999 painted enamel sign).
+ * Loads the bundled SIL OFL 1.1 ZhiMangXing subset ("WallPaintBrush") via FontFace,
+ * registers it in `document.fonts`, and automatically repaints any wall sign textures
+ * created before font load finished so they never stay stuck on a system fallback font.
+ */
+export function preloadWallPaintFont(): Promise<boolean> {
+  if (wallPaintFontLoaded) return Promise.resolve(true);
+  if (wallPaintFontPromise) return wallPaintFontPromise;
+  if (typeof document === 'undefined' || typeof FontFace === 'undefined' || !('fonts' in document)) {
+    return Promise.resolve(false);
+  }
+
+  wallPaintFontPromise = (async () => {
+    try {
+      const face = new FontFace(WALL_PAINT_FONT_FAMILY, `url("${WALL_PAINT_FONT_URL}") format("woff2")`, {
+        style: 'normal',
+        weight: '400',
+        display: 'swap',
+      });
+      const loadedFace = await face.load();
+      document.fonts.add(loadedFace);
+      wallPaintFontLoaded = true;
+      for (const entry of Array.from(pendingWallSignRedraws)) {
+        entry.detach();
+        entry.redraw();
+      }
+      pendingWallSignRedraws.clear();
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  return wallPaintFontPromise;
+}
+
+if (typeof window !== 'undefined' && typeof FontFace !== 'undefined') {
+  void preloadWallPaintFont();
+}
+
+function registerWallSignFontRedraw(tex: THREE.CanvasTexture, redraw: () => void): void {
+  if (wallPaintFontLoaded) return;
+  const entry: PendingWallSignRedraw = {
+    redraw: () => {
+      redraw();
+      tex.needsUpdate = true;
+    },
+    detach: () => {
+      tex.removeEventListener('dispose', onDispose);
+    },
+  };
+  const onDispose = () => {
+    pendingWallSignRedraws.delete(entry);
+    tex.removeEventListener('dispose', onDispose);
+  };
+  tex.addEventListener('dispose', onDispose);
+  pendingWallSignRedraws.add(entry);
+  void preloadWallPaintFont();
+}
+
+const WALL_SIGN_ARROWS = new Set(['↑', '↓', '←', '→', '↖', '↗', '↘', '↙']);
+
+const WALL_ARROW_ANGLES: Record<string, number> = {
+  '→': 0,
+  '↘': Math.PI * 0.25,
+  '↓': Math.PI * 0.5,
+  '↙': Math.PI * 0.75,
+  '←': Math.PI,
+  '↖': -Math.PI * 0.75,
+  '↑': -Math.PI * 0.5,
+  '↗': -Math.PI * 0.25,
+};
+
+function hashWallSignSeed(input: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h || 0x9e3779b9;
+}
+
+function createWallSignRng(seedText: string): () => number {
+  let state = hashWallSignSeed(seedText);
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+interface WallTextBounds {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+interface BrushedWallLineOptions {
+  text: string;
+  centerX: number;
+  centerY: number;
+  maxWidth: number;
+  baseFontSize: number;
+  minFontSize: number;
+  fontFamily: string;
+  primaryColor: string;
+  bleedColor: string;
+  highlightColor: string;
+  seepColor: string;
+  seepWidth: number;
+  strokeThicken?: number;
+  arrowColor?: string;
+  arrowHighlightColor?: string;
+  arrowScale?: number;
+  jitterX: number;
+  jitterY: number;
+  maxTilt: number;
+  dripChance: number;
+  minDripLength: number;
+  maxDripLength: number;
+  canvasHeight: number;
+  rand: () => number;
+}
+
+function snapPixelGrid(value: number, step = 4): number {
+  return Math.floor(value / step) * step;
+}
+
+/**
+ * Paints a raw, wild, hand-brushed oil-paint directional arrow directly onto the wall canvas
+ * (coarse multi-bristle shaft, asymmetrical sweeping arrowhead, dark plaster soak & splatters).
+ */
+function drawHandBrushedPaintArrow(
+  ctx: CanvasRenderingContext2D,
+  arrowChar: string,
+  cx: number,
+  cy: number,
+  size: number,
+  opts: {
+    mainColor: string;
+    bleedColor: string;
+    highlightColor: string;
+    seepColor: string;
+    density: number;
+    rand: () => number;
+  }
+): void {
+  const { mainColor, bleedColor, highlightColor, seepColor, density, rand } = opts;
+  const angle = (WALL_ARROW_ANGLES[arrowChar] ?? 0) + (rand() - 0.5) * 0.14;
+  const halfLen = size * 0.44;
+  const headSpread = size * 0.34;
+  const headBack = size * 0.12;
+  const shaftW = Math.max(8, size * 0.145);
+
+  const bendY = (rand() - 0.5) * size * 0.08;
+  const upperWingY = -headSpread * (0.9 + rand() * 0.22);
+  const lowerWingY = headSpread * (0.88 + rand() * 0.24);
+  const upperWingX = halfLen - headBack * (2.6 + rand() * 0.65);
+  const lowerWingX = halfLen - headBack * (2.4 + rand() * 0.65);
+
+  const traceArrowStrokes = (ox: number, oy: number) => {
+    ctx.beginPath();
+    ctx.moveTo(-halfLen + ox, bendY * 0.4 + oy);
+    ctx.quadraticCurveTo(ox, bendY + oy, halfLen * 0.86 + ox, oy);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(upperWingX + ox, upperWingY + oy);
+    ctx.quadraticCurveTo(halfLen * 0.48 + ox, upperWingY * 0.32 + oy, halfLen + ox, oy);
+    ctx.quadraticCurveTo(halfLen * 0.44 + ox, lowerWingY * 0.3 + oy, lowerWingX + ox, lowerWingY + oy);
+    ctx.stroke();
+  };
+
+  ctx.save();
+  ctx.translate(Math.round(cx), Math.round(cy));
+  ctx.rotate(angle);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Dark charcoal-brown plaster soak behind the heavy paint arrow
+  ctx.strokeStyle = seepColor;
+  ctx.lineWidth = shaftW + 9;
+  ctx.globalAlpha = density * 0.62;
+  traceArrowStrokes(2, 3);
+
+  // Porous brush bleed
+  ctx.strokeStyle = bleedColor;
+  ctx.lineWidth = shaftW + 4;
+  ctx.globalAlpha = density * 0.44;
+  traceArrowStrokes(-2, 2);
+
+  // Main coarse multi-bristle paint pass
+  ctx.strokeStyle = mainColor;
+  ctx.lineWidth = shaftW;
+  ctx.globalAlpha = density;
+  traceArrowStrokes(0, 0);
+
+  // Secondary ragged bristle drag along shaft & flared tail hairs
+  ctx.lineWidth = Math.max(3, shaftW * 0.38);
+  ctx.globalAlpha = density * 0.72;
+  for (let b = -1; b <= 1; b += 1) {
+    const tailExtend = halfLen + 4 + rand() * (size * 0.12);
+    const by = b * (shaftW * 0.34) + (rand() - 0.5) * 2;
+    ctx.beginPath();
+    ctx.moveTo(-tailExtend, by + bendY * 0.3);
+    ctx.lineTo(halfLen * 0.55, by * 0.6 + bendY * 0.5);
+    ctx.stroke();
+  }
+
+  // Impasto highlight ridge
+  ctx.strokeStyle = highlightColor;
+  ctx.lineWidth = Math.max(3, shaftW * 0.34);
+  ctx.globalAlpha = density * 0.38;
+  traceArrowStrokes(-1, -2);
+
+  // Paint flick splatters near the arrow tip
+  ctx.fillStyle = mainColor;
+  for (let s = 0; s < 4; s += 1) {
+    const sx = snapPixelGrid(halfLen * (0.2 + rand() * 0.95), 2);
+    const sy = snapPixelGrid((rand() - 0.5) * headSpread * 2.1, 2);
+    const sr = rand() < 0.4 ? 4 : 3;
+    ctx.globalAlpha = density * (0.45 + rand() * 0.35);
+    ctx.fillRect(sx, sy, sr, sr);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Paints an irregular hand-dabbed paint dot for `·` separators so no system fallback font appears.
+ */
+function drawHandBrushedDot(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  opts: {
+    mainColor: string;
+    highlightColor: string;
+    seepColor: string;
+    density: number;
+    rand: () => number;
+  }
+): void {
+  const { mainColor, highlightColor, seepColor, density, rand } = opts;
+  const rx = Math.max(5, size * (0.095 + rand() * 0.025));
+  const ry = Math.max(5, size * (0.085 + rand() * 0.025));
+
+  ctx.save();
+  ctx.translate(Math.round(cx), Math.round(cy));
+  ctx.rotate((rand() - 0.5) * 0.6);
+
+  ctx.fillStyle = seepColor;
+  ctx.globalAlpha = density * 0.58;
+  ctx.beginPath();
+  ctx.ellipse(2, 2, rx + 3, ry + 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = mainColor;
+  ctx.globalAlpha = density;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = highlightColor;
+  ctx.globalAlpha = density * 0.34;
+  ctx.beginPath();
+  ctx.ellipse(-1, -2, rx * 0.55, ry * 0.48, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawBrushedWallLine(
+  ctx: CanvasRenderingContext2D,
+  opts: BrushedWallLineOptions
+): WallTextBounds {
+  const {
+    text,
+    centerX,
+    centerY,
+    maxWidth,
+    baseFontSize,
+    minFontSize,
+    fontFamily,
+    primaryColor,
+    bleedColor,
+    highlightColor,
+    seepColor,
+    seepWidth,
+    strokeThicken = 2.4,
+    arrowColor,
+    arrowHighlightColor,
+    arrowScale = 1.15,
+    jitterX,
+    jitterY,
+    maxTilt,
+    dripChance,
+    minDripLength,
+    maxDripLength,
+    canvasHeight,
+    rand,
+  } = opts;
+
+  const makeFont = (size: number) => `400 ${size}px ${fontFamily}`;
+  const chars = Array.from(text);
+
+  const measureCharWidth = (ch: string, size: number): number => {
+    if (ch === ' ') return size * 0.24;
+    if (WALL_SIGN_ARROWS.has(ch)) return size * arrowScale * 0.96;
+    if (ch === '·') return size * 0.42;
+    ctx.font = makeFont(size);
+    return Math.max(ctx.measureText(ch).width, size * 0.42);
+  };
+
+  let fontSize = baseFontSize;
+  const computeTotalWidth = (size: number): { widths: number[]; spacing: number; total: number } => {
+    const widths = chars.map((ch) => measureCharWidth(ch, size));
+    const spacing = Math.max(2, Math.round(size * 0.04));
+    const total =
+      widths.reduce((sum, w) => sum + w, 0) + Math.max(0, chars.length - 1) * spacing;
+    return { widths, spacing, total };
+  };
+
+  let layout = computeTotalWidth(fontSize);
+  if (layout.total > maxWidth && layout.total > 0) {
+    fontSize = Math.max(minFontSize, Math.floor((fontSize * maxWidth) / layout.total));
+    layout = computeTotalWidth(fontSize);
+  }
+
+  ctx.font = makeFont(fontSize);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.miterLimit = 2;
+
+  let cursorX = centerX - layout.total / 2;
+  const dripSeeds: Array<{ x: number; y: number; color: string; seep: string; heavy: boolean }> = [];
+
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i];
+    const cw = layout.widths[i];
+    const gx = cursorX + cw * 0.5;
+    cursorX += cw + layout.spacing;
+
+    if (ch.trim().length === 0) continue;
+
+    const dx = Math.round((rand() - 0.5) * 2 * jitterX);
+    const dy = Math.round((rand() - 0.5) * 2 * jitterY);
+    const density = 0.88 + rand() * 0.11;
+
+    if (WALL_SIGN_ARROWS.has(ch)) {
+      const aColor = arrowColor ?? primaryColor;
+      const aHighlight = arrowHighlightColor ?? '#f57c60';
+      drawHandBrushedPaintArrow(ctx, ch, gx + dx, centerY + dy, fontSize * arrowScale, {
+        mainColor: aColor,
+        bleedColor: aColor,
+        highlightColor: aHighlight,
+        seepColor,
+        density,
+        rand,
+      });
+      if (rand() < Math.min(0.85, dripChance + 0.35)) {
+        dripSeeds.push({
+          x: snapPixelGrid(gx + dx + (rand() - 0.5) * cw * 0.35, 3),
+          y: snapPixelGrid(centerY + dy + fontSize * 0.28, 3),
+          color: aColor,
+          seep: seepColor,
+          heavy: true,
+        });
+      }
+      continue;
+    }
+
+    if (ch === '·') {
+      drawHandBrushedDot(ctx, gx + dx, centerY + dy, fontSize, {
+        mainColor: primaryColor,
+        highlightColor,
+        seepColor,
+        density,
+        rand,
+      });
+      continue;
+    }
+
+    const tilt = (rand() - 0.5) * 2 * maxTilt;
+
+    ctx.save();
+    ctx.font = makeFont(fontSize);
+    ctx.translate(Math.round(gx + dx), Math.round(centerY + dy));
+    ctx.rotate(tilt);
+
+    // Restrained dark charcoal-brown pigment soak into porous plaster (high local contrast at 270p)
+    ctx.lineWidth = seepWidth;
+    ctx.strokeStyle = seepColor;
+    ctx.globalAlpha = density * 0.62;
+    ctx.strokeText(ch, 1, 3);
+    ctx.globalAlpha = density * 0.4;
+    ctx.strokeText(ch, -1, 1);
+
+    // Porous wall brush bleed & coarse edge spread
+    ctx.globalAlpha = density * 0.42;
+    ctx.fillStyle = bleedColor;
+    ctx.fillText(ch, -2, 2);
+    ctx.fillText(ch, 2, 0);
+
+    // Thick oil-paint calligraphic body (reinforced strokes survive 270p NearestFilter)
+    ctx.globalAlpha = density;
+    ctx.fillStyle = primaryColor;
+    if (strokeThicken > 0) {
+      ctx.lineWidth = strokeThicken;
+      ctx.strokeStyle = primaryColor;
+      ctx.strokeText(ch, 0, 0);
+    }
+    ctx.fillText(ch, 0, 0);
+
+    // Impasto upper bristle highlight ridge
+    ctx.globalAlpha = density * 0.34;
+    ctx.fillStyle = highlightColor;
+    ctx.fillText(ch, 0, -2);
+
+    ctx.restore();
+
+    // Occasional paint flick micro-splatters right beside vigorous brush strokes
+    if (rand() < 0.38) {
+      ctx.fillStyle = primaryColor;
+      const sx = snapPixelGrid(gx + dx + (rand() - 0.5) * cw * 0.9, 3);
+      const sy = snapPixelGrid(centerY + dy + (rand() - 0.5) * fontSize * 0.85, 3);
+      ctx.globalAlpha = 0.5 + rand() * 0.32;
+      ctx.fillRect(sx, sy, rand() < 0.45 ? 4 : 3, 3);
+    }
+
+    if (rand() < dripChance) {
+      dripSeeds.push({
+        x: snapPixelGrid(gx + dx + (rand() - 0.5) * cw * 0.46, 3),
+        y: snapPixelGrid(centerY + dy + fontSize * 0.3, 3),
+        color: primaryColor,
+        seep: seepColor,
+        heavy: rand() < 0.42,
+      });
+    }
+  }
+
+  // Long, heavy dried oil-paint drips hanging directly off painted strokes
+  for (const drip of dripSeeds) {
+    const maxAllowed = Math.max(12, canvasHeight - drip.y - 12);
+    const targetLen = drip.heavy
+      ? minDripLength + (maxDripLength - minDripLength) * (0.55 + rand() * 0.45)
+      : minDripLength + (maxDripLength - minDripLength) * (rand() * 0.55);
+    const dripLen = Math.min(Math.max(12, snapPixelGrid(targetLen, 3)), maxAllowed);
+    const baseW = drip.heavy ? (rand() < 0.5 ? 6 : 5) : 4;
+
+    let runX = drip.x;
+    for (let dy = 0; dy < dripLen; dy += 3) {
+      const progress = dy / dripLen;
+      if (dy >= 12 && rand() < 0.24) {
+        runX += rand() < 0.5 ? -1 : 1;
+      }
+      const segW = Math.max(3, Math.round(baseW * (1 - progress * 0.36)));
+
+      // Subtle dark soak behind the paint run
+      ctx.fillStyle = drip.seep;
+      ctx.globalAlpha = 0.36 * (1 - progress * 0.45);
+      ctx.fillRect(runX - 1, drip.y + dy + 1, segW + 2, 4);
+
+      // Thick glossy-dried paint run
+      ctx.fillStyle = drip.color;
+      ctx.globalAlpha = 0.82 * (1 - progress * 0.42);
+      ctx.fillRect(runX, drip.y + dy, segW, 3);
+    }
+
+    // Swollen dried teardrop bead pooled at bottom of drip
+    const beadW = baseW + 2;
+    const beadH = baseW + 3;
+    ctx.fillStyle = drip.seep;
+    ctx.globalAlpha = 0.42;
+    ctx.fillRect(runX - 2, drip.y + dripLen - 1, beadW + 2, beadH + 1);
+    ctx.fillStyle = drip.color;
+    ctx.globalAlpha = 0.78;
+    ctx.fillRect(runX - 1, drip.y + dripLen - 2, beadW, beadH);
+  }
+  ctx.globalAlpha = 1;
+
+  return {
+    left: Math.max(12, snapPixelGrid(centerX - layout.total / 2 - 16, 4)),
+    right: Math.min(ctx.canvas.width - 12, snapPixelGrid(centerX + layout.total / 2 + 16, 4)),
+    top: Math.max(12, snapPixelGrid(centerY - fontSize * 0.62, 4)),
+    bottom: Math.min(ctx.canvas.height - 12, snapPixelGrid(centerY + fontSize * 0.62, 4)),
+  };
+}
+
+function applyWallPaintWeathering(
+  ctx: CanvasRenderingContext2D,
+  bounds: WallTextBounds,
+  opts: {
+    mottleDark: string;
+    mottleLight: string;
+    mottleCount: number;
+    flakeClusters: number;
+    flakeSpread: number;
+    flakeMaxAlpha: number;
+    dryBrushCount: number;
+    skipMaxAlpha: number;
+    crackCount: number;
+    pitCount: number;
+    pitMaxAlpha: number;
+    rand: () => number;
+  }
+): void {
+  const {
+    mottleDark,
+    mottleLight,
+    mottleCount,
+    flakeClusters,
+    flakeSpread,
+    flakeMaxAlpha,
+    dryBrushCount,
+    skipMaxAlpha,
+    crackCount,
+    pitCount,
+    pitMaxAlpha,
+    rand,
+  } = opts;
+  const spanW = Math.max(48, bounds.right - bounds.left);
+  const spanH = Math.max(36, bounds.bottom - bounds.top);
+
+  // 1. Modulate painted ink only (preserves 100% transparent background outside strokes)
+  ctx.globalCompositeOperation = 'source-atop';
+  for (let i = 0; i < mottleCount; i += 1) {
+    const px = snapPixelGrid(bounds.left + rand() * spanW, 4);
+    const py = snapPixelGrid(bounds.top + rand() * spanH, 4);
+    const pw = snapPixelGrid(12 + rand() * 28, 4);
+    const ph = snapPixelGrid(8 + rand() * 18, 4);
+    ctx.fillStyle = rand() < 0.6 ? mottleDark : mottleLight;
+    ctx.globalAlpha = 0.15 + rand() * 0.16;
+    ctx.fillRect(px, py, pw, ph);
+  }
+  // Coarse paintbrush horizontal bristle pull streaks across ink
+  for (let i = 0; i < dryBrushCount; i += 1) {
+    const px = snapPixelGrid(bounds.left + rand() * Math.max(16, spanW - 48), 4);
+    const py = snapPixelGrid(bounds.top + rand() * spanH, 3);
+    const pw = snapPixelGrid(36 + rand() * 120, 4);
+    ctx.fillStyle = rand() < 0.5 ? mottleDark : mottleLight;
+    ctx.globalAlpha = 0.14 + rand() * 0.14;
+    ctx.fillRect(px, py, pw, rand() < 0.45 ? 4 : 3);
+  }
+
+  // 2. Carve dry-brush bristle skips, dry wall plaster cracks & flaking chips via destination-out
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = '#000000';
+
+  // Coarse dry-brush bristle drag gaps
+  for (let i = 0; i < dryBrushCount; i += 1) {
+    const sx = snapPixelGrid(bounds.left + rand() * Math.max(16, spanW - 36), 4);
+    const sy = snapPixelGrid(bounds.top + rand() * spanH, 3);
+    const sw = snapPixelGrid(28 + rand() * 92, 4);
+    ctx.globalAlpha = skipMaxAlpha * (0.48 + rand() * 0.52);
+    ctx.fillRect(sx, sy, sw, rand() < 0.4 ? 4 : 3);
+  }
+
+  // Jagged dry-cracked plaster fissures cutting through the dried oil paint
+  for (let i = 0; i < crackCount; i += 1) {
+    let cx = snapPixelGrid(bounds.left + 20 + rand() * Math.max(20, spanW - 40), 4);
+    let cy = snapPixelGrid(bounds.top + rand() * Math.max(12, spanH * 0.35), 4);
+    const segs = 5 + Math.floor(rand() * 5);
+    const dirX = rand() < 0.5 ? 1 : -1;
+    for (let s = 0; s < segs; s += 1) {
+      const stepX = snapPixelGrid(dirX * (4 + rand() * 14), 3);
+      const stepY = snapPixelGrid(8 + rand() * 14, 3);
+      ctx.globalAlpha = flakeMaxAlpha * (0.65 + rand() * 0.35);
+      ctx.fillRect(cx, cy, Math.abs(stepX) > 6 ? 4 : 3, Math.max(6, stepY));
+      if (Math.abs(stepX) > 4) {
+        ctx.fillRect(Math.min(cx, cx + stepX), cy + Math.floor(stepY * 0.5), Math.abs(stepX), 3);
+      }
+      cx += stepX;
+      cy += stepY;
+    }
+  }
+
+  // Stepped pixel-art plaster flaking chips
+  for (let i = 0; i < flakeClusters; i += 1) {
+    const cx = snapPixelGrid(bounds.left + rand() * spanW, 4);
+    const cy = snapPixelGrid(bounds.top + rand() * spanH, 4);
+    const subPieces = 2 + Math.floor(rand() * 3);
+    for (let k = 0; k < subPieces; k += 1) {
+      const ox = snapPixelGrid((rand() - 0.5) * flakeSpread, 4);
+      const oy = snapPixelGrid((rand() - 0.5) * Math.max(8, flakeSpread * 0.7), 4);
+      const rw = snapPixelGrid(4 + rand() * Math.max(8, flakeSpread * 0.55), 4);
+      const rh = snapPixelGrid(4 + rand() * Math.max(6, flakeSpread * 0.38), 4);
+      ctx.globalAlpha = flakeMaxAlpha * (0.48 + rand() * 0.52);
+      ctx.fillRect(cx + ox, cy + oy, rw, rh);
+    }
+  }
+
+  // Rough concrete micro-pitting across the painted lettering
+  for (let i = 0; i < pitCount; i += 1) {
+    const px = snapPixelGrid(bounds.left + rand() * spanW, 4);
+    const py = snapPixelGrid(bounds.top + rand() * spanH, 4);
+    ctx.globalAlpha = pitMaxAlpha * (0.45 + rand() * 0.55);
+    ctx.fillRect(px, py, rand() < 0.3 ? 6 : 4, 4);
+  }
+
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * Giant diegetic corridor directional paint art brushed directly onto peeling plaster walls
+ * (SIL OFL 1.1 ZhiMangXing "WallPaintBrush", hand-brushed arrows, long paint drips, 100% transparent canvas, NearestFilter).
  */
 export function createDirectionalSignTexture(
   text: string,
   subtext: string | undefined,
   maxAnisotropy: number
 ): THREE.CanvasTexture {
-  const [c, ctx] = createCanvas(640, 200);
-  ctx.fillStyle = '#183324';
-  ctx.fillRect(0, 0, 640, 200);
-  // Rust corner wear
-  ctx.fillStyle = 'rgba(84, 42, 22, 0.38)';
-  ctx.fillRect(0, 0, 42, 34);
-  ctx.fillRect(598, 166, 42, 34);
-  ctx.strokeStyle = '#c8b88a';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(10, 10, 620, 180);
-  ctx.fillStyle = '#f2e8cf';
-  ctx.font = 'bold 42px "Noto Serif SC", serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 320, subtext ? 72 : 100);
-  if (subtext) {
-    ctx.fillStyle = '#d4c392';
-    ctx.font = 'bold 34px "Noto Serif SC", serif';
-    ctx.fillText(subtext, 320, 142);
-  }
+  void maxAnisotropy;
+  const width = 1024;
+  const height = 424;
+  const [c, ctx] = createCanvas(width, height);
+
+  const paint = () => {
+    ctx.clearRect(0, 0, width, height);
+    const rand = createWallSignRng(`directional|${text}|${subtext ?? ''}`);
+
+    const mainBounds = drawBrushedWallLine(ctx, {
+      text,
+      centerX: width / 2,
+      centerY: subtext ? 138 : 194,
+      maxWidth: width - 88,
+      baseFontSize: 98,
+      minFontSize: 64,
+      fontFamily: WALL_PAINT_FONT_STACK,
+      primaryColor: '#eee6cc',
+      bleedColor: '#c2b48d',
+      highlightColor: '#faf5e3',
+      seepColor: '#1a110b',
+      seepWidth: 9.0,
+      strokeThicken: 2.6,
+      arrowColor: '#d93d28',
+      arrowHighlightColor: '#f57c60',
+      arrowScale: 1.18,
+      jitterX: 3.2,
+      jitterY: 5.0,
+      maxTilt: 0.042,
+      dripChance: 0.36,
+      minDripLength: 26,
+      maxDripLength: 92,
+      canvasHeight: height,
+      rand,
+    });
+
+    applyWallPaintWeathering(ctx, mainBounds, {
+      mottleDark: '#8a7c5d',
+      mottleLight: '#f6efda',
+      mottleCount: 24,
+      flakeClusters: 10,
+      flakeSpread: 22,
+      flakeMaxAlpha: 0.62,
+      dryBrushCount: 16,
+      skipMaxAlpha: 0.38,
+      crackCount: 4,
+      pitCount: 52,
+      pitMaxAlpha: 0.34,
+      rand,
+    });
+
+    if (subtext) {
+      const subBounds = drawBrushedWallLine(ctx, {
+        text: subtext,
+        centerX: width / 2,
+        centerY: 274,
+        maxWidth: width - 96,
+        baseFontSize: 68,
+        minFontSize: 48,
+        fontFamily: WALL_PAINT_FONT_STACK,
+        primaryColor: '#e2dac0',
+        bleedColor: '#aba084',
+        highlightColor: '#f3edda',
+        seepColor: '#1a110b',
+        seepWidth: 7.5,
+        strokeThicken: 2.2,
+        arrowColor: '#d93d28',
+        arrowHighlightColor: '#f57c60',
+        arrowScale: 1.18,
+        jitterX: 2.4,
+        jitterY: 3.8,
+        maxTilt: 0.032,
+        dripChance: 0.28,
+        minDripLength: 22,
+        maxDripLength: 82,
+        canvasHeight: height,
+        rand,
+      });
+
+      // Gentler plaster flaking on subtext so it stays razor-clear at 270p
+      applyWallPaintWeathering(ctx, subBounds, {
+        mottleDark: '#877a5e',
+        mottleLight: '#f0e9d4',
+        mottleCount: 14,
+        flakeClusters: 6,
+        flakeSpread: 14,
+        flakeMaxAlpha: 0.36,
+        dryBrushCount: 10,
+        skipMaxAlpha: 0.24,
+        crackCount: 2,
+        pitCount: 30,
+        pitMaxAlpha: 0.22,
+        rand,
+      });
+    }
+  };
+
+  paint();
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAnisotropy;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.anisotropy = 1;
+  registerWallSignFontRedraw(tex, paint);
   return tex;
 }
 
 /**
- * Painted concrete floor-entry stencil board ("3F 断电层 · 中空天井").
+ * Giant 1999 concrete floor-entry brush-painted lettering ("1F 幸福里四号楼") directly on plaster
+ * (SIL OFL 1.1 ZhiMangXing "WallPaintBrush", heavy crimson oil drips, dry-cracked peel, 100% transparent canvas, NearestFilter).
  */
 export function createFloorStencilTexture(
   text: string,
   subtext: string | undefined,
   maxAnisotropy: number
 ): THREE.CanvasTexture {
-  const [c, ctx] = createCanvas(640, 216);
-  ctx.fillStyle = '#c8be9e';
-  ctx.fillRect(0, 0, 640, 216);
-  ctx.fillStyle = 'rgba(64, 52, 34, 0.16)';
-  ctx.fillRect(0, 0, 640, 22);
-  ctx.fillRect(0, 194, 640, 22);
-  ctx.strokeStyle = '#8e1f18';
-  ctx.lineWidth = 9;
-  ctx.strokeRect(12, 12, 616, 192);
-  ctx.fillStyle = '#9c1d15';
-  ctx.font = 'bold 52px "Noto Serif SC", serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 320, subtext ? 78 : 108);
-  if (subtext) {
-    ctx.fillStyle = '#1b1914';
-    ctx.font = 'bold 34px "Noto Serif SC", serif';
-    ctx.fillText(subtext, 320, 156);
-  }
+  void maxAnisotropy;
+  const width = 1024;
+  const height = 424;
+  const [c, ctx] = createCanvas(width, height);
+
+  const paint = () => {
+    ctx.clearRect(0, 0, width, height);
+    const rand = createWallSignRng(`floor_stencil|${text}|${subtext ?? ''}`);
+
+    const mainBounds = drawBrushedWallLine(ctx, {
+      text,
+      centerX: width / 2,
+      centerY: subtext ? 142 : 196,
+      maxWidth: width - 84,
+      baseFontSize: 114,
+      minFontSize: 72,
+      fontFamily: WALL_PAINT_FONT_STACK,
+      primaryColor: '#c42b1f',
+      bleedColor: '#7c1710',
+      highlightColor: '#e85a44',
+      seepColor: '#190e0a',
+      seepWidth: 10.0,
+      strokeThicken: 2.8,
+      jitterX: 3.6,
+      jitterY: 5.0,
+      maxTilt: 0.036,
+      dripChance: 0.44,
+      minDripLength: 32,
+      maxDripLength: 112,
+      canvasHeight: height,
+      rand,
+    });
+
+    applyWallPaintWeathering(ctx, mainBounds, {
+      mottleDark: '#69140f',
+      mottleLight: '#df7862',
+      mottleCount: 26,
+      flakeClusters: 11,
+      flakeSpread: 24,
+      flakeMaxAlpha: 0.64,
+      dryBrushCount: 18,
+      skipMaxAlpha: 0.38,
+      crackCount: 4,
+      pitCount: 56,
+      pitMaxAlpha: 0.34,
+      rand,
+    });
+
+    if (subtext) {
+      const subBounds = drawBrushedWallLine(ctx, {
+        text: subtext,
+        centerX: width / 2,
+        centerY: 280,
+        maxWidth: width - 96,
+        baseFontSize: 66,
+        minFontSize: 46,
+        fontFamily: WALL_PAINT_FONT_STACK,
+        primaryColor: '#e8e0c8',
+        bleedColor: '#afa58b',
+        highlightColor: '#f7f1df',
+        seepColor: '#190e0a',
+        seepWidth: 7.5,
+        strokeThicken: 2.2,
+        jitterX: 2.2,
+        jitterY: 3.4,
+        maxTilt: 0.028,
+        dripChance: 0.24,
+        minDripLength: 20,
+        maxDripLength: 74,
+        canvasHeight: height,
+        rand,
+      });
+
+      // Gentler plaster flaking on subtext so floor instructions stay crisp at 270p
+      applyWallPaintWeathering(ctx, subBounds, {
+        mottleDark: '#857b65',
+        mottleLight: '#f2ebd7',
+        mottleCount: 14,
+        flakeClusters: 6,
+        flakeSpread: 14,
+        flakeMaxAlpha: 0.34,
+        dryBrushCount: 10,
+        skipMaxAlpha: 0.22,
+        crackCount: 2,
+        pitCount: 28,
+        pitMaxAlpha: 0.22,
+        rand,
+      });
+    }
+  };
+
+  paint();
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAnisotropy;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.anisotropy = 1;
+  registerWallSignFontRedraw(tex, paint);
   return tex;
 }
 

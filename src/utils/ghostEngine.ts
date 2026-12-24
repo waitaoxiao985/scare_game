@@ -1139,6 +1139,81 @@ export function createForcedAheadGhostState(
   };
 }
 
+/**
+ * Directly summons the pale ghost outside a target hiding wardrobe in `wardrobe_stalk` mode
+ * (used by 6F prologue anti-softlock respawn whenever the player hides after a missed pursuit).
+ */
+export function createWardrobeStalkGhostState(
+  wardrobe: GhostWardrobeTarget,
+  prev?: GhostRuntimeState,
+  allColliders?: readonly Aabb2D[],
+  approachOffsetM = 0.85
+): GhostRuntimeState {
+  const outDx = wardrobe.interactX - wardrobe.insideX;
+  const outDz = wardrobe.interactZ - wardrobe.insideZ;
+  const outLen = Math.hypot(outDx, outDz);
+  const nx = outLen > 1e-4 ? outDx / outLen : 0;
+  const nz = outLen > 1e-4 ? outDz / outLen : 1;
+
+  let spawnX = wardrobe.interactX;
+  let spawnZ = wardrobe.interactZ;
+  if (approachOffsetM > 0) {
+    const candidates = [approachOffsetM, Math.min(0.45, approachOffsetM * 0.5), 0];
+    for (let i = 0; i < candidates.length; i++) {
+      const dist = candidates[i];
+      const cx = round3(wardrobe.interactX + nx * dist);
+      const cz = round3(wardrobe.interactZ + nz * dist);
+      if (!allColliders) {
+        spawnX = cx;
+        spawnZ = cz;
+        break;
+      }
+      const check = resolveCircleWallCollision(
+        cx,
+        cz,
+        0,
+        0,
+        GHOST_COLLISION_RADIUS,
+        allColliders
+      );
+      if (!check.collided) {
+        spawnX = cx;
+        spawnZ = cz;
+        break;
+      }
+    }
+  }
+
+  return {
+    mode: 'wardrobe_stalk',
+    anchorId: null,
+    x: spawnX,
+    z: spawnZ,
+    yaw: Math.atan2(wardrobe.insideX - spawnX, wardrobe.insideZ - spawnZ),
+    peekAmount: 1,
+    opacity: 0.98,
+    timerSec: GHOST_CONFIG.wardrobeStalkTimeoutSec,
+    elapsedInModeSec: 0,
+    approachStep: 0,
+    leanSign: prev?.leanSign ?? 1,
+    staredAtSec: 0,
+    encounterCount: (prev?.encounterCount ?? 0) + 1,
+    wasLitByBeam: false,
+    beamSnapCooldownSec: 0,
+    beamSnapPulse: 0,
+    beamLitAccumSec: 0,
+    wardrobeSniffSec: 0,
+    unheldBreathSec: 0,
+    stalkWardrobe: { ...wardrobe },
+    stalkWardrobeId: wardrobe.id ?? null,
+    waitingDoorId: null,
+    doorWaitSec: 0,
+    doorHoldId: null,
+    doorHoldReleaseSec: 0,
+    doorStuckSec: 0,
+  };
+}
+
 // ================= GRID BFS PATHFINDING (PURSUING & WARDROBE STALK) =================
 
 const NAV_CELL_SIZE = 3.2;
@@ -1534,10 +1609,12 @@ function runGhostGridBfs(
   for (let i = 0; i < doorCount; i++) {
     const door = doorsRef[i];
     const id = door.id;
-    if (blockedDoorIds !== undefined && blockedDoorIds.has(id)) {
-      bfsDoorStates[i] = 0;
-    } else if (openDoorIds !== undefined && openDoorIds.has(id)) {
+    // Physically opened doors are always traversable (even if a story door like 404 is in
+    // `blockedDoorIds` to prevent the ghost from auto-opening it while closed).
+    if (openDoorIds !== undefined && openDoorIds.has(id)) {
       bfsDoorStates[i] = 2;
+    } else if (blockedDoorIds !== undefined && blockedDoorIds.has(id)) {
+      bfsDoorStates[i] = 0;
     } else if (
       openableDoorIds !== undefined &&
       openableDoorIds.has(id) &&

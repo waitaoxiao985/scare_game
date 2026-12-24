@@ -931,7 +931,7 @@ test('two-phase physical BFS on 1F with active furniture colliders verifies 100%
     collectedKeys.add(k.id);
   }
 
-  // Phase B: Open all doors unlocked by Phase A keys + stairwell fire door
+  // Phase B: Open all doors unlocked by Phase A keys (independent tape space, no stairwell fire door)
   const phaseBDoors = new Set(
     floor1.doors
       .filter((d) => !d.lockedByKeyId || collectedKeys.has(d.lockedByKeyId))
@@ -1215,7 +1215,7 @@ test('two-phase physical BFS on 2F with active furniture colliders verifies 100%
     collectedKeys.add(k.id);
   }
 
-  // Phase B: Open all doors unlocked by Phase A keys + stairwell fire door
+  // Phase B: Open all doors unlocked by Phase A keys (independent tape space, no stairwell fire door)
   const phaseBDoors = new Set(
     floor2.doors
       .filter((d) => !d.lockedByKeyId || collectedKeys.has(d.lockedByKeyId))
@@ -1529,7 +1529,7 @@ test('every 3F furniture, courtyard railing, and corridor clutter stays inside b
   }
 });
 
-test('two-phase physical BFS on 3F with active furniture colliders verifies 100% reachability of key-3f-elec, all 4 rooms, 4 meters, 4 wardrobes, breaker-3f, note-3f, 6 batteries, and 4F stairwell', () => {
+test('two-phase physical BFS on 3F with active furniture colliders verifies 100% reachability of key-3f-elec, all 4 rooms, 4 meters, 4 wardrobes, breaker-3f, note-3f, 6 batteries, and far corridor anchor', () => {
   const floor3 = compileFloorLayout(3);
 
   // Phase A: Only initially unlocked doors can be opened
@@ -1550,7 +1550,7 @@ test('two-phase physical BFS on 3F with active furniture colliders verifies 100%
   }
   assert.equal(collectedKeys.has('key-3f-elec'), true, 'Phase A must reach key-3f-elec');
 
-  // Phase B: Open all doors unlocked by Phase A keys + 4F stairwell fire door
+  // Phase B: Open all doors unlocked by Phase A keys (no stairwell fire door)
   const phaseBDoors = new Set(
     floor3.doors
       .filter((d) => !d.lockedByKeyId || collectedKeys.has(d.lockedByKeyId))
@@ -1820,7 +1820,7 @@ test('4F v5.0 curated room & corridor furniture stays inside bounds and never bl
   }
 });
 
-test('two-phase physical BFS on 4F v5.0 with active furniture colliders verifies 100% reachability of both keys, all 7 rooms, 6 meters, 6 wardrobes, dual breakers, story note, 8 batteries and the 5F stairwell', () => {
+test('two-phase physical BFS on 4F v5.0 with active furniture colliders verifies 100% reachability of both keys, all 7 rooms, 6 meters, 6 wardrobes, dual breakers, story note, 8 batteries and far corridor anchor', () => {
   const floor4 = compileFloorLayout(4);
 
   // Phase A: Only initially unlocked doors can be opened (401 里屋 + 弱电井 need their keys)
@@ -1840,7 +1840,7 @@ test('two-phase physical BFS on 4F v5.0 with active furniture colliders verifies
   assert.equal(collectedKeys.has('key-4f-weak'), true, 'Phase A must reach key-4f-weak (402 堆煤储物间)');
   assert.equal(collectedKeys.has('key-4f-inner'), true, 'Phase A must reach key-4f-inner (405 纸扎间)');
 
-  // Phase B: Open both key-locked doors + 5F stairwell fire door
+  // Phase B: Open both key-locked doors (independent tape space, no stairwell fire door)
   const phaseBDoors = new Set(
     floor4.doors
       .filter((d) => !d.lockedByKeyId || collectedKeys.has(d.lockedByKeyId))
@@ -2152,7 +2152,7 @@ test('5F curated room & corridor furniture stays inside bounds (split Room C blo
   }
 });
 
-test('two-phase physical BFS on 5F with active furniture colliders verifies 100% reachability of key-5f-pump, all 4 rooms, 4 meters, 4 wardrobes, breaker-5f, story note, 6 batteries and the 6F stairwell', () => {
+test('two-phase physical BFS on 5F with active furniture colliders verifies 100% reachability of key-5f-pump, all 4 rooms, 4 meters, 4 wardrobes, breaker-5f, story note, 6 batteries and far corridor anchor', () => {
   const floor5 = compileFloorLayout(5);
 
   // Phase A: only initially unlocked doors (消防水泵房铁门 needs key-5f-pump)
@@ -2186,7 +2186,7 @@ test('two-phase physical BFS on 5F with active furniture colliders verifies 100%
     );
   }
 
-  // Phase B: open the key-locked pump room door + 6F stairwell fire door
+  // Phase B: open the key-locked pump room door (independent tape space, no stairwell fire door)
   const phaseBDoors = new Set(
     floor5.doors
       .filter((d) => !d.lockedByKeyId || d.lockedByKeyId === 'key-5f-pump')
@@ -2488,7 +2488,7 @@ test('two-phase physical BFS on 6F with active furniture colliders verifies 100%
     );
   }
 
-  // Phase B: open the key-locked 404 防盗铁门 + 7F stairwell fire door
+  // Phase B: open the key-locked 404 防盗铁门 (independent tape space, no stairwell fire door)
   const phaseBDoors = new Set(
     floor6.doors
       .filter((d) => !d.lockedByKeyId || d.lockedByKeyId === 'key-6f-404')

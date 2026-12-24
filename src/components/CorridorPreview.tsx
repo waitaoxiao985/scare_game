@@ -41,6 +41,7 @@ import { MeterInspectModal } from './MeterInspectModal';
 import { SceneWarmupOverlay } from './SceneWarmupOverlay';
 import { StoryNoteModal } from './StoryNoteModal';
 import type { ClipboardPatrolSummary } from './ClipboardModal';
+import { isGlobalAssetsPreloaded } from '../scene/globalAssetPreloader';
 import { computePrimaryObjective, formatShortInteractPrompt } from '../utils/hudObjective';
 import { FLOOR_THEMES, getFloorTheme, type FloorTheme } from '../scene/floorTheme';
 import { SCENE_WARMUP_STAGES } from '../utils/sceneWarmupEngine';
@@ -55,6 +56,7 @@ import { HudWalkieTalkie } from './hud/HudWalkieTalkie';
 import { HudWardrobeStealth } from './hud/HudWardrobeStealth';
 import { HudWaypointBeacon } from './hud/HudWaypointBeacon';
 import { HudCrosshair } from './hud/HudCrosshair';
+import { VhsTapeFrameOverlay } from './hud/VhsTapeFrameOverlay';
 import { PrologueClimaxOverlay } from './PrologueClimaxOverlay';
 import {
   ENDING_COPY,
@@ -189,10 +191,8 @@ import {
 import type { GhostBehaviorMode } from '../utils/ghostEngine';
 import {
   formatClockForFloor,
-  isDoorTransitionDisabledFromUrl,
   parseDebugAllMetersFromUrl,
   parseDisableRandomTriggersFromUrl,
-  parseDoorTransitionForcedCauseFromUrl,
   parseInitialBatteryFromUrl,
   parseInitialFloorFromUrl,
   parseInitialStressFromUrl,
@@ -203,8 +203,6 @@ import type {
   DeathCause,
   DeathFxMode,
   DeathFxRuntime,
-  DoorTransitionCause,
-  DoorTransitionMode,
   DoorTransitionRuntime,
   FloorCurtainState,
 } from './corridorPreviewTypes';
@@ -378,6 +376,8 @@ const HudWardrobeEyeMask = React.memo(function HudWardrobeEyeMask({
 interface CorridorPreviewProps {
   mode?: 'patrol' | 'prologue';
   initialCheckpoint?: RunCheckpoint | null;
+  /** Optional floor override when entering from the HD 3D tape desk without a saved checkpoint. */
+  initialFloor?: number;
   paused: boolean;
   gameOver: boolean;
   clipboardOpen: boolean;
@@ -402,6 +402,12 @@ interface CorridorPreviewProps {
   onCardiacArrest: () => void;
   onRestartPatrol: () => void;
   onRetryCheckpoint?: () => void;
+  onRequestFloorAdvanceTapeDesk?: (
+    fromFloor: number,
+    nextFloor: number,
+    nextCheckpoint: RunCheckpoint
+  ) => void;
+  onRequestDeathRetryTapeDesk?: (floorNumber: number, deathLabel?: string) => void;
   onCheckpointChange?: (cp: RunCheckpoint | null) => void;
   onPatrolSummaryChange?: (summary: ClipboardPatrolSummary | null) => void;
   onCompletePrologue?: () => void;
@@ -419,6 +425,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   gameStore,
   mode = 'patrol',
   initialCheckpoint = null,
+  initialFloor,
   paused,
   gameOver,
   clipboardOpen,
@@ -442,6 +449,8 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   onCardiacArrest,
   onRestartPatrol,
   onRetryCheckpoint,
+  onRequestFloorAdvanceTapeDesk,
+  onRequestDeathRetryTapeDesk,
   onCheckpointChange,
   onPatrolSummaryChange,
   onCompletePrologue,
@@ -449,6 +458,13 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   onReturnTitle,
 }) => {
   const isPrologue = mode === 'prologue';
+  const resolvedStartFloor = isPrologue
+    ? 6
+    : initialCheckpoint
+      ? initialCheckpoint.floorNumber
+      : initialFloor !== undefined
+        ? Math.max(1, Math.min(MAX_FLOOR, Math.round(initialFloor)))
+        : parseInitialFloorFromUrl();
   const [activeCheckpoint, setActiveCheckpoint] = useState<RunCheckpoint | null>(() =>
     isPrologue ? null : initialCheckpoint
   );
@@ -465,15 +481,12 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const disableRandomTriggers = useRef(
     isPrologue || parseDisableRandomTriggersFromUrl()
   ).current;
-  const [floorNumber, setFloorNumber] = useState<number>(() =>
-    isPrologue ? 6 : initialCheckpoint ? initialCheckpoint.floorNumber : parseInitialFloorFromUrl()
-  );
+  const [floorNumber, setFloorNumber] = useState<number>(() => resolvedStartFloor);
   const activeFloor = useMemo(() => compileFloorLayout(floorNumber), [floorNumber]);
   const [openMeterIds, setOpenMeterIds] = useState<string[]>([]);
   const [checkedMeterIds, setCheckedMeterIds] = useState<string[]>(() => {
     if (isPrologue || !parseDebugAllMetersFromUrl()) return [];
-    const startF = initialCheckpoint ? initialCheckpoint.floorNumber : parseInitialFloorFromUrl();
-    return compileFloorLayout(startF).meters.map((m) => m.id);
+    return compileFloorLayout(resolvedStartFloor).meters.map((m) => m.id);
   });
   const [nearbyMeterId, setNearbyMeterId] = useState<string | null>(null);
   const [openDoorIds, setOpenDoorIds] = useState<string[]>(() =>
@@ -509,14 +522,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [nearbyBreakerId, setNearbyBreakerId] = useState<string | null>(null);
   const [nearbyWardrobeId, setNearbyWardrobeId] = useState<string | null>(null);
   const [locationInfo, setLocationInfo] = useState<LocationTelemetryPayload>(() => {
-    const startF = isPrologue
-      ? 6
-      : initialCheckpoint
-        ? initialCheckpoint.floorNumber
-        : parseInitialFloorFromUrl();
-    const initialFloor = compileFloorLayout(startF);
+    const initialFloorData = compileFloorLayout(resolvedStartFloor);
     return {
-      label: isPrologue ? '老周留宿间' : initialFloor.topologyTitle,
+      label: isPrologue ? '老周留宿间' : initialFloorData.topologyTitle,
       roomKey: isPrologue ? 'A' : null,
       isAtStairwell: false,
     };
@@ -530,7 +538,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       const compiled = compileFloorLayout(initialCheckpoint.floorNumber);
       return `已从 ${initialCheckpoint.floorNumber}F「${compiled.topologyTitle}」自动存档点恢复巡楼（电量 ${initialCheckpoint.batteryPercent}%，已带老周笔记 ${initialCheckpoint.thisRunNoteIds.length}/6）。`;
     }
-    const f = parseInitialFloorFromUrl();
+    const f = resolvedStartFloor;
     const compiled = compileFloorLayout(f);
     const theme = getFloorTheme(f);
     return f === 1
@@ -546,7 +554,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [prologueModalError, setPrologueModalError] = useState<string | null>(null);
   const [prologueJumpScarePlaying, setPrologueJumpScarePlaying] = useState(false);
   const [prologueShowAftermath, setPrologueShowAftermath] = useState(false);
-  const [scriptedPursuitTick, setScriptedPursuitTick] = useState(0);
+  const [scriptedPursuitRequest, setScriptedPursuitRequest] = useState<{
+    tick: number;
+    mode: 'pursuing' | 'wardrobe_stalk';
+    wardrobeId: string | null;
+  }>({ tick: 0, mode: 'pursuing', wardrobeId: null });
   const prologueClipboardOpenedOnceRef = useRef(false);
   const prologueRetryTimerRef = useRef<number | null>(null);
   const initialFlashlightRef = useRef(flashlightOn);
@@ -652,22 +664,12 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [isSprinting, setIsSprinting] = useState(false);
   const [floorTransition, setFloorTransition] = useState<FloorCurtainState | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
-  // 楼层过渡「推开防火门」：React 仅保存启停 / 模式（低频），逐帧镜头与门景全在 3D 引擎闭包里。
+  // 独立录像带空间：已彻底移除推门入场过场、楼梯防火门与 1F 身后单元大门（保留过渡完成/清理接口兼容）
   const [doorTransition, setDoorTransition] = useState<DoorTransitionRuntime | null>(null);
-  const [doorTransitionTick, setDoorTransitionTick] = useState(0);
+  const [doorTransitionTick] = useState(0);
   const [doorTransitionAbortTick, setDoorTransitionAbortTick] = useState(0);
   const doorTransitionRef = useRef<DoorTransitionRuntime | null>(null);
   const doorTransitionTimerRef = useRef<number | null>(null);
-  const entryDoorTransitionDoneRef = useRef(false);
-  const doorTransitionDisabledRef = useRef(isDoorTransitionDisabledFromUrl());
-  const doorTransitionForcedCauseRef = useRef(parseDoorTransitionForcedCauseFromUrl());
-  // 常闭式楼梯间防火门：低频 React 状态（邻近提示 + E 开关刻度），门扇动画全在引擎里。
-  // 'out' = 门关着可推开；'open' = 门已推开，E 重新撑住门。
-  const [stairDoorPrompt, setStairDoorPrompt] = useState<'out' | 'open' | null>(null);
-  const [stairDoorToggleTick, setStairDoorToggleTick] = useState(0);
-  // 1F 单元入口大门：低频 React 状态（邻近提示 + E 开关刻度），门扇动画全在引擎里。
-  const [entranceDoorPrompt, setEntranceDoorPrompt] = useState<'out' | 'open' | null>(null);
-  const [entranceDoorToggleTick, setEntranceDoorToggleTick] = useState(0);
   const [fpsSample, setFpsSample] = useState<{ fps: number; frameMs: number } | null>(null);
   const [warmupProgress, setWarmupProgress] = useState<{ percent: number; label: string }>(() => ({
     percent: 6,
@@ -734,84 +736,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     if (skipped) document.body.dataset.doorTransitionSkipped = '1';
   }, []);
 
-  /**
-   * 启动「推开防火门」演出。装载遮罩（SceneWarmup / FloorTransition）仍然负责兜底；
-   * 本演出只在场景首帧就绪之后播放，期间锁输入、隐 HUD、由引擎帧循环驱动。
-   */
-  const startDoorTransition = useCallback(
-    (cause: DoorTransitionCause) => {
-      if (doorTransitionDisabledRef.current) return;
-      if (doorTransitionRef.current || gameOverFiredRef.current) return;
-      const prefersReduced =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const next: DoorTransitionRuntime = {
-        cause,
-        mode: prefersReduced ? 'reduced' : 'full',
-        startedAt: Date.now(),
-      };
-      doorTransitionRef.current = next;
-      setDoorTransition(next);
-      setDoorTransitionTick((t) => t + 1);
-      document.body.dataset.doorTransition = next.mode;
-      document.body.dataset.doorTransitionCause = cause;
-      document.body.dataset.doorTransitionStartedAt = String(next.startedAt);
-      document.body.dataset.doorTransitionPhase = 'started';
-      if (doorTransitionTimerRef.current !== null) {
-        window.clearTimeout(doorTransitionTimerRef.current);
-      }
-      // 兜底：引擎完成回调因丢帧 / 标签页休眠没到，也绝不把玩家锁在黑幕里。
-      doorTransitionTimerRef.current = window.setTimeout(
-        () => {
-          doorTransitionTimerRef.current = null;
-          document.body.dataset.doorTransitionSafetyLift = '1';
-          setDoorTransitionAbortTick((t) => t + 1);
-          finishDoorTransition(true);
-        },
-        next.mode === 'reduced'
-          ? DOOR_TRANSITION_REDUCED_MS + 800
-          : DOOR_TRANSITION_TOTAL_MS + 1500
-      );
-    },
-    [finishDoorTransition]
-  );
-
   const handleDoorTransitionComplete = useCallback(() => {
     finishDoorTransition(false);
   }, [finishDoorTransition]);
-
-  // 演出期间任意键 / 点击 = 跳过，立刻恢复操作。捕获阶段吞掉事件，避免同一次按键
-  // 又触发交互 / 暂停 / 指针锁定；180ms 保护窗防止「换层 E 键」把演出瞬间跳掉。
-  useEffect(() => {
-    if (!doorTransition) return;
-    const startedAt = doorTransition.startedAt;
-    const trySkip = (e: Event) => {
-      if (Date.now() - startedAt < DOOR_TRANSITION_SKIP_GRACE_MS) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      document.body.dataset.doorTransitionSkipped = '1';
-      setDoorTransitionAbortTick((t) => t + 1);
-      finishDoorTransition(true);
-    };
-    window.addEventListener('keydown', trySkip, true);
-    window.addEventListener('pointerdown', trySkip, true);
-    return () => {
-      window.removeEventListener('keydown', trySkip, true);
-      window.removeEventListener('pointerdown', trySkip, true);
-    };
-  }, [doorTransition, finishDoorTransition]);
-
-  // 首次进入楼层 / 读档继续巡楼：首帧绘制完成且没有开场字幕遮挡时，播一次推门演出。
-  // 换层由 hideFloorCurtain（引擎确认首帧就绪）单独触发；序章保留自己的 3D 开场调度。
-  useEffect(() => {
-    if (!sceneReady || introCovering || paused || gameOver || runComplete || isPrologue) return;
-    if (entryDoorTransitionDoneRef.current) return;
-    if (floorTransitionRef.current) return;
-    if (gameOverFiredRef.current) return;
-    entryDoorTransitionDoneRef.current = true;
-    startDoorTransition(doorTransitionForcedCauseRef.current ?? 'entry');
-  }, [sceneReady, introCovering, paused, gameOver, runComplete, isPrologue, startDoorTransition]);
 
   const showFloorCurtain = useCallback((next: FloorCurtainState) => {
     floorTransitionRef.current = next;
@@ -831,14 +758,10 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     setFloorTransition(null);
     setToast(
       ft.targetFloor >= MAX_FLOOR
-        ? `已登上 ${ft.targetFloor}F 顶层天台「${ft.topologyTitle}」。进机房查表并拉闸，结束这一夜的巡楼。`
-        : `已登上 ${ft.targetFloor}F「${ft.topologyTitle}」。${ft.theme.tagline}`
+        ? `已切入 ${ft.targetFloor}F 顶层天台「${ft.topologyTitle}」。查验总表并拉闸，结束这一夜的巡楼。`
+        : `已切入 ${ft.targetFloor}F「${ft.topologyTitle}」。${ft.theme.tagline}`
     );
-    // 只有引擎回报「新层首帧已就绪」才播推门；安全兜底抬幕时直接恢复操作。
-    if (curtainCompleteLatchRef.current && !gameOverFiredRef.current) {
-      startDoorTransition('floor_swap');
-    }
-  }, [startDoorTransition]);
+  }, []);
 
   const handleFloorSwapProgress = useCallback((percent: number, label: string) => {
     const ft = floorTransitionRef.current;
@@ -1028,15 +951,33 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         checkedMeterIds,
         powerRestored,
         collectedKeyIds,
-        hidingWardrobeId: hidingWardrobeId ? 'wardrobe-6f-corridor' : null,
+        hidingWardrobeId,
         ghostMode: prologueGhostMode,
         inspectingMeterId,
       });
-      if (next.shouldSpawnPursuitGhost) {
-        setScriptedPursuitTick((t) => t + 1);
+      if (next.shouldRespawnWardrobeStalkGhost) {
+        setScriptedPursuitRequest((req) => ({
+          tick: req.tick + 1,
+          mode: 'wardrobe_stalk',
+          wardrobeId: hidingWardrobeId,
+        }));
+        ambientAudio.playHorrorTrigger('opera_whisper_flicker');
+        setToast(
+          '门缝外又飘来戏腔——她寻着气味折回来了！按住 [Space] 屏息，熄掉手电等她离开！'
+        );
+      } else if (next.shouldSpawnPursuitGhost) {
+        setScriptedPursuitRequest((req) => ({
+          tick: req.tick + 1,
+          mode: 'pursuing',
+          wardrobeId: null,
+        }));
         ambientAudio.playHorrorTrigger('opera_whisper_flicker');
         setToast(
           '警报：404 门轴一响，西廊深处飘来戏腔——快冲进右手边的「6F 404 廊储物铁柜」按 [E] 躲避！'
+        );
+      } else if (next.pursuitGhostMissed && !prev.pursuitGhostMissed) {
+        setToast(
+          '女鬼暂时隐入暗处，但戏腔未散——去 404 门外右手边储物铁柜按 [E] 躲避屏息（或直接进 404 查电表）。'
         );
       }
       const unchanged =
@@ -1051,10 +992,15 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         next.key404Collected === prev.key404Collected &&
         next.door404Opened === prev.door404Opened &&
         next.pursuitGhostSpawned === prev.pursuitGhostSpawned &&
+        next.pursuitGhostActiveOnce === prev.pursuitGhostActiveOnce &&
+        next.pursuitGhostMissed === prev.pursuitGhostMissed &&
         next.hidInCorridorWardrobe === prev.hidInCorridorWardrobe &&
         next.hidingInCorridorWardrobe === prev.hidingInCorridorWardrobe &&
         next.witnessedWardrobeStalk === prev.witnessedWardrobeStalk &&
-        next.survivedWardrobeStalk === prev.survivedWardrobeStalk;
+        next.survivedWardrobeStalk === prev.survivedWardrobeStalk &&
+        next.shouldSpawnPursuitGhost === prev.shouldSpawnPursuitGhost &&
+        next.shouldRespawnWardrobeStalkGhost === prev.shouldRespawnWardrobeStalkGhost &&
+        next.wardrobeRespawnPending === prev.wardrobeRespawnPending;
       return unchanged ? prev : next;
     });
   }, [
@@ -1244,7 +1190,6 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         zoneId: tutorialZoneId,
         powerRestored,
         hasBreaker: Boolean(activeFloor.breaker),
-        stairDoorOpened: openDoorIds.includes('door-stair-1f') || locationInfo.isAtStairwell,
         ghostEncountered: tutorialGhostTriggeredRef.current,
         redLightSeen: tutorialGhostTriggeredRef.current,
       });
@@ -1261,8 +1206,6 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     activeFloor.meters.length,
     inspectingMeterId,
     powerRestored,
-    openDoorIds,
-    locationInfo.isAtStairwell,
     tutorialZoneId,
     activeFloor.breaker,
     tutorialStep,
@@ -1474,28 +1417,20 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     () => (isPrologue ? PROLOGUE_SPAWN : null),
     [isPrologue]
   );
-  // 继续存档落在 2F 以上时，开机镜头同样锚在新楼层真实楼梯间门内侧，
-  // 让"推门进场"演出从门上起步（1F 由门厅入口负责，见 prologueSpawnOverride）。
-  const bootFloorRef = useRef<number | null>(null);
-  if (bootFloorRef.current === null) bootFloorRef.current = floorNumber;
-  const bootStairSpawnOverride = useMemo(() => {
-    if (isPrologue) return null;
-    const bootFloor = bootFloorRef.current ?? 1;
-    if (bootFloor < 2) return null;
-    const sw = compileFloorLayout(bootFloor).stairwell;
-    return { x: sw.insideX, z: sw.insideZ, yaw: sw.faceYaw };
-  }, [isPrologue]);
-  const sceneSpawnOverride = isPrologue ? prologueSpawnOverride : bootStairSpawnOverride;
+  // 每层都是独立录像带空间：常规正篇直接用 activeFloor.spawn 出生，仅序章保留留宿间覆盖点
+  const sceneSpawnOverride = isPrologue ? prologueSpawnOverride : null;
   const prologuePursuitSpawn = useMemo(
     () =>
-      isPrologue && scriptedPursuitTick > 0
+      isPrologue && scriptedPursuitRequest.tick > 0
         ? {
-            tick: scriptedPursuitTick,
+            tick: scriptedPursuitRequest.tick,
+            mode: scriptedPursuitRequest.mode,
+            wardrobeId: scriptedPursuitRequest.wardrobeId,
             x: PROLOGUE_GHOST_PURSUIT_SPAWN.x,
             z: PROLOGUE_GHOST_PURSUIT_SPAWN.z,
           }
         : null,
-    [isPrologue, scriptedPursuitTick]
+    [isPrologue, scriptedPursuitRequest]
   );
 
   const activePickupId = hoveredPickupId ?? nearbyPickupId;
@@ -1510,9 +1445,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       nearbyWardrobeId ||
       activePickupId ||
       nearbyNoteId ||
-      nearbyDoorSuffix ||
-      stairDoorPrompt ||
-      entranceDoorPrompt
+      nearbyDoorSuffix
   );
   const nearbyMeter = nearbyMeterId
     ? activeFloor.meters.find((m) => m.id === nearbyMeterId) ?? null
@@ -1747,7 +1680,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     }
     prologueRetryTimerRef.current = window.setTimeout(() => {
       prologueRetryTimerRef.current = null;
-      setScriptedPursuitTick((t) => t + 1);
+      setScriptedPursuitRequest((req) => ({
+        tick: req.tick + 1,
+        mode: 'pursuing',
+        wardrobeId: null,
+      }));
     }, delayMs);
   }, []);
 
@@ -2391,6 +2328,34 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     }
 
     const nextFloor = floorNumber + 1;
+
+    // 先安全保存下一层 RunCheckpoint 与更新 maxFloorReached，再进入高清暗室换带桌
+    if (onRequestFloorAdvanceTapeDesk) {
+      const safeFloorBat = Math.max(55, Math.round(batteryPercentRef.current));
+      batteryPercentRef.current = safeFloorBat;
+      const savedCp = saveRunCheckpoint({
+        floorNumber: nextFloor,
+        thisRunNoteIds: [...collectedNoteIdsRef.current],
+        batteryPercent: safeFloorBat,
+        walkiePlayedBeatIds: [...walkieRef.current.playedBeatIds],
+        walkieStanceCounts: { ...walkieRef.current.stanceCounts },
+        savedAt: Date.now(),
+      });
+      setActiveCheckpoint(savedCp);
+      onCheckpointChange?.(savedCp);
+
+      if (nextFloor > archiveStateRef.current.maxFloorReached) {
+        const nextArch = { ...archiveStateRef.current, maxFloorReached: nextFloor };
+        archiveStateRef.current = nextArch;
+        saveArchiveState(nextArch);
+        setArchiveState(nextArch);
+      }
+
+      ambientAudio.playStairAscend();
+      onRequestFloorAdvanceTapeDesk(floorNumber, nextFloor, savedCp);
+      return;
+    }
+
     const nextTheme = getFloorTheme(nextFloor);
     const nextCompiled = compileFloorLayout(nextFloor);
     ambientAudio.playStairAscend();
@@ -2453,8 +2418,6 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       setNearbyBreaker(false);
       setNearbyBreakerId(null);
       setNearbyWardrobeId(null);
-      setStairDoorPrompt(null);
-      setEntranceDoorPrompt(null);
       setBlackoutVerified(false);
       setInspectingMeterId(null);
       setNearbyMeterId(null);
@@ -2497,9 +2460,59 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     collectedNoteIds.length,
     flaggedAnomalyMeterIds,
     finishPatrol,
+    onCheckpointChange,
+    onRequestFloorAdvanceTapeDesk,
     queueWalkie,
     showFloorCurtain,
     hideFloorCurtain,
+  ]);
+
+  // 独立录像带自动封存退仓：1F–6F 查完本层全部电表且拉合配电闸后延迟 ~0.9s 弹回暗室换带；
+  // 7F 核验完含全楼总表在内的全部电表与配电闸后自动触发三结局结算。
+  const autoEjectedFloorRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      isPrologue ||
+      !sceneReady ||
+      paused ||
+      introCovering ||
+      gameOver ||
+      runComplete ||
+      inspectingMeterId !== null ||
+      !ascendGate.allowed
+    ) {
+      return;
+    }
+    if (autoEjectedFloorRef.current === floorNumber) return;
+    autoEjectedFloorRef.current = floorNumber;
+
+    if (floorNumber >= MAX_FLOOR) {
+      setToast('END OF TAPE · 7F 天台总表与全楼配电已核结，正在归档本夜档案……');
+    } else {
+      setToast(`END OF TAPE · 本层录像带封存退仓，返回暗室换下一层磁带……`);
+    }
+
+    const timer = window.setTimeout(() => {
+      if (gameOverFiredRef.current || runCompleteRef.current) return;
+      ascendFloor();
+    }, 900);
+    return () => {
+      window.clearTimeout(timer);
+      if (!runCompleteRef.current && autoEjectedFloorRef.current === floorNumber) {
+        autoEjectedFloorRef.current = null;
+      }
+    };
+  }, [
+    isPrologue,
+    sceneReady,
+    paused,
+    introCovering,
+    gameOver,
+    runComplete,
+    inspectingMeterId,
+    ascendGate.allowed,
+    floorNumber,
+    ascendFloor,
   ]);
 
   const handlePrimaryInteract = useCallback(() => {
@@ -2526,25 +2539,6 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       return;
     }
     if (toggleHideInWardrobe()) return;
-    if (stairDoorPrompt) {
-      // 真实防火门：引擎把门扇往玩家对面推开（3.4s 后自动回弹）；门已开时按 E 重新撑住。
-      setStairDoorToggleTick((tick) => tick + 1);
-      return;
-    }
-    if (entranceDoorPrompt) {
-      // 1F 单元入口大门：引擎把门扇往玩家对面推开（3.4s 后自动回弹）；门已开时按 E 重新撑住。
-      setEntranceDoorToggleTick((tick) => tick + 1);
-      return;
-    }
-    if (locationInfo.isAtStairwell) {
-      if (ascendGate.allowed) {
-        ascendFloor();
-      } else {
-        ambientAudio.playLockedDoorRattle();
-        setToast(ascendGate.reason ?? '安全出口尚未解锁。');
-      }
-      return;
-    }
     const remaining = Math.max(0, totalMetersOnFloor - checkedMeterIds.length);
     if (remaining > 0) {
       setToast(
@@ -2552,12 +2546,10 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       );
     } else if (nextBreakerInChain(activeFloor.breakers, pulledBreakerIds)) {
       setToast(
-        `本层电表已全数核验，请前往拉合「${nextBreakerInChain(activeFloor.breakers, pulledBreakerIds)?.label}」解除楼梯间断电锁！`
+        `本层电表已全数核验，请前往拉合「${nextBreakerInChain(activeFloor.breakers, pulledBreakerIds)?.label}」完成通电封存！`
       );
     } else {
-      setToast(
-        `${floorNumber}F 巡检条件已齐备，请循绿色安全出口指示牌前往「${activeFloor.stairExit.label}」上楼。`
-      );
+      setToast('本盘录像带即将封存退仓，返回暗室换下一层磁带。');
     }
   }, [
     hidingWardrobeId,
@@ -2571,18 +2563,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     nearbyFakeDoorAnchor,
     triedFakeDoorSuffixes,
     triggerFakeDoorImpulse,
-    stairDoorPrompt,
-    entranceDoorPrompt,
-    locationInfo.isAtStairwell,
-    ascendGate.allowed,
-    ascendGate.reason,
-    ascendFloor,
     totalMetersOnFloor,
     checkedMeterIds.length,
-    activeFloor.breaker,
     activeFloor.breakers,
-    activeFloor.stairExit.label,
-    powerRestored,
     pulledBreakerIds,
     floorNumber,
   ]);
@@ -3367,11 +3350,11 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         nearbyDoorState,
         nearbyDoorRequiredKey: nearbyInteractiveDoor?.requiredKeyLabel ?? null,
         nearbyWardrobe: Boolean(nearbyWardrobe),
-        nearbyStairDoor: stairDoorPrompt !== null,
-        nearbyStairDoorOpen: stairDoorPrompt === 'open',
-        nearbyEntranceDoor: entranceDoorPrompt !== null,
-        nearbyEntranceDoorOpen: entranceDoorPrompt === 'open',
-        isAtStairwell: locationInfo.isAtStairwell,
+        nearbyStairDoor: false,
+        nearbyStairDoorOpen: false,
+        nearbyEntranceDoor: false,
+        nearbyEntranceDoorOpen: false,
+        isAtStairwell: false,
         ascendAllowed: ascendGate.allowed,
         floorNumber,
         maxFloor: MAX_FLOOR,
@@ -3388,9 +3371,6 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       nearbyDoorState,
       nearbyInteractiveDoor?.requiredKeyLabel,
       nearbyWardrobe,
-      stairDoorPrompt,
-      entranceDoorPrompt,
-      locationInfo.isAtStairwell,
       ascendGate.allowed,
       floorNumber,
     ]
@@ -3512,13 +3492,7 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
               ? 'inspect-meter-prompt'
               : nearbyInteractiveDoor
                 ? 'interact-door-prompt'
-                : nearbyWardrobe
-                  ? 'hide-wardrobe-prompt'
-                  : stairDoorPrompt
-                    ? 'stair-fire-door-prompt'
-                    : entranceDoorPrompt
-                      ? 'entrance-unit-door-prompt'
-                      : 'ascend-stair-prompt';
+                : 'hide-wardrobe-prompt';
 
   // ===== JSX 渲染树：3D 场景、常驻氛围覆盖层、HUD 与各类弹窗 =====
   return (
@@ -3539,10 +3513,6 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         doorTransitionMode={doorTransition?.mode ?? 'full'}
         doorTransitionAbortTick={doorTransitionAbortTick}
         onDoorTransitionComplete={handleDoorTransitionComplete}
-        stairDoorToggleTick={stairDoorToggleTick}
-        onNearbyStairDoorChange={(side) => setStairDoorPrompt(side)}
-        entranceDoorToggleTick={entranceDoorToggleTick}
-        onNearbyEntranceDoorChange={(side) => setEntranceDoorPrompt(side)}
         fakeDoorImpulse={fakeDoorImpulse}
         fpActionEvent={fpActionEvent}
         scriptedPursuitSpawn={prologuePursuitSpawn}
@@ -3595,9 +3565,9 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         gameSettings={gameSettings}
       />
 
-      {/* Real 3D WebGL Engine & Ghost Shader Pre-Warm Curtain (lifts only after live frame 1 is painted) */}
+      {/* Real 3D WebGL Engine & Ghost Shader Pre-Warm Curtain (skipped once global startup preload finishes) */}
       <SceneWarmupOverlay
-        visible={!sceneReady}
+        visible={!sceneReady && !isGlobalAssetsPreloaded()}
         percent={warmupProgress.percent}
         label={warmupProgress.label}
       />
@@ -3745,6 +3715,14 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
           <div className="death-fx-black" />
         </div>
       )}
+
+      {/* 1999 实体 VHS 录像带 / 老 CRT 监视器边框与 VCR OSD（零高频重渲染，自动避让交互 HUD） */}
+      <VhsTapeFrameOverlay
+        floorNumber={floorNumber}
+        clockString={clockString}
+        isPrologue={isPrologue}
+        hidden={Boolean(doorTransition) || introCovering || !sceneReady}
+      />
 
       {/* World-Matched Playing HUD (zero backdrop-filter over WebGL)。
           推门演出期间整层 HUD 淡出并禁用指针命中，演出结束自动恢复。 */}
@@ -4359,15 +4337,31 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
               </div>
 
               <div className="mt-6 flex flex-col gap-2.5">
-                {!isPrologue && activeCheckpoint && onRetryCheckpoint && (
+                {!isPrologue && (onRequestDeathRetryTapeDesk || (activeCheckpoint && onRetryCheckpoint)) && (
                   <button
                     type="button"
                     data-testid="retry-checkpoint-btn"
-                    onClick={onRetryCheckpoint}
-                    className="flex w-full cursor-pointer items-center justify-center gap-2 border-2 border-[#6ca879] bg-[#163320] py-3 text-sm font-semibold tracking-[0.22em] text-[#eef8ef] transition-colors hover:border-[#8be09d] hover:bg-[#20482e]"
+                    onClick={() => {
+                      if (onRequestDeathRetryTapeDesk) {
+                        const retryDeathLabel =
+                          deathCause === 'ghost_caught'
+                            ? '被林素秋在廊道认出'
+                            : deathCause === 'wardrobe_breach'
+                              ? '百叶柜门被强行拽开'
+                              : deathCause === 'rule_violation'
+                                ? deathDetail
+                                  ? `误签「${deathDetail}」认账`
+                                  : '误签异常电表认账'
+                                : '心率持续过载 · 心源性猝死';
+                        onRequestDeathRetryTapeDesk(floorNumber, retryDeathLabel);
+                      } else {
+                        onRetryCheckpoint?.();
+                      }
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-center gap-2 border-2 border-[#6ca879] bg-[#163320] py-3 text-sm font-semibold tracking-[0.2em] text-[#eef8ef] transition-colors hover:border-[#8be09d] hover:bg-[#20482e]"
                   >
                     <Play className="h-4 w-4 text-[#8be09d]" />
-                    <span>从 {activeCheckpoint.floorNumber}F 自动存档点重试</span>
+                    <span>退回暗室 · 拔带重包重试</span>
                   </button>
                 )}
                 <button
@@ -4586,7 +4580,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = (props) => {
     initialStateRef.current = buildInitialGameState(
       props.flashlightOn,
       props.mode,
-      props.initialCheckpoint
+      props.initialCheckpoint,
+      props.initialFloor
     );
   }
   const store = useCreateGameStore(initialStateRef.current);
@@ -4604,7 +4599,8 @@ export const CorridorPreview: React.FC<CorridorPreviewProps> = (props) => {
 function buildInitialGameState(
   flashlightOn: boolean,
   mode: 'patrol' | 'prologue' = 'patrol',
-  checkpoint: RunCheckpoint | null = null
+  checkpoint: RunCheckpoint | null = null,
+  initialFloor?: number
 ) {
   const isPrologue = mode === 'prologue';
   const initialStress = isPrologue ? 0 : parseInitialStressFromUrl();
@@ -4612,7 +4608,9 @@ function buildInitialGameState(
     ? 6
     : checkpoint
       ? checkpoint.floorNumber
-      : parseInitialFloorFromUrl();
+      : initialFloor !== undefined
+        ? Math.max(1, Math.min(MAX_FLOOR, Math.round(initialFloor)))
+        : parseInitialFloorFromUrl();
   const compiled = compileFloorLayout(floorNumber);
   return createInitialGameState({
     batteryPercent: !isPrologue && checkpoint ? checkpoint.batteryPercent : parseInitialBatteryFromUrl(),

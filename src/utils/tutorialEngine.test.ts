@@ -27,8 +27,9 @@ test('first-time players start at the basics step, veterans skip the tutorial', 
   assert.equal(isTutorialComplete(createInitialTutorialState(true)), true);
 });
 
-test('advanceTutorial walks the seven expanded steps and is idempotent', () => {
+test('advanceTutorial walks the five stair-free steps and completes cleanly without stairwell dependency', () => {
   let state = createInitialTutorialState(false);
+  assert.equal(TUTORIAL_TOTAL_STEPS, 5);
   assert.equal(getTutorialHint(state)?.step, 'basics');
 
   state = advanceTutorial(state, ctx);
@@ -49,17 +50,18 @@ test('advanceTutorial walks the seven expanded steps and is idempotent', () => {
   assert.equal(state.step, 'ghost_rules');
 
   state = advanceTutorial(state, { ...ctx, checkedMeters: 4, ghostEncountered: true });
-  assert.equal(state.step, 'fire_door');
-
-  state = advanceTutorial(state, { ...ctx, checkedMeters: 4, stairDoorOpened: true });
-  assert.equal(state.step, 'ascend');
-
-  state = advanceTutorial(state, { ...ctx, checkedMeters: 4, floorNumber: 2 });
   assert.equal(state.step, 'done');
   assert.equal(getTutorialHint(state), null);
   // Done state is terminal
   state = advanceTutorial(state, { ...ctx, checkedMeters: 4, floorNumber: 3 });
   assert.equal(state.step, 'done');
+
+  // Entering 2F tape also marks tutorial complete immediately
+  const swappedEarly = advanceTutorial(createInitialTutorialState(false), {
+    ...ctx,
+    floorNumber: 2,
+  });
+  assert.equal(swappedEarly.step, 'done');
 });
 
 test('breaker step still guards zero-meter floors via explicit power state', () => {
@@ -94,15 +96,13 @@ test('breaker step skips immediately on floors without a breaker', () => {
   assert.equal(state.step, 'ghost_rules');
 });
 
-test('every non-terminal step exposes a hint with consistent ordinals', () => {
+test('every non-terminal step exposes a stair-free hint with consistent ordinals', () => {
   const stepIds = [
     'basics',
     'inspect_meter',
     'judge_meter',
     'breaker',
     'ghost_rules',
-    'fire_door',
-    'ascend',
   ] as const;
   for (let i = 0; i < stepIds.length; i++) {
     const hint = getTutorialHint({ ...createInitialTutorialState(false), step: stepIds[i] });
@@ -111,6 +111,7 @@ test('every non-terminal step exposes a hint with consistent ordinals', () => {
     assert.equal(hint!.totalSteps, TUTORIAL_TOTAL_STEPS);
     assert.ok(hint!.title.length > 0);
     assert.ok(hint!.body.length > 0);
+    assert.doesNotMatch(`${hint!.title} ${hint!.body} ${hint!.waypointLabel}`, /楼梯|防火门/);
   }
 });
 
@@ -150,6 +151,21 @@ test('legacy v1 completion does not suppress the expanded v2 tutorial', () => {
   assert.equal(loadTutorialState(fakeStorage).step, 'basics');
 });
 
+test('legacy persisted stairwell steps (fire_door / ascend) migrate cleanly to done', () => {
+  const store = new Map<string, string>([
+    [
+      'xingfuli404.tutorial.state.v2',
+      JSON.stringify({ version: 2, step: 'fire_door', checkedMeterIds: ['meter-1f-foyer'] }),
+    ],
+  ]);
+  const fakeStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  } as unknown as Storage;
+  assert.equal(loadTutorialState(fakeStorage).step, 'done');
+});
+
 test('every expanded step exposes a trigger zone, hint and 3D waypoint', () => {
   const floor1 = compileFloorLayout(1);
   const stepIds = [
@@ -158,8 +174,6 @@ test('every expanded step exposes a trigger zone, hint and 3D waypoint', () => {
     'judge_meter',
     'breaker',
     'ghost_rules',
-    'fire_door',
-    'ascend',
   ] as const;
   for (const step of stepIds) {
     const state = { ...createInitialTutorialState(false), step };
@@ -174,7 +188,7 @@ test('every expanded step exposes a trigger zone, hint and 3D waypoint', () => {
   }
 });
 
-test('getFirstFloorWaypoint points to meter-1f-foyer on move, breaker/stairExit on ascend, and null otherwise', () => {
+test('getFirstFloorWaypoint points to meter-1f-foyer on basics, breaker or remaining meter on breaker, and null when done', () => {
   const floor1 = compileFloorLayout(1);
   const foyer = floor1.meters.find((m) => m.id === 'meter-1f-foyer')!;
 
@@ -185,23 +199,27 @@ test('getFirstFloorWaypoint points to meter-1f-foyer on move, breaker/stairExit 
 
   assert.equal(getFirstFloorWaypoint('basics', floor1, ['meter-1f-foyer'], false), null);
   assert.equal(getFirstFloorWaypoint('inspect_meter', floor1, ['meter-1f-foyer'], false), null);
+  assert.equal(getFirstFloorWaypoint('ghost_rules', floor1, [], false), null);
   assert.equal(getFirstFloorWaypoint('done', floor1, [], true), null);
 
-  // 1F has no breaker -> ascend points directly to stairExit
-  const ascendWp = getFirstFloorWaypoint('ascend', floor1, ['meter-1f-foyer'], false);
-  assert.ok(ascendWp);
-  assert.equal(ascendWp!.x, floor1.stairExit.x);
-  assert.equal(ascendWp!.z, floor1.stairExit.z);
+  // 1F has no breaker -> breaker step points to next unchecked meter, or null once all checked
+  const nextMeterWp = getFirstFloorWaypoint('breaker', floor1, ['meter-1f-foyer'], false);
+  assert.ok(nextMeterWp);
+  assert.notEqual(nextMeterWp!.label, foyer.label);
+  assert.equal(
+    getFirstFloorWaypoint(
+      'breaker',
+      floor1,
+      floor1.meters.map((m) => m.id),
+      false
+    ),
+    null
+  );
 
-  // Floor with breaker unpulled -> ascend points to breaker until powerRestored
+  // Floor with breaker unpulled -> breaker step points to breaker until powerRestored
   const floor2 = compileFloorLayout(2);
-  const breakerWp = getFirstFloorWaypoint('ascend', floor2, [], false);
+  const breakerWp = getFirstFloorWaypoint('breaker', floor2, [], false);
   assert.ok(breakerWp);
   assert.equal(breakerWp!.x, floor2.breaker!.interactX);
   assert.equal(breakerWp!.z, floor2.breaker!.interactZ);
-
-  const restoredWp = getFirstFloorWaypoint('ascend', floor2, [], true);
-  assert.ok(restoredWp);
-  assert.equal(restoredWp!.x, floor2.stairExit.x);
-  assert.equal(restoredWp!.z, floor2.stairExit.z);
 });

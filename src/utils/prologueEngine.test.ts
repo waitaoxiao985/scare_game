@@ -16,7 +16,14 @@ import {
   shouldAutoStartPrologue,
   validatePrologueMeterDecision,
 } from './prologueEngine';
-import { compileFloorLayout, worldToCell } from './buildingLayouts';
+import { buildActiveFloorColliders, compileFloorLayout, worldToCell } from './buildingLayouts';
+import {
+  createInitialGhostState,
+  createWardrobeStalkGhostState,
+  findGhostGridPath,
+  stepGhostBehavior,
+} from './ghostEngine';
+import { resolveCircleWallCollision } from './floorLayout';
 
 test('prologue persistence round-trips cleanly via injected storage', () => {
   assert.equal(PROLOGUE_STORAGE_KEY, 'xingfuli404.prologue.v2');
@@ -263,4 +270,199 @@ test('projectWorldTargetToViewport respects camera yaw/pitch conventions and edg
   assert.equal(deadBehind.isBehind, true);
   assert.equal(deadBehind.clampedX, 0.5);
   assert.equal(deadBehind.clampedY, 0.94);
+});
+
+test('regression: entering 404 without hiding and letting pursuit ghost vanish to hidden NEVER softlocks — hiding in any 6F wardrobe respawns wardrobe_stalk and completes unlock_404_hide', () => {
+  const floor6 = compileFloorLayout(6);
+  const openWith404 = ['door-6f-zhou', 'door-6f-water', 'door-6f-603', 'door-6f-404'];
+  let state = createInitialPrologueState();
+
+  // Reach unlock_404_hide
+  state = advancePrologueState(state, { movedOrToggledFlashlight: true, clipboardSeen: true });
+  state = advancePrologueState(state, {
+    openDoorIds: ['door-6f-zhou', 'door-6f-water'],
+    checkedMeterIds: ['meter-6f-water'],
+    powerRestored: true,
+  });
+  state = advancePrologueState(state, {
+    openDoorIds: ['door-6f-zhou', 'door-6f-water', 'door-6f-603'],
+    checkedMeterIds: ['meter-6f-water', 'meter-6f-603'],
+    collectedKeyIds: ['key-6f-404'],
+  });
+  assert.equal(state.step, 'unlock_404_hide');
+
+  // 1. Player opens door-6f-404 -> initial pursuit ghost spawns
+  state = advancePrologueState(state, { openDoorIds: openWith404, ghostMode: 'hidden' });
+  assert.equal(state.shouldSpawnPursuitGhost, true);
+  assert.equal(state.shouldRespawnWardrobeStalkGhost, false);
+  assert.equal(state.pursuitGhostSpawned, true);
+
+  // 2. Player walks directly into 404 (not hiding); ghost chases into 404 then disappears to hidden
+  state = advancePrologueState(state, {
+    openDoorIds: openWith404,
+    hidingWardrobeId: null,
+    ghostMode: 'pursuing',
+  });
+  assert.equal(state.pursuitGhostActiveOnce, true);
+  assert.equal(state.shouldSpawnPursuitGhost, false);
+  assert.equal(state.shouldRespawnWardrobeStalkGhost, false);
+
+  state = advancePrologueState(state, {
+    openDoorIds: openWith404,
+    hidingWardrobeId: null,
+    ghostMode: 'hidden',
+  });
+  assert.equal(state.step, 'unlock_404_hide');
+  assert.equal(state.pursuitGhostMissed, true);
+  const missedGuidance = getPrologueGuidance(state, floor6, openWith404);
+  assert.match(missedGuidance.body, /女鬼暂时隐入暗处/);
+  assert.equal(missedGuidance.waypoint?.urgent, true);
+
+  // 3. Player walks back out of 404 and hides in corridor wardrobe (or any 6F wardrobe) while ghost is hidden
+  state = advancePrologueState(state, {
+    openDoorIds: openWith404,
+    hidingWardrobeId: 'wardrobe-6f-corridor',
+    ghostMode: 'hidden',
+  });
+  assert.equal(state.shouldRespawnWardrobeStalkGhost, true);
+  assert.equal(state.shouldSpawnPursuitGhost, true);
+  assert.equal(state.hidingInCorridorWardrobe, true);
+
+  // One-shot debounce while scene processes respawn on next frame
+  state = advancePrologueState(state, {
+    openDoorIds: openWith404,
+    hidingWardrobeId: 'wardrobe-6f-corridor',
+    ghostMode: 'hidden',
+  });
+  assert.equal(state.shouldRespawnWardrobeStalkGhost, false);
+  assert.equal(state.shouldSpawnPursuitGhost, false);
+
+  // 4. Scene calls createWardrobeStalkGhostState for that wardrobe -> collision-free wardrobe_stalk!
+  const corridorWardrobe = floor6.wardrobes.find((w) => w.id === 'wardrobe-6f-corridor')!;
+  const colliders = buildActiveFloorColliders(floor6, new Set(openWith404), corridorWardrobe.id);
+  let ghost = createWardrobeStalkGhostState(
+    corridorWardrobe,
+    createInitialGhostState(0),
+    colliders
+  );
+  assert.equal(ghost.mode, 'wardrobe_stalk');
+  assert.equal(ghost.stalkWardrobeId, corridorWardrobe.id);
+  const ghostSpawnCheck = resolveCircleWallCollision(ghost.x, ghost.z, 0, 0, 0.34, colliders);
+  assert.equal(ghostSpawnCheck.collided, false, 'Respawned wardrobe_stalk ghost must not clip walls');
+
+  // Step ghost while player holds breath until sniff completes -> ghost retreats
+  let sawWardrobeStalk = false;
+  let ghostRetreated = false;
+  for (let tick = 0; tick < 80; tick++) {
+    const out = stepGhostBehavior(ghost, {
+      playerX: corridorWardrobe.insideX,
+      playerZ: corridorWardrobe.insideZ,
+      playerYaw: 0,
+      playerPitch: 0,
+      flashlightOn: false,
+      batteryPercent: 80,
+      corridorElapsedSec: 30 + tick * 0.1,
+      dt: 0.1,
+      wallColliders: floor6.staticWallColliders,
+      allColliders: colliders,
+      cornerAnchors: floor6.ghostAnchors,
+      isPlayerHidden: true,
+      isHoldingBreath: true,
+      floorNumber: 6,
+      hidingWardrobeId: corridorWardrobe.id,
+      targetWardrobe: corridorWardrobe,
+      navFloor: floor6,
+      openDoorIds: new Set(openWith404),
+    });
+    ghost = out.state;
+    if (ghost.mode === 'wardrobe_stalk') sawWardrobeStalk = true;
+    state = advancePrologueState(state, {
+      openDoorIds: openWith404,
+      hidingWardrobeId: corridorWardrobe.id,
+      ghostMode: ghost.mode,
+    });
+    if (ghost.mode === 'retreating' || ghost.mode === 'hidden') {
+      ghostRetreated = true;
+      break;
+    }
+  }
+  assert.equal(sawWardrobeStalk, true);
+  assert.equal(ghostRetreated, true);
+  assert.equal(state.witnessedWardrobeStalk, true);
+  assert.equal(state.survivedWardrobeStalk, true);
+
+  // 5. Player exits wardrobe -> cleanly advances to inspect_404_climax -> climax -> completed!
+  state = advancePrologueState(state, {
+    openDoorIds: openWith404,
+    hidingWardrobeId: null,
+    ghostMode: 'hidden',
+  });
+  assert.equal(state.step, 'inspect_404_climax');
+
+  state = advancePrologueState(state, {
+    openDoorIds: openWith404,
+    inspectingMeterId: 'meter-6f-404',
+  });
+  assert.equal(state.step, 'climax');
+  state = advancePrologueState(state, { climaxFinished: true });
+  assert.equal(state.step, 'completed');
+});
+
+test('regression: open door-6f-404 stays BFS-traversable even when listed in blockedDoorIds, and inspecting meter-6f-404 after missed chase also advances cleanly', () => {
+  const floor6 = compileFloorLayout(6);
+  const meter404 = floor6.meters.find((m) => m.id === 'meter-6f-404')!;
+
+  // Closed door-6f-404 in blockedDoorIds must still block ghost BFS
+  const closedPath = findGhostGridPath(
+    PROLOGUE_GHOST_PURSUIT_SPAWN.x,
+    PROLOGUE_GHOST_PURSUIT_SPAWN.z,
+    meter404.interactX,
+    meter404.interactZ,
+    floor6,
+    new Set(['door-6f-zhou', 'door-6f-water', 'door-6f-603']),
+    new Set(),
+    undefined,
+    new Set(['door-6f-404'])
+  );
+  assert.equal(closedPath.reachedTarget, false);
+
+  // Once door-6f-404 is physically OPEN in openDoorIds, ghost BFS must path cleanly into 404
+  const openPath = findGhostGridPath(
+    PROLOGUE_GHOST_PURSUIT_SPAWN.x,
+    PROLOGUE_GHOST_PURSUIT_SPAWN.z,
+    meter404.interactX,
+    meter404.interactZ,
+    floor6,
+    new Set(['door-6f-zhou', 'door-6f-water', 'door-6f-603', 'door-6f-404']),
+    new Set(),
+    undefined,
+    new Set(['door-6f-404'])
+  );
+  assert.equal(openPath.reachedTarget, true, 'Ghost must pathfind through already-opened door-6f-404');
+
+  // Anti-softlock fallback: if player insists on inspecting meter-6f-404 after missed chase, advance to climax
+  const openWith404 = ['door-6f-zhou', 'door-6f-water', 'door-6f-603', 'door-6f-404'];
+  let state = createInitialPrologueState();
+  state = advancePrologueState(state, { movedOrToggledFlashlight: true, clipboardSeen: true });
+  state = advancePrologueState(state, {
+    openDoorIds: ['door-6f-zhou', 'door-6f-water'],
+    checkedMeterIds: ['meter-6f-water'],
+    powerRestored: true,
+  });
+  state = advancePrologueState(state, {
+    openDoorIds: ['door-6f-zhou', 'door-6f-water', 'door-6f-603'],
+    checkedMeterIds: ['meter-6f-water', 'meter-6f-603'],
+    collectedKeyIds: ['key-6f-404'],
+  });
+  state = advancePrologueState(state, { openDoorIds: openWith404, ghostMode: 'hidden' });
+  state = advancePrologueState(state, { openDoorIds: openWith404, ghostMode: 'pursuing' });
+  state = advancePrologueState(state, { openDoorIds: openWith404, ghostMode: 'hidden' });
+  assert.equal(state.pursuitGhostMissed, true);
+
+  state = advancePrologueState(state, {
+    openDoorIds: openWith404,
+    inspectingMeterId: 'meter-6f-404',
+    ghostMode: 'hidden',
+  });
+  assert.equal(state.step, 'climax');
 });

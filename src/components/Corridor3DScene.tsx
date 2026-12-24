@@ -30,7 +30,16 @@ import {
   type GhostPhysicsRuntimeContext,
 } from '../scene/corridorModels';
 import { loadChenMoFpArmsRig, type ChenMoFpArmsRig } from '../scene/chenMoFpArms';
-import { loadChenMoFpLegsRig, type ChenMoFpLegsRig } from '../scene/chenMoFpLegs';
+import {
+  getPreloadedPropModelTemplates,
+  takePreloadedChenMoFpArmsRig,
+} from '../scene/globalAssetPreloader';
+import { applyPixelRetroMaterials } from '../scene/pixelMaterialPass';
+import {
+  computeTapePixelBufferSize,
+  computeVhsRetroUniforms,
+  TAPE_PIXEL_TARGET_HEIGHT,
+} from '../utils/pixelRetroEngine';
 import {
   computeFpArmsCameraOffset,
   computeFpArmsVisibility,
@@ -38,16 +47,10 @@ import {
   resolveFpLocomotionClip,
   stepFpArmsActionQueue,
 } from '../utils/fpArmsEngine';
-import {
-  computeFpLegsVisibility,
-  createInitialFpLegsState,
-  FP_LEGS_BACK_OFFSET_M,
-  stepFpLegsKinematics,
-} from '../utils/fpLegsEngine';
 import { getStoryNoteForFloor, type ResidentDoorAnchor } from '../data/storyClues';
 import { setPlayerPose } from '../utils/playerPoseStore';
 import { type ActiveTabooType, type TabooPhase } from '../utils/ruleEngine';
-import { createCorridorTextures } from '../scene/corridorTextures';
+import { createCorridorTextures, preloadWallPaintFont } from '../scene/corridorTextures';
 import {
   isSharedPropGeometry,
   isSharedPropMaterial,
@@ -65,7 +68,7 @@ import {
   FIRE_DOOR_SWING_RADIANS,
   type FireDoorTransitionRig,
 } from '../scene/fireDoorTransition';
-import { createFloorWallDecalsGroup, createStairwellAssemblyGroup } from '../scene/floorProps';
+import { createFloorWallDecalsGroup } from '../scene/floorProps';
 import { createFloorEnvironmentRig, type FloorEnvironmentRig } from '../scene/folkloreEnvironmentRig';
 import {
   createFloorPropProgressionRig,
@@ -138,10 +141,7 @@ import {
   compileFloorLayout,
   compiledDoorGeometry,
   detectFloorLocationName,
-  ENTRANCE_DOOR_OPEN_ANGLE,
-  entranceDoorGeometry,
   meterDoorGeometry,
-  stairDoorGeometry,
   type CompiledDoorSpec,
   type CompiledFloorData,
   type SpecialDoorAngles,
@@ -197,6 +197,7 @@ import {
 import {
   createForcedAheadGhostState,
   createInitialGhostState,
+  createWardrobeStalkGhostState,
   GHOST_COLLISION_RADIUS,
   GHOST_CONFIG,
   hasLineOfSight2D,
@@ -688,7 +689,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       let renderer: THREE.WebGLRenderer;
       try {
         renderer = new THREE.WebGLRenderer({
-          antialias: !isSoftwareGl,
+          antialias: false,
           powerPreference: 'high-performance',
           stencil: false,
         });
@@ -701,24 +702,23 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       const initialQualityPreset = getGraphicsQualityPreset(propsRef.current.gameSettings.graphicsQuality);
       let appliedQuality = propsRef.current.gameSettings.graphicsQuality;
       let appliedShadowMapSize = initialQualityPreset.shadowMapSize;
-      const initialDpr = Math.min(
-        window.devicePixelRatio || 1,
-        isSoftwareGl ? 1 : initialQualityPreset.maxPixelRatio
-      );
       const ADAPTIVE_DPR_LEVELS = [1.0, 0.85, 0.72] as const;
       let adaptiveDprLevel = 0;
       let adaptiveSlowAccumMs = 0;
       let adaptiveFastAccumMs = 0;
-      let appliedEffectiveDpr = initialDpr;
-      renderer.setPixelRatio(initialDpr);
-      document.body.dataset.effectiveDpr = String(Number(initialDpr.toFixed(2)));
-      renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+      const initialViewportW = container.clientWidth || window.innerWidth;
+      const initialViewportH = Math.max(1, container.clientHeight || window.innerHeight);
+      let pixelBuf = computeTapePixelBufferSize(initialViewportW, initialViewportH);
+      renderer.setPixelRatio(1);
+      document.body.dataset.effectiveDpr = String(pixelBuf.dprScale);
+      renderer.setSize(pixelBuf.width, pixelBuf.height, false);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.88;
       renderer.shadowMap.enabled = !isSoftwareGl;
       // three r187 removed PCFSoftShadowMap; PCFShadowMap is the soft-filtered default now.
       renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.domElement.classList.add('pixel-retro-canvas');
       renderer.domElement.style.display = 'block';
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
@@ -835,7 +835,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       const [wallSurface, wallShell, propModels] = await Promise.all([
         loadWallPlasterMaps(maxAnisotropy),
         loadWallPlasterShell(maxAnisotropy),
-        loadPropModelTemplates(maxAnisotropy),
+        getPreloadedPropModelTemplates(1) ?? loadPropModelTemplates(maxAnisotropy),
+        preloadWallPaintFont(),
       ]);
       if (disposed) {
         wallShell?.dispose();
@@ -1692,79 +1693,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         batteryPickups.push({ spec: bSpec, rig, hoverScale: 1 });
       }
 
-      // 13. Real stairwell annex behind a constant-closed fire door.
-      // The '楼梯间' is a true space now: concrete bay cut behind the 'X' cell edge,
-      // the 14-part stair assembly (9 risers + landing + barred window) standing at the
-      // threshold, a cold cyan spill from the stair window, and a persistent prop-style
-      // fire door whose leaf can be pushed open (E) and self-closes — the floor-change
-      // cinematic plays against THIS door, so the player always walks out of a real
-      // doorway onto the next floor instead of materialising mid-corridor.
-      emit(77, '砌筑楼梯间、安装常闭防火门与冷光');
-      const swSpec = floorData.stairwell;
-      {
-        const stairDoor = createFireDoorTransitionRig({
-          propStyle: true,
-          bandSide: 1,
-          bandOpacityScale: 1.1,
-        });
-        stairDoor.group.position.set(swSpec.doorX, 0, swSpec.doorZ);
-        stairDoor.group.rotation.y = swSpec.rotY;
-        stairDoor.group.visible = true;
-        stairDoor.setDoorAngle(0);
-        stairDoor.update({ reveal: 1, openProgress: 0, timeSec: 0 });
-        floorRootGroup.add(stairDoor.group);
-        stairDoorRig = stairDoor;
-        const doorRigRef = stairDoor;
-        floorDisposers.push(() => doorRigRef.dispose());
-
-        const stairAssembly = createStairwellAssemblyGroup(textures);
-        stairAssembly.position.set(
-          swSpec.doorX + swSpec.dirX * 1.45,
-          0,
-          swSpec.doorZ + swSpec.dirZ * 1.45
-        );
-        stairAssembly.rotation.y = swSpec.rotY;
-        floorRootGroup.add(stairAssembly);
-
-        // Cold stairwell light: the barred window at bay-local (1.05, 2.08, -1.75)
-        // spills pale moonlight-blue across the concrete treads.
-        const coldLight = new THREE.PointLight(0x9fd8ff, 7.2, 5.8, 2);
-        {
-          // Local→world using the same frame as stairwellLocal(): +Z(local) faces the corridor.
-          const lx = 1.02;
-          const lz = -1.7;
-          const c = Math.cos(swSpec.rotY);
-          const s = Math.sin(swSpec.rotY);
-          coldLight.position.set(
-            swSpec.doorX + swSpec.dirX * 1.45 + lx * c + lz * s,
-            2.15,
-            swSpec.doorZ + swSpec.dirZ * 1.45 - lx * s + lz * c
-          );
-        }
-        floorRootGroup.add(coldLight);
-        stairColdLight = coldLight;
-      }
-
-      // 1F only: the apartment block's unit entrance door sits right behind the foyer
-      // spawn, so a new run also starts from a real doorway instead of open corridor.
-      if (floorData.entranceDoor) {
-        const entDoor = createFireDoorTransitionRig({
-          showExitSign: false,
-          plateLines: ['幸福里 4 号楼', '单元门 · 请随手关闭'],
-          propStyle: true,
-          bandSide: 1,
-          bandOpacityScale: 0.5,
-        });
-        entDoor.group.position.set(floorData.entranceDoor.x, 0, floorData.entranceDoor.z);
-        entDoor.group.rotation.y = floorData.entranceDoor.rotY;
-        entDoor.group.visible = true;
-        entDoor.setDoorAngle(0);
-        entDoor.update({ reveal: 1, openProgress: 0, timeSec: 0 });
-        floorRootGroup.add(entDoor.group);
-        entranceDoorRig = entDoor;
-        const entRigRef = entDoor;
-        floorDisposers.push(() => entRigRef.dispose());
-      }
+    // 13. Independent VHS tape space: no stairwell annex, no fire door, no behind-spawn unit entrance door.
 
       // 14. Story Note Placement
       storyNoteCachedFloor = null;
@@ -1789,16 +1718,27 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       // The boot path used to do this separately; doing it here means stairwell
       // hot-swaps get the same treatment before the curtain lifts.
       emit(78, '上传门牌、导向牌与天空贴图至显存');
+      applyPixelRetroMaterials(floorRootGroup);
+      const builtBatchedArch = batchedArch as BatchedFloorArchitecture | null;
+      if (builtBatchedArch) {
+        applyPixelRetroMaterials(builtBatchedArch.group);
+      }
+      const builtEnvRig = envRig as FloorEnvironmentRig | null;
+      if (builtEnvRig) {
+        applyPixelRetroMaterials(builtEnvRig.group);
+      }
+      const builtRooftopSky = rooftopSky as RooftopSkyRig | null;
+      if (builtRooftopSky) {
+        applyPixelRetroMaterials(builtRooftopSky.group);
+      }
       await uploadTexturesInObjectAsync(floorRootGroup);
       if (!stillValid()) return false;
       // These are assigned inside this async builder, so read them through a widened cast
       // (TypeScript's flow analysis would otherwise narrow them to `null` at this point).
-      const builtEnvRig = envRig as FloorEnvironmentRig | null;
       if (builtEnvRig) {
         await uploadTexturesInObjectAsync(builtEnvRig.group);
       }
       if (!stillValid()) return false;
-      const builtRooftopSky = rooftopSky as RooftopSkyRig | null;
       if (builtRooftopSky) {
         await uploadTexturesInObjectAsync(builtRooftopSky.group);
       }
@@ -1827,6 +1767,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     await upgradePaleGhostWithGlb(paleGhost);
     if (disposed) return;
     document.body.dataset.paleGhostGlb = paleGhost.glb ? '1' : '0';
+    applyPixelRetroMaterials(paleGhost.group);
     await uploadTexturesInObjectAsync(paleGhost.group);
     if (disposed) return;
 
@@ -1944,7 +1885,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
     // Load Chen Mo's first-person rigged arms viewmodel (`char_chenmo_fp_arms.glb`) BEFORE Stage 4
     // shader precompilation; keep `handheldFlashlight` dormant underneath as automatic fallback.
-    const chenMoFpArms: ChenMoFpArmsRig | null = await loadChenMoFpArmsRig();
+    // (First-person legs rig retired to reduce VRAM/CPU & keep future multiplayer lean.)
+    const chenMoFpArms: ChenMoFpArmsRig | null =
+      takePreloadedChenMoFpArmsRig() ?? (await loadChenMoFpArmsRig());
     if (disposed) {
       chenMoFpArms?.dispose();
       return;
@@ -1953,29 +1896,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     if (chenMoFpArms) {
       camera.add(chenMoFpArms.group);
       handheldFlashlight.group.visible = false;
+      applyPixelRetroMaterials(chenMoFpArms.group);
       await uploadTexturesInObjectAsync(chenMoFpArms.group);
       if (disposed) return;
       chenMoFpArms.warmupSampleAllClips();
-    }
-
-    // Load Chen Mo's first-person lower-body rig (`char_chenmo_fp_legs.glb`) in world space
-    // BEFORE Stage 4 shader precompilation so looking down shows coat hem, trousers & leather shoes.
-    const chenMoFpLegs: ChenMoFpLegsRig | null = await loadChenMoFpLegsRig();
-    if (disposed) {
-      chenMoFpArms?.dispose();
-      chenMoFpLegs?.dispose();
-      return;
-    }
-    document.body.dataset.fpLegsGlb = chenMoFpLegs ? '1' : '0';
-    if (chenMoFpLegs) {
-      scene.add(chenMoFpLegs.group);
-      await uploadTexturesInObjectAsync(chenMoFpLegs.group);
-      if (disposed) {
-        scene.remove(chenMoFpLegs.group);
-        chenMoFpLegs.dispose();
-        return;
-      }
-      chenMoFpLegs.warmupSampleAllClips();
     }
 
     const flashlight = new THREE.SpotLight(0xffe9be, 25.0, 23.0, Math.PI / 4.3, 0.48, 1.55);
@@ -2022,8 +1946,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let volCoreEnabled = initialQualityPreset.dualVolumetricBeam;
 
     // ================= POST-PROCESSING (HARDWARE GPU ONLY) =================
-    const initialW = container.clientWidth || window.innerWidth;
-    const initialH = Math.max(1, container.clientHeight || window.innerHeight);
     let composer: EffectComposer | null = null;
     let bloomPass: UnrealBloomPass | null = null;
     let filmPass: ShaderPass | null = null;
@@ -2033,26 +1955,51 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let bloomResolutionDivisor = Math.max(2, initialQualityPreset.bloomResolutionDivisor);
     if (!isSoftwareGl) {
       composer = new EffectComposer(renderer);
-      // Honour the active quality preset's pixel ratio instead of hard-coding 2x retina buffers
-      composer.setPixelRatio(initialDpr);
-      composer.setSize(initialW, initialH);
+      // Lock composer backing buffer to crisp low-res VHS pixel dimensions (450p target)
+      composer.setPixelRatio(1);
+      composer.setSize(pixelBuf.width, pixelBuf.height);
       composer.addPass(new RenderPass(scene, camera));
       bloomPass = new UnrealBloomPass(
         new THREE.Vector2(
-          Math.max(1, Math.floor(initialW / bloomResolutionDivisor)),
-          Math.max(1, Math.floor(initialH / bloomResolutionDivisor))
+          Math.max(1, Math.floor(pixelBuf.width / bloomResolutionDivisor)),
+          Math.max(1, Math.floor(pixelBuf.height / bloomResolutionDivisor))
         ),
         0.34 * bloomScale,
         0.44,
         0.84
       );
+      bloomPass.enabled = initialQualityPreset.enablePostProcessing && bloomScale > 0.001;
       composer.addPass(bloomPass);
       outputPass = new OutputPass();
       composer.addPass(outputPass);
       filmPass = new ShaderPass(ANALOG_HORROR_FILM_SHADER);
+      filmPass.uniforms.uPixelEnabled.value = 1.0;
+      filmPass.uniforms.uPixelResolution.value.set(pixelBuf.width, pixelBuf.height);
       composer.addPass(filmPass);
     }
     document.body.dataset.postPipeline = composer ? 'composer' : 'direct';
+
+    const syncPixelRetroSize = () => {
+      const w = container?.clientWidth || window.innerWidth;
+      const h = Math.max(1, container?.clientHeight || window.innerHeight);
+      const scale = ADAPTIVE_DPR_LEVELS[adaptiveDprLevel] ?? 1.0;
+      const targetH = Math.round(TAPE_PIXEL_TARGET_HEIGHT * scale);
+      pixelBuf = computeTapePixelBufferSize(w, h, targetH);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setPixelRatio(1);
+      renderer.setSize(pixelBuf.width, pixelBuf.height, false);
+      composer?.setPixelRatio(1);
+      composer?.setSize(pixelBuf.width, pixelBuf.height);
+      bloomPass?.setSize(
+        Math.max(1, Math.floor(pixelBuf.width / bloomResolutionDivisor)),
+        Math.max(1, Math.floor(pixelBuf.height / bloomResolutionDivisor))
+      );
+      if (filmPass) {
+        filmPass.uniforms.uPixelResolution.value.set(pixelBuf.width, pixelBuf.height);
+      }
+      document.body.dataset.effectiveDpr = String(pixelBuf.dprScale);
+    };
 
       const ROOM_FURNITURE_CULL_DIST = 24;
       const updateRoomFurnitureCulling = (px: number, pz: number) => {
@@ -2082,7 +2029,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       };
 
       const renderFrame = () => {
-      if (composer && getGraphicsQualityPreset(appliedQuality).enablePostProcessing) {
+      // Even on `graphicsQuality === 'low'`, keep the lightweight pixel-retro `filmPass`
+      // active (with `bloomPass.enabled = false`) so the 1999 VHS look stays unified across presets.
+      if (composer) {
         composer.render();
       } else {
         renderer.render(scene, camera);
@@ -2236,7 +2185,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           nodes: [
             ...(envRig ? [envRig.group] : []),
             ...(chenMoFpArms ? [chenMoFpArms.group] : []),
-            ...(chenMoFpLegs ? [chenMoFpLegs.group] : []),
             handheldFlashlight.group,
           ],
         },
@@ -2498,9 +2446,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       camState.pitch,
       propsRef.current.flashlightOn && propsRef.current.batteryPercent > 0
     );
-    let fpLegsState = createInitialFpLegsState(spawnYaw, propsRef.current.stompTimestamp);
-    let lastFpLegsVisibleAttr = '';
-    let lastFpLegsClipAttr = '';
 
     /**
      * Snaps the camera, the pooled ceiling lamps and the whole handheld-beam rig to the
@@ -2546,25 +2491,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         camState.pitch,
         propsRef.current.flashlightOn && liveBattery > 0
       );
-      fpLegsState = {
-        ...fpLegsState,
-        bodyYaw: camState.yaw,
-        isTurningInPlace: false,
-      };
-      if (chenMoFpLegs) {
-        const backOffsetX = Math.sin(camState.yaw) * FP_LEGS_BACK_OFFSET_M;
-        const backOffsetZ = Math.cos(camState.yaw) * FP_LEGS_BACK_OFFSET_M;
-        const safeSpawnBody = resolveCircleWallCollision(
-          camState.x,
-          camState.z,
-          backOffsetX,
-          backOffsetZ,
-          0.22,
-          activeFloor.staticWallColliders
-        );
-        chenMoFpLegs.group.position.set(safeSpawnBody.x, 0, safeSpawnBody.z);
-        chenMoFpLegs.group.rotation.y = camState.yaw + Math.PI;
-      }
 
       // Position pooled lights at the 4 closest line-of-sight ceiling lamps immediately so frame 1 is lit.
       if (lampRigs.length > 0) {
@@ -2742,11 +2668,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       camState.z = swCommit.outsideZ;
       camState.yaw = swCommit.exitYaw;
       camState.targetYaw = swCommit.exitYaw;
-      fpLegsState = {
-        ...fpLegsState,
-        bodyYaw: swCommit.exitYaw,
-        isTurningInPlace: false,
-      };
       camState.pitch = -0.02;
       camState.targetPitch = -0.02;
       stairDoorAmount = 0;
@@ -3365,16 +3286,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     document.addEventListener('pointerlockerror', onPointerLockError);
 
     const onResize = () => {
-      const w = container?.clientWidth || window.innerWidth;
-      const h = Math.max(1, container?.clientHeight || window.innerHeight);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-      composer?.setSize(w, h);
-      bloomPass?.setSize(
-        Math.max(1, Math.floor(w / bloomResolutionDivisor)),
-        Math.max(1, Math.floor(h / bloomResolutionDivisor))
-      );
+      syncPixelRetroSize();
     };
     window.addEventListener('resize', onResize);
 
@@ -3618,22 +3530,19 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             hemiLight.color.setHex(nextTheme.hemiColor);
             applyThemeLightColors(nextTheme);
             dustCloud.points.visible = !nextFloorData.openSky;
-            // 换层落点 = 新楼层真实楼梯间门内侧、面朝门：只有让门的演出从这里起步，
-            // 玩家才会看到自己从这扇门里推出来，而不是凭空站在走廊中央。
-            const swNext = nextFloorData.stairwell;
-            camState.x = swNext.insideX;
-            camState.z = swNext.insideZ;
-            camState.yaw = swNext.faceYaw;
-            camState.targetYaw = swNext.faceYaw;
+            // 独立录像带空间：直接落点在新楼层安全走廊出生点，不再经过楼梯间门内侧
+            camState.x = nextFloorData.spawn.x;
+            camState.z = nextFloorData.spawn.z;
+            camState.yaw = nextFloorData.spawn.yaw;
+            camState.targetYaw = nextFloorData.spawn.yaw;
             camState.pitch = -0.02;
             camState.targetPitch = -0.02;
             camState.walkPhase = 0;
             camState.stepPhase = FOOTSTEP_CADENCE_RAD * 0.65;
-            // 新楼层的防火门从关闭状态开始（演出会在黑幕里把它推开）。
             stairDoorAmount = 0;
             stairDoorTarget = 0;
             stairDoorAutoCloseAt = 0;
-            stairDoorRig = null; // 旧楼层的 rig 已随 disposeCurrentFloor 销毁，构建时重装
+            stairDoorRig = null;
             stairDoorNearReported = null;
             stairDoorSwingSign = 1;
             entranceDoorAmount = 0;
@@ -3669,6 +3578,10 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             liveDoorGeometryVersion += 1;
             document.body.dataset.ghostHeldDoors = '';
             document.body.dataset.ghostDoorRequest = '';
+
+            // Ensure every mesh on the swapped floor gets idempotent pixel-retro filtering
+            // before shader precompilation & first-frame paint (never alters geometry/skeletons).
+            applyPixelRetroMaterials(scene);
 
             // Aim the camera, the pooled ceiling lamps and the whole beam rig at the new
             // spawn BEFORE compiling/painting, so the unveiled frame is already the real one.
@@ -3730,20 +3643,12 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
         // Live active colliders (opened doors & active hiding wardrobe removed cleanly).
         // Every leaf keeps its collider at every angle; the cache key includes all leaf angles.
-        const currentStairDoorAngle = computeSignedDoorAngle(
-          stairDoorAmount,
-          FIRE_DOOR_SWING_RADIANS,
-          stairDoorSwingSign
-        );
-        // 正角 = 朝 local -Z = 门外/南；负角 = 朝 local +Z = 门厅/北（切勿乘负的防火门常量）
-        const currentEntranceDoorAngle =
-          entranceDoorAmount * ENTRANCE_DOOR_OPEN_ANGLE * entranceDoorSwingSign;
-        const liveSpecialDoorAngles: SpecialDoorAngles = {
-          stair: currentStairDoorAngle,
-          entrance: currentEntranceDoorAngle,
-          meters: liveMeterDoorAngles,
-          meterMirrors: liveMeterDoorMirrors,
-        };
+          const liveSpecialDoorAngles: SpecialDoorAngles = {
+            stair: 0,
+            entrance: 0,
+            meters: liveMeterDoorAngles,
+            meterMirrors: liveMeterDoorMirrors,
+          };
         let liveColliders = getLiveColliders(
           activeFloor,
           effectiveOpenDoorSet,
@@ -3827,43 +3732,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             cancelActiveDrag();
             paleGhost.group.visible = false;
 
-            // 演出是否发生在真实楼梯间门口（门洞两侧 ±2.6m 且横向 < 1m）？
-            const swAct = activeFloor.stairwell;
-            const actDx = camState.x - swAct.doorX;
-            const actDz = camState.z - swAct.doorZ;
-            const actDepth = actDx * swAct.dirX + actDz * swAct.dirZ;
-            const actLateral = actDx * -swAct.dirZ + actDz * swAct.dirX;
-            doorFxUseRealDoor =
-              actDepth > -2.6 && actDepth < 2.6 && Math.abs(actLateral) < 1.0;
-
-            if (doorFxUseRealDoor) {
-              // 幂等对齐到门内侧标准位：换层落点已在此处；读档/?pos= 的偏差也收敛到门前。
-              // 镜头正对门牌，门扇 0.86m 在前，门洞外 0.92m 就是走廊落点。
-              camState.x = swAct.insideX;
-              camState.z = swAct.insideZ;
-              camState.yaw = swAct.faceYaw;
-              camState.targetYaw = swAct.faceYaw;
-              camState.pitch = -0.02;
-              camState.targetPitch = -0.02;
-              doorFxDoorDist = 0.86; // 门内侧深度 STAIR_INSIDE_DEPTH
-              doorFxTravelEnd = 1.78; // 0.86 内侧 → 0.92 门外
-              doorFxMoveDirX = -swAct.dirX;
-              doorFxMoveDirZ = -swAct.dirZ;
-              doorFxExitYaw = swAct.exitYaw;
-              stairDoorAmount = 0;
-              stairDoorTarget = 0;
-              // 换层演出里玩家永远在走廊侧推门：门扇固定朝楼梯间小间摆。
-              stairDoorSwingSign = 1;
-              stairDoorRig?.setDoorAngle(0);
-              stairDoorRig?.update({ reveal: 0, openProgress: 0, timeSec: 0 });
-            } else {
-              // 兜底（定向测试 / 任意位置读档）：原地放一段黑幕，不再凭空摆门。
-              doorFxDoorDist = 0;
-              doorFxTravelEnd = 0;
-              doorFxMoveDirX = -Math.sin(camState.yaw);
-              doorFxMoveDirZ = -Math.cos(camState.yaw);
-              doorFxExitYaw = camState.yaw;
-            }
+            // 独立录像带空间无楼梯防火门 / 单元大门：所有楼层门过渡一律使用纯黑幕兜底（常规已交由暗室录像带桌）
+            doorFxUseRealDoor = false;
+            doorFxDoorDist = 0;
+            doorFxTravelEnd = 0;
+            doorFxMoveDirX = -Math.sin(camState.yaw);
+            doorFxMoveDirZ = -Math.cos(camState.yaw);
+            doorFxExitYaw = camState.yaw;
             // 场景级自适应门景只保留给预热块，这里确保它绝不抢镜。
             fireDoorRig.group.visible = false;
 
@@ -3872,304 +3747,24 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
             ambientAudio.playDoorTransitionBed(doorFxReduced ? 0.62 : 2.32);
             document.body.dataset.doorTransitionPhase = 'started';
-            document.body.dataset.doorTransitionAnchor = doorFxUseRealDoor
-              ? 'stair-door'
-              : 'veil-only';
+            document.body.dataset.doorTransitionAnchor = 'veil-only';
           }
         }
 
-        // ===== 常闭式防火门：E 推开 / 自动回弹 / 邻近上报（演出期间由脚本驱动） =====
-        if (!doorFxActive) {
-          const swIdle = activeFloor.stairwell;
-          const relX = camState.x - swIdle.doorX;
-          const relZ = camState.z - swIdle.doorZ;
-          const pDepth = relX * swIdle.dirX + relZ * swIdle.dirZ;
-          const pLateral = relX * -swIdle.dirZ + relZ * swIdle.dirX;
-          const stairGeometry = stairDoorGeometry(activeFloor);
-          const stairLeafSeg = doorLeafSpanWorld(
-            stairGeometry,
-            computeSignedDoorAngle(
-              stairDoorAmount,
-              FIRE_DOOR_SWING_RADIANS,
-              stairDoorSwingSign
-            )
-          );
-          const stairFocusView = {
-            x: camState.x,
-            y: PLAYER_EYE_HEIGHT,
-            z: camState.z,
-            yaw: camState.yaw,
-            pitch: camState.pitch,
-          };
-          const stairTarget: InteractionFocusTarget = {
-            id: 'stair-fire-door',
-            kind: 'stairDoor',
-            x: (stairLeafSeg.x1 + stairLeafSeg.x2) * 0.5,
-            y: 1.18,
-            z: (stairLeafSeg.z1 + stairLeafSeg.z2) * 0.5,
-            distanceX: swIdle.doorX,
-            distanceZ: swIdle.doorZ,
-            maxDistance: 2.6,
-            orientedBounds: buildOrientedDoorBoxFromSegment(
-              stairLeafSeg.x1,
-              stairLeafSeg.z1,
-              stairLeafSeg.x2,
-              stairLeafSeg.z2,
-              0,
-              2.34,
-              0.12
-            ),
-          };
-          const stairRanked = rankFocusedInteractions(stairFocusView, [stairTarget])[0];
-          const stairDoorFocused =
-            Boolean(stairRanked) &&
-            !isRayOccludedByBlockers(
-              stairFocusView,
-              stairRanked.rayDistance,
-              activeFloor.staticWallColliders
-            );
-
-          const toggleTick = propsRef.current.stairDoorToggleTick ?? 0;
-          if (toggleTick !== stairDoorToggleKey) {
-            stairDoorToggleKey = toggleTick;
-            // 门扇永远往玩家对面摆，所以玩家自己不可能再被扫掠区挡住；
-            // 站在门洞里/楼梯间小间里按 E 也能开，不再静默失败。
-            const canReachDoor =
-              !isPaused &&
-              !activeHideId &&
-              stairDoorFocused &&
-              pDepth > -2.15 &&
-              pDepth < 1.2 &&
-              Math.abs(pLateral) < 1.0;
-            if (!canReachDoor) {
-              document.body.dataset.stairDoorPhase = 'unreachable';
-            } else if (stairDoorTarget > 0.5) {
-              // 门已经开着：E 重新撑住门（续 3.4s 自动回弹），不再出现「按 E 没反应」。
-              stairDoorAutoCloseAt = now / 1000 + 3.4;
-              ambientAudio.playFireDoorHinge(0.45);
-              document.body.dataset.stairDoorPhase = 'held-open';
-            } else {
-              stairDoorSwingSign = doorSwingSignAwayFrom(
-                stairGeometry,
-                camState.x,
-                camState.z
-              );
-              stairDoorTarget = 1;
-              stairDoorAutoCloseAt = now / 1000 + 3.4;
-              ambientAudio.playFireDoorHinge(0.72);
-              document.body.dataset.stairDoorPhase = 'opening';
-            }
-          }
-
-          if (!isPaused) {
-            const wasAmount = stairDoorAmount;
-            if (stairDoorTarget > 0.5 && now / 1000 >= stairDoorAutoCloseAt) {
-              // 人还站在门洞里（正在进出）就先不弹回，等离开再合门。
-              const inDoorway = Math.abs(pLateral) < 1.05 && pDepth > -1.34 && pDepth < 1.34;
-              const ghostRelX = ghostState.x - swIdle.doorX;
-              const ghostRelZ = ghostState.z - swIdle.doorZ;
-              const ghostDepth = ghostRelX * swIdle.dirX + ghostRelZ * swIdle.dirZ;
-              const ghostLateral = ghostRelX * -swIdle.dirZ + ghostRelZ * swIdle.dirX;
-              const ghostInDoorway =
-                Math.abs(ghostLateral) < 1.05 &&
-                ghostDepth > -1.34 &&
-                ghostDepth < 1.34;
-              if (!inDoorway && !ghostInDoorway) {
-                stairDoorTarget = 0;
-                document.body.dataset.stairDoorPhase = 'closing';
-              }
-            }
-            stairDoorAmount = THREE.MathUtils.damp(stairDoorAmount, stairDoorTarget, 5.5, dt);
-            if (stairDoorAmount > 0.995) stairDoorAmount = 1;
-            if (stairDoorAmount < 0.004) stairDoorAmount = 0;
-            if (stairDoorTarget === 0 && wasAmount > 0.55 && stairDoorAmount <= 0.55) {
-              ambientAudio.playDoorLatchClunk();
-              document.body.dataset.stairDoorPhase = 'closed';
-            }
-            if (stairDoorRig) {
-              stairDoorRig.setDoorAngle(
-                computeSignedDoorAngle(
-                  stairDoorAmount,
-                  FIRE_DOOR_SWING_RADIANS,
-                  stairDoorSwingSign
-                )
-              );
-              stairDoorRig.update({
-                reveal: 0.9,
-                openProgress: stairDoorAmount,
-                timeSec: now / 1000,
-              });
-            }
-          }
-          // ===== 1F 单元入口大门：准星聚焦 / E 推开 / 3.4s 自动回弹 / 邻近上报 =====
-          if (activeFloor.entranceDoor && entranceDoorRig) {
-            const entSpec = activeFloor.entranceDoor;
-            const entRelX = camState.x - entSpec.x;
-            const entRelZ = camState.z - entSpec.z;
-            const entDepth = entRelX * entSpec.dirX + entRelZ * entSpec.dirZ;
-            const entLateral = entRelX * -entSpec.dirZ + entRelZ * entSpec.dirX;
-            const entGeo = entranceDoorGeometry(activeFloor);
-            let entranceDoorFocused = false;
-            if (entGeo) {
-              const entLeafSeg = doorLeafSpanWorld(
-                entGeo,
-                entranceDoorAmount * ENTRANCE_DOOR_OPEN_ANGLE * entranceDoorSwingSign
-              );
-              const entFocusView = {
-                x: camState.x,
-                y: PLAYER_EYE_HEIGHT,
-                z: camState.z,
-                yaw: camState.yaw,
-                pitch: camState.pitch,
-              };
-              const entTarget: InteractionFocusTarget = {
-                id: 'entrance-unit-door',
-                kind: 'entranceDoor',
-                x: (entLeafSeg.x1 + entLeafSeg.x2) * 0.5,
-                y: 1.18,
-                z: (entLeafSeg.z1 + entLeafSeg.z2) * 0.5,
-                distanceX: entSpec.x,
-                distanceZ: entSpec.z,
-                maxDistance: 2.6,
-                orientedBounds: buildOrientedDoorBoxFromSegment(
-                  entLeafSeg.x1,
-                  entLeafSeg.z1,
-                  entLeafSeg.x2,
-                  entLeafSeg.z2,
-                  0,
-                  2.34,
-                  0.12
-                ),
-              };
-              const entRanked = rankFocusedInteractions(entFocusView, [entTarget])[0];
-              entranceDoorFocused =
-                Boolean(entRanked) &&
-                !isRayOccludedByBlockers(
-                  entFocusView,
-                  entRanked.rayDistance,
-                  activeFloor.staticWallColliders
-                );
-            }
-
-            const entToggleTick = propsRef.current.entranceDoorToggleTick ?? 0;
-            if (entToggleTick !== entranceDoorToggleKey) {
-              entranceDoorToggleKey = entToggleTick;
-              const canReachEntrance =
-                !isPaused &&
-                !activeHideId &&
-                entranceDoorFocused &&
-                entDepth > -2.15 &&
-                entDepth < 1.65 &&
-                Math.abs(entLateral) < 1.05;
-              if (!canReachEntrance || !entGeo) {
-                document.body.dataset.entranceDoorPhase = 'unreachable';
-              } else if (entranceDoorTarget > 0.5) {
-                // 门已经开着：E 重新撑住门（续 3.4s 自动回弹）。
-                entranceDoorAutoCloseAt = now / 1000 + 3.4;
-                ambientAudio.playFireDoorHinge(0.45);
-                document.body.dataset.entranceDoorPhase = 'held-open';
-              } else {
-                // 门扇永远往玩家对面摆：门厅内 = +1（往门外/南），门廊内 = -1（往门厅/北）。
-                entranceDoorSwingSign = doorSwingSignAwayFrom(entGeo, camState.x, camState.z);
-                entranceDoorTarget = 1;
-                entranceDoorAutoCloseAt = now / 1000 + 3.4;
-                ambientAudio.playFireDoorHinge(0.72);
-                document.body.dataset.entranceDoorPhase = 'opening';
-              }
-            }
-
-            if (!isPaused) {
-              const wasEntAmount = entranceDoorAmount;
-              if (entranceDoorTarget > 0.5 && now / 1000 >= entranceDoorAutoCloseAt) {
-                const entInDoorway =
-                  Math.abs(entLateral) < 1.05 && Math.abs(entDepth) < 1.34;
-                const entGhostRelX = ghostState.x - entSpec.x;
-                const entGhostRelZ = ghostState.z - entSpec.z;
-                const entGhostDepth = entGhostRelX * entSpec.dirX + entGhostRelZ * entSpec.dirZ;
-                const entGhostLateral =
-                  entGhostRelX * -entSpec.dirZ + entGhostRelZ * entSpec.dirX;
-                const entGhostInDoorway =
-                  Math.abs(entGhostLateral) < 1.05 && Math.abs(entGhostDepth) < 1.34;
-                if (!entInDoorway && !entGhostInDoorway) {
-                  entranceDoorTarget = 0;
-                  document.body.dataset.entranceDoorPhase = 'closing';
-                }
-              }
-              entranceDoorAmount = THREE.MathUtils.damp(
-                entranceDoorAmount,
-                entranceDoorTarget,
-                5.5,
-                dt
-              );
-              if (entranceDoorAmount > 0.995) entranceDoorAmount = 1;
-              if (entranceDoorAmount < 0.004) entranceDoorAmount = 0;
-              if (
-                entranceDoorTarget === 0 &&
-                wasEntAmount > 0.55 &&
-                entranceDoorAmount <= 0.55
-              ) {
-                ambientAudio.playDoorLatchClunk();
-                document.body.dataset.entranceDoorPhase = 'closed';
-              }
-              const entAngle =
-                entranceDoorAmount * ENTRANCE_DOOR_OPEN_ANGLE * entranceDoorSwingSign;
-              entranceDoorRig.setDoorAngle(entAngle);
-              entranceDoorRig.update({
-                reveal: 0.9,
-                openProgress: entranceDoorAmount,
-                timeSec: now / 1000,
-              });
-            }
-
-            const nearEntranceDoor =
-              !activeHideId &&
-              entranceDoorFocused &&
-              entDepth > -2.15 &&
-              entDepth < 1.65 &&
-              Math.abs(entLateral) < 1.05;
-            const entranceDoorPrompt: 'out' | 'open' | null = !nearEntranceDoor
-              ? null
-              : entranceDoorTarget > 0.5
-                ? 'open'
-                : 'out';
-            if (entranceDoorPrompt !== entranceDoorNearReported) {
-              entranceDoorNearReported = entranceDoorPrompt;
-              propsRef.current.onNearbyEntranceDoorChange?.(entranceDoorPrompt);
-            }
-          } else if (entranceDoorNearReported !== null) {
-            entranceDoorNearReported = null;
-            propsRef.current.onNearbyEntranceDoorChange?.(null);
-          }
-
-          // 门开着时同样给提示（E = 撑住门），避免「门明明开着、按 E 却毫无反应」。
-          const nearStairDoor =
-            !activeHideId &&
-            stairDoorFocused &&
-            pDepth > -2.15 &&
-            pDepth < 1.2 &&
-            Math.abs(pLateral) < 1.0;
-          const stairDoorPrompt: 'out' | 'open' | null = !nearStairDoor
-            ? null
-            : stairDoorTarget > 0.5
-              ? 'open'
-              : 'out';
-          if (stairDoorPrompt !== stairDoorNearReported) {
-            stairDoorNearReported = stairDoorPrompt;
-            propsRef.current.onNearbyStairDoorChange?.(stairDoorPrompt);
-          }
+        // 独立录像带空间已移除常闭楼梯防火门与 1F 身后单元门，清空任何残留门提示
+        if (stairDoorNearReported !== null) {
+          stairDoorNearReported = null;
+          propsRef.current.onNearbyStairDoorChange?.(null);
+        }
+        if (entranceDoorNearReported !== null) {
+          entranceDoorNearReported = null;
+          propsRef.current.onNearbyEntranceDoorChange?.(null);
         }
 
-        const nextStairDoorAngle = computeSignedDoorAngle(
-          stairDoorAmount,
-          FIRE_DOOR_SWING_RADIANS,
-          stairDoorSwingSign
-        );
-        updateLiveStairDoorAngle(nextStairDoorAngle);
-        liveSpecialDoorAngles.stair = nextStairDoorAngle;
-        const nextEntranceDoorAngle =
-          entranceDoorAmount * ENTRANCE_DOOR_OPEN_ANGLE * entranceDoorSwingSign;
-        updateLiveEntranceDoorAngle(nextEntranceDoorAngle);
-        liveSpecialDoorAngles.entrance = nextEntranceDoorAngle;
+        updateLiveStairDoorAngle(0);
+        liveSpecialDoorAngles.stair = 0;
+        updateLiveEntranceDoorAngle(0);
+        liveSpecialDoorAngles.entrance = 0;
         liveColliders = getLiveColliders(
           activeFloor,
           effectiveOpenDoorSet,
@@ -4362,18 +3957,33 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const scriptedSpawn = propsRef.current.scriptedPursuitSpawn;
         if (scriptedSpawn && scriptedSpawn.tick > lastScriptedPursuitTick) {
           lastScriptedPursuitTick = scriptedSpawn.tick;
-          ghostState = {
-            ...ghostState,
-            mode: 'pursuing',
-            anchorId: null,
-            x: scriptedSpawn.x,
-            z: scriptedSpawn.z,
-            yaw: Math.atan2(camState.x - scriptedSpawn.x, camState.z - scriptedSpawn.z),
-            peekAmount: 1,
-            opacity: 0.96,
-            timerSec: 15,
-            elapsedInModeSec: 0,
-          };
+          if (scriptedSpawn.mode === 'wardrobe_stalk') {
+            const targetWardrobeId = scriptedSpawn.wardrobeId ?? activeHideId;
+            const targetWardrobe =
+              activeFloor.wardrobes.find((w) => w.id === targetWardrobeId) ??
+              activeFloor.wardrobes[0] ??
+              null;
+            if (targetWardrobe) {
+              ghostState = createWardrobeStalkGhostState(
+                targetWardrobe,
+                ghostState,
+                liveColliders
+              );
+            }
+          } else {
+            ghostState = {
+              ...ghostState,
+              mode: 'pursuing',
+              anchorId: null,
+              x: scriptedSpawn.x,
+              z: scriptedSpawn.z,
+              yaw: Math.atan2(camState.x - scriptedSpawn.x, camState.z - scriptedSpawn.z),
+              peekAmount: 1,
+              opacity: 0.96,
+              timerSec: 15,
+              elapsedInModeSec: 0,
+            };
+          }
         }
         if (propsRef.current.suppressRandomGhost && ghostState.mode === 'hidden') {
           ghostState.timerSec = Math.max(ghostState.timerSec, 99);
@@ -5402,56 +5012,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           flashlightSpill.target.position.copy(_flashTarget);
         }
 
-        if (chenMoFpLegs) {
-          const legsVisible = computeFpLegsVisibility({
-            hidingWardrobe: Boolean(hidingWardrobe),
-            doorFxActive,
-            isPrologueJumpScare,
-            isDeathScare,
-          });
-          chenMoFpLegs.group.visible = legsVisible;
-
-          const legStep = stepFpLegsKinematics(fpLegsState, {
-            cameraYaw: camState.yaw,
-            vx: playerVx,
-            vz: playerVz,
-            isStationary,
-            isSprinting: isSprintingNow && !isStationary,
-            stompTimestamp: stompTs,
-            dt,
-            reducedMotion: prefersReducedMotion,
-          });
-          fpLegsState = legStep.state;
-
-          const safeBody = resolveCircleWallCollision(
-            camState.x,
-            camState.z,
-            legStep.backOffsetX,
-            legStep.backOffsetZ,
-            0.22,
-            liveColliders
-          );
-          chenMoFpLegs.group.position.set(safeBody.x, 0, safeBody.z);
-          chenMoFpLegs.group.rotation.y = legStep.bodyYaw + Math.PI;
-
-          if (legStep.triggerStomp) {
-            chenMoFpLegs.playStomp();
-          }
-          chenMoFpLegs.setLocomotion(legStep.locomotionClip, legStep.locomotionTimeScale);
-          chenMoFpLegs.update(dt);
-
-          const nextVisAttr = legsVisible ? '1' : '0';
-          if (nextVisAttr !== lastFpLegsVisibleAttr) {
-            lastFpLegsVisibleAttr = nextVisAttr;
-            document.body.dataset.fpLegsVisible = nextVisAttr;
-          }
-          const nextClipAttr = chenMoFpLegs.getActiveClip();
-          if (nextClipAttr !== lastFpLegsClipAttr) {
-            lastFpLegsClipAttr = nextClipAttr;
-            document.body.dataset.fpLegsClip = nextClipAttr;
-          }
-        }
-
         const ghostBlinkDim = ghostBlinkFlickerTimer > 0 ? 0.18 : 1;
         const ghostFlashFlicker =
           ghostStep.justFlickerStepped || (ghostStep.gazeIntensity > 0.65 && Math.sin(elapsed * 41) > 0.88)
@@ -5589,6 +5149,54 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         }
         if (filmPass) {
           filmPass.uniforms.uTime.value = elapsed;
+          const vhs = computeVhsRetroUniforms({
+            width: pixelBuf.width,
+            height: pixelBuf.height,
+            tension: hbTension,
+            triggerIntensity: Math.max(triggerIntensity, hitShake.postSurge, scarePostBoost),
+            ghostGazeIntensity: Math.max(
+              ghostStep.gazeIntensity,
+              stalkCam.postTensionLift,
+              pursuitRed ? pursuitRed.postDreadBoost : 0,
+              scarePostBoost
+            ),
+            overloadRatio,
+          });
+          filmPass.uniforms.uPixelEnabled.value = 1.0;
+          filmPass.uniforms.uPixelResolution.value.set(
+            vhs.pixelResolutionX,
+            vhs.pixelResolutionY
+          );
+          filmPass.uniforms.uColorLevels.value = THREE.MathUtils.damp(
+            filmPass.uniforms.uColorLevels.value,
+            vhs.colorLevels,
+            8,
+            dt
+          );
+          filmPass.uniforms.uDitherStrength.value = THREE.MathUtils.damp(
+            filmPass.uniforms.uDitherStrength.value,
+            vhs.ditherStrength,
+            8,
+            dt
+          );
+          filmPass.uniforms.uVhsTracking.value = THREE.MathUtils.damp(
+            filmPass.uniforms.uVhsTracking.value,
+            prefersReducedMotion ? vhs.vhsTracking * 0.25 : vhs.vhsTracking,
+            10,
+            dt
+          );
+          filmPass.uniforms.uScanlineStrength.value = THREE.MathUtils.damp(
+            filmPass.uniforms.uScanlineStrength.value,
+            vhs.scanlineStrength,
+            8,
+            dt
+          );
+          filmPass.uniforms.uCrtCurvature.value = THREE.MathUtils.damp(
+            filmPass.uniforms.uCrtCurvature.value,
+            vhs.crtCurvature,
+            8,
+            dt
+          );
           filmPass.uniforms.uGrainAmount.value = THREE.MathUtils.damp(
             filmPass.uniforms.uGrainAmount.value,
             postParams.grainAmount,
@@ -6630,29 +6238,17 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
 
       const currentQuality = propsRef.current.gameSettings.graphicsQuality;
       const qualityPreset = getGraphicsQualityPreset(currentQuality);
-      const applyEffectiveDpr = () => {
-        const baseDpr = Math.min(
-          window.devicePixelRatio || 1,
-          isSoftwareGl ? 1 : qualityPreset.maxPixelRatio
-        );
-        const scale = ADAPTIVE_DPR_LEVELS[adaptiveDprLevel] ?? 1.0;
-        const nextDpr = Math.max(0.72, Number((baseDpr * scale).toFixed(2)));
-        if (Math.abs(nextDpr - appliedEffectiveDpr) >= 0.02) {
-          appliedEffectiveDpr = nextDpr;
-          renderer.setPixelRatio(nextDpr);
-          composer?.setPixelRatio(nextDpr);
-          document.body.dataset.effectiveDpr = String(nextDpr);
-        }
-      };
       if (currentQuality !== appliedQuality) {
         appliedQuality = currentQuality;
         adaptiveDprLevel = 0;
         adaptiveSlowAccumMs = 0;
         adaptiveFastAccumMs = 0;
-        applyEffectiveDpr();
         // Live-apply the remaining preset knobs so switching quality takes effect immediately
         bloomScale = qualityPreset.bloomScale;
         bloomResolutionDivisor = Math.max(2, qualityPreset.bloomResolutionDivisor);
+        if (bloomPass) {
+          bloomPass.enabled = qualityPreset.enablePostProcessing && bloomScale > 0.001;
+        }
         volCoreEnabled = qualityPreset.dualVolumetricBeam;
         applyDustDrawRatio(qualityPreset.dustDrawRatio);
         floorWetnessUniforms.uWetnessQuality.value = qualityPreset.wetnessQuality;
@@ -6663,12 +6259,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           flashlight.shadow.needsUpdate = true;
           appliedShadowMapSize = qualityPreset.shadowMapSize;
         }
-        const w = container?.clientWidth || window.innerWidth;
-        const h = Math.max(1, container?.clientHeight || window.innerHeight);
-        bloomPass?.setSize(
-          Math.max(1, Math.floor(w / bloomResolutionDivisor)),
-          Math.max(1, Math.floor(h / bloomResolutionDivisor))
-        );
+        syncPixelRetroSize();
         document.body.dataset.graphicsQuality = currentQuality;
       }
       void appliedShadowMapSize;
@@ -6683,7 +6274,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         updateRoomFurnitureCulling(camState.x, camState.z);
         renderFrame();
 
-        // Adaptive DPR drop protection: gently steps down pixel ratio if sustained <40 FPS,
+        // Adaptive pixel-buffer drop protection: gently steps down pixel buffer height if sustained <40 FPS,
         // and recovers smoothly when sustained >64 FPS (zero React re-renders).
         if (!isSoftwareGl && !propsRef.current.suspendLoop && rawDt > 0 && rawDt < 0.25) {
           const frameMs = rawDt * 1000;
@@ -6693,7 +6284,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             if (adaptiveSlowAccumMs >= 1600 && adaptiveDprLevel < ADAPTIVE_DPR_LEVELS.length - 1) {
               adaptiveDprLevel += 1;
               adaptiveSlowAccumMs = 0;
-              applyEffectiveDpr();
+              syncPixelRetroSize();
             }
           } else if (frameMs < 15.5) {
             adaptiveFastAccumMs += frameMs;
@@ -6701,7 +6292,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             if (adaptiveFastAccumMs >= 5000 && adaptiveDprLevel > 0) {
               adaptiveDprLevel -= 1;
               adaptiveFastAccumMs = 0;
-              applyEffectiveDpr();
+              syncPixelRetroSize();
             }
           } else {
             adaptiveSlowAccumMs = Math.max(0, adaptiveSlowAccumMs - frameMs * 0.5);
@@ -6772,13 +6363,6 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           chenMoFpArms.dispose();
         }
         delete document.body.dataset.fpArmsGlb;
-        if (chenMoFpLegs) {
-          scene.remove(chenMoFpLegs.group);
-          chenMoFpLegs.dispose();
-        }
-        delete document.body.dataset.fpLegsGlb;
-        delete document.body.dataset.fpLegsVisible;
-        delete document.body.dataset.fpLegsClip;
         scene.remove(fireDoorRig.group);
         fireDoorRig.dispose();
         camera.remove(doorVeil);
@@ -6796,6 +6380,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       });
 
       // ================= STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION =================
+      // Unified idempotent pixel-retro material pass across floor, props, Chen Mo FP rigs & ghost.
+      applyPixelRetroMaterials(scene);
       reportStage('precompile_shaders');
       await yieldPaint();
       if (disposed) return;

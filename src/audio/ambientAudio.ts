@@ -34,10 +34,9 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * Flow Music 真实样本播放引擎（100% 采样、零振荡器 / 零手写缓冲）：
- * - 走廊底噪：`corridor_hum_loop` 无缝循环
- * - 手电开关、跺脚、脚步、纸张、敲门、门轴、锁舌、铁门 / 木门晃动
- * - 恐怖突发（低频冲击、戏腔尖啸、电弧、门后闷响）与心跳 / 耳鸣长尾
+ * 真实录音 + Flow Music 混合样本播放引擎（100% 采样、零振荡器 / 零手写缓冲）：
+ * - 物理拟音与脚步 / 门锁 / 纸笔 / 开关 / VCR 机械：CC0 1.0 真实麦克风录音
+ * - 走廊底噪、过门铺底、中式民俗戏腔尖啸、耳畔低语、柜外嗅探与低频冲击：Flow Music 样本
  *
  * 唯一声源是 `public/audio/sfx/*.ogg`，经 `fetch` → `decodeAudioData` 懒加载并缓存；
  * 已缓存样本同步起播（零延迟），未缓存样本解码完成后补播。
@@ -407,22 +406,22 @@ class CorridorAmbientAudio {
   }
 
   // ---------------------------------------------------------------------------
-  // 43 个公开 SFX 方法（全部基于真实样本）
+  // 47 个公开 SFX 方法（全部基于真实样本）
   // ---------------------------------------------------------------------------
 
   /** 铁壳手电筒机械开关：开灯更脆亮，关灯更低沉。 */
   public playFlashlightClick(on: boolean): void {
-    this.playSample('flashlight_click', { playbackRate: on ? 1.08 : 0.86, gain: 0.72 });
+    this.playSample('flashlight_click', { playbackRate: on ? 1.06 : 0.88, gain: 0.68 });
   }
 
-  /** 声控灯跺脚：厚重闷响。 */
+  /** 声控灯跺脚：扎实厚重靴底踩水泥闷响。 */
   public playStomp(): void {
-    this.playSample('stomp_heavy', { gain: 0.95 });
+    this.playSample('stomp_heavy', { gain: 0.92 });
   }
 
   /** 木夹板上的抄表纸翻页。 */
   public playPaperFlip(): void {
-    this.playSample('paper_flip', { gain: 0.65 });
+    this.playSample('paper_flip', { gain: 0.68 });
   }
 
   /** 恐怖突发：低频冲击打底 + 各类型专属叠加。 */
@@ -515,26 +514,30 @@ class CorridorAmbientAudio {
 
   /** 拾取备用电池。 */
   public playBatteryPickup(): void {
-    this.playSample('battery_pickup', { gain: 0.78 });
+    this.playSample('battery_pickup', { gain: 0.72 });
   }
 
-  /** 电量低告警：严重度越高越响越急。 */
+  /** 电量低告警：严重度越高越响，极低电量时补发一次间隔清晰的双告警。 */
   public playLowBatteryWarning(severity: number = 0.5): void {
     const s = clamp(severity, 0, 1);
-    this.playSample('low_battery_warn', { gain: 0.55 + s * 0.35, playbackRate: 0.94 + s * 0.18 });
-    if (s > 0.35) {
+    this.playSample('low_battery_warn', {
+      gain: 0.48 + s * 0.28,
+      playbackRate: 0.96 + s * 0.12,
+      fadeOutSec: 0.025,
+    });
+    if (s > 0.65) {
       this.playSample('low_battery_warn', {
-        delaySec: 0.11,
-        gain: 0.35 + s * 0.25,
-        playbackRate: 1.12,
-        durationSec: 0.12,
+        delaySec: 0.44,
+        gain: 0.36 + s * 0.22,
+        playbackRate: 1.06,
+        fadeOutSec: 0.025,
       });
     }
   }
 
   /** 电池耗尽。 */
   public playBatteryDepleted(): void {
-    this.playSample('battery_depleted', { gain: 0.78 });
+    this.playSample('battery_depleted', { gain: 0.74 });
   }
 
   /**
@@ -551,27 +554,20 @@ class CorridorAmbientAudio {
     return variant;
   }
 
-  /** 播放指定地面材质的走廊脚步，带有机音高浮动。 */
+  /** 播放指定地面材质的走廊脚步，带有机音高浮动（绝不叠加尖锐门轴声）。 */
   public playFootstepVariant(variant: FootstepVariant, pitchScale = 1): void {
     const p = clamp(pitchScale, 0.85, 1.15);
 
     if (variant === 'concrete floor') {
-      this.playSample('footstep_concrete', { playbackRate: p, gain: 0.72 });
+      this.playSample('footstep_concrete', { playbackRate: p, gain: 0.62 });
       return;
     }
     if (variant === 'damp floor') {
-      this.playSample('footstep_damp', { playbackRate: p, gain: 0.76 });
+      this.playSample('footstep_damp', { playbackRate: p, gain: 0.64 });
       return;
     }
-    // 'distant creak'
-    this.playSample('footstep_creak', { playbackRate: p, gain: 0.74 });
-    this.playSample('door_creak', {
-      delaySec: 0.08,
-      durationSec: 0.34,
-      playbackRate: 1.15 * p,
-      gain: 0.28,
-      fadeOutSec: 0.12,
-    });
+    // 'distant creak' — 仅播放克制自然的木地板轻嘎吱脚步声
+    this.playSample('footstep_creak', { playbackRate: p, gain: 0.64 });
   }
 
   /** 耳畔女声低语。 */
@@ -586,12 +582,12 @@ class CorridorAmbientAudio {
 
   /** 鬼影手电光束被掐灭：双连金属咔哒 + 贴耳低语。 */
   public playGhostBeamSnap(): void {
-    this.playSample('deadbolt_click', { playbackRate: 1.38, gain: 0.82 });
-    this.playSample('deadbolt_click', { delaySec: 0.048, playbackRate: 1.62, gain: 0.65 });
+    this.playSample('deadbolt_click', { playbackRate: 1.28, gain: 0.7 });
+    this.playSample('deadbolt_click', { delaySec: 0.055, playbackRate: 1.48, gain: 0.54 });
     this.playSample('ghost_whisper', {
-      delaySec: 0.055,
+      delaySec: 0.06,
       durationSec: 0.38,
-      gain: 0.52,
+      gain: 0.5,
       fadeOutSec: 0.14,
     });
   }
@@ -625,7 +621,7 @@ class CorridorAmbientAudio {
 
   /** 木门被从里面拽住晃动。 */
   public playWoodDoorLockedRattle(): void {
-    this.playSample('locked_wood_rattle', { gain: 0.84 });
+    this.playSample('locked_wood_rattle', { gain: 0.78 });
   }
 
   /** 门后回敲：3 声低通闷响。 */
@@ -634,7 +630,7 @@ class CorridorAmbientAudio {
       this.playSample('knock_wood', {
         delaySec,
         playbackRate: 0.74 - idx * 0.03,
-        gain: 0.92,
+        gain: 0.88,
         filterType: 'lowpass',
         filterFreq: 420,
       });
@@ -643,15 +639,15 @@ class CorridorAmbientAudio {
 
   /** 门后重物撞门。 */
   public playDoorThudBehindDoor(): void {
-    this.playSample('door_thud_behind', { gain: 0.95 });
+    this.playSample('door_thud_behind', { gain: 0.9 });
   }
 
   /** 门后脚步远去：5 声逐级衰减的低通闷步。 */
   public playFootstepsRetreatBehindDoor(): void {
-    [0, 0.19, 0.39, 0.62, 0.88].forEach((delaySec, idx) => {
-      this.playSample('footstep_damp', {
+    [0, 0.21, 0.43, 0.66, 0.92].forEach((delaySec, idx) => {
+      this.playSample('footstep_concrete', {
         delaySec,
-        gain: 0.68 * Math.max(0.22, 1 - idx * 0.18),
+        gain: 0.64 * Math.max(0.22, 1 - idx * 0.18),
         playbackRate: 0.92 - idx * 0.03,
         filterType: 'lowpass',
         filterFreq: 520 - idx * 45,
@@ -670,41 +666,41 @@ class CorridorAmbientAudio {
       this.playSample('scratch_behind_door', {
         delaySec,
         playbackRate: 0.95 + idx * 0.07,
-        gain: 0.72,
+        gain: 0.7,
       });
     });
   }
 
   /** 门后反锁舌弹回。 */
   public playDeadboltClickBehindDoor(): void {
-    this.playSample('deadbolt_click', { gain: 0.84 });
+    this.playSample('deadbolt_click', { gain: 0.8 });
   }
 
   /** 查表签字确认。 */
   public playSignCheck(): void {
-    this.playSample('sign_check', { gain: 0.78 });
+    this.playSample('sign_check', { gain: 0.72 });
   }
 
   /** 违反守则：违规蜂鸣。 */
   public playRuleViolationBuzz(): void {
-    this.playSample('rule_violation_buzz', { gain: 0.88 });
+    this.playSample('rule_violation_buzz', { gain: 0.74 });
   }
 
   /** 楼梯上行脚步串。 */
   public playStairAscend(): void {
-    this.playSample('stair_ascend', { gain: 0.85 });
+    this.playSample('stair_ascend', { gain: 0.76 });
   }
 
-  /** 推门 / 关门吱呀声；关门额外叠加锁舌落位。 */
+  /** 推门 / 关门吱呀声；关门尾段叠加锁舌落位。 */
   public playDoorCreak(opening: boolean): void {
     this.playSample('door_creak', {
-      playbackRate: opening ? 1.02 : 0.86,
-      gain: 0.72,
-      durationSec: 0.58,
-      fadeOutSec: 0.14,
+      playbackRate: opening ? 1.02 : 0.88,
+      gain: 0.62,
+      durationSec: opening ? 0.58 : 0.46,
+      fadeOutSec: 0.13,
     });
     if (!opening) {
-      this.playSample('door_latch_clunk', { delaySec: 0.24, gain: 0.74 });
+      this.playSample('door_latch_clunk', { delaySec: 0.34, gain: 0.72 });
     }
   }
 
@@ -731,8 +727,8 @@ class CorridorAmbientAudio {
   /** 跨过门洞那一步：低通沉闷脚步。 */
   public playDoorTransitionStep(): void {
     this.playSample('footstep_concrete', {
-      playbackRate: 0.88,
-      gain: 0.74,
+      playbackRate: 0.9,
+      gain: 0.66,
       filterType: 'lowpass',
       filterFreq: 950,
     });
@@ -740,33 +736,39 @@ class CorridorAmbientAudio {
 
   /** 锁舌落位。 */
   public playDoorLatchClunk(): void {
-    this.playSample('door_latch_clunk', { gain: 0.85 });
+    this.playSample('door_latch_clunk', { gain: 0.8 });
   }
 
   /** 铁门被锁住：拽门晃动。 */
   public playLockedDoorRattle(): void {
-    this.playSample('locked_iron_rattle', { gain: 0.86 });
+    this.playSample('locked_iron_rattle', { gain: 0.8 });
   }
 
   /** 拾取铜钥匙。 */
   public playKeyPickup(): void {
-    this.playSample('key_pickup', { gain: 0.84 });
+    this.playSample('key_pickup', { gain: 0.74 });
   }
 
-  /** 开挂锁并推门。 */
+  /** 开挂锁并随后轻推门轴（错开时序避免金属与木轴糊成一团）。 */
   public playUnlockPadlock(): void {
-    this.playSample('unlock_padlock', { gain: 0.86 });
-    this.playDoorCreak(true);
+    this.playSample('unlock_padlock', { gain: 0.82 });
+    this.playSample('door_creak', {
+      delaySec: 0.34,
+      playbackRate: 1.0,
+      gain: 0.52,
+      durationSec: 0.48,
+      fadeOutSec: 0.14,
+    });
   }
 
   /** 拉闸。 */
   public playBreakerThrow(): void {
-    this.playSample('breaker_throw', { gain: 0.92 });
+    this.playSample('breaker_throw', { gain: 0.86 });
   }
 
   /** 躲入 / 离开衣柜。 */
   public playWardrobeToggle(entering: boolean): void {
-    this.playSample('wardrobe_toggle', { playbackRate: entering ? 0.94 : 1.08, gain: 0.82 });
+    this.playSample('wardrobe_toggle', { playbackRate: entering ? 0.94 : 1.06, gain: 0.76 });
   }
 
   /** 女鬼推门追捕：低频冲击 + 尖啸 + 6 声逼近碎步。 */
@@ -785,16 +787,21 @@ class CorridorAmbientAudio {
   /** 衣柜外贴门嗅探：3 声短抓挠 + 鼻息。 */
   public playWardrobeSniff(): void {
     [0.04, 0.28, 0.52].forEach((delaySec) => {
-      this.playSample('scratch_behind_door', { delaySec, durationSec: 0.24, gain: 0.56 });
+      this.playSample('scratch_behind_door', {
+        delaySec,
+        durationSec: 0.26,
+        gain: 0.54,
+        fadeOutSec: 0.04,
+      });
     });
     this.playSample('wardrobe_sniff', { delaySec: 0.42, gain: 0.92 });
   }
 
   /** 衣柜被抓破：铁件崩裂 + 冲击 + 撞门 + 尖啸 + 高频耳鸣长尾。 */
   public playWardrobeBreach(): void {
-    this.playSample('locked_iron_rattle', { gain: 0.82 });
+    this.playSample('locked_iron_rattle', { gain: 0.8 });
     this.playSample('horror_sub_impact', { delaySec: 0.05, gain: 1.0 });
-    this.playSample('door_thud_behind', { delaySec: 0.14, gain: 0.75 });
+    this.playSample('door_thud_behind', { delaySec: 0.14, gain: 0.78 });
     this.playSample('opera_shriek_stinger', { delaySec: 0.06, playbackRate: 1.14, gain: 0.72 });
     this.playSample('cardiac_flatline', {
       delaySec: 0.14,
@@ -810,21 +817,22 @@ class CorridorAmbientAudio {
   /** 对讲机开 / 关静噪。 */
   public playWalkieSquelch(open: boolean): void {
     this.playSample('walkie_squelch', {
-      durationSec: open ? 0.24 : 0.13,
-      playbackRate: open ? 1.04 : 0.86,
-      gain: open ? 0.68 : 0.48,
+      durationSec: open ? 0.24 : 0.14,
+      playbackRate: open ? 1.04 : 0.88,
+      gain: open ? 0.64 : 0.46,
+      fadeOutSec: 0.03,
     });
   }
 
   /** 红笔批注划写。 */
   public playRedPenScratch(): void {
-    this.playSample('red_pen_scratch', { gain: 0.78 });
+    this.playSample('red_pen_scratch', { gain: 0.72 });
   }
 
   /** 序章 3D 贴脸跳吓：三段式编排（吱呀+低语 → 尖啸+急步 → 冲击+惊悸双拍+耳鸣长尾）。 */
   public playPrologue3DJumpScare(): void {
     // 0.00s：门轴吱呀 + 贴耳低语
-    this.playSample('door_creak', { durationSec: 0.34, gain: 0.78, playbackRate: 1.18 });
+    this.playSample('door_creak', { durationSec: 0.36, gain: 0.7, playbackRate: 1.12, fadeOutSec: 0.08 });
     this.playSample('ghost_whisper', { durationSec: 0.36, gain: 0.52 });
 
     // 0.26s：戏腔尖啸 + 5 声急促逼近脚步
@@ -855,6 +863,26 @@ class CorridorAmbientAudio {
       fadeInSec: 0.12,
       fadeOutSec: 0.55,
     });
+  }
+
+  /** 录像带推入 VCR 仓口机械咬合声（CC0 真实录音）。 */
+  public playVcrInsert(): void {
+    this.playSample('vcr_insert', { gain: 0.88 });
+  }
+
+  /** 按下 VCR 弹仓按钮退带声（CC0 真实录音）。 */
+  public playVcrEject(): void {
+    this.playSample('vcr_eject', { gain: 0.88 });
+  }
+
+  /** 录像带滑入牛皮纸套盒 / 轻放木桌声（CC0 真实录音）。 */
+  public playVcrWrapCase(): void {
+    this.playSample('vcr_wrap_case', { gain: 0.84 });
+  }
+
+  /** 短促录像带机械倒带声（CC0 真实录音）。 */
+  public playVcrRewind(): void {
+    this.playSample('vcr_rewind', { gain: 0.86 });
   }
 }
 

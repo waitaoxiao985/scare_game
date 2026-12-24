@@ -20,8 +20,6 @@ export type TutorialStepId =
   | 'judge_meter'
   | 'breaker'
   | 'ghost_rules'
-  | 'fire_door'
-  | 'ascend'
   | 'done';
 
 export interface TutorialState {
@@ -70,7 +68,7 @@ export interface TutorialHint {
   waypointKey?: string;
 }
 
-export const TUTORIAL_TOTAL_STEPS = 7;
+export const TUTORIAL_TOTAL_STEPS = 5;
 
 const TUTORIAL_STORAGE_VERSION = 2;
 
@@ -137,8 +135,6 @@ export function evaluateTutorialZone(
     judge_meter: 'zone-meter',
     breaker: 'zone-breaker',
     ghost_rules: 'zone-ghost',
-    fire_door: 'zone-fire-door',
-    ascend: 'zone-stairs',
   };
   const target =
     state.step === 'basics'
@@ -149,9 +145,7 @@ export function evaluateTutorialZone(
           ? floor1.breaker
           : state.step === 'breaker'
             ? floor1.meters[0]
-          : state.step === 'ghost_rules'
-            ? floor1.wardrobes[0]
-            : { x: floor1.stairExit.x, z: floor1.stairExit.z };
+            : floor1.wardrobes[0];
   if (!target) return null;
   const dx = ctx.x ?? target.x;
   const dz = ctx.z ?? target.z;
@@ -175,7 +169,9 @@ export function advanceTutorial(state: TutorialState, ctx: TutorialContext): Tut
     (ctx.checkedMeterIds ?? []).filter((id) => !nextBase.flaggedMeterIds.includes(id))
   );
 
-  if (step === 'basics' && (ctx.openedMeterId || nextBase.openedMeterIds.length > 0)) {
+  if (ctx.floorNumber > 1) {
+    step = 'done';
+  } else if (step === 'basics' && (ctx.openedMeterId || nextBase.openedMeterIds.length > 0)) {
     step = 'inspect_meter';
   } else if (
     step === 'inspect_meter' &&
@@ -196,10 +192,6 @@ export function advanceTutorial(state: TutorialState, ctx: TutorialContext): Tut
     step === 'ghost_rules' &&
     (ctx.ghostEncountered || ctx.redLightSeen)
   ) {
-    step = 'fire_door';
-  } else if (step === 'fire_door' && ctx.stairDoorOpened) {
-    step = 'ascend';
-  } else if (step === 'ascend' && ctx.floorNumber > 1) {
     step = 'done';
   }
   return { ...nextBase, signedMeterIds: signed, step };
@@ -246,8 +238,8 @@ export function getTutorialHint(state: TutorialState): TutorialHint | null {
         step: 'breaker',
         stepIndex: 4,
         totalSteps: TUTORIAL_TOTAL_STEPS,
-        title: '查完本层电表',
-        body: '查完所有电表并拉合配电闸 · 随时按 [Tab] 看夹板',
+        title: '查表合闸退仓',
+        body: '查完本层全部电表并拉闸合电，本盘录像带自动封存退仓，回暗室换下一层录像带',
         zoneId: 'zone-breaker',
         waypointLabel: '配电闸 / 本层剩余电表',
         waypointKey: 'E',
@@ -258,32 +250,10 @@ export function getTutorialHint(state: TutorialState): TutorialHint | null {
         stepIndex: 5,
         totalSteps: TUTORIAL_TOTAL_STEPS,
         title: '躲避楼道异象',
-        body: '遇红灯 [F] 关灯站定 · 遇追捕按 [E] 躲柜并按住 [Space]',
+        body: '遇红灯 [F] 关灯站定 · 遇追捕按 [E] 躲柜并按住 [Space] · 查完本层自动退仓换带',
         zoneId: 'zone-ghost',
         waypointLabel: '就近木柜 / 安全站位',
         waypointKey: 'E / Space',
-      };
-    case 'fire_door':
-      return {
-        step: 'fire_door',
-        stepIndex: 6,
-        totalSteps: TUTORIAL_TOTAL_STEPS,
-        title: '推开防火门',
-        body: '循绿牌走近防火门按 [E] 推开进入楼梯间',
-        zoneId: 'zone-fire-door',
-        waypointLabel: '安全出口 · 2F 楼梯',
-        waypointKey: 'E',
-      };
-    case 'ascend':
-      return {
-        step: 'ascend',
-        stepIndex: 7,
-        totalSteps: TUTORIAL_TOTAL_STEPS,
-        title: '上 2F',
-        body: '在楼梯间按 [E] 上 2F 继续巡楼',
-        zoneId: 'zone-stairs',
-        waypointLabel: '楼梯间 · 登 2F',
-        waypointKey: 'E',
       };
     default:
       return null;
@@ -310,12 +280,29 @@ export function loadTutorialState(storage?: Pick<Storage, 'getItem'>): TutorialS
     const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
     const raw = store?.getItem(TUTORIAL_STATE_STORAGE_KEY);
     if (!raw) return createInitialTutorialState(loadTutorialCompleted(storage));
-    const parsed = JSON.parse(raw) as Partial<PersistedTutorialState>;
+    const parsed = JSON.parse(raw) as Omit<Partial<PersistedTutorialState>, 'step'> & {
+      step?: string;
+    };
     if (parsed.version !== TUTORIAL_STORAGE_VERSION || !parsed.step) {
       return createInitialTutorialState(false);
     }
+    const validSteps = new Set<string>([
+      'basics',
+      'inspect_meter',
+      'judge_meter',
+      'breaker',
+      'ghost_rules',
+      'done',
+    ]);
+    // Migrate retired stairwell steps ('fire_door' / 'ascend') cleanly to 'done'.
+    const rawStep = parsed.step;
+    const migratedStep: TutorialStepId = validSteps.has(rawStep)
+      ? (rawStep as TutorialStepId)
+      : rawStep === 'fire_door' || rawStep === 'ascend'
+        ? 'done'
+        : 'basics';
     return {
-      step: parsed.step,
+      step: migratedStep,
       checkedMeterIds: Array.isArray(parsed.checkedMeterIds) ? parsed.checkedMeterIds : [],
       flaggedMeterIds: Array.isArray(parsed.flaggedMeterIds) ? parsed.flaggedMeterIds : [],
       signedMeterIds: Array.isArray(parsed.signedMeterIds) ? parsed.signedMeterIds : [],
@@ -375,11 +362,22 @@ export function getTutorialWaypoint(
       keyHint: hint.waypointKey,
     };
   }
-  if (state.step === 'breaker' && floor1.breaker && !powerRestored) {
+  if (state.step === 'breaker') {
+    if (floor1.breaker && !powerRestored) {
+      return {
+        x: floor1.breaker.interactX,
+        y: floor1.breaker.y,
+        z: floor1.breaker.interactZ,
+        label: hint.waypointLabel,
+        keyHint: hint.waypointKey,
+      };
+    }
+    const meter = floor1.meters[0];
+    if (!meter) return null;
     return {
-      x: floor1.breaker.interactX,
-      y: floor1.breaker.y,
-      z: floor1.breaker.interactZ,
+      x: meter.interactX,
+      y: meter.y,
+      z: meter.interactZ,
       label: hint.waypointLabel,
       keyHint: hint.waypointKey,
     };
@@ -394,13 +392,7 @@ export function getTutorialWaypoint(
       keyHint: hint.waypointKey,
     };
   }
-  return {
-    x: floor1.stairExit.x,
-    y: 1.6,
-    z: floor1.stairExit.z,
-    label: hint.waypointLabel,
-    keyHint: hint.waypointKey,
-  };
+  return null;
 }
 
 export interface FirstFloorWaypoint {
@@ -413,9 +405,9 @@ export interface FirstFloorWaypoint {
 
 /**
  * 1F 首轮巡检路标：
- * - step === 'move' 且首表 meter-1f-foyer 未查时指向其交互点
- * - step === 'ascend' 时未拉闸指向本层配电闸，否则指向 1F 楼梯间出口
- * - 其余步骤返回 null
+ * - basics / inspect_meter / judge_meter 且首表 meter-1f-foyer 未查时指向其交互点
+ * - breaker 时未拉闸指向本层配电闸，否则指向本层下一块未查电表
+ * - 其余步骤（查完即自动封存退仓回暗室换带）返回 null
  */
 export function getFirstFloorWaypoint(
   step: TutorialStepId,
@@ -437,7 +429,7 @@ export function getFirstFloorWaypoint(
     };
   }
 
-  if (step === 'ascend') {
+  if (step === 'breaker') {
     if (floor1.breaker && !powerRestored) {
       return {
         x: floor1.breaker.interactX,
@@ -447,11 +439,13 @@ export function getFirstFloorWaypoint(
         keyHint: 'E',
       };
     }
+    const remainingMeter = floor1.meters.find((m) => !checkedMeterIds.includes(m.id)) ?? null;
+    if (!remainingMeter) return null;
     return {
-      x: floor1.stairExit.x,
-      y: 1.6,
-      z: floor1.stairExit.z,
-      label: floor1.stairExit.label,
+      x: remainingMeter.interactX,
+      y: remainingMeter.y,
+      z: remainingMeter.interactZ,
+      label: remainingMeter.label,
       keyHint: 'E',
     };
   }

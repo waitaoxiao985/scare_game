@@ -27,6 +27,9 @@ if (!process.argv.includes('--software-gl')) {
   }
 }
 
+// Allow first-frame Web Audio playback (title BGM & boot audio) immediately on standalone launch without a click.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
 // Register secure custom protocol before app ready so WebGL2, ES Modules,
 // Web Audio, and localStorage persist cleanly without file:// CORS restrictions.
 protocol.registerSchemesAsPrivileged([

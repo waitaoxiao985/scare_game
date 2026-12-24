@@ -126,8 +126,14 @@ export interface Corridor3DSceneProps {
   fakeDoorImpulse?: FakeDoorImpulseEvent | null;
   /** Discrete one-shot first-person arm action trigger (`sign` / `knock` / `pull_breaker` / `flashlight_on`). */
   fpActionEvent?: FpArmsActionEvent | null;
-  /** Triggers a scripted pursuing ghost spawn whenever `tick` increments */
-  scriptedPursuitSpawn?: { tick: number; x: number; z: number } | null;
+  /** Triggers a scripted ghost spawn (`pursuing` or direct `wardrobe_stalk`) whenever `tick` increments */
+  scriptedPursuitSpawn?: {
+    tick: number;
+    x: number;
+    z: number;
+    mode?: 'pursuing' | 'wardrobe_stalk';
+    wardrobeId?: string | null;
+  } | null;
   collectedNoteIds?: readonly string[];
   activeTaboo?: { type: ActiveTabooType; phase: TabooPhase } | null;
   stompTimestamp: number;

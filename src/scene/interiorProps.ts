@@ -979,18 +979,27 @@ export function createDiegeticSignGroup(
       : createDirectionalSignTexture(spec.text, spec.subtext, maxAnisotropy);
   extraTextures.push(tex);
 
-  const board = new THREE.Mesh(
-    new THREE.BoxGeometry(1.32, 0.46, 0.03),
+  const stencilPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.55, 1.05),
     new THREE.MeshStandardMaterial({
       map: tex,
-      emissive: 0xded9c6,
+      transparent: true,
+      alphaTest: 0.06,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      roughness: 0.94,
+      metalness: 0.0,
+      emissive: spec.kind === 'floor_stencil' ? 0x6a221c : 0x7c745e,
       emissiveMap: tex,
-      emissiveIntensity: 0.45,
-      roughness: 0.58,
-      metalness: 0.14,
+      emissiveIntensity: 0.14,
     })
   );
-  group.add(board);
+  stencilPlane.position.z = 0.008;
+  stencilPlane.castShadow = false;
+  stencilPlane.receiveShadow = true;
+  group.add(stencilPlane);
 
   return {
     spec,

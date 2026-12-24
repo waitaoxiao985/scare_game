@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeHorrorPostParams } from './postProcessEngine';
+import { ANALOG_HORROR_FILM_SHADER, computeHorrorPostParams } from './postProcessEngine';
 
 test('computeHorrorPostParams stays subtle and crisp at calm resting exploration', () => {
   const calm = computeHorrorPostParams({
@@ -72,4 +72,43 @@ test('computeHorrorPostParams safely clamps out-of-range and NaN inputs', () => 
   assert.ok(Number.isFinite(safe.chromaShift) && safe.chromaShift <= 0.012);
   assert.ok(Number.isFinite(safe.grainAmount) && safe.grainAmount <= 0.115);
   assert.ok(Number.isFinite(safe.bloomStrength) && safe.bloomStrength <= 0.72);
+});
+
+test('ANALOG_HORROR_FILM_SHADER preserves legacy uniforms and exposes VHS pixel-retro uniforms', () => {
+  const u = ANALOG_HORROR_FILM_SHADER.uniforms;
+
+  // Legacy uniforms remain intact with backward-compatible defaults
+  assert.equal(u.tDiffuse.value, null);
+  assert.equal(u.uTime.value, 0);
+  assert.equal(u.uGrainAmount.value, 0.034);
+  assert.equal(u.uChromaShift.value, 0.001);
+  assert.equal(u.uVignetteStrength.value, 0.26);
+  assert.equal(u.uLensWarp.value, 0.0);
+  assert.equal(u.uHallucMix.value, 0);
+  assert.equal(u.uHallucHue.value, 0);
+  assert.equal(u.uHallucSat.value, 1);
+  assert.equal(u.uHallucContrast.value, 1);
+  assert.equal(u.uHallucBright.value, 1);
+  assert.equal(u.uHallucInvert.value, 0);
+  assert.equal(u.uHallucTintAmount.value, 0);
+
+  // New Buckshot-style 270p pixel-retro & VHS uniforms and defaults
+  assert.equal(u.uPixelEnabled.value, 1.0);
+  assert.equal(u.uPixelResolution.value.x, 480);
+  assert.equal(u.uPixelResolution.value.y, 270);
+  assert.equal(u.uColorLevels.value, 12.0);
+  assert.equal(u.uDitherStrength.value, 1.02);
+  assert.equal(u.uVhsTracking.value, 0.12);
+  assert.equal(u.uScanlineStrength.value, 0.13);
+  assert.equal(u.uCrtCurvature.value, 0.048);
+
+  // Fragment shader contains CRT curvature, crushed shadows, Bayer 4x4 dithering, VHS head-switching & scanlines
+  const frag = ANALOG_HORROR_FILM_SHADER.fragmentShader;
+  assert.match(frag, /uCrtCurvature/);
+  assert.match(frag, /uPixelEnabled/);
+  assert.match(frag, /shadowCrush/);
+  assert.match(frag, /bayer4x4/);
+  assert.match(frag, /0\.028/);
+  assert.match(frag, /uColorLevels/);
+  assert.match(frag, /uScanlineStrength/);
 });

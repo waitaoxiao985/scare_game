@@ -46,12 +46,20 @@ export interface PrologueState {
   key404Collected: boolean;
   door404Opened: boolean;
   pursuitGhostSpawned: boolean;
+  /** 404 开门后是否已至少目击过一次怨灵进入追捕/现身态 */
+  pursuitGhostActiveOnce: boolean;
+  /** 怨灵追逐结束后退回 hidden，而玩家尚未完成铁柜屏息教学（用于提示与防卡关重召） */
+  pursuitGhostMissed: boolean;
   hidInCorridorWardrobe: boolean;
   hidingInCorridorWardrobe: boolean;
   witnessedWardrobeStalk: boolean;
   survivedWardrobeStalk: boolean;
-  /** 仅在打开 door-6f-404 触发追捕怨灵的当帧为 true */
+  /** 仅在打开 door-6f-404 或铁柜重召触发追捕怨灵的当帧为 true */
   shouldSpawnPursuitGhost: boolean;
+  /** 仅在玩家躲进任意 6F 衣柜且女鬼已隐去时，通知场景立即将女鬼重召至该柜前进入 wardrobe_stalk */
+  shouldRespawnWardrobeStalkGhost: boolean;
+  /** 内部防抖标记：本次躲柜已发出过重召请求，待女鬼现身或玩家出柜后清零 */
+  wardrobeRespawnPending: boolean;
 }
 
 export interface PrologueAdvanceContext {
@@ -175,25 +183,36 @@ export function createInitialPrologueState(): PrologueState {
     key404Collected: false,
     door404Opened: false,
     pursuitGhostSpawned: false,
+    pursuitGhostActiveOnce: false,
+    pursuitGhostMissed: false,
     hidInCorridorWardrobe: false,
     hidingInCorridorWardrobe: false,
     witnessedWardrobeStalk: false,
     survivedWardrobeStalk: false,
     shouldSpawnPursuitGhost: false,
+    shouldRespawnWardrobeStalkGhost: false,
+    wardrobeRespawnPending: false,
   };
 }
 
 /**
- * 推进 5 步老周序章状态机（纯函数、幂等）。
- * `shouldSpawnPursuitGhost` 仅在打开 door-6f-404 触发怨灵追捕的那一拍为 true。
+ * 推进 5 步老周序章状态机（纯函数、幂等、零死锁）。
+ * - `shouldSpawnPursuitGhost` 在打开 door-6f-404 触发追捕或铁柜重召的当帧为 true；
+ * - `shouldRespawnWardrobeStalkGhost` 在玩家躲进任意 6F 衣柜而女鬼已退场消失的当帧为 true，
+ *   确保即便玩家先走进 404 导致女鬼退回 hidden，回到铁柜也能 100% 重启柜前嗅探教学，绝不卡关。
  */
 export function advancePrologueState(
   state: PrologueState,
   ctx: PrologueAdvanceContext
 ): PrologueState {
   if (state.step === 'completed') {
-    return state.shouldSpawnPursuitGhost
-      ? { ...state, shouldSpawnPursuitGhost: false }
+    return state.shouldSpawnPursuitGhost || state.shouldRespawnWardrobeStalkGhost
+      ? {
+          ...state,
+          shouldSpawnPursuitGhost: false,
+          shouldRespawnWardrobeStalkGhost: false,
+          wardrobeRespawnPending: false,
+        }
       : state;
   }
 
@@ -208,11 +227,22 @@ export function advancePrologueState(
     state.fireMeterChecked || hasId(ctx.checkedMeterIds, 'meter-6f-603');
   const key404Collected = state.key404Collected || hasId(ctx.collectedKeyIds, 'key-6f-404');
   const door404Opened = state.door404Opened || hasId(ctx.openDoorIds, 'door-6f-404');
-  const hidingInCorridorWardrobe = ctx.hidingWardrobeId === 'wardrobe-6f-corridor';
+  const hidingInAnyWardrobe = Boolean(ctx.hidingWardrobeId);
+  const hidingInCorridorWardrobe = hidingInAnyWardrobe;
+  const activeGhostMode =
+    ctx.ghostMode === 'pursuing' ||
+    ctx.ghostMode === 'wardrobe_stalk' ||
+    ctx.ghostMode === 'corner_peek' ||
+    ctx.ghostMode === 'flicker_approach';
+  const ghostGone = ctx.ghostMode === 'hidden' || ctx.ghostMode === 'retreating';
 
   let step: PrologueStepId = state.step;
   let pursuitGhostSpawned = state.pursuitGhostSpawned;
+  let pursuitGhostActiveOnce = state.pursuitGhostActiveOnce;
+  let pursuitGhostMissed = state.pursuitGhostMissed;
   let shouldSpawnPursuitGhost = false;
+  let shouldRespawnWardrobeStalkGhost = false;
+  let wardrobeRespawnPending = state.wardrobeRespawnPending;
   let hidInCorridorWardrobe = state.hidInCorridorWardrobe;
   let witnessedWardrobeStalk = state.witnessedWardrobeStalk;
   let survivedWardrobeStalk = state.survivedWardrobeStalk;
@@ -230,25 +260,79 @@ export function advancePrologueState(
       step = 'unlock_404_hide';
     }
   } else if (step === 'unlock_404_hide') {
+    const alreadySpawnedBefore = pursuitGhostSpawned;
     if (door404Opened && !pursuitGhostSpawned) {
       pursuitGhostSpawned = true;
       shouldSpawnPursuitGhost = true;
     }
     if (door404Opened) {
-      if (hidingInCorridorWardrobe) {
-        hidInCorridorWardrobe = true;
+      if (activeGhostMode) {
+        pursuitGhostActiveOnce = true;
+        pursuitGhostMissed = false;
+        wardrobeRespawnPending = false;
       }
+
+      if (hidingInAnyWardrobe) {
+        hidInCorridorWardrobe = true;
+      } else {
+        wardrobeRespawnPending = false;
+      }
+
+      // 女鬼追逐结束退回 hidden/retreating，但玩家未躲进铁柜完成嗅探 → 标记 missed 并明确引导回铁柜
+      if (
+        !survivedWardrobeStalk &&
+        !witnessedWardrobeStalk &&
+        pursuitGhostActiveOnce &&
+        ghostGone &&
+        !hidingInAnyWardrobe
+      ) {
+        pursuitGhostMissed = true;
+      }
+
+      // 零死锁保障 1：玩家在未完成屏息教学前躲进任意 6F 衣柜，若此时女鬼已隐去（hidden / retreating），
+      // 立即重召女鬼到该衣柜门外进入 wardrobe_stalk 屏息教学！
+      if (
+        alreadySpawnedBefore &&
+        !survivedWardrobeStalk &&
+        !witnessedWardrobeStalk &&
+        hidingInAnyWardrobe &&
+        ghostGone &&
+        !wardrobeRespawnPending
+      ) {
+        shouldRespawnWardrobeStalkGhost = true;
+        shouldSpawnPursuitGhost = true;
+        wardrobeRespawnPending = true;
+        pursuitGhostMissed = false;
+      }
+
       if (hidInCorridorWardrobe && ctx.ghostMode === 'wardrobe_stalk') {
         witnessedWardrobeStalk = true;
+        pursuitGhostActiveOnce = true;
+        pursuitGhostMissed = false;
+        wardrobeRespawnPending = false;
       }
       if (
         witnessedWardrobeStalk &&
         (ctx.ghostMode === 'retreating' || ctx.ghostMode === 'hidden')
       ) {
         survivedWardrobeStalk = true;
+        pursuitGhostMissed = false;
       }
-      if (survivedWardrobeStalk && !hidingInCorridorWardrobe) {
+      if (survivedWardrobeStalk && !hidingInAnyWardrobe) {
         step = 'inspect_404_climax';
+      }
+
+      // 零死锁保障 2：若玩家在追捕退场后执意直接进 404 查总电表（或已完成查表），平滑推进至终幕，绝不永久卡关
+      if (
+        step === 'unlock_404_hide' &&
+        (hasId(ctx.checkedMeterIds, 'meter-6f-404') ||
+          (ctx.inspectingMeterId === 'meter-6f-404' &&
+            (pursuitGhostMissed || (pursuitGhostActiveOnce && ghostGone))))
+      ) {
+        survivedWardrobeStalk = true;
+        pursuitGhostMissed = false;
+        wardrobeRespawnPending = false;
+        step = 'climax';
       }
     }
   } else if (step === 'inspect_404_climax') {
@@ -276,11 +360,15 @@ export function advancePrologueState(
     key404Collected,
     door404Opened,
     pursuitGhostSpawned,
+    pursuitGhostActiveOnce,
+    pursuitGhostMissed,
     hidInCorridorWardrobe,
     hidingInCorridorWardrobe,
     witnessedWardrobeStalk,
     survivedWardrobeStalk,
     shouldSpawnPursuitGhost,
+    shouldRespawnWardrobeStalkGhost,
+    wardrobeRespawnPending,
   };
 }
 
@@ -494,14 +582,22 @@ export function getPrologueGuidance(
     }
 
     if (!state.survivedWardrobeStalk) {
+      const missedBody =
+        '女鬼暂时隐入暗处，但戏腔未散——去 404 门外右手边铁柜按 [E] 躲避（或再次靠近走廊将重新惊动她）';
       return {
         stepIndex: 7,
         totalSteps: 8,
         speaker,
-        title: state.hidingInCorridorWardrobe ? '按住 Space 屏息' : '快躲进走廊铁柜',
+        title: state.hidingInCorridorWardrobe
+          ? '按住 Space 屏息'
+          : state.pursuitGhostMissed
+            ? '回铁柜躲避'
+            : '快躲进走廊铁柜',
         body: state.hidingInCorridorWardrobe
           ? '别出声！死死按住 [Space] 屏息，等她走远'
-          : '别回头！快按 [E] 躲进 404 门旁的储物铁柜',
+          : state.pursuitGhostMissed
+            ? missedBody
+            : '别回头！快按 [E] 躲进 404 门旁的储物铁柜',
         waypoint: corridorWardrobe
           ? {
               x: corridorWardrobe.interactX,

@@ -850,3 +850,8 @@ body[data-state='playing']
     animation: none;
   }
 }
+
+.pixel-retro-canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}

@@ -52,7 +52,7 @@ describe('hudObjective', () => {
         powerRestored: true,
         ascendAllowed: true,
       }),
-      { text: '上 3F', done: true }
+      { text: '录像带退仓中', done: true }
     );
 
     assert.deepEqual(
@@ -64,7 +64,7 @@ describe('hudObjective', () => {
         powerRestored: true,
         ascendAllowed: true,
       }),
-      { text: '去天台出口', done: true }
+      { text: '核结全楼总表', done: true }
     );
   });
 
@@ -116,21 +116,26 @@ describe('hudObjective', () => {
     );
     assert.equal(formatShortInteractPrompt({ ...empty, nearbyWardrobe: true })?.label, '[E] 躲入');
     assert.equal(formatShortInteractPrompt({ ...empty, hidingWardrobe: true })?.label, '[E] 出柜');
+    // Stairwell fire doors, behind-spawn unit entrance doors & stair ascend prompts are retired
     assert.equal(
-      formatShortInteractPrompt({ ...empty, isAtStairwell: true, ascendAllowed: true })?.label,
-      '[E] 上 2F'
+      formatShortInteractPrompt({ ...empty, nearbyStairDoor: true }),
+      null
     );
     assert.equal(
-      formatShortInteractPrompt({ ...empty, nearbyEntranceDoor: true })?.label,
-      '[E] 推单元门'
+      formatShortInteractPrompt({ ...empty, isAtStairwell: true, ascendAllowed: true }),
+      null
+    );
+    assert.equal(
+      formatShortInteractPrompt({ ...empty, nearbyEntranceDoor: true }),
+      null
     );
     assert.equal(
       formatShortInteractPrompt({
         ...empty,
         nearbyEntranceDoor: true,
         nearbyEntranceDoorOpen: true,
-      })?.label,
-      '[E] 撑住门'
+      }),
+      null
     );
   });
 });

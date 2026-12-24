@@ -1,9 +1,10 @@
 /**
  * @module sfxManifest
- * Flow Music 真实音效样本清单（Dept 4 — UI / HUD 与音频体验）。
+ * 局内真实音效样本清单（Dept 4 — UI / HUD 与音频体验）。
  *
  * 零 DOM / 零 React / 零 Three.js 纯 TS，可在 `node:test` 下直接运行。
- * 所有音效一律来自 `public/audio/sfx/<id>.ogg`（由 flowmusic-cli 生成），
+ * 全部 43 个音效一律来自 `public/audio/sfx/<id>.ogg`（37 个逐页核验的 CC0 1.0 真实录音
+ * 物理/机械/电子拟音 + 6 个 Flow Music 中式民俗/氛围核心样本），
  * 运行时通过 `fetch` → `decodeAudioData` 播放，严禁任何手写波形 / 白噪音合成。
  */
 
@@ -46,9 +47,13 @@ export type SfxAssetId =
   | 'heartbeat_lub'
   | 'heartbeat_dub'
   | 'cardiac_flatline'
-  | 'meter_arc_jolt';
+  | 'meter_arc_jolt'
+  | 'vcr_insert'
+  | 'vcr_eject'
+  | 'vcr_wrap_case'
+  | 'vcr_rewind';
 
-/** 全部 39 个音效资产 ID（顺序即清单顺序）。 */
+/** 全部 43 个音效资产 ID（顺序即清单顺序）。 */
 export const ALL_SFX_ASSET_IDS: readonly SfxAssetId[] = [
   'corridor_hum_loop',
   'door_transition_bed',
@@ -89,6 +94,10 @@ export const ALL_SFX_ASSET_IDS: readonly SfxAssetId[] = [
   'heartbeat_dub',
   'cardiac_flatline',
   'meter_arc_jolt',
+  'vcr_insert',
+  'vcr_eject',
+  'vcr_wrap_case',
+  'vcr_rewind',
 ];
 
 /** 资产 ID → 运行时相对路径（`public/` 下的静态资源）。 */

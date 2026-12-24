@@ -100,7 +100,7 @@ export function computePrimaryObjective(input: PrimaryObjectiveInput): PrimaryOb
 
   if (input.ascendAllowed) {
     return {
-      text: input.floorNumber >= input.maxFloor ? '去天台出口' : `上 ${input.floorNumber + 1}F`,
+      text: input.floorNumber >= input.maxFloor ? '核结全楼总表' : '录像带退仓中',
       done: true,
     };
   }
@@ -152,24 +152,7 @@ export function formatShortInteractPrompt(
   if (input.nearbyWardrobe) {
     return { key: 'E', verb: '躲入', label: '[E] 躲入' };
   }
-  if (input.nearbyStairDoor) {
-    if (input.nearbyStairDoorOpen) {
-      return { key: 'E', verb: '撑住门', label: '[E] 撑住门' };
-    }
-    return { key: 'E', verb: '推防火门', label: '[E] 推防火门' };
-  }
-  if (input.nearbyEntranceDoor) {
-    if (input.nearbyEntranceDoorOpen) {
-      return { key: 'E', verb: '撑住门', label: '[E] 撑住门' };
-    }
-    return { key: 'E', verb: '推单元门', label: '[E] 推单元门' };
-  }
-  if (input.isAtStairwell) {
-    if (input.ascendAllowed) {
-      const verb = input.floorNumber >= input.maxFloor ? '结束巡楼' : `上 ${input.floorNumber + 1}F`;
-      return { key: 'E', verb, label: `[E] ${verb}` };
-    }
-    return { key: 'E', verb: '未查完', note: '按 Tab 看进度', label: '[E] 未查完' };
-  }
+  // Stairwell fire door, behind-spawn entrance door & stairwell ascend prompts are retired
+  // (every floor is an independent VHS tape space that auto-ejects once cleared).
   return null;
 }
