@@ -61,8 +61,10 @@ export async function loadChenMoFpArmsRig(
 
   let gltf: GLTF;
   try {
-    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-    gltf = await new GLTFLoader().loadAsync(url);
+    const { createConfiguredGltfLoader } = await import('./gltfLoaderFactory');
+    const loader = await createConfiguredGltfLoader();
+    if (!loader) return null;
+    gltf = await loader.loadAsync(url);
   } catch (error) {
     console.warn('[chenMoFpArms] GLB load failed, keeping procedural flashlight fallback:', error);
     return null;

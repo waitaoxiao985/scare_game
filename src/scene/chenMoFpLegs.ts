@@ -50,8 +50,10 @@ export async function loadChenMoFpLegsRig(
 
   let gltf: GLTF;
   try {
-    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-    gltf = await new GLTFLoader().loadAsync(url);
+    const { createConfiguredGltfLoader } = await import('./gltfLoaderFactory');
+    const loader = await createConfiguredGltfLoader();
+    if (!loader) return null;
+    gltf = await loader.loadAsync(url);
   } catch (error) {
     console.warn('[chenMoFpLegs] GLB load failed, skipping first-person legs rig:', error);
     return null;

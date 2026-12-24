@@ -1377,8 +1377,10 @@ export async function upgradePaleGhostWithGlb(
 
   let gltf: GLTF;
   try {
-    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-    gltf = await new GLTFLoader().loadAsync(url);
+    const { createConfiguredGltfLoader } = await import('./gltfLoaderFactory');
+    const loader = await createConfiguredGltfLoader();
+    if (!loader) return false;
+    gltf = await loader.loadAsync(url);
   } catch (error) {
     console.warn('[paleGhost] GLB upgrade skipped, keeping procedural fallback:', error);
     return false;

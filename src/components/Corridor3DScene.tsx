@@ -4926,7 +4926,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           isPrologueJumpScare || isDeathScare
             ? camState.yaw + scareShakeYaw
             : standUpPose !== null
-              ? camState.yaw
+              ? camState.yaw + standUpPose.yawOffsetRad
               : doorCamActive
                 ? camState.yaw + doorFxYawSway
                 : camState.yaw + shakeYaw;
@@ -4977,9 +4977,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           ? 0
           : -hbTension * 4.2 - beatPulse * hbTension * 1.4 - ghostStep.gazeIntensity * 3.0;
         const desiredFov = propsRef.current.gameSettings.fov;
+        const standUpFovOffset = standUpPose !== null ? standUpPose.fovOffsetDeg : 0;
         const targetFov =
           (hidingWardrobe ? Math.min(54, desiredFov) : desiredFov) +
           dreadFovNarrow +
+          standUpFovOffset +
           stalkCam.fovOffset +
           hitShake.fovKick +
           scareFovKick +

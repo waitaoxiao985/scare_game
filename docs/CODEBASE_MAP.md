@@ -1,7 +1,7 @@
 # 代码仓地图与大文件行号索引（CODEBASE MAP）
 
 > 由 `npm run codemap`（`scripts/generate-code-map.mjs`）自动扫描生成。重大结构改动后请重新运行一次以同步精确行号。
-> 当前统计：业务源码 **124** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **24** 份 · 自动化测试 **56** 份。
+> 当前统计：业务源码 **125** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **25** 份 · 自动化测试 **57** 份。
 
 ## 入口与总控层 (`src/App.tsx`, `CorridorPreview`)
 
@@ -67,7 +67,7 @@
 | `src/utils/sfxManifest.ts` | 2-核心引擎 | 131 | ✅ | 局内真实音效样本清单（Dept 4 — UI / HUD 与音频体验）。 |
 | `src/utils/spatialAudioEngine.ts` | 2-核心引擎 | 564 | ✅ | Pure-TypeScript spatial audio mix math for 1F–7F whole-building diegetic lo... |
 | `src/utils/startupPreloadEngine.ts` | 2-核心引擎 | 230 | ✅ | Pure TypeScript startup mandatory preload & 3-card cinematic splash state e... |
-| `src/utils/tapeCorruptIntroEngine.ts` | 2-核心引擎 | 356 | ✅ | Pure TypeScript state machine & camera-pose curves for the Stage-A / Stage-B |
+| `src/utils/tapeCorruptIntroEngine.ts` | 2-核心引擎 | 492 | ✅ | Pure TypeScript state machine, 7-shot horror director timeline, and Stage-B... |
 | `src/utils/tapeDeskEngine.ts` | 2-核心引擎 | 805 | ✅ | Pure TypeScript state machine for the Buckshot-Roulette-style darkroom VHS ... |
 | `src/utils/titleAudioState.ts` | 2-核心引擎 | 86 | ✅ | 标题页背景音乐与局内楼道底噪的纯状态决策（零 React / 零 Web Audio 依赖）。 |
 | `src/utils/titleMenuNav.ts` | 4-UI音频 | 176 | ✅ | 标题页菜单结构与键盘焦点流转（纯函数，零 DOM / 零 React 依赖，便于单测）。 |
@@ -78,11 +78,11 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 6610 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
-| `src/scene/chenMoFpArms.ts` | 3-3D场景 | 313 | — | Loads and animates Chen Mo's first-person arms viewmodel (`public/models/ch... |
-| `src/scene/chenMoFpLegs.ts` | 3-3D场景 | 277 | — | Loads and animates Chen Mo's first-person lower-body rig (`public/models/ch... |
+| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 6612 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
+| `src/scene/chenMoFpArms.ts` | 3-3D场景 | 315 | — | Loads and animates Chen Mo's first-person arms viewmodel (`public/models/ch... |
+| `src/scene/chenMoFpLegs.ts` | 3-3D场景 | 279 | — | Loads and animates Chen Mo's first-person lower-body rig (`public/models/ch... |
 | `src/scene/corridorEnvTexture.ts` | 3-3D场景 | 73 | ✅ | Tiny procedural environment map for the corridor's image-based lighting. |
-| `src/scene/corridorModels.ts` | 3-3D场景 | 2380 | — | `markNoShadowCast`, `getMeshMaterialName`, `createMeterSparkGroup`, `MeterBoxRig`, `Door404Rig`, `CorridorLampRig` |
+| `src/scene/corridorModels.ts` | 3-3D场景 | 2382 | — | `markNoShadowCast`, `getMeshMaterialName`, `createMeterSparkGroup`, `MeterBoxRig`, `Door404Rig`, `CorridorLampRig` |
 | `src/scene/corridorSceneTypes.ts` | 3-3D场景 | 237 | — | Public telemetry payloads, component props, and stateless helpers shared with |
 | `src/scene/corridorTextures.ts` | 3-3D场景 | 2719 | — | `ResidentUnitId`, `KoupiDecalKind`, `CorridorDecalTextures`, `CorridorTextureSet`, `createCanvas`, `buildSobelNormalData` |
 | `src/scene/fireDoorTransition.ts` | 3-3D场景 | 361 | — | Procedural "push open the fire door" set piece used by the floor-transition |
@@ -94,15 +94,16 @@
 | `src/scene/ghostPhysicsEngine.ts` | 3-3D场景 | 331 | ✅ | Lin Suqiu ghost secondary physics & procedural horror pose engine. |
 | `src/scene/ghostPresentation.ts` | 3-3D场景 | 605 | ✅ | `ExtendedGhostBehaviorMode`, `GhostImpactKind`, `ExtendedGhostRuntimeState`, `ExtendedGhostStepInput`, `ExtendedGhostStepOutput`, `NormalizedGhostStepSignals` |
 | `src/scene/globalAssetPreloader.ts` | 3-3D场景 | 382 | — | App-wide singleton asset preloader executed during the mandatory startup sp... |
+| `src/scene/gltfLoaderFactory.ts` | 3-3D场景 | 57 | — | `createConfiguredGltfLoader` |
 | `src/scene/interiorProps.ts` | 3-3D场景 | 2151 | — | `markNoShadowCast`, `getMeshMaterialName`, `disposeObjectTree`, `InteractiveDoorRig`, `hashDoorKey`, `resolveDoorDecalTextures` |
 | `src/scene/pixelMaterialPass.ts` | 3-3D场景 | 221 | — | 1999 VHS 录像带 540p 清晰像素风场景材质通道（Pixel-Retro Material Pass） |
 | `src/scene/propBatchUtils.ts` | 3-3D场景 | 182 | ✅ | `normalizeGeometryForBatch`, `MergeStaticSubtreeOptions`, `mergeStaticSubtreeMeshes`, `countSubtreeMeshes` |
-| `src/scene/propModelsLoader.ts` | 3-3D场景 | 507 | — | `PropModelTemplates`, `PROP_MODEL_TOTAL_COUNT`, `getFurnitureTemplate`, `isSharedPropGeometry`, `isSharedPropMaterial`, `cloneInstanceStandardMaterial` |
+| `src/scene/propModelsLoader.ts` | 3-3D场景 | 489 | — | `PropModelTemplates`, `PROP_MODEL_TOTAL_COUNT`, `getFurnitureTemplate`, `isSharedPropGeometry`, `isSharedPropMaterial`, `cloneInstanceStandardMaterial` |
 | `src/scene/propProgressionRig.ts` | 3-3D场景 | 445 | — | `ReactivePropMount`, `PropProgressionUpdateResult`, `FloorPropProgressionRig`, `isPrimaryEmissiveMatch`, `isSecondaryEmissiveMatch`, `categoryUsesColorDarken` |
 | `src/scene/rooftopSky.ts` | 3-3D场景 | 245 | — | 7F 天台夜空（Rooftop Night Sky） |
 | `src/scene/staticFloorBatcher.ts` | 3-3D场景 | 782 | ✅ | `WallShellThemeColors`, `DEFAULT_WALL_SHELL_COLORS`, `FloorBatchMaterials`, `BatchedFloorArchitecture`, `scaleWallBoxUVs`, `scaleFloorPlaneUVs` |
 | `src/scene/tapeDeskScene.ts` | 3-3D场景 | 2057 | — | Buckshot-Roulette-style coarse-pixel 3D darkroom desk hub (Reality Desk Hub). |
-| `src/scene/wallPlasterTextures.ts` | 3-3D场景 | 285 | — | Photographic 1990s peeling plaster ("墙皮") architectural shell & seamless fa... |
+| `src/scene/wallPlasterTextures.ts` | 3-3D场景 | 287 | — | Photographic 1990s peeling plaster ("墙皮") architectural shell & seamless fa... |
 
 ## HUD 与弹窗 / 过场 UI 层 (`src/components/`)
 
@@ -123,7 +124,7 @@
 | `src/components/SceneWarmupOverlay.tsx` | 4-UI音频 | 201 | — | `SceneWarmupOverlay` |
 | `src/components/SettingsModal.tsx` | 4-UI音频 | 657 | — | `SettingsModal` |
 | `src/components/StoryNoteModal.tsx` | 4-UI音频 | 100 | — | `StoryNoteModal` |
-| `src/components/TapeCorruptIntroOverlay.tsx` | 4-UI音频 | 676 | — | `TapeCorruptIntroOverlayProps`, `makeRng`, `drawCorridorView`, `drawCenterCorruptMosaic`, `drawVhsOsd`, `TapeCorruptIntroOverlay` |
+| `src/components/TapeCorruptIntroOverlay.tsx` | 4-UI音频 | 682 | — | `TapeCorruptIntroOverlayProps`, `makeRng`, `drawFallbackCorridor`, `drawVhsTapePostOverlay`, `drawCenterCorruptMosaic`, `drawVhsHudAndSubtitle` |
 | `src/components/TapeDeskOverlay.tsx` | 4-UI音频 | 380 | — | `TapeDeskOverlayProps`, `playCueAudio`, `TapeDeskOverlay` |
 | `src/components/TitleBootLoader.tsx` | 4-UI音频 | 380 | — | `TitleBootLoader` |
 | `src/components/TitleEmblem.tsx` | 4-UI音频 | 376 | — | `TitleEmblem` |
@@ -177,6 +178,7 @@
 | `scripts/generate-app-icons.mjs` | 5-QA发行 | 390 | — | Zero-dependency generator for 《幸福里 404》 1999 retro electric-meter & 404 red... |
 | `scripts/generate-code-map.mjs` | 5-QA发行 | 234 | — | Auto-generates `docs/CODEBASE_MAP.md` so any AI agent model can jump straight |
 | `scripts/inspect-gpu.mjs` | 5-QA发行 | 122 | — | — |
+| `scripts/optimize-pixel-glbs.mjs` | 5-QA发行 | 260 | — | `getTextureBudget`, `findGltfTransformNodeModules`, `snapshotStructure`, `assertSameArray` |
 | `scripts/publish-update.mjs` | 5-QA发行 | 469 | — | `parseArgs`, `readNotes`, `hashFile`, `toUrl`, `deriveReleaseUrl`, `pick` |
 | `scripts/run-tests.mjs` | 5-QA发行 | 102 | — | Cross-platform test & quality-gate runner for 《幸福里 404》. |
 | `scripts/shot-patrol.mjs` | 5-QA发行 | 111 | — | — |
@@ -202,7 +204,7 @@
 
 > **省 Token 使用法**：修改以下大文件前，先从本节定位精确行号区间，再用 `read_file` 只读目标区间，切勿整文件通读。
 
-### `src/components/Corridor3DScene.tsx` (6610 行 · 3-3D场景)
+### `src/components/Corridor3DScene.tsx` (6612 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
@@ -222,8 +224,8 @@
 | L3779 | 楼层过渡「推开防火门」：tick 自增即开演 |
 | L4472 | 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 |
 | L4556 | 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 |
-| L6475 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
-| L6493 | STAGE 5: 6-FRAME GPU WARM-UP GATE & UNVEIL |
+| L6477 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
+| L6495 | STAGE 5: 6-FRAME GPU WARM-UP GATE & UNVEIL |
 
 ### `src/components/CorridorPreview.tsx` (4708 行 · 0-总控)
 
@@ -270,7 +272,7 @@
 | L2576 | export function createFloorStencilTexture() |
 | L2688 | export function createExitLightboxTexture() |
 
-### `src/scene/corridorModels.ts` (2380 行 · 3-3D场景)
+### `src/scene/corridorModels.ts` (2382 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
@@ -281,9 +283,9 @@
 | L617 | export function createHorrorApparitionGroup() |
 | L678 | export function createPaleGhostGroup() |
 | L1371 | export function upgradePaleGhostWithGlb() |
-| L1896 | export function createBatteryPickupGroup() |
-| L2020 | export function createHandheldFlashlightGroup() |
-| L2305 | export function createStoryNotePickupGroup() |
+| L1898 | export function createBatteryPickupGroup() |
+| L2022 | export function createHandheldFlashlightGroup() |
+| L2307 | export function createStoryNotePickupGroup() |
 
 ### `src/utils/floorFurnitureLayout.ts` (2256 行 · 2-核心引擎)
 

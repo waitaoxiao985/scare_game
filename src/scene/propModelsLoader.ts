@@ -379,27 +379,11 @@ export async function loadPropModelTemplates(
 ): Promise<PropModelTemplates | null> {
   if (typeof window === 'undefined') return null;
 
-  let GLTFLoaderCtor: typeof import('three/addons/loaders/GLTFLoader.js').GLTFLoader;
-  try {
-    const mod = await import('three/addons/loaders/GLTFLoader.js');
-    GLTFLoaderCtor = mod.GLTFLoader;
-  } catch (err) {
-    console.warn('[propModels] GLTFLoader unavailable, using procedural props:', err);
+  const { createConfiguredGltfLoader } = await import('./gltfLoaderFactory');
+  const probeLoader = await createConfiguredGltfLoader();
+  if (!probeLoader) {
+    console.warn('[propModels] GLTFLoader unavailable, using procedural props.');
     return null;
-  }
-
-  // Optional MeshoptDecoder support for EXT_meshopt_compression GLBs (graceful fallback if unavailable)
-  let meshoptDecoder: unknown = null;
-  try {
-    const meshoptMod = await import('three/examples/jsm/libs/meshopt_decoder.module.js');
-    if (meshoptMod?.MeshoptDecoder) {
-      if (meshoptMod.MeshoptDecoder.ready) {
-        await meshoptMod.MeshoptDecoder.ready;
-      }
-      meshoptDecoder = meshoptMod.MeshoptDecoder;
-    }
-  } catch (err) {
-    console.warn('[propModels] MeshoptDecoder unavailable, loading uncompressed GLBs only:', err);
   }
 
   const sharedGeometries = new Set<THREE.BufferGeometry>();
@@ -411,10 +395,8 @@ export async function loadPropModelTemplates(
     keys.map(async (key): Promise<[PropModelKey, THREE.Group | null]> => {
       const url = `${baseUrl}${PROP_MODEL_FILES[key]}`;
       try {
-        const loader = new GLTFLoaderCtor();
-        if (meshoptDecoder && typeof loader.setMeshoptDecoder === 'function') {
-          loader.setMeshoptDecoder(meshoptDecoder as Parameters<typeof loader.setMeshoptDecoder>[0]);
-        }
+        const loader = await createConfiguredGltfLoader();
+        if (!loader) return [key, null];
         const gltf = await loader.loadAsync(url);
         const prepared = prepareTemplateScene(
           gltf.scene,

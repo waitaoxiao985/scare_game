@@ -1,7 +1,8 @@
 /**
  * @module tapeCorruptIntroEngine
- * Pure TypeScript state machine & camera-pose curves for the Stage-A / Stage-B
- * damaged-VHS floor-entry cutscene ("坏磁带过场动画 → 倒地中央马赛克等待加载 → 真实 3D 缓慢站起").
+ * Pure TypeScript state machine, 7-shot horror director timeline, and Stage-B 3D stand-up
+ * camera-pose curves for the damaged-VHS floor-entry cutscene
+ * ("电影级 7 镜头受损磁带过场 → 躺地睁眼+中央马赛克等待后台加载 → 真实 3D 惊魂环顾缓慢站起").
  *
  * Zero DOM / Zero React / Zero Three.js dependencies so `npm test -- src/utils/tapeCorruptIntroEngine.test.ts`
  * executes deterministically in milliseconds under `tsx --test`.
@@ -9,14 +10,14 @@
 
 import { TAPE_FLOOR_MAX, TAPE_FLOOR_MIN } from './tapeDeskEngine';
 
-/** Stage A Phase 1: VHS tracking-in -> dizzy stumble -> heavy side-fall onto wet floor. */
-export const TAPE_INTRO_FALL_MS = 2400;
+/** Stage A Phase 1: Full 7-shot 3D cinematic intro (10.0s @ 24fps = 240 Blender EEVEE frames). */
+export const TAPE_INTRO_FALL_MS = 10000;
 /** Stage A Phase 2: Minimum hold time on the immobilized floor + central corrupt mosaic frame. */
-export const TAPE_INTRO_MIN_MOSAIC_HOLD_MS = 900;
+export const TAPE_INTRO_MIN_MOSAIC_HOLD_MS = 1100;
 /** Stage A Phase 3: Signal-lock tracking flash handing off seamlessly to real 3D stand-up. */
-export const TAPE_INTRO_HANDOFF_MS = 220;
-/** Stage B: Real 3D camera stand-up duration from lying on corridor floor to full standing eye height. */
-export const FLOOR_STAND_UP_DURATION_MS = 1850;
+export const TAPE_INTRO_HANDOFF_MS = 260;
+/** Stage B: Real 3D camera stand-up duration (floor brace -> stunned head-glance -> rise to stand). */
+export const FLOOR_STAND_UP_DURATION_MS = 2600;
 
 export const FLOOR_LYING_EYE_Y = 0.24;
 export const FLOOR_STANDING_EYE_Y = 1.56;
@@ -24,6 +25,111 @@ export const FLOOR_LYING_ROLL_RAD = 0.56;
 export const FLOOR_LYING_PITCH_OFFSET_RAD = 0.08;
 
 export type TapeCorruptIntroPhase = 'falling' | 'frozen_mosaic' | 'handoff_flash' | 'done';
+
+export interface TapeIntroStoryCue {
+  id: string;
+  startMs: number;
+  endMs: number;
+  speaker: string;
+  text: string;
+  shotLabel: string;
+  /** Optional SFX hook fired once when this beat begins. */
+  sfx?:
+    | 'vcr_play'
+    | 'footstep_pair'
+    | 'walkie_open'
+    | 'lamp_blackout'
+    | 'opera_shriek'
+    | 'fall_thud'
+    | 'ghost_whisper';
+}
+
+/**
+ * 7-shot horror narrative director beats synced to `public/video/tape_corrupt_intro.webm` (24fps, 10.0s):
+ * - Shot 1 (0.00-1.50s): Low-angle corridor push-in toward cracking 404 blood-Fu door
+ * - Shot 2 (1.50-3.00s): Over-the-shoulder tracking behind walking Chen Mo (`01` vest + flashlight)
+ * - Shot 3 (3.00-4.50s): Reverse 3/4 close-up on Chen Mo's cotton mask & blank badge; lights slam blood-red
+ * - Shot 4 (4.50-6.00s): Dutch-angle telephoto reveal of Lin Suqiu gliding & surging out of red fog
+ * - Shot 5 (6.00-7.50s): First-person frantic backstep, dropped iron flashlight tumbling across terrazzo
+ * - Shot 6 (7.50-8.75s): Heavy sideways impact onto cold floor (cheek height, eyes wide open!)
+ * - Shot 7 (8.75-10.0s): Immobilized lying-on-floor hold; Lin Suqiu's shadow glides behind far doorframe -> mosaic freeze
+ */
+export const TAPE_INTRO_STORY_CUES: readonly TapeIntroStoryCue[] = [
+  {
+    id: 'shot1_corridor',
+    startMs: 180,
+    endMs: 1500,
+    speaker: '',
+    text: '1999年11月27日 · 幸福里四号楼 · 磁带回放',
+    shotLabel: 'SHOT 01 · LOW DOLLY',
+    sfx: 'vcr_play',
+  },
+  {
+    id: 'shot2_chenmo_walk',
+    startMs: 1550,
+    endMs: 3000,
+    speaker: '何所长',
+    text: '“小陈，进楼别回头——记住了，这栋楼是认纸的。”',
+    shotLabel: 'SHOT 02 · OTS TRACK',
+    sfx: 'walkie_open',
+  },
+  {
+    id: 'shot3_closeup_red',
+    startMs: 3150,
+    endMs: 4480,
+    speaker: '陈默',
+    text: '“……等等，灯怎么红了？前面那扇门刚才自己开了。”',
+    shotLabel: 'SHOT 03 · CLOSE-UP',
+    sfx: 'lamp_blackout',
+  },
+  {
+    id: 'shot4_linsuqiu',
+    startMs: 4520,
+    endMs: 5980,
+    speaker: '？？？',
+    text: '“……把名字签下来……替我留在里面……”',
+    shotLabel: 'SHOT 04 · DUTCH REVEAL',
+    sfx: 'opera_shriek',
+  },
+  {
+    id: 'shot5_collapse',
+    startMs: 6050,
+    endMs: 7450,
+    speaker: '陈默',
+    text: '“唔——！手电……！”',
+    shotLabel: 'SHOT 05 · FP COLLAPSE',
+    sfx: 'footstep_pair',
+  },
+  {
+    id: 'shot6_impact',
+    startMs: 7500,
+    endMs: 8720,
+    speaker: '',
+    text: '后脑重重磕在湿冷的水磨石地上，四肢像灌了铅一样动弹不得……',
+    shotLabel: 'SHOT 06 · FLOOR IMPACT',
+    sfx: 'fall_thud',
+  },
+  {
+    id: 'shot7_immobilized',
+    startMs: 8760,
+    endMs: 10000,
+    speaker: '',
+    text: '睁着眼盯着走廊尽头，手电光在潮湿瓷砖上发颤，磁带画面开始撕裂……',
+    shotLabel: 'SHOT 07 · IMMOBILIZED',
+    sfx: 'ghost_whisper',
+  },
+];
+
+export function getActiveTapeIntroCue(elapsedMs: number): TapeIntroStoryCue | null {
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
+  for (let i = 0; i < TAPE_INTRO_STORY_CUES.length; i++) {
+    const cue = TAPE_INTRO_STORY_CUES[i];
+    if (elapsedMs >= cue.startMs && elapsedMs <= cue.endMs) {
+      return cue;
+    }
+  }
+  return null;
+}
 
 export interface TapeCorruptIntroState {
   floor: number;
@@ -48,8 +154,12 @@ export interface FloorStandUpPose {
   eyeY: number;
   rollRad: number;
   pitchOffsetRad: number;
+  /** Cinematic stunned head look-around yaw offset (rad): glances right->left->center while rising! */
+  yawOffsetRad: number;
   swayX: number;
   armLiftRatio: number;
+  /** Subtle focal-length breathing FOV delta (deg) as vision clears from floor shock. */
+  fovOffsetDeg: number;
 }
 
 export interface FallingCameraSample {
@@ -224,13 +334,15 @@ export function advanceTapeCorruptIntro(
 }
 
 /**
- * Pure two-beat 3D camera stand-up curve (Stage B, `FLOOR_STAND_UP_DURATION_MS = 1850ms`):
+ * Pure three-beat cinematic 3D camera stand-up curve (Stage B, `FLOOR_STAND_UP_DURATION_MS = 2600ms`):
  * - `progress01 === 0`: exact alignment with lying floor pose (`eyeY: 0.24`, `rollRad: 0.56`,
- *   `pitchOffsetRad: 0.08`, `swayX: 0`, `armLiftRatio: 0`).
- * - Beat 1 (`0.00 -> 0.38`): push off the wet floor, level tilted head (`rollRad: 0.56 -> 0.10`)
- *   and brace weight slightly sideways (`eyeY: 0.24 -> 0.48`).
- * - Beat 2 (`0.38 -> 1.00`): push steadily up to standing height (`eyeY: 1.56`, `rollRad: 0`,
- *   `pitchOffsetRad: 0`, `swayX: 0`, `armLiftRatio: 1`).
+ *   `pitchOffsetRad: 0.08`, `yawOffsetRad: 0`, `swayX: 0`, `armLiftRatio: 0`, `fovOffsetDeg: -4`).
+ * - Beat 1 (`0.00 -> 0.34`): stunned exhale on wet floor, palm braces & head un-tilts (`rollRad: 0.56 -> 0.14`)
+ *   while dipping gaze slightly toward hands (`eyeY: 0.24 -> 0.52`).
+ * - Beat 2 (`0.34 -> 0.72`): pushes off knees to crouching/rising height (`eyeY: 0.52 -> 1.32`) while
+ *   glancing nervously right (+0.26 rad) then left (-0.22 rad) checking the empty corridor!
+ * - Beat 3 (`0.72 -> 1.00`): steadies upright to full eye height (`eyeY: 1.56`), centers gaze (`yawOffsetRad -> 0`),
+ *   raises 5-finger flashlight & clipboard arms (`armLiftRatio -> 1`), clears lens focus (`fovOffsetDeg -> 0`).
  */
 export function computeFloorStandUpPose(progress01: number): FloorStandUpPose {
   const p = clamp01(progress01);
@@ -239,8 +351,10 @@ export function computeFloorStandUpPose(progress01: number): FloorStandUpPose {
       eyeY: FLOOR_LYING_EYE_Y,
       rollRad: FLOOR_LYING_ROLL_RAD,
       pitchOffsetRad: FLOOR_LYING_PITCH_OFFSET_RAD,
+      yawOffsetRad: 0,
       swayX: 0,
       armLiftRatio: 0,
+      fovOffsetDeg: -4.0,
     };
   }
   if (p >= 1) {
@@ -248,44 +362,66 @@ export function computeFloorStandUpPose(progress01: number): FloorStandUpPose {
       eyeY: FLOOR_STANDING_EYE_Y,
       rollRad: 0,
       pitchOffsetRad: 0,
+      yawOffsetRad: 0,
       swayX: 0,
       armLiftRatio: 1,
+      fovOffsetDeg: 0,
     };
   }
 
-  const BEAT1_END = 0.38;
-  const BEAT1_EYE_Y = 0.48;
-  const BEAT1_ROLL = 0.1;
-  const BEAT1_PITCH = -0.05;
-  const BEAT1_ARM = 0.14;
+  const BEAT1_END = 0.34;
+  const BEAT2_END = 0.72;
+  const BEAT1_EYE_Y = 0.52;
+  const BEAT1_ROLL = 0.14;
+  const BEAT1_PITCH = -0.09;
+  const BEAT1_ARM = 0.16;
+  const BEAT2_EYE_Y = 1.34;
+  const BEAT2_ROLL = -0.03;
+  const BEAT2_PITCH = 0.02;
+  const BEAT2_ARM = 0.72;
 
   if (p <= BEAT1_END) {
     const u = easeInOutCubic(p / BEAT1_END);
     const eyeY = FLOOR_LYING_EYE_Y + (BEAT1_EYE_Y - FLOOR_LYING_EYE_Y) * u;
     const rollRad = FLOOR_LYING_ROLL_RAD + (BEAT1_ROLL - FLOOR_LYING_ROLL_RAD) * u;
-    // Brief downward brace look as palm pushes off terrazzo floor
     const pitchOffsetRad =
       FLOOR_LYING_PITCH_OFFSET_RAD +
       (BEAT1_PITCH - FLOOR_LYING_PITCH_OFFSET_RAD) * u -
-      Math.sin(u * Math.PI) * 0.045;
-    const swayX = -Math.sin(u * Math.PI) * 0.068;
+      Math.sin(u * Math.PI) * 0.055;
+    const yawOffsetRad = Math.sin(u * Math.PI * 0.5) * 0.08;
+    const swayX = -Math.sin(u * Math.PI) * 0.082;
     const armLiftRatio = BEAT1_ARM * u;
-    return { eyeY, rollRad, pitchOffsetRad, swayX, armLiftRatio };
+    const fovOffsetDeg = -4.0 + u * 1.4;
+    return { eyeY, rollRad, pitchOffsetRad, yawOffsetRad, swayX, armLiftRatio, fovOffsetDeg };
   }
 
-  const rawU2 = (p - BEAT1_END) / (1 - BEAT1_END);
-  const u2 = easeInOutCubic(rawU2);
-  // Subtle organic knee-to-hip weight shift during push-up
-  const riseDip = Math.sin(u2 * Math.PI * 2) * -0.014 * (1 - u2);
+  if (p <= BEAT2_END) {
+    const u = easeInOutCubic((p - BEAT1_END) / (BEAT2_END - BEAT1_END));
+    const kneeDip = -Math.sin(u * Math.PI * 2) * 0.018 * (1 - u * 0.5);
+    const eyeY = BEAT1_EYE_Y + (BEAT2_EYE_Y - BEAT1_EYE_Y) * u + kneeDip;
+    const rollRad = BEAT1_ROLL + (BEAT2_ROLL - BEAT1_ROLL) * u;
+    const pitchOffsetRad = BEAT1_PITCH + (BEAT2_PITCH - BEAT1_PITCH) * u;
+    // Nervous corridor check: glances right (+0.26 rad) then swings left (-0.19 rad) as he rises!
+    const yawOffsetRad =
+      0.08 * (1 - u) + Math.sin(u * Math.PI * 2) * 0.22 - u * 0.12;
+    const swayX = Math.sin(u * Math.PI) * 0.055;
+    const armLiftRatio = BEAT1_ARM + (BEAT2_ARM - BEAT1_ARM) * u;
+    const fovOffsetDeg = -2.6 + u * 1.8;
+    return { eyeY, rollRad, pitchOffsetRad, yawOffsetRad, swayX, armLiftRatio, fovOffsetDeg };
+  }
+
+  const u3 = easeInOutCubic((p - BEAT2_END) / (1 - BEAT2_END));
   const eyeY = Math.min(
     FLOOR_STANDING_EYE_Y,
-    Math.max(FLOOR_LYING_EYE_Y, BEAT1_EYE_Y + (FLOOR_STANDING_EYE_Y - BEAT1_EYE_Y) * u2 + riseDip)
+    BEAT2_EYE_Y + (FLOOR_STANDING_EYE_Y - BEAT2_EYE_Y) * u3
   );
-  const rollRad = BEAT1_ROLL * (1 - u2);
-  const pitchOffsetRad = BEAT1_PITCH * (1 - u2);
-  const swayX = Math.sin(u2 * Math.PI) * 0.042 * (1 - u2 * 0.45);
-  const armLiftRatio = BEAT1_ARM + (1 - BEAT1_ARM) * smoothstep(0.08, 0.96, u2);
-  return { eyeY, rollRad, pitchOffsetRad, swayX, armLiftRatio };
+  const rollRad = BEAT2_ROLL * (1 - u3);
+  const pitchOffsetRad = BEAT2_PITCH * (1 - u3);
+  const yawOffsetRad = -0.12 * (1 - u3);
+  const swayX = Math.sin(u3 * Math.PI) * -0.016;
+  const armLiftRatio = BEAT2_ARM + (1 - BEAT2_ARM) * smoothstep(0.05, 0.96, u3);
+  const fovOffsetDeg = -0.8 * (1 - u3);
+  return { eyeY, rollRad, pitchOffsetRad, yawOffsetRad, swayX, armLiftRatio, fovOffsetDeg };
 }
 
 /**

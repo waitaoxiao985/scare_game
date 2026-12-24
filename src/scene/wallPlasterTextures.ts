@@ -223,8 +223,10 @@ export async function loadWallPlasterShell(
 ): Promise<WallPlasterShellTemplate | null> {
   if (typeof window === 'undefined') return null;
   try {
-    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-    const gltf = await new GLTFLoader().loadAsync(url);
+    const { createConfiguredGltfLoader } = await import('./gltfLoaderFactory');
+    const loader = await createConfiguredGltfLoader();
+    if (!loader) return null;
+    const gltf = await loader.loadAsync(url);
 
     let panelA: WallShellPanelTemplate | null = null;
     let panelB: WallShellPanelTemplate | null = null;
