@@ -1,0 +1,156 @@
+{
+  "schemaVersion": "1.0.0",
+  "purpose": "Exact Nano Banana (image-generator) art-direction prompts for 3 Locked Character Reference Sheets (Phase 1) + 18 Photorealistic 1999 Film Keyframes (Phase 2). Pass referenceImagePaths in every Phase 2 character/POV shot.",
+  "globalStyleLock": "Authentic 1999 Mainland China / Hong Kong 35mm theatrical suspense-horror cinema film still (like Double Vision, Black Coal Thin Ice, The Long Season). Shot on Kodak Vision 500T 35mm motion picture film, natural organic film grain, subtle tungsten halation, real photographed human actors with natural weathered skin, pores, wrinkles, sweat, and restrained micro-expressions. Authentic 1999 Chinese tenement architecture, terrazzo floors, peeling emerald-green painted dado walls, vintage enameled hardware, real practical tungsten and fluorescent lighting. STRICT NEGATIVE: NO 3D CGI, NO blocky/geometric figures, NO cartoon, NO anime, NO video game UI/HUD, NO watermarks, NO modern LED lights, NO smartphones, NO modern aluminum windows, NO overly smooth AI skin.",
+  "phase1_characters": [
+    {
+      "id": "lin_suqiu_1999",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\characters\\lin_suqiu_1999.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": [],
+      "prompt": "Photorealistic 1999 Chinese cinema casting & wardrobe reference sheet photographed on 35mm film, split clean studio/set triptych showing the SAME real Chinese woman from front portrait, 3/4 profile, and waist-up neutral warm-tungsten lighting: LIN SUQIU (林素秋), 62-year-old retired municipal Peking opera qingyi actress in 1999 mainland China. Gentle dignified weathered face, natural fine crows-feet wrinkles, kind expressive dark eyes with slight melancholy, silver-streaked black hair neatly combed back into a modest low bun secured with a plain dark hairpin, wearing a modest 1990s dark muted plum-and-floral button-up cotton long-sleeve blouse (立领斜襟/老式碎花棉布衫) and dark plain trousers. Clean photographic skin texture, natural pores, authentic late-1990s theatrical film actor look, Kodak Vision 500T 35mm film grain, neutral muted concrete studio wall background. NO text overlays, NO 3D render, NO plastic skin, NO modern makeup."
+    },
+    {
+      "id": "lao_zhou_1999",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\characters\\lao_zhou_1999.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": [],
+      "prompt": "Photorealistic 1999 Chinese cinema casting & wardrobe reference sheet photographed on 35mm film, split clean triptych showing the SAME real Chinese man from front portrait, 3/4 profile, and waist-up moody tungsten-fluorescent lighting: LAO ZHOU (老周), 50-year-old veteran state power-station meter reader in 1999 mainland China. Weathered tired lined face, heavy dark under-eye circles, short salt-and-pepper unkempt hair, 3-day gray-black beard stubble, haunted guilty weary eyes, wearing a faded worn 1990s dark-navy heavy cotton utility work jacket (老式深藏青棉布电工工装外套) over a slightly wrinkled gray-white collared shirt, holding a cheap red plastic ballpoint pen in his LEFT hand in the waist-up frame. Authentic real photographed Chinese character actor (like Fan Wei / Liao Fan realism), natural skin pores and fatigue, Kodak Vision 500T 35mm film grain, neutral dingy concrete background. NO text overlays, NO 3D CGI, NO smooth AI skin, NO modern clothing."
+    },
+    {
+      "id": "director_he_1999",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\characters\\director_he_1999.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": [],
+      "prompt": "Photorealistic 1999 Chinese cinema casting & wardrobe reference sheet photographed on 35mm film, split clean triptych showing the SAME real Chinese man from front portrait, 3/4 profile, and waist-up warm tungsten office lighting: DIRECTOR HE (何所长), 45-year-old power supply station chief in 1999 mainland China. Neat combed-back short black hair with faint silver at the temples, lean sharp composed bureaucratic face, cold detached unreadable eyes behind thin 1990s silver-metal-rimmed rectangular eyeglasses, wearing a crisp dark charcoal-gray 1990s cadre zip-up jacket (深灰色干部夹克) neatly zipped over a light gray buttoned collared shirt. Utterly calm, emotionally distant, authentic real photographed Chinese film actor, natural skin texture, Kodak Vision 500T 35mm film grain, neutral dark wood-paneled office backdrop. NO text overlays, NO 3D CGI, NO caricature villain grimace, NO modern frames."
+    }
+  ],
+  "phase2_keyframes": [
+    {
+      "shotId": "shot_01",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_01.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": [],
+      "prompt": "1999 Chinese 35mm theatrical suspense-horror film still, wide establishing exterior shot at midnight during a torrential Ghost Festival rainstorm: an aged crumbling 7-story 1980s concrete residential tenement building (筒子楼, Xingfuli Building 4) in southern China, stained concrete facade, rusted iron balcony railings, tangled overhead electrical wires glistening in heavy diagonal rain, a dim warm sodium streetlamp casting hazy amber halation on flooded asphalt puddles, faint ominous orange-red fire glow beginning behind a dark sixth-floor window while other windows stay pitch black. Photographed on 35mm Kodak Vision 500T film, deep atmospheric rain mist, cinematic wide 35mm lens, strong depth separation (wet foreground puddle/iron gate -> midground facade -> stormy night sky). NO modern cars, NO LED signs, NO text, NO 3D CGI."
+    },
+    {
+      "shotId": "shot_02",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_02.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": ["d:\\scare_game\\art-source\\opening_cinema\\characters\\lin_suqiu_1999.png"],
+      "prompt": "1999 Chinese 35mm film still, intimate warm tungsten medium shot inside a modest cluttered 1990s Chinese apartment (Room 404) on a rainy night. The exact 62-year-old retired Peking opera actress from the reference image (Lin Suqiu, silver-streaked low bun, dark floral cotton blouse, gentle weathered face) sits beside a small worn wooden table tenderly wiping a classic vintage Chinese wooden-cased 'Red Lantern' (红灯牌) tabletop tube radio with a soft white cloth; the radio's warm amber frequency dial glows softly. Beside the rusted green iron bedframe in the lower foreground sit a neat, pristine pair of traditional red embroidered cloth shoes (红绣花鞋). Rain streaks down a wooden-framed window behind her; warm amber ceiling bulb halation, nostalgic poignant quietness before tragedy. 50mm cinema lens, Kodak Vision 500T 35mm grain, natural skin texture. NO 3D render, NO modern electronics, NO text overlays."
+    },
+    {
+      "shotId": "shot_03",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_03.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": [],
+      "prompt": "1999 Chinese 35mm thriller film still, dramatic close-medium shot looking into a narrow damp concrete tenement electrical utility shaft: tangled old cloth-insulated and bare copper bypass wires behind rusted steel conduit pipes and an open cast-iron junction box erupt in a violent blinding blue-white electrical arc explosion, showering incandescent white-gold sparks onto oil-stained masonry and dry debris as roaring orange-crimson flames surge violently upward inside the dark shaft. High-contrast Kodak Vision 500T 35mm cinematography, authentic practical spark halation, drifting dark smoke, grit and soot texture. NO CGI plastic fire, NO text overlays."
+    },
+    {
+      "shotId": "shot_04",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_04.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": ["d:\\scare_game\\art-source\\opening_cinema\\characters\\lin_suqiu_1999.png"],
+      "prompt": "1999 Chinese 35mm horror-drama film still, gripping side-angle medium-wide shot inside a narrow smoke-choked Chinese tenement corridor with peeling dark emerald-green painted dado lower walls and stained plaster, violently lit from the back by pulsing crimson firelight and billowing black smoke. The exact 62-year-old woman from the reference image (Lin Suqiu, silver-streaked hair loosened in panic, face streaked with soot and sweat, wearing her dark floral cotton blouse and BAREFOOT on the soot-stained terrazzo floor) desperately pounds both fists against a tightly shut rusted dark-green resident iron door. Right at eye-level on the closed door, a small tarnished brass peephole gleams faintly with a cold, motionless indifferent eye peering out from the darkened room behind without opening. Cinematic 35mm handheld realism, dramatic smoke layers for depth, Kodak Vision 500T film grain. NO 3D CGI, NO ghost makeup (she is a living terrified elderly woman here), NO text."
+    },
+    {
+      "shotId": "shot_05",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_05.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": [],
+      "prompt": "1999 Chinese 35mm detective-horror film still, tight angled macro-medium tabletop shot under dim overcast tungsten light with shallow depth of field: singed soot-blackened yellow-and-black Chinese fire cordon tape (警戒线) draped across the upper-left corner of a scarred dark wooden table beside an aged 1999 cream paper Chinese Fire Investigation Report. Minimalist clean printed header 「火灾原因调查报告」 and only two clean wide-spaced lines 「地点：幸福里四号楼」 and 「日期：1999年8月26日」 (NO dense small form tables or tiny unreadable text), dominated across the center of the page by a bold diagonal crimson ink stamp reading clearly 「线路老化」 and a simple blurred red circular official seal at lower-right, dusted with charred gray ash flakes and faint soot smudges. Authentic 1999 rough paper fiber, shallow DoF softly blurring top/bottom edges, Kodak Vision 500T 35mm film grain. NO wrong dates like October, NO wrong street names, NO dense gibberish small text, NO 3D CGI."
+    },
+    {
+      "shotId": "shot_06",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_06.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": ["d:\\scare_game\\src\\assets\\images\\cover_corridor_404_1795850100305.jpg"],
+      "prompt": "1999 Chinese 35mm horror film still, eerie quiet midnight medium-close shot in a completely empty sealed Chinese tenement corridor matching the mood and palette of the reference corridor: peeling dark emerald-green painted dado lower wall and water-stained yellowed upper plaster under a single dim flickering amber tungsten ceiling bulb. Mounted on the wall beside a closed rusted iron door bearing a weathered blue-and-white enamel doorplate clearly reading 「404」 sits an open weathered green metal meter box containing a classic 1990s round glass-fronted black Chinese mechanical kilowatt-hour electric meter, its horizontal aluminum disc gleaming with faint motion blur and a tiny glowing crimson indicator light in the otherwise dead, abandoned hallway. 50mm lens, strong foreground-to-corridor depth, Kodak Vision 500T 35mm grain. NO people, NO 3D game HUD, NO modern digital LCD meter."
+    },
+    {
+      "shotId": "shot_07",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_07.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": ["d:\\scare_game\\art-source\\opening_cinema\\characters\\lao_zhou_1999.png"],
+      "prompt": "1999 Chinese 35mm suspense-horror film still, atmospheric medium portrait shot inside a cramped dingy 1999 power-station night-duty office lit by a tired greenish overhead fluorescent tube and a low warm desk lamp. The exact 50-year-old veteran meter reader from the reference image (Lao Zhou, tired weathered face, dark circles, salt-and-pepper stubble, worn dark-navy cotton work jacket) sits hunched forward over a scratched wooden desk in deep haunted guilt, gazing down at an open yellowed ruled meter-reading ledger book. Crucially, he grips a cheap red plastic ballpoint pen in his LEFT HAND hovering over a faint red checkmark next to '6月30日 303' on the ledger. Beside the ledger sits a crumpled 1990s white-and-gold Red Pagoda (红塔山) Chinese cigarette pack and a cheap chipped enamel ashtray with a lit cigarette trailing a thin curl of gray smoke. Authentic 1999 Chinese noir cinematography, 50mm lens, Kodak Vision 500T film grain. NO 3D CGI, NO modern objects, NO right-hand pen."
+    },
+    {
+      "shotId": "shot_08",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_08.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": ["d:\\scare_game\\art-source\\opening_cinema\\characters\\lao_zhou_1999.png"],
+      "prompt": "1999 Chinese 35mm horror film still, moody rear-three-quarter over-the-shoulder medium-wide shot at midnight: the exact 50-year-old veteran meter reader from the reference image (Lao Zhou, short salt-and-pepper hair, weathered profile, worn faded dark-navy cotton work jacket) pushes past torn paper seal strips (封条) through the rusted iron entrance door of sealed Building 4 into a yawning pitch-black emerald-green-dado stairwell corridor. In his right hand he aims a vintage ribbed silver-gray galvanized iron cylindrical flashlight casting a hazy beam into the damp darkness; tucked under his left arm is a weathered brown wooden clipboard. Cold midnight blue exterior fog contrasting with the dark interior void. 35mm cinema lens, Kodak Vision 500T film grain, rich depth layers. NO 3D CGI, NO modern LED tactical flashlight."
+    },
+    {
+      "shotId": "shot_09",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_09.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": ["d:\\scare_game\\src\\assets\\images\\cover_corridor_404_1795850100305.jpg"],
+      "prompt": "1999 Chinese 35mm horror film still, tense medium shot down a pitch-dark abandoned Chinese tenement corridor illuminated ONLY by a single stark handheld vintage tungsten flashlight cone cutting through damp air. The bright circular beam lands squarely on a closed weathered apartment iron door framed by peeling dark emerald-green dado walls: pasted on the rusted door is a faded crimson diamond-shaped Chinese paper 「福」 character soaked with dark dripping wet rust-like streaks running down like blood, flanked on both doorposts by tattered, damp white-paper Chinese funeral couplets (白事挽联) with smudged black brush ink curling slightly in the draft. Wet speckled terrazzo floor reflecting faint glare. 35mm film grain, deep pitch-black shadows outside the beam, authentic late-1990s horror cinematography. NO people, NO 3D CGI, NO glowing neon."
+    },
+    {
+      "shotId": "shot_10",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_10.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": ["d:\\scare_game\\art-source\\opening_cinema\\characters\\lao_zhou_1999.png"],
+      "prompt": "1999 Chinese 35mm horror film still, dramatic low-angle diagonal dread composition inside a pitch-black damp tenement corridor: in the upper-left midground stands the exact 50-year-old meter reader from the reference image (Lao Zhou, worn dark-navy work jacket, face pale with sweat and frozen terror, eyes wide looking sharply downward), holding his ribbed vintage iron flashlight pointed steeply down. In the lower-right foreground, the bright trembling tungsten pool of his flashlight falls directly onto the cold wet speckled terrazzo floor right ahead of his dark work shoes, spotlighting a shockingly neat, spotless pair of traditional red embroidered Chinese cloth shoes (红绣花鞋) resting side-by-side with toes pointed straight toward him. Profound dread and stillness, pitch-black green-dado corridor receding behind, Kodak Vision 500T 35mm grain, natural photographic realism. NO ghost figure visible, NO 3D CGI."
+    },
+    {
+      "shotId": "shot_11",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_11.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": [],
+      "prompt": "1999 Chinese 35mm cinema still, somber low-angle shot at cold overcast blue-gray dawn after rain on the wet worn concrete entrance steps of a 1990s state utility building (城南供电所, faded vertical white-and-black enamel signboard softly out of focus in the misty doorway behind). Lying completely alone on a rain-slick concrete step in the foreground is a battered dark-brown 1990s wooden clipboard with a rusted steel spring clip; rainwater beads on the wood and pools around it, and clamped tightly under the metal clip are jagged, torn white-and-yellow paper stubs clearly showing that six pages have been ripped cleanly out and are missing. Quiet desolate morning mist, desaturated steel-blue dawn light, 50mm lens, Kodak Vision 500T 35mm film grain. NO people, NO 3D CGI, NO modern objects."
+    },
+    {
+      "shotId": "shot_12",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_12.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": ["d:\\scare_game\\art-source\\references\\char_chenmo_three_view.png"],
+      "prompt": "STRICTLY 100% FIRST-PERSON POV (camera IS the protagonist's eyes, ZERO third-person person or face or reflection visible!). 1999 Chinese 35mm suspense film still: in the lower-right foreground, a young Chinese man's right hand and forearm wearing a dark-navy blue 1999 cotton utility work jacket sleeve (#202C38, matching the dark navy sleeve color from the reference sheet) reaches forward to push open a heavy worn dark-green painted wooden interior office door with frosted upper glass. Through the widening gap of the door spills moody warm amber tungsten light and faint cigarette haze from a quiet late-night 1990s Chinese office (dark wood filing cabinets and desk lamp glow glimpsed inside). Shot on 28mm wide-normal first-person cinema lens, authentic Kodak Vision 500T 35mm film grain, realistic human hand skin texture and dark cotton fabric weave. STRICTLY NO third-person body, NO face, NO mask visible, NO 3D CGI."
+    },
+    {
+      "shotId": "shot_13",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_13.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": ["d:\\scare_game\\art-source\\opening_cinema\\characters\\director_he_1999.png"],
+      "prompt": "STRICTLY 100% FIRST-PERSON POV looking directly across a cluttered dark-varnished 1990s wooden office desk (ZERO foreground protagonist head or shoulder!). 1999 Chinese 35mm thriller film still: seated directly across the desk under a low warm vintage green-shaded tungsten banker's desk lamp is the exact 45-year-old man from the reference image (Director He / 何所长: neat combed-back short black hair, thin silver metal-rimmed 1990s glasses reflecting tiny warm amber glints, crisp dark charcoal-gray cadre zip jacket over buttoned collared shirt). He looks STRAIGHT INTO THE CAMERA LENS with calm, cold, utterly detached bureaucratic stillness. With composed hands resting on the desk, he slides a worn brown wooden clipboard and a cream official Chinese paper form across the desktop toward the camera. Dim wood-paneled 1999 office walls, enamel mug, rotary telephone, and metal filing cabinets fall into deep shadow behind him. 35mm Kodak Vision 500T film grain, chiaroscuro warm tungsten lighting, authentic real cinema actor. NO 3D CGI, NO dramatic villain grin, NO modern computers."
+    },
+    {
+      "shotId": "shot_14",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_14.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": ["d:\\scare_game\\art-source\\opening_cinema\\characters\\director_he_1999.png"],
+      "prompt": "STRICTLY 100% FIRST-PERSON POV angled slightly downward across a worn dark wooden desk (ZERO protagonist face/body!). 1999 Chinese 35mm thriller film still, dramatic split-depth rack-focus composition under warm amber tungsten desk lamp light: in sharp foreground-center focus lies an official 1999 Chinese cream paper form printed in crisp black bureaucratic typography headed 「城南供电所 · 销户单」 (with fields 「户号：0404」 and 「日期：1999.11.27」), and clearly handwritten in dark blue-black fountain pen ink on the ruled line is 「抄表员：陈默」 beside a red circular official ink stamp at the bottom corner. In the upper background softly blurred by shallow depth of field, the exact 45-year-old man from the reference image (Director He, thin metal-rimmed glasses, dark-gray cadre jacket) sits unmoving, his cold unblinking eyes behind reflective glasses watching straight down at us. Authentic 1999 paper grain, wet fountain pen ink glint, Kodak Vision 500T 35mm film photography. NO garbled characters, NO English text, NO 3D CGI."
+    },
+    {
+      "shotId": "shot_15",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_15.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": ["d:\\scare_game\\art-source\\references\\char_chenmo_three_view.png"],
+      "prompt": "STRICTLY 100% FIRST-PERSON POV looking down at a worn wooden office desk (ZERO third-person person or face!). 1999 Chinese 35mm suspense film still: entering symmetrically from lower-left and lower-right edges are BOTH of the protagonist's own young hands and forearms wearing dark-navy blue 1999 cotton utility work jacket sleeves (#202C38, matching the sleeve color in the reference sheet) gripping the sides of a heavy weathered kraft-brown corrugated cardboard archive box as they lift it off the desk under warm amber tungsten desk-lamp light. Clearly stenciled across the front panel of the kraft box in bold dark archival ink is the Simplified Chinese text 「幸福里四号楼 · 夜间影像封存 00–07」. Through the slightly parted top flaps of the cardboard box peek vintage 1990s black VHS video cassettes tucked inside brown kraft sleeves alongside a ribbed silver-gray metal cylindrical flashlight (matching the flashlight in the reference sheet). 28mm cinema lens, realistic fabric weave and cardboard fibers, Kodak Vision 500T 35mm film grain. STRICTLY NO face, NO third-person body, NO 3D CGI."
+    },
+    {
+      "shotId": "shot_16",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_16.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": [],
+      "prompt": "STRICTLY 100% FIRST-PERSON POV standing inside a dark damp tenement entrance looking straight back at a heavy rusted dark-green steel security gate (单元铁栅门) slammed shut across a crumbling wet concrete archway at midnight. Tight medium-close framing focused on the heavy steel locking hasp and a chunky tarnished brass padlock (老式铜挂锁) snapped firmly locked through the iron bars; cold blue-gray night rain mist and a distant dim wet streetlamp glow through the barred gaps outside. High-contrast 1999 Chinese noir horror cinematography, cold wet metal condensation, Kodak Vision 500T 35mm film grain, stark depth between locked iron bars and rainy exterior night. NO people, NO hands, NO 3D CGI, NO text."
+    },
+    {
+      "shotId": "shot_17",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_17.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": ["d:\\scare_game\\art-source\\references\\char_chenmo_three_view.png"],
+      "prompt": "STRICTLY 100% FIRST-PERSON POV walking forward down a narrow, pitch-dark damp subterranean 1999 Chinese basement corridor (ZERO third-person figure or face!). At the lower-left corner of the frame, our left hand and forearm in a dark-navy blue cotton utility jacket sleeve (#202C38) cradles the heavy weathered kraft cardboard archive box (edge of stenciled label '00–07' visible); at the lower-right corner of the frame, our right hand in a matching dark-navy sleeve grips the exact vintage ribbed silver-gray galvanized iron cylindrical flashlight with a small red slide switch (matching the flashlight in the reference sheet). The flashlight throws a stark dusty warm-tungsten beam forward down the claustrophobic corridor of peeling dark emerald-green dado walls, dripping overhead iron pipes, and damp stained terrazzo floor toward a heavy dark timber doorway at the far end. Authentic 1999 35mm first-person horror cinematography, Kodak Vision 500T film grain, rich volumetric dust beam. STRICTLY NO third-person body, NO HUD, NO 3D CGI."
+    },
+    {
+      "shotId": "shot_18",
+      "outputPath": "d:\\scare_game\\art-source\\opening_cinema\\keyframes\\shot_18.png",
+      "aspectRatio": "16:9",
+      "referenceImagePaths": ["d:\\scare_game\\art-source\\references\\char_chenmo_three_view.png"],
+      "prompt": "STRICTLY 100% FIRST-PERSON POV standing at the threshold of a pitch-dark small subterranean archive darkroom (ZERO third-person figure or face!). On the right edge of the frame, our right hand and forearm in a dark-navy blue 1999 cotton utility jacket sleeve (#202C38) pushes open a heavy dark painted wooden door with a torn white-and-red paper seal strip hanging loose from the jamb. Looking straight inside the near-black compact archive room, faint cool ambient gloom silhouettes a worn wooden table centered against the dark back wall, supporting a vintage 1990s 14-inch boxy CRT television stacked atop a black VHS videocassette recorder; a single tiny bright crimson red standby LED dot glows starkly on the lower-right bezel of the dark CRT TV, and on the left side of the desk stands the curved silhouette of an unlit vintage brass-and-green-enamel desk lamp. Exact spatial composition bridging seamlessly into the seated VHS desk hub. 28mm cinema lens, Kodak Vision 500T 35mm film grain, moody near-black atmosphere. STRICTLY NO bright room light (lamp is OFF!), NO third-person person, NO 3D CGI."
+    }
+  ]
+}

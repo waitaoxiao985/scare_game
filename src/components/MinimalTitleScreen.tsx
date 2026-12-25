@@ -5,6 +5,7 @@ import { TitleEmblem } from './TitleEmblem';
 import {
   buildTitleMenuItems,
   nextMenuFocusIndex,
+  shouldShowOpeningReplayEntry,
   shouldShowVeteranTutorialPanel,
   type TitleMenuItem,
 } from '../utils/titleMenuNav';
@@ -44,7 +45,9 @@ export interface MinimalTitleScreenProps {
   backdrop?: React.ReactNode;
   onStartTutorial?: () => void;
   onStartPatrol: () => void;
+  onOpenMultiplayer?: () => void;
   onContinueCheckpoint?: () => void;
+  onReplayOpening?: () => void;
   onOpenArchive: () => void;
   onOpenSettings: () => void;
   onQuit?: () => void;
@@ -75,7 +78,9 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
   backdrop,
   onStartTutorial,
   onStartPatrol,
+  onOpenMultiplayer,
   onContinueCheckpoint,
+  onReplayOpening,
   onOpenArchive,
   onOpenSettings,
   onQuit,
@@ -87,9 +92,10 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
         checkpointFloor,
         isDesktop,
         hasContinueHandler: Boolean(onContinueCheckpoint),
+        hasMultiplayerHandler: Boolean(onOpenMultiplayer),
         hasQuitHandler: Boolean(onQuit),
       }),
-    [showTutorial, checkpointFloor, isDesktop, onContinueCheckpoint, onQuit]
+    [showTutorial, checkpointFloor, isDesktop, onContinueCheckpoint, onOpenMultiplayer, onQuit]
   );
 
   const primaryItemId = menuItems[0]?.id ?? 'start';
@@ -98,6 +104,10 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
     showTutorial,
     webDownloadOnly,
     hasTutorialHandler: Boolean(onStartTutorial),
+  });
+  const showOpeningReplay = shouldShowOpeningReplayEntry({
+    webDownloadOnly,
+    hasReplayOpeningHandler: Boolean(onReplayOpening),
   });
 
   const handleMenuKeyDown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
@@ -133,6 +143,9 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
         case 'start':
           onStartPatrol();
           return;
+        case 'multiplayer':
+          onOpenMultiplayer?.();
+          return;
         case 'archive':
           onOpenArchive();
           return;
@@ -144,7 +157,15 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
           return;
       }
     },
-    [onStartTutorial, onContinueCheckpoint, onStartPatrol, onOpenArchive, onOpenSettings, onQuit]
+    [
+      onStartTutorial,
+      onContinueCheckpoint,
+      onStartPatrol,
+      onOpenMultiplayer,
+      onOpenArchive,
+      onOpenSettings,
+      onQuit,
+    ]
   );
 
   void autoFocusPrimary;
@@ -295,7 +316,9 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
           ) : (
             <nav
               aria-label="主菜单"
-              className="title-rise flex w-full max-w-[300px] flex-col items-start gap-1"
+              className={`title-rise flex w-full flex-col items-start gap-1 ${
+                onOpenMultiplayer ? 'max-w-[390px]' : 'max-w-[300px]'
+              }`}
               style={{ animationDelay: '180ms' }}
             >
               {menuItems.map((item, idx) => {
@@ -340,22 +363,65 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
                       }`}
                     />
 
-                    <span className="relative z-10 transition-transform duration-200 group-hover:translate-x-1.5 group-focus-visible:translate-x-1.5">
+                    <span className="relative z-10 whitespace-nowrap transition-transform duration-200 group-hover:translate-x-1.5 group-focus-visible:translate-x-1.5">
                       {item.label}
                     </span>
 
                     {isPrimary && (
                       <span
                         aria-hidden="true"
-                        className="relative z-10 ml-auto font-mono-meter text-[10px] tracking-[0.22em] text-[#e07a6e]/80 opacity-75 transition-all duration-200 group-hover:translate-x-1 group-hover:opacity-100"
+                        className="relative z-10 ml-auto shrink-0 whitespace-nowrap font-mono-meter text-[10px] tracking-[0.22em] text-[#e07a6e]/80 opacity-75 transition-all duration-200 group-hover:translate-x-1 group-hover:opacity-100"
                       >
-                        ENTER ▸
+                        {item.id === 'start' && onOpenMultiplayer ? '单机 · ENTER ▸' : 'ENTER ▸'}
+                      </span>
+                    )}
+
+                    {!isPrimary && item.id === 'start' && onOpenMultiplayer && (
+                      <span
+                        aria-hidden="true"
+                        className="relative z-10 ml-auto shrink-0 whitespace-nowrap font-mono-meter text-[10px] tracking-[0.18em] text-[#b8ae99]/65 transition-colors group-hover:text-[#e2d8c3]"
+                      >
+                        单机
+                      </span>
+                    )}
+
+                    {item.id === 'multiplayer' && (
+                      <span
+                        aria-hidden="true"
+                        className="relative z-10 ml-auto shrink-0 whitespace-nowrap border border-[#c93c32]/55 bg-[#2a0a08]/75 px-1.5 py-0.5 font-mono-meter text-[9.5px] tracking-[0.18em] text-[#ef7b70]/90 transition-colors group-hover:border-[#f05448] group-hover:text-[#ffb0a8]"
+                      >
+                        ONLINE
                       </span>
                     )}
                   </button>
                 );
               })}
             </nav>
+          )}
+
+          {showOpeningReplay && (
+            <div
+              className="title-rise mt-4 border-t border-[#d8cfb8]/14 pt-3"
+              style={{ animationDelay: '240ms' }}
+            >
+              <button
+                type="button"
+                data-testid="replay-opening-btn"
+                data-title-nav-start="true"
+                data-title-focusable="true"
+                onClick={() => onReplayOpening?.()}
+                className="group inline-flex cursor-pointer items-center gap-2.5 py-1 font-serif-cn text-[13px] tracking-[0.22em] text-[#a79f8d]/80 transition-colors outline-none hover:text-[#f2e8d4] focus-visible:text-[#f7f0e0]"
+              >
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-1.5 w-1.5 rounded-full bg-[#c93c32]/70 transition-all duration-200 group-hover:scale-125 group-hover:bg-[#f05448] group-hover:shadow-[0_0_8px_rgba(240,84,72,0.85)]"
+                />
+                <span>重温开场电影</span>
+                <span className="font-mono-meter text-[10px] tracking-[0.18em] text-[#8d8576]/70 transition-colors group-hover:text-[#d8c49b]">
+                  1999 FILM ▸
+                </span>
+              </button>
+            </div>
           )}
         </div>
 

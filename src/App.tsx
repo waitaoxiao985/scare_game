@@ -11,6 +11,9 @@ import { CorridorPreview } from './components/CorridorPreview';
 import { CoverStage } from './components/CoverStage';
 import { OfflineIndicator } from './components/DesktopClientModal';
 import { MinimalTitleScreen } from './components/MinimalTitleScreen';
+import { MultiplayerArena3D } from './components/MultiplayerArena3D';
+import { MultiplayerHud } from './components/MultiplayerHud';
+import { MultiplayerLobbyModal } from './components/MultiplayerLobbyModal';
 import { OpeningIntroOverlay } from './components/OpeningIntroOverlay';
 import { PrologueBriefingOverlay } from './components/PrologueBriefingOverlay';
 import { SettingsModal } from './components/SettingsModal';
@@ -43,15 +46,30 @@ import {
   loadPrologueCompleted,
   savePrologueCompleted,
 } from './utils/prologueEngine';
+import {
+  loadOpeningCinemaSeen,
+  saveOpeningCinemaSeen,
+  shouldAutoPlayOpeningCinema,
+} from './utils/openingCinemaEngine';
 import { parseCorruptIntroFromUrl } from './utils/corridorUrlParams';
 import { resolvePrimaryTitleAction } from './utils/titleMenuNav';
 import {
   resolveTitleAudioSync,
   shouldTriggerTitleGestureAudio,
 } from './utils/titleAudioState';
-import type { TapeDeskMode } from './utils/tapeDeskEngine';
+import { TAPE_PROLOGUE_FLOOR, type TapeDeskMode } from './utils/tapeDeskEngine';
+import { mpClientStore } from './multiplayer/mpClientStore';
+import { mpWsClient } from './multiplayer/mpWsClient';
 
-type GamePhase = 'title' | 'intro' | 'tape_desk' | 'playing' | 'paused' | 'gameover';
+type GamePhase =
+  | 'title'
+  | 'intro'
+  | 'tape_desk'
+  | 'playing'
+  | 'paused'
+  | 'gameover'
+  | 'multiplayer_lobby'
+  | 'multiplayer_playing';
 type RunMode = 'patrol' | 'prologue';
 
 interface TapeDeskSessionState {
@@ -60,11 +78,15 @@ interface TapeDeskSessionState {
   previousFloor?: number;
   clearedFloors: number[];
   deathLabel?: string;
+  skipRoomIntro?: boolean;
   pendingCheckpoint?: RunCheckpoint | null;
 }
 
-function buildClearedFloorsUpTo(maxClearedFloor: number): number[] {
+function buildClearedFloorsUpTo(maxClearedFloor: number, includePrologue = false): number[] {
   const out: number[] = [];
+  if (includePrologue) {
+    out.push(TAPE_PROLOGUE_FLOOR);
+  }
   const capped = Math.min(7, Math.max(0, Math.floor(maxClearedFloor)));
   for (let f = 1; f <= capped; f++) {
     out.push(f);
@@ -82,19 +104,25 @@ function parseInitialTapeDeskFromUrl(): TapeDeskSessionState | null {
     rawMode === 'death_retry' || rawMode === 'floor_advance' || rawMode === 'start'
       ? rawMode
       : 'start';
-  const rawFloor = Number(params.get('floor'));
+  const rawFloorParam = params.get('floor');
+  const rawFloor = rawFloorParam !== null ? Number(rawFloorParam) : Number.NaN;
   const defaultFloor = mode === 'floor_advance' ? 2 : 1;
   const activeFloor = Number.isFinite(rawFloor)
-    ? Math.max(1, Math.min(7, Math.round(rawFloor)))
+    ? Math.max(TAPE_PROLOGUE_FLOOR, Math.min(7, Math.round(rawFloor)))
     : defaultFloor;
+  const skipRoomIntro = params.get('skiproom') === '1';
 
   if (mode === 'floor_advance') {
-    const prevFloor = Math.max(1, activeFloor - 1);
+    const prevFloor = Math.max(TAPE_PROLOGUE_FLOOR, activeFloor - 1);
     return {
       mode,
       activeFloor,
       previousFloor: prevFloor,
-      clearedFloors: buildClearedFloorsUpTo(prevFloor),
+      clearedFloors:
+        prevFloor === TAPE_PROLOGUE_FLOOR
+          ? [TAPE_PROLOGUE_FLOOR]
+          : buildClearedFloorsUpTo(prevFloor, loadPrologueCompleted()),
+      skipRoomIntro,
       pendingCheckpoint: null,
     };
   }
@@ -102,15 +130,23 @@ function parseInitialTapeDeskFromUrl(): TapeDeskSessionState | null {
     return {
       mode,
       activeFloor,
-      clearedFloors: buildClearedFloorsUpTo(activeFloor - 1),
-      deathLabel: `${activeFloor}F 录像带走带卡滞`,
+      clearedFloors: buildClearedFloorsUpTo(activeFloor - 1, loadPrologueCompleted()),
+      deathLabel:
+        activeFloor === TAPE_PROLOGUE_FLOOR
+          ? '00 · 序章 录像带走带卡滞'
+          : `${activeFloor}F 录像带走带卡滞`,
+      skipRoomIntro,
       pendingCheckpoint: null,
     };
   }
   return {
     mode: 'start',
     activeFloor,
-    clearedFloors: buildClearedFloorsUpTo(activeFloor - 1),
+    clearedFloors:
+      activeFloor === TAPE_PROLOGUE_FLOOR
+        ? []
+        : buildClearedFloorsUpTo(activeFloor - 1, loadPrologueCompleted()),
+    skipRoomIntro,
     pendingCheckpoint: null,
   };
 }
@@ -131,6 +167,14 @@ const CAROUSEL_IMAGE_URLS = COVER_PRESETS.map((p) => p.imageUrl);
 
 export default function App() {
   const webDownloadOnly = useMemo(() => isWebDownloadOnlyMode(), []);
+  const willAutoPlayOpeningAfterBoot = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return shouldAutoPlayOpeningCinema({
+      search: window.location.search,
+      openingSeenBefore: loadOpeningCinemaSeen(),
+      webDownloadOnly,
+    });
+  }, [webDownloadOnly]);
 
   // 标题字内部候选（定稿）：默认「旧门牌红漆 404」；?logo=ink 切换全篇骨白浓墨的备选方案。
   const titleLogoVariant = useMemo<'ink' | 'ember'>(() => {
@@ -142,6 +186,9 @@ export default function App() {
     if (isWebDownloadOnlyMode()) return 'title';
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
+      if (params.get('mp') === '1') {
+        return 'multiplayer_lobby';
+      }
       if (params.get('prologue') === '1') {
         return params.get('skipboot') === '1' ? 'playing' : 'intro';
       }
@@ -152,6 +199,16 @@ export default function App() {
         return 'tape_desk';
       }
       if (params.get('intro') === '1') {
+        return 'intro';
+      }
+      if (
+        params.get('skipboot') === '1' &&
+        shouldAutoPlayOpeningCinema({
+          search: window.location.search,
+          openingSeenBefore: loadOpeningCinemaSeen(),
+          webDownloadOnly: false,
+        })
+      ) {
         return 'intro';
       }
     }
@@ -173,6 +230,7 @@ export default function App() {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       if (
+        params.get('mp') === '1' ||
         params.get('autostart') === '1' ||
         params.get('prologue') === '1' ||
         params.get('desk') === '1' ||
@@ -299,7 +357,12 @@ export default function App() {
   // Mirror game shell state onto document.body.dataset.state & dataset.mode
   useEffect(() => {
     document.body.dataset.state = phase;
-    document.body.dataset.mode = phase === 'title' ? 'title' : runMode;
+    document.body.dataset.mode =
+      phase === 'title'
+        ? 'title'
+        : phase === 'multiplayer_lobby' || phase === 'multiplayer_playing'
+          ? 'multiplayer'
+          : runMode;
   }, [phase, runMode]);
 
   // 回到标题页时按 ≥30 分钟节流复查一次更新；离开/进入巡楼不会反复打接口。
@@ -312,14 +375,14 @@ export default function App() {
     maybeCheckForUpdates(30 * 60 * 1000);
   }, [phase, isDesktopExe]);
 
-  // 更新后首次启动：标题页加载完成才视为“启动健康”，主进程据此取消回滚提示。
+  // 更新后首次启动：预载完成即视为“启动健康”（兼容首次自动进开场电影与直接进标题页）。
   const bootHealthyReportedRef = useRef(false);
   useEffect(() => {
     if (!isDesktopExe || bootHealthyReportedRef.current) return;
-    if (phase !== 'title' || !bootComplete) return;
+    if (!bootComplete) return;
     bootHealthyReportedRef.current = true;
     markBootHealthy();
-  }, [phase, bootComplete, isDesktopExe]);
+  }, [bootComplete, isDesktopExe]);
 
   // `reuseWarmScene` is true when arriving from the opening cinematic: the 3D floor was already
   // pre-warmed behind the intro, so remounting it (sessionKey bump) would throw that work away and
@@ -392,10 +455,37 @@ export default function App() {
     document.body.dataset.mode = 'patrol';
   }, []);
 
+  const startPrologueTutorial = useCallback((withBriefing = true) => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setTapeDeskState(null);
+    setTargetFloorOverride(null);
+    setClipboardOpen(false);
+    setArchiveOpen(false);
+    setSettingsOpen(false);
+    setFlashlightOn(true);
+    setPlayTapeCorruptIntro(false);
+    clearRunCheckpoint();
+    setSavedCheckpoint(null);
+    setResumeCheckpoint(null);
+    const nextPhase: GamePhase = withBriefing ? 'intro' : 'playing';
+    setRunMode('prologue');
+    setSessionKey((k) => k + 1);
+    setPhase(nextPhase);
+    document.body.dataset.state = nextPhase;
+    document.body.dataset.mode = 'prologue';
+    ambientAudio.unlock();
+    if (!ambientAudio.isRunning()) {
+      ambientAudio.start();
+      setAudioOn(true);
+    }
+  }, []);
+
   const enterFloorFromTapeDesk = useCallback(
     (floor: number) => {
       const currentDesk = tapeDeskState;
-      const clampedFloor = Math.max(1, Math.min(7, Math.round(floor)));
+      const roundedFloor = Math.round(floor);
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
@@ -404,6 +494,7 @@ export default function App() {
         if (
           url.searchParams.has('desk') ||
           url.searchParams.has('deskmode') ||
+          url.searchParams.has('skiproom') ||
           url.searchParams.has('stress') ||
           url.searchParams.has('ghost') ||
           url.searchParams.has('intro') ||
@@ -411,6 +502,7 @@ export default function App() {
         ) {
           url.searchParams.delete('desk');
           url.searchParams.delete('deskmode');
+          url.searchParams.delete('skiproom');
           url.searchParams.delete('stress');
           url.searchParams.delete('ghost');
           url.searchParams.delete('intro');
@@ -419,6 +511,13 @@ export default function App() {
         }
       }
 
+      // 方案 A：桌面插入「00 · 老周 11.24 失联实录」直接切入 6F 序章（跳过冗余文字简报）
+      if (roundedFloor === TAPE_PROLOGUE_FLOOR) {
+        startPrologueTutorial(false);
+        return;
+      }
+
+      const clampedFloor = Math.max(1, Math.min(7, roundedFloor));
       let nextCheckpoint: RunCheckpoint | null = currentDesk?.pendingCheckpoint ?? null;
       if (nextCheckpoint && nextCheckpoint.floorNumber !== clampedFloor) {
         nextCheckpoint = null;
@@ -451,48 +550,25 @@ export default function App() {
         setAudioOn(true);
       }
     },
-    [tapeDeskState]
+    [tapeDeskState, startPrologueTutorial]
   );
 
   const continueFromCheckpoint = useCallback(
     (cp?: RunCheckpoint | null) => {
       const targetCp = cp ?? loadRunCheckpoint();
       if (!targetCp) return;
+      const donePrologue = loadPrologueCompleted();
+      setPrologueDone(donePrologue);
       setSavedCheckpoint(targetCp);
       openTapeDesk({
         mode: 'start',
         activeFloor: targetCp.floorNumber,
-        clearedFloors: buildClearedFloorsUpTo(targetCp.floorNumber - 1),
+        clearedFloors: buildClearedFloorsUpTo(targetCp.floorNumber - 1, donePrologue),
         pendingCheckpoint: targetCp,
       });
     },
     [openTapeDesk]
   );
-
-  const startPrologueTutorial = useCallback((withBriefing = true) => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    setClipboardOpen(false);
-    setArchiveOpen(false);
-    setSettingsOpen(false);
-    setFlashlightOn(true);
-    setPlayTapeCorruptIntro(false);
-    clearRunCheckpoint();
-    setSavedCheckpoint(null);
-    setResumeCheckpoint(null);
-    const nextPhase: GamePhase = withBriefing ? 'intro' : 'playing';
-    setRunMode('prologue');
-    setSessionKey((k) => k + 1);
-    setPhase(nextPhase);
-    document.body.dataset.state = nextPhase;
-    document.body.dataset.mode = 'prologue';
-    ambientAudio.unlock();
-    if (!ambientAudio.isRunning()) {
-      ambientAudio.start();
-      setAudioOn(true);
-    }
-  }, []);
 
   const completePrologueBriefing = useCallback(() => {
     setPhase('playing');
@@ -505,9 +581,9 @@ export default function App() {
     }
   }, []);
 
-  const finishPrologueIntoMainIntro = useCallback(() => {
+  const finishPrologueToTapeDesk = useCallback(() => {
     savePrologueCompleted();
-    setPrologueDone(loadPrologueCompleted());
+    setPrologueDone(true);
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       if (url.searchParams.has('prologue')) {
@@ -515,23 +591,120 @@ export default function App() {
         window.history.replaceState({}, '', url.toString());
       }
     }
-    setClipboardOpen(false);
-    setArchiveOpen(false);
-    setSettingsOpen(false);
-    setFlashlightOn(true);
-    // 序章是「新的一夜」：旧的每层自动存档必须一并作废，否则正篇会在 1F
-    // 却仍持有旧楼层的 checkpoint，死亡后可从旧档带着旧笔记跳回去。
+    // 序章完成后作废旧楼层存档，直接回到已落座开灯的暗室录像带桌：
+    // 亲手拔出「00 · 序章」封存入托盘，再拿起「01 · 1F」开始陈默正篇巡楼。
     clearRunCheckpoint();
     setSavedCheckpoint(null);
     setResumeCheckpoint(null);
+    setTargetFloorOverride(null);
+    openTapeDesk({
+      mode: 'floor_advance',
+      previousFloor: TAPE_PROLOGUE_FLOOR,
+      activeFloor: 1,
+      clearedFloors: [TAPE_PROLOGUE_FLOOR],
+      skipRoomIntro: true,
+      pendingCheckpoint: null,
+    });
+  }, [openTapeDesk]);
+
+  const handleOpeningCinemaComplete = useCallback(() => {
+    saveOpeningCinemaSeen();
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('intro')) {
+        url.searchParams.delete('intro');
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
+    const donePrologue = loadPrologueCompleted();
+    setPrologueDone(donePrologue);
+    // 开场电影第 4 幕已经完成第一人称入暗室落座并开台灯，直接无缝衔接已亮灯桌面，绝不重复落座！
+    openTapeDesk({
+      mode: 'start',
+      activeFloor: donePrologue ? 1 : TAPE_PROLOGUE_FLOOR,
+      clearedFloors: donePrologue ? [TAPE_PROLOGUE_FLOOR] : [],
+      skipRoomIntro: true,
+      pendingCheckpoint: null,
+    });
+  }, [openTapeDesk]);
+
+  const replayOpeningCinema = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    ambientAudio.stopTitleBgm(0.25);
+    ambientAudio.stop();
+    setAudioOn(false);
+    setClipboardOpen(false);
+    setArchiveOpen(false);
+    setSettingsOpen(false);
+    setTapeDeskState(null);
+    setTargetFloorOverride(null);
     setRunMode('patrol');
-    setSessionKey((k) => k + 1);
     setPhase('intro');
     document.body.dataset.state = 'intro';
     document.body.dataset.mode = 'patrol';
-    ambientAudio.unlock();
-    ambientAudio.playPaperFlip();
   }, []);
+
+  const openMultiplayerLobby = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    if (typeof document !== 'undefined' && document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+    ambientAudio.stopTitleBgm(0.3);
+    ambientAudio.stop();
+    setAudioOn(false);
+    setClipboardOpen(false);
+    setArchiveOpen(false);
+    setSettingsOpen(false);
+    setTapeDeskState(null);
+    setTargetFloorOverride(null);
+    setPhase('multiplayer_lobby');
+    document.body.dataset.state = 'multiplayer_lobby';
+    document.body.dataset.mode = 'multiplayer';
+  }, []);
+
+  const enterMultiplayerArena = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    ambientAudio.stopTitleBgm(0.2);
+    ambientAudio.stop();
+    setAudioOn(false);
+    setClipboardOpen(false);
+    setArchiveOpen(false);
+    setSettingsOpen(false);
+    setPhase('multiplayer_playing');
+    document.body.dataset.state = 'multiplayer_playing';
+    document.body.dataset.mode = 'multiplayer';
+  }, []);
+
+  const returnToTitleFromMultiplayer = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('mp')) {
+        url.searchParams.delete('mp');
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
+    mpWsClient.disconnect();
+    void window.desktopGame?.multiplayer?.stopHost().catch(() => {});
+    mpClientStore.resetAll();
+    ambientAudio.stop();
+    setSavedCheckpoint(loadRunCheckpoint());
+    setPrologueDone(loadPrologueCompleted());
+    setPatrolSummary(null);
+    setPhase('title');
+    document.body.dataset.state = 'title';
+    document.body.dataset.mode = 'title';
+  }, []);
+
+  const returnToLobbyFromMultiplayer = useCallback(() => {
+    mpClientStore.resetMatchState();
+    openMultiplayerLobby();
+  }, [openMultiplayerLobby]);
 
   const startPatrol = useCallback(() => {
     if (document.activeElement instanceof HTMLElement) {
@@ -540,21 +713,35 @@ export default function App() {
     clearRunCheckpoint();
     setSavedCheckpoint(null);
     setResumeCheckpoint(null);
-    setClipboardOpen(false);
-    setArchiveOpen(false);
-    setSettingsOpen(false);
-    setFlashlightOn(true);
-    setRunMode('patrol');
-    setSessionKey((k) => k + 1);
-    setPhase('intro');
-    document.body.dataset.state = 'intro';
-    document.body.dataset.mode = 'patrol';
-    ambientAudio.unlock();
-    ambientAudio.playPaperFlip();
-  }, []);
+    const donePrologue = loadPrologueCompleted();
+    setPrologueDone(donePrologue);
+    openTapeDesk({
+      mode: 'start',
+      activeFloor: donePrologue ? 1 : TAPE_PROLOGUE_FLOOR,
+      clearedFloors: donePrologue ? [TAPE_PROLOGUE_FLOOR] : [],
+      skipRoomIntro: false,
+      pendingCheckpoint: null,
+    });
+  }, [openTapeDesk]);
 
   const handleBootComplete = useCallback(() => {
     setBootComplete(true);
+    const search = typeof window !== 'undefined' ? window.location.search : '';
+    const autoPlayOpening = shouldAutoPlayOpeningCinema({
+      search,
+      openingSeenBefore: loadOpeningCinemaSeen(),
+      webDownloadOnly,
+    });
+    if (autoPlayOpening) {
+      ambientAudio.stopTitleBgm(0.25);
+      ambientAudio.stop();
+      setAudioOn(false);
+      setRunMode('patrol');
+      setPhase('intro');
+      document.body.dataset.state = 'intro';
+      document.body.dataset.mode = 'patrol';
+      return;
+    }
     if (
       ambientAudio.isTitleBgmActive() &&
       ambientAudio.isUnlocked() &&
@@ -562,7 +749,7 @@ export default function App() {
     ) {
       setAudioOn(true);
     }
-  }, [titleAudioDismissed]);
+  }, [titleAudioDismissed, webDownloadOnly]);
 
   const toggleAudio = useCallback(() => {
     if (phase === 'title') {
@@ -630,6 +817,8 @@ export default function App() {
         phase !== 'gameover' &&
         phase !== 'intro' &&
         phase !== 'tape_desk' &&
+        phase !== 'multiplayer_lobby' &&
+        phase !== 'multiplayer_playing' &&
         bootComplete &&
         !settingsOpen
       ) {
@@ -646,6 +835,8 @@ export default function App() {
         bootComplete &&
         phase !== 'intro' &&
         phase !== 'tape_desk' &&
+        phase !== 'multiplayer_lobby' &&
+        phase !== 'multiplayer_playing' &&
         phase !== 'paused' &&
         phase !== 'gameover'
       ) {
@@ -751,7 +942,12 @@ export default function App() {
     }
 
     const plan = resolveTitleAudioSync({
-      phase: phase === 'tape_desk' ? 'playing' : phase,
+      phase:
+        phase === 'tape_desk' ||
+        phase === 'multiplayer_lobby' ||
+        phase === 'multiplayer_playing'
+          ? 'playing'
+          : phase,
       bootComplete,
       hasUserGesture: hasTitleGesture,
       titleAudioDismissed,
@@ -762,7 +958,7 @@ export default function App() {
       ambientAudio.stop();
       ambientAudio.startTitleBgm(1.4);
     } else if (plan.titleBgmAction === 'stop') {
-      ambientAudio.stopTitleBgm(phase === 'title' ? 0.35 : 1.4);
+      ambientAudio.stopTitleBgm(phase === 'intro' ? 0.25 : phase === 'title' ? 0.35 : 1.4);
       if (phase === 'title') {
         ambientAudio.stop();
       }
@@ -791,24 +987,19 @@ export default function App() {
         />
       )}
 
-      {/* Opening Story (Patrol -> 270p Buckshot Tape Desk) or 2-Act Bold Prologue Briefing */}
+      {/* Opening Cinema (1080p 1999 Film -> Seated Lit Tape Desk) or 2-Act Prologue Briefing */}
       {phase === 'intro' &&
         (runMode === 'prologue' ? (
           <PrologueBriefingOverlay onComplete={completePrologueBriefing} />
         ) : (
           <OpeningIntroOverlay
-            onComplete={() =>
-              openTapeDesk({
-                mode: 'start',
-                activeFloor: 1,
-                clearedFloors: [],
-                pendingCheckpoint: null,
-              })
-            }
+            masterVolume={gameSettings.masterVolume}
+            muted={muted}
+            onComplete={handleOpeningCinemaComplete}
           />
         ))}
 
-      {/* Buckshot-Style 270p Darkroom Lamp VHS Desk Hub (start / floor_advance / death_retry) */}
+      {/* Buckshot-Style 540p Darkroom Lamp VHS Desk Hub (start / floor_advance / death_retry) */}
       {phase === 'tape_desk' && tapeDeskState && (
         <TapeDeskOverlay
           mode={tapeDeskState.mode}
@@ -816,13 +1007,19 @@ export default function App() {
           previousFloor={tapeDeskState.previousFloor}
           clearedFloors={tapeDeskState.clearedFloors}
           deathLabel={tapeDeskState.deathLabel}
+          skipRoomIntro={tapeDeskState.skipRoomIntro}
           onReadyToPlayFloor={enterFloorFromTapeDesk}
           onBackToTitle={() => {
             if (typeof window !== 'undefined') {
               const url = new URL(window.location.href);
-              if (url.searchParams.has('desk') || url.searchParams.has('deskmode')) {
+              if (
+                url.searchParams.has('desk') ||
+                url.searchParams.has('deskmode') ||
+                url.searchParams.has('skiproom')
+              ) {
                 url.searchParams.delete('desk');
                 url.searchParams.delete('deskmode');
+                url.searchParams.delete('skiproom');
                 window.history.replaceState({}, '', url.toString());
               }
             }
@@ -840,7 +1037,9 @@ export default function App() {
       )}
 
       {/* ================= MINIMAL TITLE SCREEN (BUCKSHOT / INSCRYPTION STYLE) ================= */}
-      {phase === 'title' && (
+      {/* Avoid mounting MinimalTitleScreen behind TitleBootLoader on first launch so its 380ms
+          fade-out transitions cleanly through pure cinema black straight into OpeningIntroOverlay. */}
+      {phase === 'title' && (bootComplete || !willAutoPlayOpeningAfterBoot) && (
         <MinimalTitleScreen
           showTutorial={!prologueDone}
           checkpointFloor={savedCheckpoint?.floorNumber ?? null}
@@ -868,9 +1067,11 @@ export default function App() {
           }
           onStartTutorial={() => startPrologueTutorial(true)}
           onStartPatrol={startPatrol}
+          onOpenMultiplayer={openMultiplayerLobby}
           onContinueCheckpoint={
             savedCheckpoint ? () => continueFromCheckpoint(savedCheckpoint) : undefined
           }
+          onReplayOpening={replayOpeningCinema}
           onOpenArchive={() => {
             ambientAudio.playPaperFlip();
             setArchiveOpen(true);
@@ -932,31 +1133,33 @@ export default function App() {
           }
           onRetryCheckpoint={() => continueFromCheckpoint(loadRunCheckpoint())}
           onRequestFloorAdvanceTapeDesk={(fromFloor, nextFloor, nextCheckpoint) => {
+            const donePrologue = loadPrologueCompleted();
             setSavedCheckpoint(nextCheckpoint);
             openTapeDesk({
               mode: 'floor_advance',
               activeFloor: nextFloor,
               previousFloor: fromFloor,
-              clearedFloors: buildClearedFloorsUpTo(fromFloor),
+              clearedFloors: buildClearedFloorsUpTo(fromFloor, donePrologue),
               pendingCheckpoint: nextCheckpoint,
             });
           }}
           onRequestDeathRetryTapeDesk={(floor, deathLabel) => {
+            const donePrologue = loadPrologueCompleted();
             const latestCp = loadRunCheckpoint();
             const matchingCp = latestCp && latestCp.floorNumber === floor ? latestCp : null;
             setSavedCheckpoint(latestCp);
             openTapeDesk({
               mode: 'death_retry',
               activeFloor: floor,
-              clearedFloors: buildClearedFloorsUpTo(floor - 1),
+              clearedFloors: buildClearedFloorsUpTo(floor - 1, donePrologue),
               deathLabel,
               pendingCheckpoint: matchingCp,
             });
           }}
           onCheckpointChange={setSavedCheckpoint}
           onPatrolSummaryChange={setPatrolSummary}
-          onCompletePrologue={finishPrologueIntoMainIntro}
-          onSkipPrologue={finishPrologueIntoMainIntro}
+          onCompletePrologue={finishPrologueToTapeDesk}
+          onSkipPrologue={finishPrologueToTapeDesk}
           onReturnTitle={() => {
             setClipboardOpen(false);
             setArchiveOpen(false);
@@ -969,6 +1172,24 @@ export default function App() {
             setPhase('title');
           }}
         />
+      )}
+
+      {/* ================= MULTIPLAYER LOBBY & 540P TOP-DOWN ARENA ================= */}
+      {phase === 'multiplayer_lobby' && (
+        <MultiplayerLobbyModal
+          onClose={returnToTitleFromMultiplayer}
+          onEnterArena={enterMultiplayerArena}
+        />
+      )}
+
+      {phase === 'multiplayer_playing' && (
+        <div className="relative h-full w-full overflow-hidden bg-[#050506]">
+          <MultiplayerArena3D className="absolute inset-0 h-full w-full" />
+          <MultiplayerHud
+            onLeaveToTitle={returnToTitleFromMultiplayer}
+            onReturnToLobby={returnToLobbyFromMultiplayer}
+          />
+        </div>
       )}
 
       {/* ================= AUTHENTIC GAME MODALS ================= */}

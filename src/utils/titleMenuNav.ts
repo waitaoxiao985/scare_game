@@ -17,6 +17,7 @@ export type TitleMenuItemId =
   | 'tutorial'
   | 'continue'
   | 'start'
+  | 'multiplayer'
   | 'archive'
   | 'settings'
   | 'quit';
@@ -26,7 +27,7 @@ export interface TitleMenuItem {
   readonly label: string;
   /** 列表第 1 项：默认大号高亮主项 + 红色 ▸ 指示符 + 默认 Enter/Space 焦点项。 */
   readonly isPrimary: boolean;
-  readonly testId?: 'start-tutorial-btn' | 'continue-checkpoint-btn';
+  readonly testId?: 'start-tutorial-btn' | 'continue-checkpoint-btn' | 'open-multiplayer-btn';
   /** 仅「开始巡楼」挂载 `data-start="true"`，兼容自动化探针。 */
   readonly dataStart?: boolean;
   /** 点击后立刻切离标题页（用于阻止标题页首击 BGM 误闪播）。 */
@@ -48,6 +49,8 @@ export interface BuildTitleMenuItemsInput {
   isDesktop?: boolean;
   /** 调用方是否传入了继续巡楼回调（默认 true，便于纯单测只传 checkpointFloor）。 */
   hasContinueHandler?: boolean;
+  /** 调用方是否传入了联机模式回调（默认 false，保持既有单机菜单顺序与断言不变）。 */
+  hasMultiplayerHandler?: boolean;
   /** 调用方是否传入了退出游戏回调（默认 true，便于纯单测只传 isDesktop）。 */
   hasQuitHandler?: boolean;
 }
@@ -102,6 +105,16 @@ export function buildTitleMenuItems(
     dataStart: true,
   });
 
+  if (input.hasMultiplayerHandler === true) {
+    items.push({
+      id: 'multiplayer',
+      label: '联机模式 · 百鬼夜签',
+      isPrimary: false,
+      testId: 'open-multiplayer-btn',
+      navStart: true,
+    });
+  }
+
   items.push({
     id: 'archive',
     label: '异常档案',
@@ -136,6 +149,17 @@ export function shouldShowVeteranTutorialPanel(input: {
   hasTutorialHandler?: boolean;
 }): boolean {
   return !input.webDownloadOnly && !input.showTutorial && input.hasTutorialHandler !== false;
+}
+
+/**
+ * 标题页「重温开场电影」克制入口开关：非公网纯下载页且提供了回放回调时显示，
+ * 允许任何时候重播 1999 电影级开场而不挤占主菜单 3–6 项结构。
+ */
+export function shouldShowOpeningReplayEntry(input: {
+  webDownloadOnly?: boolean;
+  hasReplayOpeningHandler?: boolean;
+}): boolean {
+  return !input.webDownloadOnly && input.hasReplayOpeningHandler === true;
 }
 
 /**

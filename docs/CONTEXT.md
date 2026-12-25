@@ -1,9 +1,9 @@
 # 《幸福里 404：夜间抄表守则》项目上下文（CONTEXT）
 
-> 最后扫描确认：2026-12-25（基于 `v2.24.0` 生产构建、全量 `npm run check` 与 RTX 4060 真 GPU 实机验收）。
+> 最后扫描确认：2026-12-25（基于 `v2.25.0` 生产构建、全量 `npm run check`、联机双端 E2E 与 RTX 4060 Godot 4.8 实机验收）。
 
 ## 1. 项目是什么
-- **定位**：第一人称复古 540p《恶魔轮盘》像素 3D · 录像带戏中戏 · 中式民俗规则怪谈恐怖游戏（仓库名 `xingfuli-404`，当前 `package.json` 版本 `2.24.0`）。
+- **定位**：第一人称复古 540p《恶魔轮盘》像素 3D · 录像带戏中戏 · 中式民俗规则怪谈恐怖游戏，并拓展《幸福里 404：百鬼夜签》无限人数纯第一人称联机大沙盘与 Godot 4.8 Forward+ 高画质双模式客户端（仓库名 `xingfuli-404`，当前 `package.json` 版本 `2.25.0`）。
 - **背景与主角**：1999 年 11 月 27 日深夜 `00:05`，供电所临时抄表员**陈默**（老周徒弟）手持老旧铁壳手电与木夹板，在凌晨 `05:55` 前巡查即将拆迁的幸福里 4 号楼（1F–7F），完成抄表并追查老周失联及 404 室火灾真相。
 - **核心设定**：「楼是认纸的」——纸上签过谁的名字，楼就留谁。
 
@@ -19,7 +19,10 @@
 - **叙事与三结局**：何所长 CH-04 非阻塞对讲机（奔跑中亦支持 `1/2/3`/沉默分支）+ 老周 6 页笔记 + 7F「四〇四 · 全楼总表」抉择，通向三结局：`normal`（侥幸下班）/ `true`（404 结案）/ `hidden`（顶替），解锁 `localStorage` 持久异常图鉴。
 
 ## 4. 现在做到哪了
-- **已发布基线（`v2.24.0`，推送 `main` 触发自动发版；首页恐怖氛围整页重构 + 延迟 3D 零卡顿纯第一人称过场 + 自然步态女鬼 + 通关晕倒摔地退场 + 力竭疾跑防抖与音频重构）**：
+- **已发布基线（`v2.25.0`，推送 `main` 触发自动发版；102s 全真 3D 开场电影 + 实体 `00 · 序章` 带 + 《百鬼夜签》纯第一人称无限人数联机大沙盘 + Godot 4.8 Forward+ 高画质双模式客户端）**：
+  - **102 秒全真 3D 电影级开场动画 × 实体 `00 · 序章` 录像带无缝交棒（`v2.25.0`）**：基于 MPFB2 真人解剖骨骼 + Blender 4.5 EEVEE Next 实拍 4 幕 22 镜 540p Bayer 20 阶抖动电影（`public/video/opening_cinema_1999.webm` 23.37 MB + Flow Music / CC0 1.0 音轨），首启跳过主菜单直播并在 `96.20s` 开灯帧无缝叠化交棒至暗室木桌实体 `00 · 老周 11.24 失联实录` 录像带。
+  - **《幸福里 404：百鬼夜签》无限人数纯第一人称联机大沙盘（`v2.25.0`）**：`src/multiplayer/` 纯 TS 权威核心 + 零依赖 WS 服务端 `desktop/multiplayerServer.cjs`（Electron 一键开房）+ 活人 4 职业 / 阵亡即时转生鬼 4 职业 + 强制云端 LLM 鬼脑总指挥 + 3D 空间语音与 VoiceVault 盗声库 + 极简大白话大厅与 136×136 街区简图（Wave 3 全面回归纯第一人称 540p 渲染，双端 E2E 130.2 FPS 0 错）。
+  - **Godot 4.8 Forward+ 高画质统一客户端（`v2.25.0`）**：`godot-client/` 统一 1F–7F 单机与联机双模式，100% 保留既有 63 套 Blender GLB、原 3D 剥落墙皮/天花板、44 张民俗贴花与 51 条 `.ogg` 音效，支持 `F2` 实时切换原生 Forward+ 与 540p 复古像素；1F 全面对标《港诡实录 / 甜蜜家园》级高对比光影（AgX + SSR 水洼倒影 + 23 套 Poly Haven 扫描资产 + 10 套 AmbientCG 漏水贴花 + 老式手电光学投影 + MPFB2 真人解剖高精手/2K 老手电），并换装极简 1999 监控风标题页/HUD 与 1F 零弹窗 5 步沉浸式新手教程（RTX 4060 实拍 8 图 0 错 0 警）。
   - **首页恐怖氛围重构 + Wave 4 十项实测精修（`v2.24.0`）**：① 首页解除双层黑幕释放右侧 4 套 1999 实景明暗张力，移除启动自动焦框，新增 `REC · VHS-SP · CH-04` 监控顶栏、四角 CRT 观景框、血雾呼吸、慢扫追踪纹与血漆竖标主菜单；新玩家「新手教程」恒置顶，已通关老玩家在右下角呈现红胶带+「复训」红章的微斜「老周留档·重温新手教程」便签；② Stage A 播片期间延后挂载 `Corridor3DScene` 实现 61.4 FPS 零卡顿，定格躺地中央马赛克后再静默暖帧；③ 重制 100% 纯第一人称 240 帧 Blender 过场（`631.1 KB` VP9 + `LinSuQiuRig` 35 骨自定义自然垂臂慢行步态）；④ 通关新增 2.3s 第一人称眩晕侧摔晕倒在地+零重渲染渐黑退场再回暗室桌；⑤ `fpArmsEngine.stepSprintStamina` 根除 0 体力按住 `Shift` 的 20Hz 双手剧烈抖动 + `walk↔run` 步态相位同步；⑥ 重制 CC0 1.0 单纯室内走路脚步声、停播常驻嗡嗡低频底噪、升级随心率指数放大的重低音炮「通通通」心跳。
   - **GLB 源头瘦身 69.4% + Blender 实拍 7 镜头电影过场（`v2.23.0`）**：① 新建 `src/scene/gltfLoaderFactory.ts` 统一给 5 处 GLB 加载器接入 WASM `MeshoptDecoder`，通过 `scripts/optimize-pixel-glbs.mjs` 剥离 60 套场景/家具/墙壳/女鬼 GLB 的 311 张冗余法线/粗糙度贴图并压缩为 540p WebP + 无损 `EXT_meshopt_compression`（`16.18→4.95 MB`、全库 `17.47→6.24 MB`、6F 贴图加载提速 3.2× 至 2.50s，140+ FPS，由 `glbOptimization.test.ts` 静态锁死）；② 编写 `art-source/blender/scripts/render_corrupt_tape_cutscene.py` 直接用游戏真模型与民俗贴花离线实拍 240 帧（10s）7 镜头 3D 恐怖过场压成 `831.5 KB` VP9 WebM，接入 `TapeCorruptIntroOverlay.tsx`（视频时钟硬锁 7 幕台词/音效/硬切磁头撕裂，片尾定格躺地睁眼 + 正中央受损马赛克无限兜底后台 6 帧暖帧，支持 `Space` 跳过）并升级 Stage B 为 2.6s 三拍惊魂环顾 3D 站起。
   - **主菜单新手教程三段逻辑 + 540p 清晰像素风防断笔画 + 两段式受损磁带入楼过场（`v2.22.1`）**：① `MinimalTitleScreen.tsx` + `titleMenuNav.ts` + `App.tsx` 恢复「新手教程」，未完成过 6F 序章（含版本更新后）恒在「开始巡楼」上方首项，通关后由 `xingfuli404.prologue.v2` 持久化隐藏，点击「开始巡楼」不再劫持进序章；② `pixelRetroEngine.ts`/`postProcessEngine.ts`/`tapeDeskScene.ts` 全线升至 `960×540`（16 级色深 + 0.78 Bayer 抖动），`pixelMaterialPass.ts` 与 `corridorTextures.ts` 对 `clipboard_left`、门牌、物业通知栏与 7 盘磁带标签/盒套/托盘保留 `LinearMipmapLinearFilter` + `magFilter=NearestFilter` + 高对比加粗字形，中远距清晰无断笔画；③ 新增零 GPU 抢占的纯 2D 像素过场 `tapeCorruptIntroEngine.ts` + `TapeCorruptIntroOverlay.tsx`（侧摔躺地睁眼凝视前方 + 正中央动态受损马赛克无限等待后台就绪）与 `Corridor3DScene.tsx` 6 帧 GPU 暖帧门禁 + 1.85s 真实 3D 缓缓起身，彻底消除入楼卡顿（RTX 4060 实测站起后 102.9 FPS，Max 18.3ms，0 错误）。

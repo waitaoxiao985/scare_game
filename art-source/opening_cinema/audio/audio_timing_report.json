@@ -1,0 +1,1104 @@
+{
+  "masterWav": "D:\\scare_game\\art-source\\opening_cinema\\audio\\opening_master_mix.wav",
+  "sampleRate": 48000,
+  "channels": 2,
+  "durationSec": 102.0,
+  "targetDurationSec": 102.0,
+  "fps": 24,
+  "totalFrames": 2448,
+  "loudness": {
+    "targetLufs": -14.0,
+    "targetTruePeakDbtp": -1.0,
+    "measured": {
+      "integratedLufs": -14.2,
+      "lraLu": 17.1,
+      "truePeakDbtp": -1.1
+    },
+    "loudnormPass2": {
+      "input_i": "-22.98",
+      "input_tp": "-0.71",
+      "input_lra": "19.60",
+      "input_thresh": "-35.02",
+      "output_i": "-14.20",
+      "output_tp": "-1.20",
+      "output_lra": "16.60",
+      "output_thresh": "-25.69",
+      "normalization_type": "dynamic",
+      "target_offset": "0.40"
+    }
+  },
+  "lampClickVerification": {
+    "storyboardTargetSec": 96.2,
+    "storyboardTargetFrame": 2309,
+    "measuredPeakSec": 96.2007,
+    "alignmentErrorMs": 0.71,
+    "peakDbfs": -1.41,
+    "preLampSilenceRmsDbfs_94_96s": -49.57,
+    "frameExactPass": true
+  },
+  "voices": [
+    {
+      "shotId": "shot_07",
+      "speaker": "老周",
+      "startSec": 29.4,
+      "endSec": 32.54,
+      "text": "……六月三十号那个勾，早该划掉了。"
+    },
+    {
+      "shotId": "shot_13",
+      "speaker": "何所长",
+      "startSec": 56.72,
+      "endSec": 61.07,
+      "text": "老周没回来。单子上的名字，所里已经替你填好了。"
+    },
+    {
+      "shotId": "shot_15",
+      "speaker": "何所长",
+      "startSec": 67.3,
+      "endSec": 70.63,
+      "text": "照着夹板上写的做，别自己拿主意。"
+    }
+  ],
+  "flowMusicSources": [
+    {
+      "clipId": "45455afb-aee3-4648-b0e6-aa6a5f061490",
+      "title": "Corridors",
+      "model": "Lyria 4",
+      "stemsUsed": [
+        "other",
+        "bass"
+      ],
+      "drumsStripped": true
+    },
+    {
+      "clipId": "30f69533-1c4a-495c-b40a-d0130ad5ac24",
+      "title": "Cold Room Hush",
+      "model": "Lyria 4",
+      "stemsUsed": [
+        "other",
+        "bass"
+      ],
+      "drumsStripped": true
+    }
+  ],
+  "newCc0FoleySources": [
+    {
+      "id": "435222",
+      "author": "dersinnsspace",
+      "title": "Heavy rain with thuder",
+      "url": "https://freesound.org/people/dersinnsspace/sounds/435222/",
+      "license": "CC0 1.0"
+    },
+    {
+      "id": "478645",
+      "author": "richwise",
+      "title": "Rain and distant thunder",
+      "url": "https://freesound.org/people/richwise/sounds/478645/",
+      "license": "CC0 1.0"
+    },
+    {
+      "id": "213345",
+      "author": "peridactyloptrix",
+      "title": "Stove door open, interior ambience, door close",
+      "url": "https://freesound.org/people/peridactyloptrix/sounds/213345/",
+      "license": "CC0 1.0"
+    },
+    {
+      "id": "410404",
+      "author": "AlexanderChe",
+      "title": "fire crackling, fireplace, BBQ",
+      "url": "https://freesound.org/people/AlexanderChe/sounds/410404/",
+      "license": "CC0 1.0"
+    },
+    {
+      "id": "822460",
+      "author": "HenryHardhat",
+      "title": "banging on door, table, wood, metal, desk.",
+      "url": "https://freesound.org/people/HenryHardhat/sounds/822460/",
+      "license": "CC0 1.0"
+    },
+    {
+      "id": "218888",
+      "author": "qubodup",
+      "title": "Door Smash 3",
+      "url": "https://freesound.org/people/qubodup/sounds/218888/",
+      "license": "CC0 1.0"
+    },
+    {
+      "id": "235669",
+      "author": "Coonick",
+      "title": "Pen Writing on Paper.mp3",
+      "url": "https://freesound.org/people/Coonick/sounds/235669/",
+      "license": "CC0 1.0"
+    },
+    {
+      "id": "411678",
+      "author": "deoking",
+      "title": "BoxDropx4.wav",
+      "url": "https://freesound.org/people/deoking/sounds/411678/",
+      "license": "CC0 1.0"
+    },
+    {
+      "id": "485145",
+      "author": "Joao_Janz",
+      "title": "Wooden Chair Dragged Across Floor 3_3",
+      "url": "https://freesound.org/people/Joao_Janz/sounds/485145/",
+      "license": "CC0 1.0"
+    },
+    {
+      "id": "188204",
+      "author": "SpliceSound",
+      "title": "Wooden chair, slide scrape on wood floor.wav",
+      "url": "https://freesound.org/people/SpliceSound/sounds/188204/",
+      "license": "CC0 1.0"
+    },
+    {
+      "id": "157858",
+      "author": "husky70",
+      "title": "Desk Lamp.wav",
+      "url": "https://freesound.org/people/husky70/sounds/157858/",
+      "license": "CC0 1.0"
+    },
+    {
+      "id": "171043",
+      "author": "ST303",
+      "title": "Mechanical alarm clock is ticking (SLAVA).wav",
+      "url": "https://freesound.org/people/ST303/sounds/171043/",
+      "license": "CC0 1.0"
+    }
+  ],
+  "cueCount": 97,
+  "cues": [
+    {
+      "cue": "score_act1_intro_erhu",
+      "category": "score",
+      "startSec": 0.0,
+      "endSec": 11.2,
+      "gainDb": -9.5,
+      "pan": 0.0,
+      "source": "Flow Music corridors_45455afb (other stem)"
+    },
+    {
+      "cue": "score_act1_intro_bass",
+      "category": "score",
+      "startSec": 0.0,
+      "endSec": 11.2,
+      "gainDb": -11.5,
+      "pan": 0.0,
+      "source": "Flow Music corridors_45455afb (bass stem)"
+    },
+    {
+      "cue": "rain_heavy_storm",
+      "category": "ambience",
+      "startSec": 0.0,
+      "endSec": 5.6,
+      "gainDb": -14.5,
+      "pan": 0.0,
+      "source": "CC0 Freesound #435222 (dersinnsspace)"
+    },
+    {
+      "cue": "rain_courtyard_depth",
+      "category": "ambience",
+      "startSec": 0.0,
+      "endSec": 5.4,
+      "gainDb": -24.0,
+      "pan": 0.0,
+      "source": "public/audio/f3_courtyard_rain_loop.ogg"
+    },
+    {
+      "cue": "distant_thunder_rumble",
+      "category": "ambience",
+      "startSec": 0.6,
+      "endSec": 6.8,
+      "gainDb": -12.5,
+      "pan": -0.1,
+      "source": "CC0 Freesound #478645 (richwise)"
+    },
+    {
+      "cue": "radio_opera_distant_bleed",
+      "category": "ambience",
+      "startSec": 2.8,
+      "endSec": 5.4,
+      "gainDb": -19.0,
+      "pan": 0.18,
+      "source": "public/audio/f6_404_radio_opera_loop.ogg (muffled)"
+    },
+    {
+      "cue": "rain_on_glass_muffled",
+      "category": "ambience",
+      "startSec": 4.9,
+      "endSec": 10.3,
+      "gainDb": -20.5,
+      "pan": -0.25,
+      "source": "CC0 Freesound #435222 (lowpass 920Hz)"
+    },
+    {
+      "cue": "radio_opera_warm_room",
+      "category": "ambience",
+      "startSec": 4.95,
+      "endSec": 13.6,
+      "gainDb": -11.2,
+      "pan": 0.24,
+      "source": "public/audio/f6_404_radio_opera_loop.ogg (1999 AM radio EQ)"
+    },
+    {
+      "cue": "score_act1_fire_swell",
+      "category": "score",
+      "startSec": 9.6,
+      "endSec": 20.2,
+      "gainDb": -7.2,
+      "pan": 0.0,
+      "source": "Flow Music corridors_45455afb (other stem 45.2-55.8s)"
+    },
+    {
+      "cue": "score_act1_fire_bass",
+      "category": "score",
+      "startSec": 9.6,
+      "endSec": 20.2,
+      "gainDb": -8.5,
+      "pan": 0.0,
+      "source": "Flow Music corridors_45455afb (bass stem 45.2-55.8s)"
+    },
+    {
+      "cue": "meter_arc_jolt_1",
+      "category": "foley",
+      "startSec": 10.13,
+      "endSec": 10.8421,
+      "gainDb": -4.5,
+      "pan": -0.08,
+      "source": "public/audio/sfx/meter_arc_jolt.ogg",
+      "targetTransientSec": 10.15
+    },
+    {
+      "cue": "meter_arc_jolt_2",
+      "category": "foley",
+      "startSec": 10.78,
+      "endSec": 11.4921,
+      "gainDb": -9.0,
+      "pan": 0.12,
+      "source": "public/audio/sfx/meter_arc_jolt.ogg",
+      "targetTransientSec": 10.8
+    },
+    {
+      "cue": "fire_ignition_roar",
+      "category": "ambience",
+      "startSec": 10.85,
+      "endSec": 19.85,
+      "gainDb": -11.5,
+      "pan": -0.12,
+      "source": "CC0 Freesound #213345 (peridactyloptrix)"
+    },
+    {
+      "cue": "fire_crackle_corridor",
+      "category": "ambience",
+      "startSec": 11.1,
+      "endSec": 19.9,
+      "gainDb": -14.0,
+      "pan": 0.15,
+      "source": "CC0 Freesound #410404 (AlexanderChe)"
+    },
+    {
+      "cue": "radio_cutoff",
+      "category": "foley",
+      "startSec": 13.48,
+      "endSec": 14.5,
+      "gainDb": -9.5,
+      "pan": 0.24,
+      "source": "public/audio/sfx/radio_cutoff.ogg",
+      "targetTransientSec": 13.5
+    },
+    {
+      "cue": "frantic_iron_door_pounding_1",
+      "category": "foley",
+      "startSec": 14.16,
+      "endSec": 15.666,
+      "gainDb": -6.5,
+      "pan": -0.18,
+      "source": "CC0 Freesound #822460 (HenryHardhat)",
+      "targetTransientSec": 14.2
+    },
+    {
+      "cue": "door_thud_layer_1",
+      "category": "foley",
+      "startSec": 14.22,
+      "endSec": 15.358,
+      "gainDb": -9.5,
+      "pan": -0.15,
+      "source": "public/audio/sfx/door_thud_behind.ogg"
+    },
+    {
+      "cue": "cough_smoke_choked",
+      "category": "foley",
+      "startSec": 15.95,
+      "endSec": 17.3126,
+      "gainDb": -8.5,
+      "pan": -0.12,
+      "source": "public/audio/sfx/cough_behind_door.ogg",
+      "targetTransientSec": 16.0
+    },
+    {
+      "cue": "frantic_iron_door_pounding_2",
+      "category": "foley",
+      "startSec": 16.95,
+      "endSec": 18.456,
+      "gainDb": -7.2,
+      "pan": 0.12,
+      "source": "CC0 Freesound #822460 (HenryHardhat)",
+      "targetTransientSec": 17.0
+    },
+    {
+      "cue": "horror_sub_impact_peephole",
+      "category": "foley",
+      "startSec": 18.8,
+      "endSec": 19.7771,
+      "gainDb": -7.0,
+      "pan": 0.0,
+      "source": "public/audio/sfx/horror_sub_impact.ogg",
+      "targetTransientSec": 18.8
+    },
+    {
+      "cue": "score_act1_hollow_meter",
+      "category": "score",
+      "startSec": 19.2,
+      "endSec": 28.5867,
+      "gainDb": -10.5,
+      "pan": 0.0,
+      "source": "Flow Music corridors_45455afb (other stem 76.4-85.8s)"
+    },
+    {
+      "cue": "score_act1_hollow_bass",
+      "category": "score",
+      "startSec": 19.2,
+      "endSec": 28.5867,
+      "gainDb": -11.5,
+      "pan": 0.0,
+      "source": "Flow Music corridors_45455afb (bass stem 76.4-85.8s)"
+    },
+    {
+      "cue": "paper_flip_report",
+      "category": "foley",
+      "startSec": 20.0,
+      "endSec": 20.4971,
+      "gainDb": -10.5,
+      "pan": 0.05,
+      "source": "public/audio/sfx/paper_flip.ogg",
+      "targetTransientSec": 20.0
+    },
+    {
+      "cue": "official_stamp_thud",
+      "category": "foley",
+      "startSec": 21.02,
+      "endSec": 21.44,
+      "gainDb": -8.5,
+      "pan": 0.0,
+      "source": "CC0 Freesound #411678 (deoking, muted stamp impact)",
+      "targetTransientSec": 21.1
+    },
+    {
+      "cue": "corridor_hum_faint",
+      "category": "ambience",
+      "startSec": 23.45,
+      "endSec": 28.15,
+      "gainDb": -24.0,
+      "pan": 0.0,
+      "source": "public/audio/sfx/corridor_hum_loop.ogg"
+    },
+    {
+      "cue": "meter_disc_whir_tick",
+      "category": "ambience",
+      "startSec": 24.0,
+      "endSec": 27.8,
+      "gainDb": -25.5,
+      "pan": 0.2,
+      "source": "CC0 Freesound #171043 (ST303, narrow-band mechanical)"
+    },
+    {
+      "cue": "horror_sub_impact_act1_end",
+      "category": "foley",
+      "startSec": 27.4,
+      "endSec": 28.3771,
+      "gainDb": -8.5,
+      "pan": 0.0,
+      "source": "public/audio/sfx/horror_sub_impact.ogg",
+      "targetTransientSec": 27.4
+    },
+    {
+      "cue": "score_act2_duty_guilt",
+      "category": "score",
+      "startSec": 27.7,
+      "endSec": 34.5,
+      "gainDb": -11.8,
+      "pan": 0.0,
+      "source": "Flow Music cold-room-hush_30f69533 (other stem 51.0-57.8s)"
+    },
+    {
+      "cue": "score_act2_duty_bass",
+      "category": "score",
+      "startSec": 27.7,
+      "endSec": 34.5,
+      "gainDb": -13.0,
+      "pan": 0.0,
+      "source": "Flow Music cold-room-hush_30f69533 (bass stem 51.0-57.8s)"
+    },
+    {
+      "cue": "duty_office_room_tone",
+      "category": "ambience",
+      "startSec": 28.0,
+      "endSec": 33.7,
+      "gainDb": -28.0,
+      "pan": 0.0,
+      "source": "public/audio/f1_duty_tenement_loop.ogg"
+    },
+    {
+      "cue": "office_clock_tick_shot07",
+      "category": "ambience",
+      "startSec": 28.0,
+      "endSec": 33.6,
+      "gainDb": -23.5,
+      "pan": -0.28,
+      "source": "CC0 Freesound #171043 (ST303)"
+    },
+    {
+      "cue": "voice_shot07_lao_zhou",
+      "category": "voice",
+      "startSec": 29.4,
+      "endSec": 32.5399,
+      "gainDb": 1.8,
+      "pan": -0.05,
+      "source": "edge-tts YunxiNeural + 1999 optical murmur"
+    },
+    {
+      "cue": "red_pen_scratch",
+      "category": "foley",
+      "startSec": 30.8,
+      "endSec": 31.7271,
+      "gainDb": -15.5,
+      "pan": -0.15,
+      "source": "public/audio/sfx/red_pen_scratch.ogg",
+      "targetTransientSec": 30.8
+    },
+    {
+      "cue": "score_act2_corridor_lament",
+      "category": "score",
+      "startSec": 33.3,
+      "endSec": 48.1,
+      "gainDb": -9.8,
+      "pan": 0.0,
+      "source": "Flow Music corridors_45455afb (other stem 86.2-101.0s)"
+    },
+    {
+      "cue": "score_act2_corridor_bass",
+      "category": "score",
+      "startSec": 33.3,
+      "endSec": 48.1,
+      "gainDb": -10.5,
+      "pan": 0.0,
+      "source": "Flow Music corridors_45455afb (bass stem 86.2-101.0s)"
+    },
+    {
+      "cue": "fire_door_hinge",
+      "category": "foley",
+      "startSec": 34.0,
+      "endSec": 35.708,
+      "gainDb": -11.0,
+      "pan": -0.1,
+      "source": "public/audio/sfx/fire_door_hinge.ogg",
+      "targetTransientSec": 34.0
+    },
+    {
+      "cue": "flashlight_click_laozhou",
+      "category": "foley",
+      "startSec": 35.09,
+      "endSec": 35.2685,
+      "gainDb": -8.5,
+      "pan": 0.12,
+      "source": "public/audio/sfx/flashlight_click.ogg",
+      "targetTransientSec": 35.1
+    },
+    {
+      "cue": "footstep_damp_s08_1",
+      "category": "foley",
+      "startSec": 35.8,
+      "endSec": 36.1151,
+      "gainDb": -12.0,
+      "pan": -0.06,
+      "source": "public/audio/sfx/footstep_damp.ogg",
+      "targetTransientSec": 35.8
+    },
+    {
+      "cue": "footstep_damp_s08_2",
+      "category": "foley",
+      "startSec": 36.8,
+      "endSec": 37.1051,
+      "gainDb": -12.5,
+      "pan": 0.06,
+      "source": "public/audio/sfx/footstep_concrete.ogg",
+      "targetTransientSec": 36.8
+    },
+    {
+      "cue": "footstep_s09_1",
+      "category": "foley",
+      "startSec": 38.3,
+      "endSec": 38.6051,
+      "gainDb": -12.0,
+      "pan": -0.05,
+      "source": "public/audio/sfx/footstep_concrete.ogg",
+      "targetTransientSec": 38.3
+    },
+    {
+      "cue": "footstep_s09_2",
+      "category": "foley",
+      "startSec": 39.25,
+      "endSec": 39.5651,
+      "gainDb": -13.0,
+      "pan": 0.05,
+      "source": "public/audio/sfx/footstep_creak.ogg",
+      "targetTransientSec": 39.25
+    },
+    {
+      "cue": "door_creak_s09",
+      "category": "foley",
+      "startSec": 40.2,
+      "endSec": 41.1197,
+      "gainDb": -11.5,
+      "pan": 0.28,
+      "source": "public/audio/sfx/door_creak.ogg",
+      "targetTransientSec": 40.2
+    },
+    {
+      "cue": "ghost_whisper_s09",
+      "category": "foley",
+      "startSec": 41.0,
+      "endSec": 42.62,
+      "gainDb": -16.5,
+      "pan": -0.35,
+      "source": "public/audio/sfx/ghost_whisper.ogg",
+      "targetTransientSec": 41.0
+    },
+    {
+      "cue": "heartbeat_lub_1",
+      "category": "foley",
+      "startSec": 43.0,
+      "endSec": 43.2571,
+      "gainDb": -6.5,
+      "pan": 0.0,
+      "source": "public/audio/sfx/heartbeat_lub.ogg",
+      "targetTransientSec": 43.0
+    },
+    {
+      "cue": "heartbeat_dub_1",
+      "category": "foley",
+      "startSec": 43.35,
+      "endSec": 43.5771,
+      "gainDb": -8.0,
+      "pan": 0.0,
+      "source": "public/audio/sfx/heartbeat_dub.ogg",
+      "targetTransientSec": 43.35
+    },
+    {
+      "cue": "heartbeat_lub_2",
+      "category": "foley",
+      "startSec": 44.3,
+      "endSec": 44.5571,
+      "gainDb": -4.8,
+      "pan": 0.0,
+      "source": "public/audio/sfx/heartbeat_lub.ogg",
+      "targetTransientSec": 44.3
+    },
+    {
+      "cue": "heartbeat_dub_2",
+      "category": "foley",
+      "startSec": 44.65,
+      "endSec": 44.8771,
+      "gainDb": -6.3,
+      "pan": 0.0,
+      "source": "public/audio/sfx/heartbeat_dub.ogg",
+      "targetTransientSec": 44.65
+    },
+    {
+      "cue": "heartbeat_lub_3",
+      "category": "foley",
+      "startSec": 45.5,
+      "endSec": 45.7571,
+      "gainDb": -3.5,
+      "pan": 0.0,
+      "source": "public/audio/sfx/heartbeat_lub.ogg",
+      "targetTransientSec": 45.5
+    },
+    {
+      "cue": "heartbeat_dub_3",
+      "category": "foley",
+      "startSec": 45.82,
+      "endSec": 46.0471,
+      "gainDb": -5.0,
+      "pan": 0.0,
+      "source": "public/audio/sfx/heartbeat_dub.ogg",
+      "targetTransientSec": 45.82
+    },
+    {
+      "cue": "opera_shriek_distant",
+      "category": "foley",
+      "startSec": 46.1,
+      "endSec": 47.578,
+      "gainDb": -13.5,
+      "pan": 0.18,
+      "source": "public/audio/sfx/opera_shriek_stinger.ogg",
+      "targetTransientSec": 46.1
+    },
+    {
+      "cue": "score_act2_dawn_fade",
+      "category": "score",
+      "startSec": 47.2,
+      "endSec": 52.8,
+      "gainDb": -12.0,
+      "pan": 0.0,
+      "source": "Flow Music corridors_45455afb (other stem 126.5-132.1s)"
+    },
+    {
+      "cue": "rain_light_dawn",
+      "category": "ambience",
+      "startSec": 47.4,
+      "endSec": 52.3,
+      "gainDb": -18.5,
+      "pan": 0.0,
+      "source": "CC0 Freesound #478645 (richwise)"
+    },
+    {
+      "cue": "paper_flip_wet",
+      "category": "foley",
+      "startSec": 49.4,
+      "endSec": 49.8971,
+      "gainDb": -14.5,
+      "pan": -0.1,
+      "source": "public/audio/sfx/paper_flip.ogg",
+      "targetTransientSec": 49.4
+    },
+    {
+      "cue": "score_act3_office_piano",
+      "category": "score",
+      "startSec": 51.8,
+      "endSec": 73.0,
+      "gainDb": -11.2,
+      "pan": 0.0,
+      "source": "Flow Music cold-room-hush_30f69533 (other stem 54.8-76.0s)"
+    },
+    {
+      "cue": "score_act3_office_bass",
+      "category": "score",
+      "startSec": 51.8,
+      "endSec": 69.3,
+      "gainDb": -13.0,
+      "pan": 0.0,
+      "source": "Flow Music cold-room-hush_30f69533 (bass stem 54.8-72.3s)"
+    },
+    {
+      "cue": "door_latch_clunk_s12",
+      "category": "foley",
+      "startSec": 52.3,
+      "endSec": 52.9171,
+      "gainDb": -11.5,
+      "pan": 0.1,
+      "source": "public/audio/sfx/door_latch_clunk.ogg",
+      "targetTransientSec": 52.3
+    },
+    {
+      "cue": "door_creak_s12",
+      "category": "foley",
+      "startSec": 52.7,
+      "endSec": 53.5417,
+      "gainDb": -14.8,
+      "pan": 0.08,
+      "source": "public/audio/sfx/door_creak.ogg",
+      "targetTransientSec": 52.7
+    },
+    {
+      "cue": "footstep_s12_1",
+      "category": "foley",
+      "startSec": 54.4,
+      "endSec": 54.6271,
+      "gainDb": -13.0,
+      "pan": -0.05,
+      "source": "public/audio/sfx/footstep_concrete.ogg",
+      "targetTransientSec": 54.4
+    },
+    {
+      "cue": "footstep_s12_2",
+      "category": "foley",
+      "startSec": 55.2,
+      "endSec": 55.4371,
+      "gainDb": -13.5,
+      "pan": 0.05,
+      "source": "public/audio/sfx/footstep_damp.ogg",
+      "targetTransientSec": 55.2
+    },
+    {
+      "cue": "he_office_room_tone",
+      "category": "ambience",
+      "startSec": 55.5,
+      "endSec": 71.6827,
+      "gainDb": -29.0,
+      "pan": 0.0,
+      "source": "public/audio/f1_duty_tenement_loop.ogg"
+    },
+    {
+      "cue": "office_clock_tick_shot13",
+      "category": "ambience",
+      "startSec": 56.0,
+      "endSec": 71.2,
+      "gainDb": -25.0,
+      "pan": 0.3,
+      "source": "CC0 Freesound #171043 (ST303)"
+    },
+    {
+      "cue": "voice_shot13_director_he",
+      "category": "voice",
+      "startSec": 56.72,
+      "endSec": 61.0659,
+      "gainDb": 1.4,
+      "pan": 0.02,
+      "source": "edge-tts YunyangNeural + 1999 office boom"
+    },
+    {
+      "cue": "paper_slide_desk_1",
+      "category": "foley",
+      "startSec": 58.2,
+      "endSec": 58.6971,
+      "gainDb": -13.5,
+      "pan": 0.0,
+      "source": "public/audio/sfx/paper_flip.ogg",
+      "targetTransientSec": 58.2
+    },
+    {
+      "cue": "paper_slide_desk_2",
+      "category": "foley",
+      "startSec": 58.35,
+      "endSec": 59.0,
+      "gainDb": -16.5,
+      "pan": 0.0,
+      "source": "public/audio/sfx/vcr_wrap_case.ogg (wood slide)"
+    },
+    {
+      "cue": "fountain_pen_scratch_memory",
+      "category": "foley",
+      "startSec": 62.15,
+      "endSec": 64.7,
+      "gainDb": -10.5,
+      "pan": 0.05,
+      "source": "CC0 Freesound #235669 (Coonick)",
+      "targetTransientSec": 62.2
+    },
+    {
+      "cue": "sign_check_accent",
+      "category": "foley",
+      "startSec": 64.05,
+      "endSec": 64.5471,
+      "gainDb": -14.5,
+      "pan": 0.05,
+      "source": "public/audio/sfx/sign_check.ogg",
+      "targetTransientSec": 64.05
+    },
+    {
+      "cue": "horror_sub_impact_he_gaze",
+      "category": "foley",
+      "startSec": 64.9,
+      "endSec": 65.8771,
+      "gainDb": -8.0,
+      "pan": 0.0,
+      "source": "public/audio/sfx/horror_sub_impact.ogg",
+      "targetTransientSec": 64.9
+    },
+    {
+      "cue": "cardboard_box_lift",
+      "category": "foley",
+      "startSec": 66.92,
+      "endSec": 67.42,
+      "gainDb": -13.0,
+      "pan": 0.0,
+      "source": "CC0 Freesound #411678 (deoking)",
+      "targetTransientSec": 67.0
+    },
+    {
+      "cue": "voice_shot15_director_he",
+      "category": "voice",
+      "startSec": 67.3,
+      "endSec": 70.6593,
+      "gainDb": 1.4,
+      "pan": 0.02,
+      "source": "edge-tts YunyangNeural + 1999 office boom"
+    },
+    {
+      "cue": "vhs_case_rattle_subtle",
+      "category": "foley",
+      "startSec": 68.5,
+      "endSec": 69.6,
+      "gainDb": -16.5,
+      "pan": -0.08,
+      "source": "public/audio/sfx/vcr_wrap_case.ogg",
+      "targetTransientSec": 68.5
+    },
+    {
+      "cue": "score_act3_gate_low_tail",
+      "category": "score",
+      "startSec": 72.1,
+      "endSec": 76.6867,
+      "gainDb": -9.2,
+      "pan": 0.0,
+      "source": "Flow Music corridors_45455afb (bass stem 8.2-12.8s)"
+    },
+    {
+      "cue": "iron_gate_slam",
+      "category": "foley",
+      "startSec": 72.143,
+      "endSec": 75.543,
+      "gainDb": -4.5,
+      "pan": 0.0,
+      "source": "CC0 Freesound #218888 (qubodup, peak @ 72.300s)",
+      "targetTransientSec": 72.3
+    },
+    {
+      "cue": "iron_gate_rattle",
+      "category": "foley",
+      "startSec": 72.34,
+      "endSec": 73.2451,
+      "gainDb": -10.0,
+      "pan": 0.06,
+      "source": "public/audio/sfx/locked_iron_rattle.ogg",
+      "targetTransientSec": 72.35
+    },
+    {
+      "cue": "padlock_snap_click",
+      "category": "foley",
+      "startSec": 73.344,
+      "endSec": 73.7663,
+      "gainDb": -6.0,
+      "pan": 0.08,
+      "source": "public/audio/sfx/deadbolt_click.ogg (peak @ 73.450s)",
+      "targetTransientSec": 73.45
+    },
+    {
+      "cue": "padlock_shackle_ring",
+      "category": "foley",
+      "startSec": 73.46,
+      "endSec": 73.73,
+      "gainDb": -11.0,
+      "pan": 0.08,
+      "source": "public/audio/sfx/unlock_padlock.ogg",
+      "targetTransientSec": 73.48
+    },
+    {
+      "cue": "darkroom_subterranean_hush",
+      "category": "ambience",
+      "startSec": 76.0,
+      "endSec": 95.4827,
+      "gainDb": -31.5,
+      "pan": 0.0,
+      "source": "public/audio/f1_duty_tenement_loop.ogg (lowpass 240Hz)"
+    },
+    {
+      "cue": "footstep_damp_s17_1",
+      "category": "foley",
+      "startSec": 76.6,
+      "endSec": 76.8911,
+      "gainDb": -10.5,
+      "pan": -0.05,
+      "source": "public/audio/sfx/footstep_damp/concrete.ogg",
+      "targetTransientSec": 76.6
+    },
+    {
+      "cue": "footstep_damp_s17_2",
+      "category": "foley",
+      "startSec": 77.5,
+      "endSec": 77.7811,
+      "gainDb": -10.5,
+      "pan": 0.05,
+      "source": "public/audio/sfx/footstep_damp/concrete.ogg",
+      "targetTransientSec": 77.5
+    },
+    {
+      "cue": "footstep_damp_s17_3",
+      "category": "foley",
+      "startSec": 78.4,
+      "endSec": 78.6911,
+      "gainDb": -10.5,
+      "pan": -0.05,
+      "source": "public/audio/sfx/footstep_damp/concrete.ogg",
+      "targetTransientSec": 78.4
+    },
+    {
+      "cue": "footstep_damp_s17_4",
+      "category": "foley",
+      "startSec": 79.3,
+      "endSec": 79.5811,
+      "gainDb": -10.5,
+      "pan": 0.05,
+      "source": "public/audio/sfx/footstep_damp/concrete.ogg",
+      "targetTransientSec": 79.3
+    },
+    {
+      "cue": "footstep_damp_s17_5",
+      "category": "foley",
+      "startSec": 80.2,
+      "endSec": 80.4911,
+      "gainDb": -10.5,
+      "pan": -0.05,
+      "source": "public/audio/sfx/footstep_damp/concrete.ogg",
+      "targetTransientSec": 80.2
+    },
+    {
+      "cue": "darkroom_door_latch",
+      "category": "foley",
+      "startSec": 81.62,
+      "endSec": 82.2371,
+      "gainDb": -12.5,
+      "pan": 0.12,
+      "source": "public/audio/sfx/door_latch_clunk.ogg",
+      "targetTransientSec": 81.65
+    },
+    {
+      "cue": "door_creak_open_s18",
+      "category": "foley",
+      "startSec": 81.8,
+      "endSec": 82.6957,
+      "gainDb": -13.5,
+      "pan": 0.1,
+      "source": "public/audio/sfx/door_creak.ogg",
+      "targetTransientSec": 81.8
+    },
+    {
+      "cue": "footstep_enter_s18_1",
+      "category": "foley",
+      "startSec": 83.8,
+      "endSec": 84.0811,
+      "gainDb": -11.2,
+      "pan": -0.05,
+      "source": "public/audio/sfx/footstep_concrete.ogg",
+      "targetTransientSec": 83.8
+    },
+    {
+      "cue": "footstep_enter_s18_2",
+      "category": "foley",
+      "startSec": 84.85,
+      "endSec": 85.1411,
+      "gainDb": -11.8,
+      "pan": 0.05,
+      "source": "public/audio/sfx/footstep_damp.ogg",
+      "targetTransientSec": 84.85
+    },
+    {
+      "cue": "footstep_approach_s19_1",
+      "category": "foley",
+      "startSec": 86.4,
+      "endSec": 86.6581,
+      "gainDb": -11.2,
+      "pan": -0.04,
+      "source": "public/audio/sfx/footstep_concrete.ogg",
+      "targetTransientSec": 86.4
+    },
+    {
+      "cue": "footstep_approach_s19_2",
+      "category": "foley",
+      "startSec": 87.3,
+      "endSec": 87.5681,
+      "gainDb": -11.5,
+      "pan": 0.04,
+      "source": "public/audio/sfx/footstep_damp.ogg",
+      "targetTransientSec": 87.3
+    },
+    {
+      "cue": "cardboard_box_thud_wood",
+      "category": "foley",
+      "startSec": 88.297,
+      "endSec": 88.937,
+      "gainDb": -5.5,
+      "pan": -0.18,
+      "source": "CC0 Freesound #411678 (deoking, peak @ 88.400s)",
+      "targetTransientSec": 88.4
+    },
+    {
+      "cue": "box_contents_settle",
+      "category": "foley",
+      "startSec": 88.45,
+      "endSec": 89.1,
+      "gainDb": -14.5,
+      "pan": -0.18,
+      "source": "public/audio/sfx/vcr_wrap_case.ogg"
+    },
+    {
+      "cue": "wooden_chair_scrape",
+      "category": "foley",
+      "startSec": 89.52,
+      "endSec": 90.87,
+      "gainDb": -9.5,
+      "pan": 0.06,
+      "source": "CC0 Freesound #485145 (Joao_Janz)",
+      "targetTransientSec": 89.6
+    },
+    {
+      "cue": "chair_creak_sit",
+      "category": "foley",
+      "startSec": 91.35,
+      "endSec": 92.3,
+      "gainDb": -15.5,
+      "pan": 0.0,
+      "source": "CC0 Freesound #188204 (SpliceSound)",
+      "targetTransientSec": 91.4
+    },
+    {
+      "cue": "jacket_cloth_rustle",
+      "category": "foley",
+      "startSec": 92.55,
+      "endSec": 93.1,
+      "gainDb": -21.0,
+      "pan": 0.0,
+      "source": "public/audio/sfx/vcr_wrap_case.ogg (soft settle)",
+      "targetTransientSec": 92.6
+    },
+    {
+      "cue": "crt_standby_warm_hum",
+      "category": "ambience",
+      "startSec": 96.0,
+      "endSec": 102.0,
+      "gainDb": -30.5,
+      "pan": 0.0,
+      "source": "public/audio/sfx/corridor_hum_loop.ogg (ultra-soft)"
+    },
+    {
+      "cue": "desk_lamp_switch_click_main",
+      "category": "foley",
+      "startSec": 96.1622,
+      "endSec": 96.7122,
+      "gainDb": -1.5,
+      "pan": -0.26,
+      "source": "CC0 Freesound #157858 (husky70, Desk Lamp.wav — FRAME-EXACT 2309)",
+      "targetTransientSec": 96.2
+    },
+    {
+      "cue": "desk_lamp_switch_click_body",
+      "category": "foley",
+      "startSec": 96.1928,
+      "endSec": 96.3713,
+      "gainDb": -6.5,
+      "pan": -0.26,
+      "source": "public/audio/sfx/flashlight_click.ogg (tactile body — FRAME-EXACT 2309)",
+      "targetTransientSec": 96.2
+    },
+    {
+      "cue": "score_act4_lamp_resolve",
+      "category": "score",
+      "startSec": 96.25,
+      "endSec": 101.9887,
+      "gainDb": -10.0,
+      "pan": 0.0,
+      "source": "Flow Music corridors_45455afb (other stem 130.8-136.55s)"
+    },
+    {
+      "cue": "score_act4_lamp_bass",
+      "category": "score",
+      "startSec": 96.25,
+      "endSec": 101.9887,
+      "gainDb": -11.2,
+      "pan": 0.0,
+      "source": "Flow Music corridors_45455afb (bass stem 130.8-136.55s)"
+    }
+  ]
+}

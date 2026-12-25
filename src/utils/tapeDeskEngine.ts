@@ -14,6 +14,7 @@
  *                      -> place onto "已通关" sealed tray -> pick next floor tape & insert -> zoom into TV
  */
 
+export const TAPE_PROLOGUE_FLOOR = 0;
 export const TAPE_FLOOR_MIN = 1;
 export const TAPE_FLOOR_MAX = 7;
 
@@ -80,15 +81,17 @@ export interface TapeSlotSnapshot {
   status: TapeSlotStatus;
   /** True if the tape cassette is currently absent from its desk kraft sleeve. */
   sleeveEmpty: boolean;
-  /** True if this slot's cassette or kraft sleeve is the currently active click target. */
+  /** True if this slot's cassette or kraft sleeve is the currently active primary click target. */
   highlighted: boolean;
+  /** True if this slot is directly clickable right now (primary OR alternate e.g. `01 · 1F` tutorial skip). */
+  selectable: boolean;
   /** True if this floor is archived on the cleared tray with a red "已阅封存" stamp. */
   sealed: boolean;
 }
 
 export interface CreateTapeDeskStateOptions {
   mode: TapeDeskMode;
-  /** Floor the player is about to enter (1..7). */
+  /** Floor the player is about to enter (0 for Prologue Tape-00, or 1..7 for main patrol). */
   activeFloor: number;
   /** Floors already cleared prior to this ritual (in floor_advance, may include the just-cleared floor). */
   clearedFloors?: readonly number[];
@@ -117,6 +120,12 @@ export interface TapeDeskState {
   crtMode: CrtDisplayMode;
   crtTapeFloor: number | null;
   expectedTarget: TapeDeskClickTarget | null;
+  /**
+   * Optional secondary click targets accepted in the current step alongside `expectedTarget`.
+   * When `targetFloor === 0` (`00 · 序章`) is recommended in `start` + `pick_target`,
+   * `{ kind: 'tape', floor: 1 }` is also clickable so players can skip the tutorial straight into 1F.
+   */
+  alternateTargets: readonly TapeDeskClickTarget[];
   promptText: string;
   stepIndex: number;
   totalSteps: number;
@@ -155,6 +164,13 @@ export const TAPE_DESK_ANIMATION_MS: Readonly<
 export const ENTERING_ROOM_LAMP_ON_RATIO = 0.875;
 
 export const TAPE_CATALOG: readonly TapeMetadata[] = [
+  {
+    floor: 0,
+    code: '00 · 序章',
+    labelTitle: '老周 11.24 失联实录',
+    archiveStamp: '1999-11-24 00:05',
+    accentHex: '#c84b42',
+  },
   {
     floor: 1,
     code: '01 · 1F',
@@ -209,13 +225,14 @@ export const TAPE_CATALOG: readonly TapeMetadata[] = [
 export function clampTapeFloor(floor: number): number {
   if (!Number.isFinite(floor)) return TAPE_FLOOR_MIN;
   const rounded = Math.round(floor);
-  if (rounded < TAPE_FLOOR_MIN) return TAPE_FLOOR_MIN;
+  if (rounded < TAPE_PROLOGUE_FLOOR) return TAPE_PROLOGUE_FLOOR;
   if (rounded > TAPE_FLOOR_MAX) return TAPE_FLOOR_MAX;
   return rounded;
 }
 
 export function getTapeMeta(floor: number): TapeMetadata {
-  return TAPE_CATALOG[clampTapeFloor(floor) - 1];
+  const f = clampTapeFloor(floor);
+  return TAPE_CATALOG[f] ?? TAPE_CATALOG[TAPE_FLOOR_MIN];
 }
 
 export function formatTapeCode(floor: number): string {
@@ -263,6 +280,23 @@ function computeExpectedTarget(
     default:
       return null;
   }
+}
+
+function computeAlternateTargets(
+  mode: TapeDeskMode,
+  step: TapeDeskStep,
+  targetFloor: number,
+  archivedClearedFloors: readonly number[]
+): readonly TapeDeskClickTarget[] {
+  if (
+    mode === 'start' &&
+    step === 'pick_target' &&
+    targetFloor === TAPE_PROLOGUE_FLOOR &&
+    !archivedClearedFloors.includes(TAPE_FLOOR_MIN)
+  ) {
+    return [{ kind: 'tape', floor: TAPE_FLOOR_MIN }];
+  }
+  return [];
 }
 
 function computeVcrLed(mode: TapeDeskMode, step: TapeDeskStep): VcrLedMode {
@@ -333,14 +367,18 @@ function computeStepProgress(mode: TapeDeskMode, step: TapeDeskStep): { stepInde
   }
 }
 
+function formatFloorPromptTag(floor: number): string {
+  return floor === TAPE_PROLOGUE_FLOOR ? '00 · 序章' : `${floor}F`;
+}
+
 function computePromptText(
   mode: TapeDeskMode,
   step: TapeDeskStep,
   targetFloor: number,
   oldFloor: number | null
 ): string {
-  const oldTag = oldFloor !== null ? `${oldFloor}F` : `${targetFloor}F`;
-  const targetTag = `${targetFloor}F`;
+  const oldTag = formatFloorPromptTag(oldFloor !== null ? oldFloor : targetFloor);
+  const targetTag = formatFloorPromptTag(targetFloor);
 
   switch (step) {
     case 'entering_room':
@@ -360,13 +398,20 @@ function computePromptText(
     case 'animating_store':
       return `正在封存归档 ${oldTag} 录像带……`;
     case 'pick_target':
+      if (targetFloor === TAPE_PROLOGUE_FLOOR) {
+        return mode === 'death_retry'
+          ? '再次拿起「00 · 老周 11.24 失联实录（新手教程）」重新插入录像机'
+          : '拿起「00 · 老周 11.24 失联实录（新手教程）」插入录像机';
+      }
       return mode === 'death_retry'
         ? `再次拿起 ${targetTag} 录像带，重新插入录像机`
         : `拿起 ${targetTag} 录像带，插入录像机`;
     case 'animating_insert':
       return `正在将 ${targetTag} 录像带推入录像机……`;
     case 'zoom_into_tv':
-      return `PLAY ▶ ${formatTapeCode(targetFloor)} · 正在切入 ${targetTag} 档案画面`;
+      return targetFloor === TAPE_PROLOGUE_FLOOR
+        ? `PLAY ▶ ${formatTapeCode(targetFloor)} · 正在切入老周 11.24 失联实录`
+        : `PLAY ▶ ${formatTapeCode(targetFloor)} · 正在切入 ${targetTag} 档案画面`;
     case 'done':
       return `正在进入 ${targetTag}……`;
   }
@@ -377,7 +422,7 @@ function computeWrongTargetHint(
   targetFloor: number,
   oldFloor: number | null
 ): string {
-  const oldTag = oldFloor !== null ? `${oldFloor}F` : `${targetFloor}F`;
+  const oldTag = formatFloorPromptTag(oldFloor !== null ? oldFloor : targetFloor);
   switch (step) {
     case 'entering_room':
       return '正在落座并开启台灯……';
@@ -388,6 +433,9 @@ function computeWrongTargetHint(
     case 'store_old':
       return `请先点击桌面「已通关」托盘，将 ${oldTag} 录像带封存`;
     case 'pick_target':
+      if (targetFloor === TAPE_PROLOGUE_FLOOR) {
+        return '请选择亮起的 00 · 序章 录像带（或直接点击 01 · 1F 跳过教程）';
+      }
       return `请选择亮起的 ${targetFloor}F 录像带插入录像机`;
     default:
       return '请稍候，录像机正在运行……';
@@ -403,6 +451,7 @@ function buildSlots(params: {
   inHandFloor: number | null;
   archivedClearedFloors: readonly number[];
   expectedTarget: TapeDeskClickTarget | null;
+  alternateTargets: readonly TapeDeskClickTarget[];
 }): TapeSlotSnapshot[] {
   const archivedSet = new Set(params.archivedClearedFloors);
 
@@ -447,6 +496,12 @@ function buildSlots(params: {
       (params.expectedTarget?.kind === 'tape' && params.expectedTarget.floor === floor) ||
       (params.expectedTarget?.kind === 'kraft_sleeve' && params.expectedTarget.floor === floor);
 
+    const isAlternate = params.alternateTargets.some(
+      (alt) =>
+        (alt.kind === 'tape' && alt.floor === floor) ||
+        (alt.kind === 'kraft_sleeve' && alt.floor === floor)
+    );
+
     const sealed = status === 'stored_cleared';
 
     return {
@@ -455,6 +510,7 @@ function buildSlots(params: {
       status,
       sleeveEmpty,
       highlighted,
+      selectable: highlighted || isAlternate,
       sealed,
     };
   });
@@ -473,6 +529,12 @@ function materializeState(raw: {
   feedbackHint: string | null;
 }): TapeDeskState {
   const expectedTarget = computeExpectedTarget(raw.step, raw.targetFloor, raw.oldFloor);
+  const alternateTargets = computeAlternateTargets(
+    raw.mode,
+    raw.step,
+    raw.targetFloor,
+    raw.archivedClearedFloors
+  );
   const { stepIndex, totalSteps } = computeStepProgress(raw.mode, raw.step);
   const crtTapeFloor =
     raw.step === 'animating_insert' || raw.step === 'zoom_into_tv' || raw.step === 'done'
@@ -497,12 +559,14 @@ function materializeState(raw: {
       inHandFloor: raw.inHandFloor,
       archivedClearedFloors: raw.archivedClearedFloors,
       expectedTarget,
+      alternateTargets,
     }),
     lampOn: raw.step !== 'entering_room',
     vcrLed: computeVcrLed(raw.mode, raw.step),
     crtMode: computeCrtMode(raw.mode, raw.step),
     crtTapeFloor,
     expectedTarget,
+    alternateTargets,
     promptText: computePromptText(raw.mode, raw.step, raw.targetFloor, raw.oldFloor),
     stepIndex,
     totalSteps,
@@ -550,7 +614,8 @@ export function createTapeDeskState(options: CreateTapeDeskStateOptions): TapeDe
   }
 
   // floor_advance: previous tape sits inside VCR waiting to be ejected & stored on cleared tray
-  const fallbackOld = targetFloor > TAPE_FLOOR_MIN ? targetFloor - 1 : TAPE_FLOOR_MIN;
+  const fallbackOld =
+    targetFloor > TAPE_PROLOGUE_FLOOR ? targetFloor - 1 : TAPE_PROLOGUE_FLOOR;
   const oldFloor =
     options.previousFloor !== undefined ? clampTapeFloor(options.previousFloor) : fallbackOld;
   // Exclude `oldFloor` from already-archived tray until the player places it there in step 2.
@@ -586,6 +651,17 @@ export function isTapeDeskTargetMatch(
   return false;
 }
 
+export function isTapeDeskTargetAccepted(
+  state: Pick<TapeDeskState, 'expectedTarget' | 'alternateTargets'>,
+  actual: TapeDeskClickTarget
+): boolean {
+  if (isTapeDeskTargetMatch(state.expectedTarget, actual)) return true;
+  for (let i = 0; i < state.alternateTargets.length; i++) {
+    if (isTapeDeskTargetMatch(state.alternateTargets[i], actual)) return true;
+  }
+  return false;
+}
+
 export function handleTapeDeskClick(
   state: TapeDeskState,
   target: TapeDeskClickTarget
@@ -599,7 +675,7 @@ export function handleTapeDeskClick(
     };
   }
 
-  if (!isTapeDeskTargetMatch(state.expectedTarget, target)) {
+  if (!isTapeDeskTargetAccepted(state, target)) {
     const hint = computeWrongTargetHint(state.step, state.targetFloor, state.oldFloor);
     return {
       accepted: false,
@@ -662,13 +738,14 @@ export function handleTapeDeskClick(
     }
 
     case 'pick_target': {
+      const chosenFloor = target.kind === 'tape' ? clampTapeFloor(target.floor) : state.targetFloor;
       const next = materializeState({
         mode: state.mode,
         step: 'animating_insert',
-        targetFloor: state.targetFloor,
+        targetFloor: chosenFloor,
         oldFloor: state.oldFloor,
         vcrFloor: null,
-        inHandFloor: state.targetFloor,
+        inHandFloor: chosenFloor,
         archivedClearedFloors: state.archivedClearedFloors,
         deathLabel: state.deathLabel,
         lastSfxCue: 'vcr_insert',

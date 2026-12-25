@@ -75,6 +75,48 @@ export interface GraphicsQualityPreset {
   dustDrawRatio: number;
 }
 
+export interface DesktopMultiplayerLlmConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  sttMode?: 'whisper_stt' | 'multimodal_llm';
+  sttBaseUrl?: string;
+  sttApiKey?: string;
+  sttModel?: string;
+}
+
+export interface DesktopMultiplayerVerifyResult {
+  ok: boolean;
+  latencyMs?: number;
+  model?: string;
+  error?: string;
+}
+
+export interface DesktopMultiplayerHostOptions {
+  port?: number;
+  password?: string;
+  hostName?: string;
+  llmConfig: DesktopMultiplayerLlmConfig;
+}
+
+export interface DesktopMultiplayerHostStatus {
+  running: boolean;
+  port?: number;
+  wsUrl?: string;
+  lanUrls?: string[];
+  playerCount?: number;
+  error?: string;
+  llmModel?: string;
+  llmOk?: boolean;
+}
+
+export interface DesktopMultiplayerBridge {
+  startHost: (options: DesktopMultiplayerHostOptions) => Promise<DesktopMultiplayerHostStatus>;
+  stopHost: () => Promise<{ ok: boolean }>;
+  getHostStatus: () => Promise<DesktopMultiplayerHostStatus>;
+  verifyLlm: (config: DesktopMultiplayerLlmConfig) => Promise<DesktopMultiplayerVerifyResult>;
+}
+
 export interface DesktopGameBridge {
   isDesktop: boolean;
   platform: string;
@@ -87,6 +129,8 @@ export interface DesktopGameBridge {
   quit: () => void;
   /** 桌面客户端自更新桥（仅 Electron 打包版存在） */
   updater?: DesktopUpdaterBridge;
+  /** 桌面客户端联机权威房主桥（仅 Electron 打包版存在） */
+  multiplayer?: DesktopMultiplayerBridge;
 }
 
 declare global {

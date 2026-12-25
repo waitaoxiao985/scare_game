@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, protocol, net } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, protocol, net, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -54,6 +54,14 @@ if (!gotSingleInstanceLock) {
 let mainWindow = null;
 let displayModeReady = false;
 let startupFullscreenPending = false;
+let multiplayerServerMod = null;
+
+function getMultiplayerServerMod() {
+  if (!multiplayerServerMod) {
+    multiplayerServerMod = require('./multiplayerServer.cjs');
+  }
+  return multiplayerServerMod;
+}
 
 // ---------- 显示模式（全屏 / 窗口）偏好：默认全屏，选择持久化到 userData ----------
 function persistDisplayMode(fullscreen) {
@@ -200,6 +208,14 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
+  // 允许联机空间语音所需的麦克风 / 媒体权限
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    callback(permission === 'media' || permission === 'mediaKeySystem');
+  });
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+    return permission === 'media' || permission === 'mediaKeySystem';
+  });
+
   protocol.handle(APP_SCHEME, (request) => {
     const filePath = resolveAssetPath(request.url);
     return net.fetch(pathToFileURL(filePath).toString());
@@ -226,6 +242,33 @@ app.whenReady().then(() => {
     event.returnValue = app.getVersion();
   });
 
+  // 联机模式：房主一键开房、停服、状态与云端 LLM API 连通性校验
+  ipcMain.handle('mp:verify-llm', async (_event, config) => {
+    try {
+      const mp = getMultiplayerServerMod();
+      return await mp.verifyLlmConfig(config);
+    } catch (err) {
+      return { ok: false, latencyMs: 0, model: config?.model || '', error: String(err?.message || err) };
+    }
+  });
+
+  ipcMain.handle('mp:start-host', async (_event, options) => {
+    const mp = getMultiplayerServerMod();
+    return mp.startHostServer(options);
+  });
+
+  ipcMain.handle('mp:stop-host', async () => {
+    if (!multiplayerServerMod) return { ok: true, running: false };
+    return multiplayerServerMod.stopHostServer();
+  });
+
+  ipcMain.handle('mp:host-status', () => {
+    if (!multiplayerServerMod) {
+      return { running: false, port: 0, roomCode: '', wsUrl: '', lanUrls: [], playerCount: 0, phase: 'idle' };
+    }
+    return multiplayerServerMod.getHostStatus();
+  });
+
   // Self-updater: silent check on launch, renderer drives download/apply over IPC.
   initUpdater();
 
@@ -236,6 +279,12 @@ app.whenReady().then(() => {
       createGameWindow();
     }
   });
+});
+
+app.on('before-quit', () => {
+  if (multiplayerServerMod) {
+    void multiplayerServerMod.stopHostServer();
+  }
 });
 
 app.on('window-all-closed', () => {

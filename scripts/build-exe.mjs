@@ -41,6 +41,9 @@ if (rootPkg.version && desktopPkg.version !== rootPkg.version) {
 // 1. Ensure 1999 app icons (.ico + PNGs) are up to date
 run('node scripts/generate-app-icons.mjs');
 
+// 1.5 Build zero-dependency multiplayer core bundle for Electron host server
+run('node scripts/build-mp-server.mjs');
+
 // 2. Build Vite production bundle
 run('npm run build');
 

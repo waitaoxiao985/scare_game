@@ -1,0 +1,9497 @@
+{
+  "decal_meta": {
+    "Leaking001": {
+      "albedo": "res://assets/cc0_decals/Leaking001_albedo.png",
+      "aspect": 2.0,
+      "height": 512,
+      "normal": "res://assets/cc0_decals/Leaking001_normal.png",
+      "roughness": "res://assets/cc0_decals/Leaking001_roughness.png",
+      "width": 1024
+    },
+    "Leaking003": {
+      "albedo": "res://assets/cc0_decals/Leaking003_albedo.png",
+      "aspect": 2.0,
+      "height": 512,
+      "normal": "res://assets/cc0_decals/Leaking003_normal.png",
+      "roughness": "res://assets/cc0_decals/Leaking003_roughness.png",
+      "width": 1024
+    },
+    "Leaking006": {
+      "albedo": "res://assets/cc0_decals/Leaking006_albedo.png",
+      "aspect": 0.25,
+      "height": 1024,
+      "normal": "res://assets/cc0_decals/Leaking006_normal.png",
+      "roughness": "res://assets/cc0_decals/Leaking006_roughness.png",
+      "width": 256
+    },
+    "Leaking009": {
+      "albedo": "res://assets/cc0_decals/Leaking009_albedo.png",
+      "aspect": 4.0,
+      "height": 256,
+      "normal": "res://assets/cc0_decals/Leaking009_normal.png",
+      "roughness": "res://assets/cc0_decals/Leaking009_roughness.png",
+      "width": 1024
+    },
+    "Leaking012A": {
+      "albedo": "res://assets/cc0_decals/Leaking012A_albedo.png",
+      "aspect": 1.0,
+      "height": 1024,
+      "normal": "res://assets/cc0_decals/Leaking012A_normal.png",
+      "roughness": "res://assets/cc0_decals/Leaking012A_roughness.png",
+      "width": 1024
+    },
+    "Leaking013A": {
+      "albedo": "res://assets/cc0_decals/Leaking013A_albedo.png",
+      "aspect": 1.0,
+      "height": 1024,
+      "normal": "res://assets/cc0_decals/Leaking013A_normal.png",
+      "roughness": "res://assets/cc0_decals/Leaking013A_roughness.png",
+      "width": 1024
+    },
+    "Leaking016A": {
+      "albedo": "res://assets/cc0_decals/Leaking016A_albedo.png",
+      "aspect": 1.0,
+      "height": 1024,
+      "normal": "res://assets/cc0_decals/Leaking016A_normal.png",
+      "roughness": "res://assets/cc0_decals/Leaking016A_roughness.png",
+      "width": 1024
+    },
+    "Leaking017A": {
+      "albedo": "res://assets/cc0_decals/Leaking017A_albedo.png",
+      "aspect": 1.0,
+      "height": 1024,
+      "normal": "res://assets/cc0_decals/Leaking017A_normal.png",
+      "roughness": "res://assets/cc0_decals/Leaking017A_roughness.png",
+      "width": 1024
+    },
+    "Leaking018A": {
+      "albedo": "res://assets/cc0_decals/Leaking018A_albedo.png",
+      "aspect": 1.0,
+      "height": 1024,
+      "normal": "res://assets/cc0_decals/Leaking018A_normal.png",
+      "roughness": "res://assets/cc0_decals/Leaking018A_roughness.png",
+      "width": 1024
+    },
+    "Leaking019A": {
+      "albedo": "res://assets/cc0_decals/Leaking019A_albedo.png",
+      "aspect": 1.0,
+      "height": 1024,
+      "normal": "res://assets/cc0_decals/Leaking019A_normal.png",
+      "roughness": "res://assets/cc0_decals/Leaking019A_roughness.png",
+      "width": 1024
+    }
+  },
+  "decals": [
+    "Leaking001",
+    "Leaking003",
+    "Leaking006",
+    "Leaking009",
+    "Leaking012A",
+    "Leaking013A",
+    "Leaking016A",
+    "Leaking017A",
+    "Leaking018A",
+    "Leaking019A"
+  ],
+  "flashlight_projector": "res://assets/textures/flashlight_projector.png",
+  "models": {
+    "brass_candleholders": {
+      "max": [
+        0.6042,
+        0.8348,
+        0.1824
+      ],
+      "min": [
+        -0.4487,
+        -0.0005,
+        -0.1823
+      ],
+      "res_path": "res://assets/cc0_models/brass_candleholders/brass_candleholders_1k.gltf",
+      "size": [
+        1.0529,
+        0.8353,
+        0.3647
+      ],
+      "submesh_bounds": {
+        "brass_candleholder_01": {
+          "local_max": [
+            0.0487,
+            0.366,
+            0.0487
+          ],
+          "local_min": [
+            -0.0487,
+            0.0004,
+            -0.0487
+          ],
+          "local_size": [
+            0.0974,
+            0.3655,
+            0.0974
+          ],
+          "max": [
+            -0.3513,
+            0.366,
+            0.0487
+          ],
+          "min": [
+            -0.4487,
+            0.0004,
+            -0.0487
+          ],
+          "origin": [
+            -0.4,
+            0.0,
+            0.0
+          ],
+          "path": "brass_candleholder_01",
+          "size": [
+            0.0974,
+            0.3655,
+            0.0974
+          ]
+        },
+        "brass_candleholder_02": {
+          "local_max": [
+            0.1306,
+            0.4009,
+            0.0487
+          ],
+          "local_min": [
+            -0.1306,
+            0.0,
+            -0.0487
+          ],
+          "local_size": [
+            0.2611,
+            0.4009,
+            0.0974
+          ],
+          "max": [
+            0.1306,
+            0.4009,
+            0.0487
+          ],
+          "min": [
+            -0.1306,
+            0.0,
+            -0.0487
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "brass_candleholder_02",
+          "size": [
+            0.2611,
+            0.4009,
+            0.0974
+          ]
+        },
+        "brass_candleholder_03": {
+          "local_max": [
+            0.2042,
+            0.8348,
+            0.1824
+          ],
+          "local_min": [
+            -0.204,
+            -0.0005,
+            -0.1823
+          ],
+          "local_size": [
+            0.4083,
+            0.8353,
+            0.3647
+          ],
+          "max": [
+            0.6042,
+            0.8348,
+            0.1824
+          ],
+          "min": [
+            0.196,
+            -0.0005,
+            -0.1823
+          ],
+          "origin": [
+            0.4,
+            0.0,
+            0.0
+          ],
+          "path": "brass_candleholder_03",
+          "size": [
+            0.4083,
+            0.8353,
+            0.3647
+          ]
+        }
+      },
+      "submeshes": [
+        "brass_candleholder_03",
+        "brass_candleholder_02",
+        "brass_candleholder_01"
+      ]
+    },
+    "caged_hanging_light": {
+      "max": [
+        0.5815,
+        0.0,
+        0.1574
+      ],
+      "min": [
+        -0.5803,
+        -0.7501,
+        -0.1575
+      ],
+      "res_path": "res://assets/cc0_models/caged_hanging_light/caged_hanging_light_1k.gltf",
+      "size": [
+        1.1618,
+        0.7501,
+        0.3149
+      ],
+      "submesh_bounds": {
+        "caged_hanging_light": {
+          "local_max": [
+            0.5815,
+            0.0,
+            0.1574
+          ],
+          "local_min": [
+            -0.5803,
+            -0.7501,
+            -0.1575
+          ],
+          "local_size": [
+            1.1618,
+            0.7501,
+            0.3149
+          ],
+          "max": [
+            0.5815,
+            0.0,
+            0.1574
+          ],
+          "min": [
+            -0.5803,
+            -0.7501,
+            -0.1575
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "caged_hanging_light",
+          "size": [
+            1.1618,
+            0.7501,
+            0.3149
+          ]
+        }
+      },
+      "submeshes": [
+        "caged_hanging_light"
+      ]
+    },
+    "cardboard_box_01": {
+      "max": [
+        0.1945,
+        0.335,
+        0.2908
+      ],
+      "min": [
+        -0.1925,
+        -0.0068,
+        -0.2251
+      ],
+      "res_path": "res://assets/cc0_models/cardboard_box_01/cardboard_box_01_1k.gltf",
+      "size": [
+        0.387,
+        0.3418,
+        0.5159
+      ],
+      "submesh_bounds": {
+        "cardboard_box_01": {
+          "local_max": [
+            0.1945,
+            0.1584,
+            0.2908
+          ],
+          "local_min": [
+            -0.1925,
+            -0.1834,
+            -0.2251
+          ],
+          "local_size": [
+            0.387,
+            0.3418,
+            0.5159
+          ],
+          "max": [
+            0.1945,
+            0.335,
+            0.2908
+          ],
+          "min": [
+            -0.1925,
+            -0.0068,
+            -0.2251
+          ],
+          "origin": [
+            0.0,
+            0.1766,
+            0.0
+          ],
+          "path": "cardboard_box_01",
+          "size": [
+            0.387,
+            0.3418,
+            0.5159
+          ]
+        }
+      },
+      "submeshes": [
+        "cardboard_box_01"
+      ]
+    },
+    "compost_bags": {
+      "max": [
+        1.103,
+        0.7018,
+        0.5082
+      ],
+      "min": [
+        -0.7442,
+        -0.0662,
+        -0.4382
+      ],
+      "res_path": "res://assets/cc0_models/compost_bags/compost_bags_1k.gltf",
+      "size": [
+        1.8473,
+        0.768,
+        0.9464
+      ],
+      "submesh_bounds": {
+        "compost_bags_floor": {
+          "local_max": [
+            0.3094,
+            0.1514,
+            0.4308
+          ],
+          "local_min": [
+            -0.3242,
+            -0.0231,
+            -0.4218
+          ],
+          "local_size": [
+            0.6336,
+            0.1745,
+            0.8527
+          ],
+          "max": [
+            -0.0864,
+            0.1732,
+            0.4382
+          ],
+          "min": [
+            -0.72,
+            -0.0456,
+            -0.4225
+          ],
+          "origin": [
+            -0.3958,
+            0.0,
+            0.0
+          ],
+          "path": "compost_bags_floor",
+          "size": [
+            0.6336,
+            0.2188,
+            0.8606
+          ]
+        },
+        "compost_bags_floorstacked": {
+          "local_max": [
+            0.335,
+            0.1697,
+            0.449
+          ],
+          "local_min": [
+            -0.3485,
+            -0.0093,
+            -0.4382
+          ],
+          "local_size": [
+            0.6835,
+            0.179,
+            0.8872
+          ],
+          "max": [
+            -0.0607,
+            0.2401,
+            0.449
+          ],
+          "min": [
+            -0.7442,
+            0.0611,
+            -0.4382
+          ],
+          "origin": [
+            -0.3958,
+            0.0704,
+            0.0
+          ],
+          "path": "compost_bags_floorstacked",
+          "size": [
+            0.6835,
+            0.179,
+            0.8872
+          ]
+        },
+        "compost_bags_leaning": {
+          "local_max": [
+            0.3372,
+            0.2919,
+            0.0395
+          ],
+          "local_min": [
+            -0.3422,
+            -0.1758,
+            -0.4975
+          ],
+          "local_size": [
+            0.6793,
+            0.4677,
+            0.5371
+          ],
+          "max": [
+            1.103,
+            0.5366,
+            0.5082
+          ],
+          "min": [
+            0.3339,
+            -0.0662,
+            -0.3312
+          ],
+          "origin": [
+            0.6992,
+            0.0,
+            0.0775
+          ],
+          "path": "compost_bags_leaning",
+          "size": [
+            0.7691,
+            0.6027,
+            0.8394
+          ]
+        },
+        "compost_bags_standing": {
+          "local_max": [
+            0.3407,
+            0.7018,
+            0.196
+          ],
+          "local_min": [
+            -0.3499,
+            -0.0054,
+            -0.1919
+          ],
+          "local_size": [
+            0.6906,
+            0.7073,
+            0.3879
+          ],
+          "max": [
+            0.586,
+            0.7018,
+            0.1895
+          ],
+          "min": [
+            -0.1047,
+            -0.0054,
+            -0.1984
+          ],
+          "origin": [
+            0.2452,
+            0.0,
+            -0.0065
+          ],
+          "path": "compost_bags_standing",
+          "size": [
+            0.6906,
+            0.7073,
+            0.3879
+          ]
+        }
+      },
+      "submeshes": [
+        "compost_bags_floorstacked",
+        "compost_bags_leaning",
+        "compost_bags_floor",
+        "compost_bags_standing"
+      ]
+    },
+    "fire_alarm": {
+      "max": [
+        0.0497,
+        0.0662,
+        0.0267
+      ],
+      "min": [
+        -0.0497,
+        -0.0774,
+        0.0004
+      ],
+      "res_path": "res://assets/cc0_models/fire_alarm/fire_alarm_1k.gltf",
+      "size": [
+        0.0994,
+        0.1436,
+        0.0264
+      ],
+      "submesh_bounds": {
+        "fire_alarm": {
+          "local_max": [
+            0.0497,
+            0.0662,
+            0.0267
+          ],
+          "local_min": [
+            -0.0497,
+            -0.0774,
+            0.0004
+          ],
+          "local_size": [
+            0.0994,
+            0.1436,
+            0.0264
+          ],
+          "max": [
+            0.0497,
+            0.0662,
+            0.0267
+          ],
+          "min": [
+            -0.0497,
+            -0.0774,
+            0.0004
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "fire_alarm",
+          "size": [
+            0.0994,
+            0.1436,
+            0.0264
+          ]
+        },
+        "fire_alarm_lever": {
+          "local_max": [
+            0.0361,
+            0.0461,
+            0.0082
+          ],
+          "local_min": [
+            -0.0361,
+            -0.0032,
+            -0.0032
+          ],
+          "local_size": [
+            0.0722,
+            0.0494,
+            0.0114
+          ],
+          "max": [
+            0.0361,
+            0.0131,
+            0.023
+          ],
+          "min": [
+            -0.0361,
+            -0.0363,
+            0.0116
+          ],
+          "origin": [
+            0.0,
+            -0.0331,
+            0.0148
+          ],
+          "path": "fire_alarm_lever",
+          "size": [
+            0.0722,
+            0.0494,
+            0.0114
+          ]
+        }
+      },
+      "submeshes": [
+        "fire_alarm",
+        "fire_alarm_lever"
+      ]
+    },
+    "korean_fire_extinguisher_01": {
+      "max": [
+        0.14,
+        0.6593,
+        0.2442
+      ],
+      "min": [
+        -0.14,
+        0.0,
+        -0.1232
+      ],
+      "res_path": "res://assets/cc0_models/korean_fire_extinguisher_01/korean_fire_extinguisher_01_1k.gltf",
+      "size": [
+        0.28,
+        0.6593,
+        0.3674
+      ],
+      "submesh_bounds": {
+        "korean_fire_extinguisher_01": {
+          "local_max": [
+            0.14,
+            0.6593,
+            0.2442
+          ],
+          "local_min": [
+            -0.14,
+            0.0,
+            -0.1232
+          ],
+          "local_size": [
+            0.28,
+            0.6593,
+            0.3674
+          ],
+          "max": [
+            0.14,
+            0.6593,
+            0.2442
+          ],
+          "min": [
+            -0.14,
+            0.0,
+            -0.1232
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "korean_fire_extinguisher_01",
+          "size": [
+            0.28,
+            0.6593,
+            0.3674
+          ]
+        }
+      },
+      "submeshes": [
+        "korean_fire_extinguisher_01"
+      ]
+    },
+    "metal_trash_can": {
+      "max": [
+        0.8271,
+        0.9062,
+        0.2781
+      ],
+      "min": [
+        -1.0198,
+        0.0001,
+        -0.2781
+      ],
+      "res_path": "res://assets/cc0_models/metal_trash_can/metal_trash_can_1k.gltf",
+      "size": [
+        1.8469,
+        0.9062,
+        0.5563
+      ],
+      "submesh_bounds": {
+        "metal_trash_can": {
+          "local_max": [
+            0.3067,
+            0.9062,
+            0.2762
+          ],
+          "local_min": [
+            -0.3067,
+            0.0001,
+            -0.2762
+          ],
+          "local_size": [
+            0.6134,
+            0.9062,
+            0.5524
+          ],
+          "max": [
+            0.8067,
+            0.9062,
+            0.2762
+          ],
+          "min": [
+            0.1933,
+            0.0001,
+            -0.2762
+          ],
+          "origin": [
+            0.5,
+            0.0,
+            0.0
+          ],
+          "path": "metal_trash_can",
+          "size": [
+            0.6134,
+            0.9062,
+            0.5524
+          ]
+        },
+        "metal_trash_can_handle_left": {
+          "local_max": [
+            0.0086,
+            0.0079,
+            0.0928
+          ],
+          "local_min": [
+            -0.0675,
+            -0.071,
+            -0.0928
+          ],
+          "local_size": [
+            0.0761,
+            0.0789,
+            0.1855
+          ],
+          "max": [
+            0.2521,
+            0.7333,
+            0.0926
+          ],
+          "min": [
+            0.1561,
+            0.6393,
+            -0.093
+          ],
+          "origin": [
+            0.227,
+            0.6497,
+            -0.0002
+          ],
+          "path": "metal_trash_can_handle_left",
+          "size": [
+            0.0959,
+            0.0939,
+            0.1855
+          ]
+        },
+        "metal_trash_can_handle_right": {
+          "local_max": [
+            0.0139,
+            0.0107,
+            0.0928
+          ],
+          "local_min": [
+            -0.086,
+            -0.0529,
+            -0.0928
+          ],
+          "local_size": [
+            0.0999,
+            0.0636,
+            0.1855
+          ],
+          "max": [
+            0.8271,
+            0.7465,
+            0.0926
+          ],
+          "min": [
+            0.7398,
+            0.6335,
+            -0.093
+          ],
+          "origin": [
+            0.7946,
+            0.6497,
+            -0.0002
+          ],
+          "path": "metal_trash_can_handle_right",
+          "size": [
+            0.0873,
+            0.113,
+            0.1855
+          ]
+        },
+        "metal_trash_can_lid": {
+          "local_max": [
+            0.2781,
+            0.0781,
+            0.2782
+          ],
+          "local_min": [
+            -0.2782,
+            -0.0368,
+            -0.2781
+          ],
+          "local_size": [
+            0.5563,
+            0.1149,
+            0.5563
+          ],
+          "max": [
+            0.2313,
+            0.5747,
+            0.2781
+          ],
+          "min": [
+            -0.0198,
+            0.0073,
+            -0.2781
+          ],
+          "origin": [
+            0.1257,
+            0.2859,
+            0.0
+          ],
+          "path": "metal_trash_can_lid",
+          "size": [
+            0.2511,
+            0.5673,
+            0.5563
+          ]
+        },
+        "metal_trash_can_rust": {
+          "local_max": [
+            0.3066,
+            0.9062,
+            0.2743
+          ],
+          "local_min": [
+            -0.3048,
+            0.0001,
+            -0.2743
+          ],
+          "local_size": [
+            0.6114,
+            0.9062,
+            0.5486
+          ],
+          "max": [
+            -0.1934,
+            0.9062,
+            0.2743
+          ],
+          "min": [
+            -0.8048,
+            0.0001,
+            -0.2743
+          ],
+          "origin": [
+            -0.5,
+            0.0,
+            0.0
+          ],
+          "path": "metal_trash_can_rust",
+          "size": [
+            0.6114,
+            0.9062,
+            0.5486
+          ]
+        },
+        "metal_trash_can_rust_handle_left": {
+          "local_max": [
+            0.0086,
+            0.0079,
+            0.0928
+          ],
+          "local_min": [
+            -0.0777,
+            -0.0724,
+            -0.0928
+          ],
+          "local_size": [
+            0.0864,
+            0.0802,
+            0.1855
+          ],
+          "max": [
+            -0.7453,
+            0.7435,
+            0.0926
+          ],
+          "min": [
+            -0.8451,
+            0.6393,
+            -0.093
+          ],
+          "origin": [
+            -0.773,
+            0.6497,
+            -0.0002
+          ],
+          "path": "metal_trash_can_rust_handle_left",
+          "size": [
+            0.0998,
+            0.1042,
+            0.1855
+          ]
+        },
+        "metal_trash_can_rust_handle_right": {
+          "local_max": [
+            0.0659,
+            0.0079,
+            0.0928
+          ],
+          "local_min": [
+            -0.0093,
+            -0.0699,
+            -0.0928
+          ],
+          "local_size": [
+            0.0752,
+            0.0778,
+            0.1855
+          ],
+          "max": [
+            -0.1701,
+            0.6616,
+            0.0926
+          ],
+          "min": [
+            -0.2771,
+            0.5541,
+            -0.093
+          ],
+          "origin": [
+            -0.227,
+            0.6497,
+            -0.0002
+          ],
+          "path": "metal_trash_can_rust_handle_right",
+          "size": [
+            0.1071,
+            0.1075,
+            0.1855
+          ]
+        },
+        "metal_trash_can_rust_lid": {
+          "local_max": [
+            0.2781,
+            0.0781,
+            0.2747
+          ],
+          "local_min": [
+            -0.2782,
+            -0.0381,
+            -0.2692
+          ],
+          "local_size": [
+            0.5563,
+            0.1162,
+            0.544
+          ],
+          "max": [
+            -0.7674,
+            0.5747,
+            0.2747
+          ],
+          "min": [
+            -1.0198,
+            0.007,
+            -0.2692
+          ],
+          "origin": [
+            -0.8743,
+            0.2859,
+            0.0
+          ],
+          "path": "metal_trash_can_rust_lid",
+          "size": [
+            0.2524,
+            0.5676,
+            0.544
+          ]
+        }
+      },
+      "submeshes": [
+        "metal_trash_can_handle_left",
+        "metal_trash_can_lid",
+        "metal_trash_can",
+        "metal_trash_can_handle_right",
+        "metal_trash_can_rust",
+        "metal_trash_can_rust_handle_left",
+        "metal_trash_can_rust_handle_right",
+        "metal_trash_can_rust_lid"
+      ]
+    },
+    "modular_electric_cables": {
+      "max": [
+        1.348,
+        0.7573,
+        0.1073
+      ],
+      "min": [
+        -0.7286,
+        0.0,
+        -0.1073
+      ],
+      "res_path": "res://assets/cc0_models/modular_electric_cables/modular_electric_cables_1k.gltf",
+      "size": [
+        2.0766,
+        0.7573,
+        0.2145
+      ],
+      "submesh_bounds": {
+        "cable_10cm": {
+          "local_max": [
+            0.0156,
+            0.1,
+            0.0049
+          ],
+          "local_min": [
+            0.0044,
+            0.0,
+            -0.0049
+          ],
+          "local_size": [
+            0.0112,
+            0.1,
+            0.0097
+          ],
+          "max": [
+            0.0049,
+            0.25,
+            0.0156
+          ],
+          "min": [
+            -0.0049,
+            0.15,
+            0.0044
+          ],
+          "origin": [
+            0.0,
+            0.15,
+            0.0
+          ],
+          "path": "cable_10cm",
+          "size": [
+            0.0097,
+            0.1,
+            0.0112
+          ]
+        },
+        "cable_2cm": {
+          "local_max": [
+            0.0157,
+            0.02,
+            0.0049
+          ],
+          "local_min": [
+            0.0045,
+            0.0,
+            -0.0049
+          ],
+          "local_size": [
+            0.0112,
+            0.02,
+            0.0097
+          ],
+          "max": [
+            0.0049,
+            0.02,
+            0.0157
+          ],
+          "min": [
+            -0.0049,
+            0.0,
+            0.0045
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "cable_2cm",
+          "size": [
+            0.0097,
+            0.02,
+            0.0112
+          ]
+        },
+        "cable_3way_junction": {
+          "local_max": [
+            0.0282,
+            0.2073,
+            0.0059
+          ],
+          "local_min": [
+            -0.0003,
+            -0.0014,
+            -0.1813
+          ],
+          "local_size": [
+            0.0285,
+            0.2087,
+            0.1872
+          ],
+          "max": [
+            0.8808,
+            0.7573,
+            0.0282
+          ],
+          "min": [
+            0.6936,
+            0.5486,
+            -0.0003
+          ],
+          "origin": [
+            0.6995,
+            0.55,
+            0.0
+          ],
+          "path": "cable_3way_junction",
+          "size": [
+            0.1872,
+            0.2087,
+            0.0285
+          ]
+        },
+        "cable_5cm": {
+          "local_max": [
+            0.0157,
+            0.05,
+            0.0049
+          ],
+          "local_min": [
+            0.0045,
+            0.0,
+            -0.0049
+          ],
+          "local_size": [
+            0.0112,
+            0.05,
+            0.0097
+          ],
+          "max": [
+            0.0049,
+            0.1,
+            0.0157
+          ],
+          "min": [
+            -0.0049,
+            0.05,
+            0.0045
+          ],
+          "origin": [
+            0.0,
+            0.05,
+            0.0
+          ],
+          "path": "cable_5cm",
+          "size": [
+            0.0097,
+            0.05,
+            0.0112
+          ]
+        },
+        "cable_box_3way": {
+          "local_max": [
+            0.0366,
+            0.2,
+            0.0323
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.1
+          ],
+          "local_size": [
+            0.0369,
+            0.2,
+            0.1323
+          ],
+          "max": [
+            -0.1,
+            0.4,
+            0.0366
+          ],
+          "min": [
+            -0.2323,
+            0.2,
+            -0.0002
+          ],
+          "origin": [
+            -0.2,
+            0.2,
+            0.0
+          ],
+          "path": "cable_box_3way",
+          "size": [
+            0.1323,
+            0.2,
+            0.0369
+          ]
+        },
+        "cable_box_4way": {
+          "local_max": [
+            0.0366,
+            0.2,
+            0.1
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.1
+          ],
+          "local_size": [
+            0.0369,
+            0.2,
+            0.2
+          ],
+          "max": [
+            -0.1,
+            0.65,
+            0.0366
+          ],
+          "min": [
+            -0.3,
+            0.45,
+            -0.0002
+          ],
+          "origin": [
+            -0.2,
+            0.45,
+            0.0
+          ],
+          "path": "cable_box_4way",
+          "size": [
+            0.2,
+            0.2,
+            0.0369
+          ]
+        },
+        "cable_box_double": {
+          "local_max": [
+            0.0366,
+            0.2,
+            0.0223
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.0423
+          ],
+          "local_size": [
+            0.0369,
+            0.2,
+            0.0646
+          ],
+          "max": [
+            -0.2577,
+            0.2,
+            0.0366
+          ],
+          "min": [
+            -0.3223,
+            0.0,
+            -0.0002
+          ],
+          "origin": [
+            -0.3,
+            0.0,
+            0.0
+          ],
+          "path": "cable_box_double",
+          "size": [
+            0.0646,
+            0.2,
+            0.0369
+          ]
+        },
+        "cable_box_double_to_single": {
+          "local_max": [
+            0.0366,
+            0.2,
+            0.0223
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.0423
+          ],
+          "local_size": [
+            0.0369,
+            0.2,
+            0.0646
+          ],
+          "max": [
+            -0.3577,
+            0.2,
+            0.0366
+          ],
+          "min": [
+            -0.4223,
+            0.0,
+            -0.0002
+          ],
+          "origin": [
+            -0.4,
+            0.0,
+            0.0
+          ],
+          "path": "cable_box_double_to_single",
+          "size": [
+            0.0646,
+            0.2,
+            0.0369
+          ]
+        },
+        "cable_box_double_to_single_2": {
+          "local_max": [
+            0.0366,
+            0.1323,
+            0.0223
+          ],
+          "local_min": [
+            -0.0003,
+            0.0,
+            -0.1
+          ],
+          "local_size": [
+            0.0369,
+            0.1323,
+            0.1223
+          ],
+          "max": [
+            -0.3,
+            0.5323,
+            0.0366
+          ],
+          "min": [
+            -0.4223,
+            0.4,
+            -0.0003
+          ],
+          "origin": [
+            -0.4,
+            0.4,
+            0.0
+          ],
+          "path": "cable_box_double_to_single_2",
+          "size": [
+            0.1223,
+            0.1323,
+            0.0369
+          ]
+        },
+        "cable_box_turn": {
+          "local_max": [
+            0.0366,
+            0.1323,
+            0.0323
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.1
+          ],
+          "local_size": [
+            0.0369,
+            0.1323,
+            0.1323
+          ],
+          "max": [
+            -0.1,
+            0.1323,
+            0.0366
+          ],
+          "min": [
+            -0.2323,
+            0.0,
+            -0.0002
+          ],
+          "origin": [
+            -0.2,
+            0.0,
+            0.0
+          ],
+          "path": "cable_box_turn",
+          "size": [
+            0.1323,
+            0.1323,
+            0.0369
+          ]
+        },
+        "cable_bridge_1": {
+          "local_max": [
+            0.0456,
+            0.2073,
+            0.0208
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.0208
+          ],
+          "local_size": [
+            0.0458,
+            0.2073,
+            0.0416
+          ],
+          "max": [
+            0.0708,
+            0.5073,
+            0.0456
+          ],
+          "min": [
+            0.0292,
+            0.3,
+            -0.0002
+          ],
+          "origin": [
+            0.05,
+            0.3,
+            0.0
+          ],
+          "path": "cable_bridge_1",
+          "size": [
+            0.0416,
+            0.2073,
+            0.0458
+          ]
+        },
+        "cable_bridge_2": {
+          "local_max": [
+            0.0284,
+            0.2073,
+            0.0208
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.0208
+          ],
+          "local_size": [
+            0.0286,
+            0.2073,
+            0.0416
+          ],
+          "max": [
+            0.1208,
+            0.5073,
+            0.0284
+          ],
+          "min": [
+            0.0792,
+            0.3,
+            -0.0002
+          ],
+          "origin": [
+            0.1,
+            0.3,
+            0.0
+          ],
+          "path": "cable_bridge_2",
+          "size": [
+            0.0416,
+            0.2073,
+            0.0286
+          ]
+        },
+        "cable_bridge_3": {
+          "local_max": [
+            0.0266,
+            0.1073,
+            0.0208
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.0208
+          ],
+          "local_size": [
+            0.0268,
+            0.1073,
+            0.0416
+          ],
+          "max": [
+            0.1208,
+            0.7073,
+            0.0266
+          ],
+          "min": [
+            0.0792,
+            0.6,
+            -0.0002
+          ],
+          "origin": [
+            0.1,
+            0.6,
+            0.0
+          ],
+          "path": "cable_bridge_3",
+          "size": [
+            0.0416,
+            0.1073,
+            0.0268
+          ]
+        },
+        "cable_corner_away": {
+          "local_max": [
+            0.0146,
+            0.1259,
+            0.0208
+          ],
+          "local_min": [
+            -0.1073,
+            0.0,
+            -0.0208
+          ],
+          "local_size": [
+            0.1219,
+            0.1259,
+            0.0416
+          ],
+          "max": [
+            0.2208,
+            0.4259,
+            0.0146
+          ],
+          "min": [
+            0.1792,
+            0.3,
+            -0.1073
+          ],
+          "origin": [
+            0.2,
+            0.3,
+            0.0
+          ],
+          "path": "cable_corner_away",
+          "size": [
+            0.0416,
+            0.1259,
+            0.1219
+          ]
+        },
+        "cable_corner_towards": {
+          "local_max": [
+            0.1073,
+            0.1,
+            0.0208
+          ],
+          "local_min": [
+            0.0044,
+            0.0,
+            -0.0208
+          ],
+          "local_size": [
+            0.1029,
+            0.1,
+            0.0416
+          ],
+          "max": [
+            0.2208,
+            0.3,
+            0.1073
+          ],
+          "min": [
+            0.1792,
+            0.2,
+            0.0044
+          ],
+          "origin": [
+            0.2,
+            0.2,
+            0.0
+          ],
+          "path": "cable_corner_towards",
+          "size": [
+            0.0416,
+            0.1,
+            0.1029
+          ]
+        },
+        "cable_double": {
+          "local_max": [
+            0.0257,
+            0.2073,
+            0.0178
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.0378
+          ],
+          "local_size": [
+            0.0259,
+            0.2073,
+            0.0556
+          ],
+          "max": [
+            0.5378,
+            0.2073,
+            0.0257
+          ],
+          "min": [
+            0.4822,
+            0.0,
+            -0.0002
+          ],
+          "origin": [
+            0.5,
+            0.0,
+            0.0
+          ],
+          "path": "cable_double",
+          "size": [
+            0.0556,
+            0.2073,
+            0.0259
+          ]
+        },
+        "cable_double_10cm": {
+          "local_max": [
+            0.0156,
+            0.1,
+            0.0049
+          ],
+          "local_min": [
+            0.0044,
+            0.0,
+            -0.0249
+          ],
+          "local_size": [
+            0.0112,
+            0.1,
+            0.0297
+          ],
+          "max": [
+            0.8249,
+            0.5,
+            0.0156
+          ],
+          "min": [
+            0.7951,
+            0.4,
+            0.0044
+          ],
+          "origin": [
+            0.8,
+            0.4,
+            0.0
+          ],
+          "path": "cable_double_10cm",
+          "size": [
+            0.0297,
+            0.1,
+            0.0112
+          ]
+        },
+        "cable_double_alt_long": {
+          "local_max": [
+            0.0221,
+            0.6141,
+            0.049
+          ],
+          "local_min": [
+            0.0,
+            0.0,
+            -0.0508
+          ],
+          "local_size": [
+            0.0221,
+            0.6141,
+            0.0997
+          ],
+          "max": [
+            1.1508,
+            0.6141,
+            0.0221
+          ],
+          "min": [
+            1.051,
+            0.0,
+            0.0
+          ],
+          "origin": [
+            1.1,
+            0.0,
+            0.0
+          ],
+          "path": "cable_double_alt_long",
+          "size": [
+            0.0997,
+            0.6141,
+            0.0221
+          ]
+        },
+        "cable_double_alt_short": {
+          "local_max": [
+            0.0221,
+            0.2141,
+            0.049
+          ],
+          "local_min": [
+            0.0,
+            0.0,
+            -0.048
+          ],
+          "local_size": [
+            0.0221,
+            0.2141,
+            0.097
+          ],
+          "max": [
+            1.348,
+            0.2141,
+            0.0221
+          ],
+          "min": [
+            1.251,
+            0.0,
+            0.0
+          ],
+          "origin": [
+            1.3,
+            0.0,
+            0.0
+          ],
+          "path": "cable_double_alt_short",
+          "size": [
+            0.097,
+            0.2141,
+            0.0221
+          ]
+        },
+        "cable_double_alt_turn": {
+          "local_max": [
+            0.0219,
+            0.149,
+            0.0049
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.1141
+          ],
+          "local_size": [
+            0.0221,
+            0.149,
+            0.1189
+          ],
+          "max": [
+            1.3141,
+            0.449,
+            0.0219
+          ],
+          "min": [
+            1.1951,
+            0.3,
+            -0.0002
+          ],
+          "origin": [
+            1.2,
+            0.3,
+            0.0
+          ],
+          "path": "cable_double_alt_turn",
+          "size": [
+            0.1189,
+            0.149,
+            0.0221
+          ]
+        },
+        "cable_double_end": {
+          "local_max": [
+            0.0252,
+            0.1041,
+            0.0087
+          ],
+          "local_min": [
+            -0.0003,
+            0.0,
+            -0.0286
+          ],
+          "local_size": [
+            0.0255,
+            0.1041,
+            0.0373
+          ],
+          "max": [
+            1.0286,
+            0.7541,
+            0.0252
+          ],
+          "min": [
+            0.9913,
+            0.65,
+            -0.0003
+          ],
+          "origin": [
+            1.0,
+            0.65,
+            0.0
+          ],
+          "path": "cable_double_end",
+          "size": [
+            0.0373,
+            0.1041,
+            0.0255
+          ]
+        },
+        "cable_double_junction": {
+          "local_max": [
+            0.0256,
+            0.2073,
+            0.0208
+          ],
+          "local_min": [
+            -0.0003,
+            0.0,
+            -0.1273
+          ],
+          "local_size": [
+            0.0259,
+            0.2073,
+            0.1481
+          ],
+          "max": [
+            0.7273,
+            0.6073,
+            0.0256
+          ],
+          "min": [
+            0.5792,
+            0.4,
+            -0.0003
+          ],
+          "origin": [
+            0.6,
+            0.4,
+            0.0
+          ],
+          "path": "cable_double_junction",
+          "size": [
+            0.1481,
+            0.2073,
+            0.0259
+          ]
+        },
+        "cable_double_mount": {
+          "local_max": [
+            0.0259,
+            0.0073,
+            0.0178
+          ],
+          "local_min": [
+            0.0,
+            -0.0073,
+            -0.0378
+          ],
+          "local_size": [
+            0.0259,
+            0.0145,
+            0.0556
+          ],
+          "max": [
+            0.9378,
+            0.6073,
+            0.0259
+          ],
+          "min": [
+            0.8822,
+            0.5927,
+            0.0
+          ],
+          "origin": [
+            0.9,
+            0.6,
+            0.0
+          ],
+          "path": "cable_double_mount",
+          "size": [
+            0.0556,
+            0.0145,
+            0.0259
+          ]
+        },
+        "cable_double_scurve": {
+          "local_max": [
+            0.0257,
+            0.2073,
+            0.0049
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.1378
+          ],
+          "local_size": [
+            0.0259,
+            0.2073,
+            0.1427
+          ],
+          "max": [
+            0.9378,
+            0.2073,
+            0.0257
+          ],
+          "min": [
+            0.7951,
+            0.0,
+            -0.0002
+          ],
+          "origin": [
+            0.8,
+            0.0,
+            0.0
+          ],
+          "path": "cable_double_scurve",
+          "size": [
+            0.1427,
+            0.2073,
+            0.0259
+          ]
+        },
+        "cable_double_turn_long": {
+          "local_max": [
+            0.0257,
+            0.2178,
+            0.0049
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.2072
+          ],
+          "local_size": [
+            0.0259,
+            0.2178,
+            0.212
+          ],
+          "max": [
+            0.8072,
+            0.2178,
+            0.0257
+          ],
+          "min": [
+            0.5951,
+            0.0,
+            -0.0002
+          ],
+          "origin": [
+            0.6,
+            0.0,
+            0.0
+          ],
+          "path": "cable_double_turn_long",
+          "size": [
+            0.212,
+            0.2178,
+            0.0259
+          ]
+        },
+        "cable_double_turn_short": {
+          "local_max": [
+            0.0257,
+            0.1178,
+            0.0049
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.1072
+          ],
+          "local_size": [
+            0.0259,
+            0.1178,
+            0.112
+          ],
+          "max": [
+            0.8072,
+            0.3678,
+            0.0257
+          ],
+          "min": [
+            0.6951,
+            0.25,
+            -0.0002
+          ],
+          "origin": [
+            0.7,
+            0.25,
+            0.0
+          ],
+          "path": "cable_double_turn_short",
+          "size": [
+            0.112,
+            0.1178,
+            0.0259
+          ]
+        },
+        "cable_double_uturn": {
+          "local_max": [
+            0.0156,
+            0.0465,
+            0.0071
+          ],
+          "local_min": [
+            0.0044,
+            0.0,
+            -0.0275
+          ],
+          "local_size": [
+            0.0112,
+            0.0465,
+            0.0346
+          ],
+          "max": [
+            0.5275,
+            0.6465,
+            0.0156
+          ],
+          "min": [
+            0.4929,
+            0.6,
+            0.0044
+          ],
+          "origin": [
+            0.5,
+            0.6,
+            0.0
+          ],
+          "path": "cable_double_uturn",
+          "size": [
+            0.0346,
+            0.0465,
+            0.0112
+          ]
+        },
+        "cable_end": {
+          "local_max": [
+            0.0252,
+            0.1045,
+            0.0087
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.0087
+          ],
+          "local_size": [
+            0.0254,
+            0.1045,
+            0.0173
+          ],
+          "max": [
+            0.0087,
+            0.5045,
+            0.0252
+          ],
+          "min": [
+            -0.0087,
+            0.4,
+            -0.0002
+          ],
+          "origin": [
+            0.0,
+            0.4,
+            0.0
+          ],
+          "path": "cable_end",
+          "size": [
+            0.0173,
+            0.1045,
+            0.0254
+          ]
+        },
+        "cable_lightswitch": {
+          "local_max": [
+            0.0545,
+            0.1359,
+            0.034
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.034
+          ],
+          "local_size": [
+            0.0547,
+            0.1359,
+            0.068
+          ],
+          "max": [
+            -0.266,
+            0.4359,
+            0.0545
+          ],
+          "min": [
+            -0.334,
+            0.3,
+            -0.0002
+          ],
+          "origin": [
+            -0.3,
+            0.3,
+            0.0
+          ],
+          "path": "cable_lightswitch",
+          "size": [
+            0.068,
+            0.1359,
+            0.0547
+          ]
+        },
+        "cable_lightswitch_2": {
+          "local_max": [
+            0.0524,
+            0.0073,
+            0.0286
+          ],
+          "local_min": [
+            -0.0002,
+            -0.1238,
+            -0.0286
+          ],
+          "local_size": [
+            0.0527,
+            0.1311,
+            0.0572
+          ],
+          "max": [
+            -0.6714,
+            0.2073,
+            0.0524
+          ],
+          "min": [
+            -0.7286,
+            0.0762,
+            -0.0002
+          ],
+          "origin": [
+            -0.7,
+            0.2,
+            0.0
+          ],
+          "path": "cable_lightswitch_2",
+          "size": [
+            0.0572,
+            0.1311,
+            0.0527
+          ]
+        },
+        "cable_lightswitch_double": {
+          "local_max": [
+            0.0545,
+            0.2073,
+            0.0208
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.074
+          ],
+          "local_size": [
+            0.0547,
+            0.2073,
+            0.0948
+          ],
+          "max": [
+            -0.426,
+            0.4573,
+            0.0545
+          ],
+          "min": [
+            -0.5208,
+            0.25,
+            -0.0002
+          ],
+          "origin": [
+            -0.5,
+            0.25,
+            0.0
+          ],
+          "path": "cable_lightswitch_double",
+          "size": [
+            0.0948,
+            0.2073,
+            0.0547
+          ]
+        },
+        "cable_mount": {
+          "local_max": [
+            0.0257,
+            0.0073,
+            0.0208
+          ],
+          "local_min": [
+            -0.0002,
+            -0.0073,
+            -0.0208
+          ],
+          "local_size": [
+            0.0259,
+            0.0145,
+            0.0416
+          ],
+          "max": [
+            0.0208,
+            0.3073,
+            0.0257
+          ],
+          "min": [
+            -0.0208,
+            0.2927,
+            -0.0002
+          ],
+          "origin": [
+            0.0,
+            0.3,
+            0.0
+          ],
+          "path": "cable_mount",
+          "size": [
+            0.0416,
+            0.0145,
+            0.0259
+          ]
+        },
+        "cable_plug_4x": {
+          "local_max": [
+            0.0415,
+            0.0073,
+            0.0469
+          ],
+          "local_min": [
+            -0.0002,
+            -0.1469,
+            -0.0469
+          ],
+          "local_size": [
+            0.0417,
+            0.1542,
+            0.0939
+          ],
+          "max": [
+            -0.4531,
+            0.2073,
+            0.0415
+          ],
+          "min": [
+            -0.5469,
+            0.0531,
+            -0.0002
+          ],
+          "origin": [
+            -0.5,
+            0.2,
+            0.0
+          ],
+          "path": "cable_plug_4x",
+          "size": [
+            0.0939,
+            0.1542,
+            0.0417
+          ]
+        },
+        "cable_plug_covered": {
+          "local_max": [
+            0.0544,
+            0.0073,
+            0.0318
+          ],
+          "local_min": [
+            -0.0002,
+            -0.1351,
+            -0.0318
+          ],
+          "local_size": [
+            0.0546,
+            0.1424,
+            0.0635
+          ],
+          "max": [
+            -0.5682,
+            0.2073,
+            0.0544
+          ],
+          "min": [
+            -0.6318,
+            0.0649,
+            -0.0002
+          ],
+          "origin": [
+            -0.6,
+            0.2,
+            0.0
+          ],
+          "path": "cable_plug_covered",
+          "size": [
+            0.0635,
+            0.1424,
+            0.0546
+          ]
+        },
+        "cable_plug_covered_2": {
+          "local_max": [
+            0.071,
+            0.0073,
+            0.0284
+          ],
+          "local_min": [
+            -0.0002,
+            -0.1753,
+            -0.0284
+          ],
+          "local_size": [
+            0.0712,
+            0.1825,
+            0.0567
+          ],
+          "max": [
+            -0.4716,
+            0.6573,
+            0.071
+          ],
+          "min": [
+            -0.5284,
+            0.4747,
+            -0.0002
+          ],
+          "origin": [
+            -0.5,
+            0.65,
+            0.0
+          ],
+          "path": "cable_plug_covered_2",
+          "size": [
+            0.0567,
+            0.1825,
+            0.0712
+          ]
+        },
+        "cable_scurve_1": {
+          "local_max": [
+            0.0257,
+            0.1073,
+            0.0049
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.1208
+          ],
+          "local_size": [
+            0.0259,
+            0.1073,
+            0.1257
+          ],
+          "max": [
+            0.3208,
+            0.1073,
+            0.0257
+          ],
+          "min": [
+            0.1951,
+            0.0,
+            -0.0002
+          ],
+          "origin": [
+            0.2,
+            0.0,
+            0.0
+          ],
+          "path": "cable_scurve_1",
+          "size": [
+            0.1257,
+            0.1073,
+            0.0259
+          ]
+        },
+        "cable_scurve_2": {
+          "local_max": [
+            0.0257,
+            0.2073,
+            0.0049
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.1208
+          ],
+          "local_size": [
+            0.0259,
+            0.2073,
+            0.1257
+          ],
+          "max": [
+            0.4208,
+            0.2073,
+            0.0257
+          ],
+          "min": [
+            0.2951,
+            0.0,
+            -0.0002
+          ],
+          "origin": [
+            0.3,
+            0.0,
+            0.0
+          ],
+          "path": "cable_scurve_2",
+          "size": [
+            0.1257,
+            0.2073,
+            0.0259
+          ]
+        },
+        "cable_scurve_3": {
+          "local_max": [
+            0.0257,
+            0.2073,
+            0.0049
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.0708
+          ],
+          "local_size": [
+            0.0259,
+            0.2073,
+            0.0757
+          ],
+          "max": [
+            0.4708,
+            0.2073,
+            0.0257
+          ],
+          "min": [
+            0.3951,
+            0.0,
+            -0.0002
+          ],
+          "origin": [
+            0.4,
+            0.0,
+            0.0
+          ],
+          "path": "cable_scurve_3",
+          "size": [
+            0.0757,
+            0.2073,
+            0.0259
+          ]
+        },
+        "cable_scurve_4": {
+          "local_max": [
+            0.0257,
+            0.1073,
+            0.0049
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.0708
+          ],
+          "local_size": [
+            0.0259,
+            0.1073,
+            0.0757
+          ],
+          "max": [
+            0.3708,
+            0.4073,
+            0.0257
+          ],
+          "min": [
+            0.2951,
+            0.3,
+            -0.0002
+          ],
+          "origin": [
+            0.3,
+            0.3,
+            0.0
+          ],
+          "path": "cable_scurve_4",
+          "size": [
+            0.0757,
+            0.1073,
+            0.0259
+          ]
+        },
+        "cable_straight_long": {
+          "local_max": [
+            0.0257,
+            0.6073,
+            0.0208
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.0208
+          ],
+          "local_size": [
+            0.0259,
+            0.6073,
+            0.0416
+          ],
+          "max": [
+            0.1708,
+            0.6073,
+            0.0257
+          ],
+          "min": [
+            0.1292,
+            0.0,
+            -0.0002
+          ],
+          "origin": [
+            0.15,
+            0.0,
+            0.0
+          ],
+          "path": "cable_straight_long",
+          "size": [
+            0.0416,
+            0.6073,
+            0.0259
+          ]
+        },
+        "cable_straight_medium": {
+          "local_max": [
+            0.0257,
+            0.2073,
+            0.0208
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.0208
+          ],
+          "local_size": [
+            0.0259,
+            0.2073,
+            0.0416
+          ],
+          "max": [
+            0.1208,
+            0.2073,
+            0.0257
+          ],
+          "min": [
+            0.0792,
+            0.0,
+            -0.0002
+          ],
+          "origin": [
+            0.1,
+            0.0,
+            0.0
+          ],
+          "path": "cable_straight_medium",
+          "size": [
+            0.0416,
+            0.2073,
+            0.0259
+          ]
+        },
+        "cable_straight_short": {
+          "local_max": [
+            0.0256,
+            0.1073,
+            0.0208
+          ],
+          "local_min": [
+            -0.0003,
+            0.0,
+            -0.0208
+          ],
+          "local_size": [
+            0.0259,
+            0.1073,
+            0.0416
+          ],
+          "max": [
+            0.0708,
+            0.2073,
+            0.0256
+          ],
+          "min": [
+            0.0292,
+            0.1,
+            -0.0003
+          ],
+          "origin": [
+            0.05,
+            0.1,
+            0.0
+          ],
+          "path": "cable_straight_short",
+          "size": [
+            0.0416,
+            0.1073,
+            0.0259
+          ]
+        },
+        "cable_switch": {
+          "local_max": [
+            0.052,
+            0.0073,
+            0.0861
+          ],
+          "local_min": [
+            -0.0002,
+            -0.3716,
+            -0.0608
+          ],
+          "local_size": [
+            0.0522,
+            0.3788,
+            0.1469
+          ],
+          "max": [
+            -0.5392,
+            0.6073,
+            0.052
+          ],
+          "min": [
+            -0.6861,
+            0.2284,
+            -0.0002
+          ],
+          "origin": [
+            -0.6,
+            0.6,
+            0.0
+          ],
+          "path": "cable_switch",
+          "size": [
+            0.1469,
+            0.3788,
+            0.0522
+          ]
+        },
+        "cable_to_double_1": {
+          "local_max": [
+            0.0257,
+            0.1073,
+            0.0178
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.0649
+          ],
+          "local_size": [
+            0.0259,
+            0.1073,
+            0.0827
+          ],
+          "max": [
+            0.4649,
+            0.3573,
+            0.0257
+          ],
+          "min": [
+            0.3822,
+            0.25,
+            -0.0002
+          ],
+          "origin": [
+            0.4,
+            0.25,
+            0.0
+          ],
+          "path": "cable_to_double_1",
+          "size": [
+            0.0827,
+            0.1073,
+            0.0259
+          ]
+        },
+        "cable_to_double_2": {
+          "local_max": [
+            0.0257,
+            0.1073,
+            0.005
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.0578
+          ],
+          "local_size": [
+            0.0259,
+            0.1073,
+            0.0628
+          ],
+          "max": [
+            0.4578,
+            0.5073,
+            0.0257
+          ],
+          "min": [
+            0.395,
+            0.4,
+            -0.0002
+          ],
+          "origin": [
+            0.4,
+            0.4,
+            0.0
+          ],
+          "path": "cable_to_double_2",
+          "size": [
+            0.0628,
+            0.1073,
+            0.0259
+          ]
+        },
+        "cable_to_double_3": {
+          "local_max": [
+            0.0257,
+            0.2073,
+            0.0178
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.1149
+          ],
+          "local_size": [
+            0.0259,
+            0.2073,
+            0.1327
+          ],
+          "max": [
+            0.6149,
+            0.4573,
+            0.0257
+          ],
+          "min": [
+            0.4822,
+            0.25,
+            -0.0002
+          ],
+          "origin": [
+            0.5,
+            0.25,
+            0.0
+          ],
+          "path": "cable_to_double_3",
+          "size": [
+            0.1327,
+            0.2073,
+            0.0259
+          ]
+        },
+        "cable_to_double_4": {
+          "local_max": [
+            0.0256,
+            0.2072,
+            0.0178
+          ],
+          "local_min": [
+            -0.0003,
+            0.0,
+            -0.1
+          ],
+          "local_size": [
+            0.0259,
+            0.2072,
+            0.1178
+          ],
+          "max": [
+            1.0,
+            0.5072,
+            0.0256
+          ],
+          "min": [
+            0.8822,
+            0.3,
+            -0.0003
+          ],
+          "origin": [
+            0.9,
+            0.3,
+            0.0
+          ],
+          "path": "cable_to_double_4",
+          "size": [
+            0.1178,
+            0.2072,
+            0.0259
+          ]
+        },
+        "cable_turn_long": {
+          "local_max": [
+            0.0257,
+            0.2073,
+            0.0
+          ],
+          "local_min": [
+            -0.0002,
+            -0.0062,
+            -0.2208
+          ],
+          "local_size": [
+            0.0259,
+            0.2134,
+            0.2208
+          ],
+          "max": [
+            0.4208,
+            0.7073,
+            0.0257
+          ],
+          "min": [
+            0.2,
+            0.4938,
+            -0.0002
+          ],
+          "origin": [
+            0.2,
+            0.5,
+            0.0
+          ],
+          "path": "cable_turn_long",
+          "size": [
+            0.2208,
+            0.2134,
+            0.0259
+          ]
+        },
+        "cable_turn_short": {
+          "local_max": [
+            0.0257,
+            0.1208,
+            0.0049
+          ],
+          "local_min": [
+            -0.0002,
+            0.0,
+            -0.1073
+          ],
+          "local_size": [
+            0.0259,
+            0.1208,
+            0.1121
+          ],
+          "max": [
+            0.3073,
+            0.2208,
+            0.0257
+          ],
+          "min": [
+            0.1951,
+            0.1,
+            -0.0002
+          ],
+          "origin": [
+            0.2,
+            0.1,
+            0.0
+          ],
+          "path": "cable_turn_short",
+          "size": [
+            0.1121,
+            0.1208,
+            0.0259
+          ]
+        }
+      },
+      "submeshes": [
+        "cable_straight_medium",
+        "cable_straight_short",
+        "cable_mount",
+        "cable_end",
+        "cable_straight_long",
+        "cable_scurve_1",
+        "cable_scurve_4",
+        "cable_turn_long",
+        "cable_turn_short",
+        "cable_corner_towards",
+        "cable_10cm",
+        "cable_5cm",
+        "cable_2cm",
+        "cable_scurve_2",
+        "cable_scurve_3",
+        "cable_bridge_2",
+        "cable_bridge_3",
+        "cable_bridge_1",
+        "cable_corner_away",
+        "cable_3way_junction",
+        "cable_double",
+        "cable_double_10cm",
+        "cable_double_alt_long",
+        "cable_double_alt_short",
+        "cable_double_alt_turn",
+        "cable_double_end",
+        "cable_double_junction",
+        "cable_double_mount",
+        "cable_double_scurve",
+        "cable_double_turn_long",
+        "cable_double_turn_short",
+        "cable_double_uturn",
+        "cable_to_double_1",
+        "cable_to_double_2",
+        "cable_to_double_3",
+        "cable_to_double_4",
+        "cable_box_3way",
+        "cable_box_4way",
+        "cable_box_double",
+        "cable_box_double_to_single",
+        "cable_box_double_to_single_2",
+        "cable_box_turn",
+        "cable_lightswitch",
+        "cable_lightswitch_2",
+        "cable_lightswitch_double",
+        "cable_plug_4x",
+        "cable_plug_covered",
+        "cable_plug_covered_2",
+        "cable_switch"
+      ]
+    },
+    "modular_pipes": {
+      "max": [
+        2.1318,
+        2.4349,
+        0.3432
+      ],
+      "min": [
+        -2.0556,
+        0.0,
+        -0.1146
+      ],
+      "res_path": "res://assets/cc0_models/modular_pipes/modular_pipes_1k.gltf",
+      "size": [
+        4.1874,
+        2.4349,
+        0.4578
+      ],
+      "submesh_bounds": {
+        "pipe_100cm_metal": {
+          "local_max": [
+            0.05,
+            1.0,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            1.0,
+            0.1
+          ],
+          "max": [
+            0.35,
+            1.7,
+            0.0489
+          ],
+          "min": [
+            0.25,
+            0.7,
+            -0.0511
+          ],
+          "origin": [
+            0.3,
+            0.7,
+            -0.0011
+          ],
+          "path": "pipe_100cm_metal",
+          "size": [
+            0.1,
+            1.0,
+            0.1
+          ]
+        },
+        "pipe_100cm_pvc": {
+          "local_max": [
+            0.05,
+            1.0,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            1.0,
+            0.1
+          ],
+          "max": [
+            -1.75,
+            1.7,
+            0.0489
+          ],
+          "min": [
+            -1.85,
+            0.7,
+            -0.0511
+          ],
+          "origin": [
+            -1.8,
+            0.7,
+            -0.0011
+          ],
+          "path": "pipe_100cm_pvc",
+          "size": [
+            0.1,
+            1.0,
+            0.1
+          ]
+        },
+        "pipe_10cm_metal": {
+          "local_max": [
+            0.05,
+            0.1,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            0.1,
+            0.1
+          ],
+          "max": [
+            0.15,
+            0.3,
+            0.0489
+          ],
+          "min": [
+            0.05,
+            0.2,
+            -0.0511
+          ],
+          "origin": [
+            0.1,
+            0.2,
+            -0.0011
+          ],
+          "path": "pipe_10cm_metal",
+          "size": [
+            0.1,
+            0.1,
+            0.1
+          ]
+        },
+        "pipe_10cm_pvc": {
+          "local_max": [
+            0.05,
+            0.1,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            0.1,
+            0.1
+          ],
+          "max": [
+            -1.95,
+            0.3,
+            0.0489
+          ],
+          "min": [
+            -2.05,
+            0.2,
+            -0.0511
+          ],
+          "origin": [
+            -2.0,
+            0.2,
+            -0.0011
+          ],
+          "path": "pipe_10cm_pvc",
+          "size": [
+            0.1,
+            0.1,
+            0.1
+          ]
+        },
+        "pipe_140cm_metal": {
+          "local_max": [
+            0.05,
+            1.4,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            1.4,
+            0.1
+          ],
+          "max": [
+            0.55,
+            1.4,
+            0.0489
+          ],
+          "min": [
+            0.45,
+            0.0,
+            -0.0511
+          ],
+          "origin": [
+            0.5,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_140cm_metal",
+          "size": [
+            0.1,
+            1.4,
+            0.1
+          ]
+        },
+        "pipe_140cm_pvc": {
+          "local_max": [
+            0.05,
+            1.4,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            1.4,
+            0.1
+          ],
+          "max": [
+            -1.55,
+            1.4,
+            0.0489
+          ],
+          "min": [
+            -1.65,
+            0.0,
+            -0.0511
+          ],
+          "origin": [
+            -1.6,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_140cm_pvc",
+          "size": [
+            0.1,
+            1.4,
+            0.1
+          ]
+        },
+        "pipe_200cm_metal": {
+          "local_max": [
+            0.05,
+            2.0,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            2.0,
+            0.1
+          ],
+          "max": [
+            0.75,
+            2.0,
+            0.0489
+          ],
+          "min": [
+            0.65,
+            0.0,
+            -0.0511
+          ],
+          "origin": [
+            0.7,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_200cm_metal",
+          "size": [
+            0.1,
+            2.0,
+            0.1
+          ]
+        },
+        "pipe_200cm_pvc": {
+          "local_max": [
+            0.05,
+            2.0,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            2.0,
+            0.1
+          ],
+          "max": [
+            -1.35,
+            2.0,
+            0.0489
+          ],
+          "min": [
+            -1.45,
+            0.0,
+            -0.0511
+          ],
+          "origin": [
+            -1.4,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_200cm_pvc",
+          "size": [
+            0.1,
+            2.0,
+            0.1
+          ]
+        },
+        "pipe_20cm_metal": {
+          "local_max": [
+            0.05,
+            0.2,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            0.2,
+            0.1
+          ],
+          "max": [
+            0.15,
+            0.6,
+            0.0489
+          ],
+          "min": [
+            0.05,
+            0.4,
+            -0.0511
+          ],
+          "origin": [
+            0.1,
+            0.4,
+            -0.0011
+          ],
+          "path": "pipe_20cm_metal",
+          "size": [
+            0.1,
+            0.2,
+            0.1
+          ]
+        },
+        "pipe_20cm_pvc": {
+          "local_max": [
+            0.05,
+            0.2,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            0.2,
+            0.1
+          ],
+          "max": [
+            -1.95,
+            0.6,
+            0.0489
+          ],
+          "min": [
+            -2.05,
+            0.4,
+            -0.0511
+          ],
+          "origin": [
+            -2.0,
+            0.4,
+            -0.0011
+          ],
+          "path": "pipe_20cm_pvc",
+          "size": [
+            0.1,
+            0.2,
+            0.1
+          ]
+        },
+        "pipe_40cm_metal": {
+          "local_max": [
+            0.05,
+            0.4,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            0.4,
+            0.1
+          ],
+          "max": [
+            0.15,
+            1.1,
+            0.0489
+          ],
+          "min": [
+            0.05,
+            0.7,
+            -0.0511
+          ],
+          "origin": [
+            0.1,
+            0.7,
+            -0.0011
+          ],
+          "path": "pipe_40cm_metal",
+          "size": [
+            0.1,
+            0.4,
+            0.1
+          ]
+        },
+        "pipe_40cm_pvc": {
+          "local_max": [
+            0.05,
+            0.4,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            0.4,
+            0.1
+          ],
+          "max": [
+            -1.95,
+            1.1,
+            0.0489
+          ],
+          "min": [
+            -2.05,
+            0.7,
+            -0.0511
+          ],
+          "origin": [
+            -2.0,
+            0.7,
+            -0.0011
+          ],
+          "path": "pipe_40cm_pvc",
+          "size": [
+            0.1,
+            0.4,
+            0.1
+          ]
+        },
+        "pipe_5cm_metal": {
+          "local_max": [
+            0.05,
+            0.05,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            0.05,
+            0.1
+          ],
+          "max": [
+            0.15,
+            0.05,
+            0.0489
+          ],
+          "min": [
+            0.05,
+            0.0,
+            -0.0511
+          ],
+          "origin": [
+            0.1,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_5cm_metal",
+          "size": [
+            0.1,
+            0.05,
+            0.1
+          ]
+        },
+        "pipe_5cm_pvc": {
+          "local_max": [
+            0.05,
+            0.05,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            0.05,
+            0.1
+          ],
+          "max": [
+            -1.95,
+            0.05,
+            0.0489
+          ],
+          "min": [
+            -2.05,
+            0.0,
+            -0.0511
+          ],
+          "origin": [
+            -2.0,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_5cm_pvc",
+          "size": [
+            0.1,
+            0.05,
+            0.1
+          ]
+        },
+        "pipe_60cm_metal": {
+          "local_max": [
+            0.05,
+            0.6,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            0.6,
+            0.1
+          ],
+          "max": [
+            0.35,
+            0.6,
+            0.0489
+          ],
+          "min": [
+            0.25,
+            0.0,
+            -0.0511
+          ],
+          "origin": [
+            0.3,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_60cm_metal",
+          "size": [
+            0.1,
+            0.6,
+            0.1
+          ]
+        },
+        "pipe_60cm_pvc": {
+          "local_max": [
+            0.05,
+            0.6,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            0.6,
+            0.1
+          ],
+          "max": [
+            -1.75,
+            0.6,
+            0.0489
+          ],
+          "min": [
+            -1.85,
+            0.0,
+            -0.0511
+          ],
+          "origin": [
+            -1.8,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_60cm_pvc",
+          "size": [
+            0.1,
+            0.6,
+            0.1
+          ]
+        },
+        "pipe_chamber_large_metal": {
+          "local_max": [
+            0.1002,
+            0.6,
+            0.1002
+          ],
+          "local_min": [
+            -0.1002,
+            0.0,
+            -0.1002
+          ],
+          "local_size": [
+            0.2003,
+            0.6,
+            0.2003
+          ],
+          "max": [
+            1.0002,
+            1.9,
+            0.099
+          ],
+          "min": [
+            0.7998,
+            1.3,
+            -0.1013
+          ],
+          "origin": [
+            0.9,
+            1.3,
+            -0.0011
+          ],
+          "path": "pipe_chamber_large_metal",
+          "size": [
+            0.2003,
+            0.6,
+            0.2003
+          ]
+        },
+        "pipe_chamber_large_pvc": {
+          "local_max": [
+            0.1002,
+            0.6,
+            0.1002
+          ],
+          "local_min": [
+            -0.1002,
+            0.0,
+            -0.1002
+          ],
+          "local_size": [
+            0.2003,
+            0.6,
+            0.2003
+          ],
+          "max": [
+            -1.0998,
+            1.9,
+            0.099
+          ],
+          "min": [
+            -1.3002,
+            1.3,
+            -0.1013
+          ],
+          "origin": [
+            -1.2,
+            1.3,
+            -0.0011
+          ],
+          "path": "pipe_chamber_large_pvc",
+          "size": [
+            0.2003,
+            0.6,
+            0.2003
+          ]
+        },
+        "pipe_chamber_small_metal": {
+          "local_max": [
+            0.0702,
+            0.2,
+            0.0702
+          ],
+          "local_min": [
+            -0.0702,
+            0.0,
+            -0.0702
+          ],
+          "local_size": [
+            0.1403,
+            0.2,
+            0.1403
+          ],
+          "max": [
+            0.9628,
+            1.1,
+            0.069
+          ],
+          "min": [
+            0.8225,
+            0.9,
+            -0.0713
+          ],
+          "origin": [
+            0.8926,
+            0.9,
+            -0.0011
+          ],
+          "path": "pipe_chamber_small_metal",
+          "size": [
+            0.1403,
+            0.2,
+            0.1403
+          ]
+        },
+        "pipe_chamber_small_pvc": {
+          "local_max": [
+            0.0702,
+            0.2,
+            0.0702
+          ],
+          "local_min": [
+            -0.0702,
+            0.0,
+            -0.0702
+          ],
+          "local_size": [
+            0.1403,
+            0.2,
+            0.1403
+          ],
+          "max": [
+            -1.1372,
+            1.1,
+            0.069
+          ],
+          "min": [
+            -1.2775,
+            0.9,
+            -0.0713
+          ],
+          "origin": [
+            -1.2074,
+            0.9,
+            -0.0011
+          ],
+          "path": "pipe_chamber_small_pvc",
+          "size": [
+            0.1403,
+            0.2,
+            0.1403
+          ]
+        },
+        "pipe_junction_t_2_metal": {
+          "local_max": [
+            0.1,
+            0.2,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.15,
+            0.2,
+            0.1
+          ],
+          "max": [
+            2.1,
+            0.9,
+            0.0489
+          ],
+          "min": [
+            1.95,
+            0.7,
+            -0.0511
+          ],
+          "origin": [
+            2.0,
+            0.7,
+            -0.0011
+          ],
+          "path": "pipe_junction_t_2_metal",
+          "size": [
+            0.15,
+            0.2,
+            0.1
+          ]
+        },
+        "pipe_junction_t_2_pvc": {
+          "local_max": [
+            0.1,
+            0.2,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.15,
+            0.2,
+            0.1
+          ],
+          "max": [
+            0.0,
+            0.9,
+            0.0489
+          ],
+          "min": [
+            -0.15,
+            0.7,
+            -0.0511
+          ],
+          "origin": [
+            -0.1,
+            0.7,
+            -0.0011
+          ],
+          "path": "pipe_junction_t_2_pvc",
+          "size": [
+            0.15,
+            0.2,
+            0.1
+          ]
+        },
+        "pipe_junction_t_3_metal": {
+          "local_max": [
+            0.1,
+            0.1526,
+            0.0527
+          ],
+          "local_min": [
+            -0.1,
+            0.0,
+            -0.0527
+          ],
+          "local_size": [
+            0.2,
+            0.1526,
+            0.1054
+          ],
+          "max": [
+            1.8,
+            0.6526,
+            0.0516
+          ],
+          "min": [
+            1.6,
+            0.5,
+            -0.0538
+          ],
+          "origin": [
+            1.7,
+            0.5,
+            -0.0011
+          ],
+          "path": "pipe_junction_t_3_metal",
+          "size": [
+            0.2,
+            0.1526,
+            0.1054
+          ]
+        },
+        "pipe_junction_t_3_pvc": {
+          "local_max": [
+            0.1,
+            0.1526,
+            0.0527
+          ],
+          "local_min": [
+            -0.1,
+            0.0,
+            -0.0527
+          ],
+          "local_size": [
+            0.2,
+            0.1526,
+            0.1054
+          ],
+          "max": [
+            -0.3,
+            0.6526,
+            0.0516
+          ],
+          "min": [
+            -0.5,
+            0.5,
+            -0.0538
+          ],
+          "origin": [
+            -0.4,
+            0.5,
+            -0.0011
+          ],
+          "path": "pipe_junction_t_3_pvc",
+          "size": [
+            0.2,
+            0.1526,
+            0.1054
+          ]
+        },
+        "pipe_junction_t_metal": {
+          "local_max": [
+            0.1,
+            0.15,
+            0.05
+          ],
+          "local_min": [
+            -0.1,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.2,
+            0.15,
+            0.1
+          ],
+          "max": [
+            1.0,
+            0.75,
+            0.0489
+          ],
+          "min": [
+            0.8,
+            0.6,
+            -0.0511
+          ],
+          "origin": [
+            0.9,
+            0.6,
+            -0.0011
+          ],
+          "path": "pipe_junction_t_metal",
+          "size": [
+            0.2,
+            0.15,
+            0.1
+          ]
+        },
+        "pipe_junction_t_pvc": {
+          "local_max": [
+            0.1,
+            0.15,
+            0.05
+          ],
+          "local_min": [
+            -0.1,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.2,
+            0.15,
+            0.1
+          ],
+          "max": [
+            -1.1,
+            0.75,
+            0.0489
+          ],
+          "min": [
+            -1.3,
+            0.6,
+            -0.0511
+          ],
+          "origin": [
+            -1.2,
+            0.6,
+            -0.0011
+          ],
+          "path": "pipe_junction_t_pvc",
+          "size": [
+            0.2,
+            0.15,
+            0.1
+          ]
+        },
+        "pipe_junction_x_2_metal": {
+          "local_max": [
+            0.1,
+            0.2,
+            0.05
+          ],
+          "local_min": [
+            -0.1,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.2,
+            0.2,
+            0.1
+          ],
+          "max": [
+            1.8,
+            0.9,
+            0.0489
+          ],
+          "min": [
+            1.6,
+            0.7,
+            -0.0511
+          ],
+          "origin": [
+            1.7,
+            0.7,
+            -0.0011
+          ],
+          "path": "pipe_junction_x_2_metal",
+          "size": [
+            0.2,
+            0.2,
+            0.1
+          ]
+        },
+        "pipe_junction_x_2_pvc": {
+          "local_max": [
+            0.1,
+            0.2,
+            0.05
+          ],
+          "local_min": [
+            -0.1,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.2,
+            0.2,
+            0.1
+          ],
+          "max": [
+            -0.3,
+            0.9,
+            0.0489
+          ],
+          "min": [
+            -0.5,
+            0.7,
+            -0.0511
+          ],
+          "origin": [
+            -0.4,
+            0.7,
+            -0.0011
+          ],
+          "path": "pipe_junction_x_2_pvc",
+          "size": [
+            0.2,
+            0.2,
+            0.1
+          ]
+        },
+        "pipe_junction_x_metal": {
+          "local_max": [
+            0.1,
+            0.2,
+            0.05
+          ],
+          "local_min": [
+            -0.1,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.2,
+            0.2,
+            0.1
+          ],
+          "max": [
+            1.3,
+            0.8,
+            0.0489
+          ],
+          "min": [
+            1.1,
+            0.6,
+            -0.0511
+          ],
+          "origin": [
+            1.2,
+            0.6,
+            -0.0011
+          ],
+          "path": "pipe_junction_x_metal",
+          "size": [
+            0.2,
+            0.2,
+            0.1
+          ]
+        },
+        "pipe_junction_x_pvc": {
+          "local_max": [
+            0.1,
+            0.2,
+            0.05
+          ],
+          "local_min": [
+            -0.1,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.2,
+            0.2,
+            0.1
+          ],
+          "max": [
+            -0.8,
+            0.8,
+            0.0489
+          ],
+          "min": [
+            -1.0,
+            0.6,
+            -0.0511
+          ],
+          "origin": [
+            -0.9,
+            0.6,
+            -0.0011
+          ],
+          "path": "pipe_junction_x_pvc",
+          "size": [
+            0.2,
+            0.2,
+            0.1
+          ]
+        },
+        "pipe_s_curve_1_metal": {
+          "local_max": [
+            0.1509,
+            0.2,
+            0.0528
+          ],
+          "local_min": [
+            -0.051,
+            0.0,
+            -0.0528
+          ],
+          "local_size": [
+            0.2019,
+            0.2,
+            0.1055
+          ],
+          "max": [
+            1.2509,
+            0.2,
+            0.0516
+          ],
+          "min": [
+            1.049,
+            0.0,
+            -0.0539
+          ],
+          "origin": [
+            1.1,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_s_curve_1_metal",
+          "size": [
+            0.2019,
+            0.2,
+            0.1055
+          ]
+        },
+        "pipe_s_curve_1_pvc": {
+          "local_max": [
+            0.1509,
+            0.2,
+            0.0528
+          ],
+          "local_min": [
+            -0.051,
+            0.0,
+            -0.0528
+          ],
+          "local_size": [
+            0.2019,
+            0.2,
+            0.1055
+          ],
+          "max": [
+            -0.8491,
+            0.2,
+            0.0516
+          ],
+          "min": [
+            -1.051,
+            0.0,
+            -0.0539
+          ],
+          "origin": [
+            -1.0,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_s_curve_1_pvc",
+          "size": [
+            0.2019,
+            0.2,
+            0.1055
+          ]
+        },
+        "pipe_s_curve_2_metal": {
+          "local_max": [
+            0.251,
+            0.3,
+            0.0528
+          ],
+          "local_min": [
+            -0.051,
+            0.0,
+            -0.0528
+          ],
+          "local_size": [
+            0.3019,
+            0.3,
+            0.1055
+          ],
+          "max": [
+            1.5509,
+            0.3,
+            0.0516
+          ],
+          "min": [
+            1.249,
+            0.0,
+            -0.0539
+          ],
+          "origin": [
+            1.3,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_s_curve_2_metal",
+          "size": [
+            0.3019,
+            0.3,
+            0.1055
+          ]
+        },
+        "pipe_s_curve_2_pvc": {
+          "local_max": [
+            0.251,
+            0.3,
+            0.0528
+          ],
+          "local_min": [
+            -0.051,
+            0.0,
+            -0.0528
+          ],
+          "local_size": [
+            0.3019,
+            0.3,
+            0.1055
+          ],
+          "max": [
+            -0.5491,
+            0.3,
+            0.0516
+          ],
+          "min": [
+            -0.851,
+            0.0,
+            -0.0539
+          ],
+          "origin": [
+            -0.8,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_s_curve_2_pvc",
+          "size": [
+            0.3019,
+            0.3,
+            0.1055
+          ]
+        },
+        "pipe_s_curve_3_metal": {
+          "local_max": [
+            0.2521,
+            0.4,
+            0.0522
+          ],
+          "local_min": [
+            -0.0521,
+            0.0,
+            -0.0522
+          ],
+          "local_size": [
+            0.3042,
+            0.4,
+            0.1044
+          ],
+          "max": [
+            1.7521,
+            0.4,
+            0.0511
+          ],
+          "min": [
+            1.4479,
+            0.0,
+            -0.0533
+          ],
+          "origin": [
+            1.5,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_s_curve_3_metal",
+          "size": [
+            0.3042,
+            0.4,
+            0.1044
+          ]
+        },
+        "pipe_s_curve_3_pvc": {
+          "local_max": [
+            0.2521,
+            0.4,
+            0.0522
+          ],
+          "local_min": [
+            -0.0521,
+            0.0,
+            -0.0522
+          ],
+          "local_size": [
+            0.3042,
+            0.4,
+            0.1044
+          ],
+          "max": [
+            -0.3479,
+            0.4,
+            0.0511
+          ],
+          "min": [
+            -0.6521,
+            0.0,
+            -0.0533
+          ],
+          "origin": [
+            -0.6,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_s_curve_3_pvc",
+          "size": [
+            0.3042,
+            0.4,
+            0.1044
+          ]
+        },
+        "pipe_s_curve_4_metal": {
+          "local_max": [
+            0.3521,
+            0.5,
+            0.0522
+          ],
+          "local_min": [
+            -0.0521,
+            0.0,
+            -0.0522
+          ],
+          "local_size": [
+            0.4042,
+            0.5,
+            0.1044
+          ],
+          "max": [
+            2.0521,
+            0.5,
+            0.0511
+          ],
+          "min": [
+            1.6479,
+            0.0,
+            -0.0533
+          ],
+          "origin": [
+            1.7,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_s_curve_4_metal",
+          "size": [
+            0.4042,
+            0.5,
+            0.1044
+          ]
+        },
+        "pipe_s_curve_4_pvc": {
+          "local_max": [
+            0.3521,
+            0.5,
+            0.0522
+          ],
+          "local_min": [
+            -0.0521,
+            0.0,
+            -0.0522
+          ],
+          "local_size": [
+            0.4042,
+            0.5,
+            0.1044
+          ],
+          "max": [
+            -0.0479,
+            0.5,
+            0.0511
+          ],
+          "min": [
+            -0.4521,
+            0.0,
+            -0.0533
+          ],
+          "origin": [
+            -0.4,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_s_curve_4_pvc",
+          "size": [
+            0.4042,
+            0.5,
+            0.1044
+          ]
+        },
+        "pipe_support_crossover_metal": {
+          "local_max": [
+            0.0556,
+            0.0556,
+            0.3556
+          ],
+          "local_min": [
+            -0.0556,
+            -0.0556,
+            0.0
+          ],
+          "local_size": [
+            0.1112,
+            0.1112,
+            0.3556
+          ],
+          "max": [
+            0.1556,
+            1.6556,
+            0.2545
+          ],
+          "min": [
+            0.0444,
+            1.5444,
+            -0.1011
+          ],
+          "origin": [
+            0.1,
+            1.6,
+            -0.1011
+          ],
+          "path": "pipe_support_crossover_metal",
+          "size": [
+            0.1112,
+            0.1112,
+            0.3556
+          ]
+        },
+        "pipe_support_crossover_pvc": {
+          "local_max": [
+            0.0556,
+            0.0556,
+            0.3556
+          ],
+          "local_min": [
+            -0.0556,
+            -0.0556,
+            0.0
+          ],
+          "local_size": [
+            0.1112,
+            0.1112,
+            0.3556
+          ],
+          "max": [
+            -1.9444,
+            1.6556,
+            0.2545
+          ],
+          "min": [
+            -2.0556,
+            1.5444,
+            -0.1011
+          ],
+          "origin": [
+            -2.0,
+            1.6,
+            -0.1011
+          ],
+          "path": "pipe_support_crossover_pvc",
+          "size": [
+            0.1112,
+            0.1112,
+            0.3556
+          ]
+        },
+        "pipe_support_double_metal": {
+          "local_max": [
+            0.0556,
+            0.0162,
+            0.3556
+          ],
+          "local_min": [
+            -0.0556,
+            -0.0162,
+            0.0
+          ],
+          "local_size": [
+            0.1112,
+            0.0324,
+            0.3556
+          ],
+          "max": [
+            0.1556,
+            1.4162,
+            0.2545
+          ],
+          "min": [
+            0.0444,
+            1.3838,
+            -0.1011
+          ],
+          "origin": [
+            0.1,
+            1.4,
+            -0.1011
+          ],
+          "path": "pipe_support_double_metal",
+          "size": [
+            0.1112,
+            0.0324,
+            0.3556
+          ]
+        },
+        "pipe_support_double_pvc": {
+          "local_max": [
+            0.0556,
+            0.0162,
+            0.3556
+          ],
+          "local_min": [
+            -0.0556,
+            -0.0162,
+            0.0
+          ],
+          "local_size": [
+            0.1112,
+            0.0324,
+            0.3556
+          ],
+          "max": [
+            -1.9444,
+            1.4162,
+            0.2545
+          ],
+          "min": [
+            -2.0556,
+            1.3838,
+            -0.1011
+          ],
+          "origin": [
+            -2.0,
+            1.4,
+            -0.1011
+          ],
+          "path": "pipe_support_double_pvc",
+          "size": [
+            0.1112,
+            0.0324,
+            0.3556
+          ]
+        },
+        "pipe_support_extension_long_metal": {
+          "local_max": [
+            0.0111,
+            0.0111,
+            0.3
+          ],
+          "local_min": [
+            -0.0111,
+            -0.0111,
+            0.0
+          ],
+          "local_size": [
+            0.0223,
+            0.0223,
+            0.3
+          ],
+          "max": [
+            0.3111,
+            2.0111,
+            0.1989
+          ],
+          "min": [
+            0.2889,
+            1.9889,
+            -0.1011
+          ],
+          "origin": [
+            0.3,
+            2.0,
+            -0.1011
+          ],
+          "path": "pipe_support_extension_long_metal",
+          "size": [
+            0.0223,
+            0.0223,
+            0.3
+          ]
+        },
+        "pipe_support_extension_long_pvc": {
+          "local_max": [
+            0.0111,
+            0.0111,
+            0.3
+          ],
+          "local_min": [
+            -0.0111,
+            -0.0111,
+            0.0
+          ],
+          "local_size": [
+            0.0223,
+            0.0223,
+            0.3
+          ],
+          "max": [
+            -1.7889,
+            2.0111,
+            0.1989
+          ],
+          "min": [
+            -1.8111,
+            1.9889,
+            -0.1011
+          ],
+          "origin": [
+            -1.8,
+            2.0,
+            -0.1011
+          ],
+          "path": "pipe_support_extension_long_pvc",
+          "size": [
+            0.0223,
+            0.0223,
+            0.3
+          ]
+        },
+        "pipe_support_extension_short_metal": {
+          "local_max": [
+            0.0111,
+            0.0111,
+            0.1
+          ],
+          "local_min": [
+            -0.0111,
+            -0.0111,
+            0.0
+          ],
+          "local_size": [
+            0.0223,
+            0.0223,
+            0.1
+          ],
+          "max": [
+            0.1111,
+            2.0111,
+            -0.0011
+          ],
+          "min": [
+            0.0889,
+            1.9889,
+            -0.1011
+          ],
+          "origin": [
+            0.1,
+            2.0,
+            -0.1011
+          ],
+          "path": "pipe_support_extension_short_metal",
+          "size": [
+            0.0223,
+            0.0223,
+            0.1
+          ]
+        },
+        "pipe_support_extension_short_pvc": {
+          "local_max": [
+            0.0111,
+            0.0111,
+            0.1
+          ],
+          "local_min": [
+            -0.0111,
+            -0.0111,
+            0.0
+          ],
+          "local_size": [
+            0.0223,
+            0.0223,
+            0.1
+          ],
+          "max": [
+            -1.9889,
+            2.0111,
+            -0.0011
+          ],
+          "min": [
+            -2.0111,
+            1.9889,
+            -0.1011
+          ],
+          "origin": [
+            -2.0,
+            2.0,
+            -0.1011
+          ],
+          "path": "pipe_support_extension_short_pvc",
+          "size": [
+            0.0223,
+            0.0223,
+            0.1
+          ]
+        },
+        "pipe_support_long_metal": {
+          "local_max": [
+            0.0556,
+            0.0162,
+            0.2556
+          ],
+          "local_min": [
+            -0.0556,
+            -0.0162,
+            0.0
+          ],
+          "local_size": [
+            0.1112,
+            0.0324,
+            0.2556
+          ],
+          "max": [
+            0.1556,
+            1.8162,
+            0.1545
+          ],
+          "min": [
+            0.0444,
+            1.7838,
+            -0.1011
+          ],
+          "origin": [
+            0.1,
+            1.8,
+            -0.1011
+          ],
+          "path": "pipe_support_long_metal",
+          "size": [
+            0.1112,
+            0.0324,
+            0.2556
+          ]
+        },
+        "pipe_support_long_pvc": {
+          "local_max": [
+            0.0556,
+            0.0162,
+            0.2556
+          ],
+          "local_min": [
+            -0.0556,
+            -0.0162,
+            0.0
+          ],
+          "local_size": [
+            0.1112,
+            0.0324,
+            0.2556
+          ],
+          "max": [
+            -1.9444,
+            1.8162,
+            0.1545
+          ],
+          "min": [
+            -2.0556,
+            1.7838,
+            -0.1011
+          ],
+          "origin": [
+            -2.0,
+            1.8,
+            -0.1011
+          ],
+          "path": "pipe_support_long_pvc",
+          "size": [
+            0.1112,
+            0.0324,
+            0.2556
+          ]
+        },
+        "pipe_support_metal": {
+          "local_max": [
+            0.0556,
+            0.0162,
+            0.1556
+          ],
+          "local_min": [
+            -0.0556,
+            -0.0162,
+            0.0
+          ],
+          "local_size": [
+            0.1112,
+            0.0324,
+            0.1556
+          ],
+          "max": [
+            0.1556,
+            1.2162,
+            0.0545
+          ],
+          "min": [
+            0.0444,
+            1.1838,
+            -0.1011
+          ],
+          "origin": [
+            0.1,
+            1.2,
+            -0.1011
+          ],
+          "path": "pipe_support_metal",
+          "size": [
+            0.1112,
+            0.0324,
+            0.1556
+          ]
+        },
+        "pipe_support_pvc": {
+          "local_max": [
+            0.0556,
+            0.0162,
+            0.1556
+          ],
+          "local_min": [
+            -0.0556,
+            -0.0162,
+            0.0
+          ],
+          "local_size": [
+            0.1112,
+            0.0324,
+            0.1556
+          ],
+          "max": [
+            -1.9444,
+            1.2162,
+            0.0545
+          ],
+          "min": [
+            -2.0556,
+            1.1838,
+            -0.1011
+          ],
+          "origin": [
+            -2.0,
+            1.2,
+            -0.1011
+          ],
+          "path": "pipe_support_pvc",
+          "size": [
+            0.1112,
+            0.0324,
+            0.1556
+          ]
+        },
+        "pipe_thin_100cm_metal": {
+          "local_max": [
+            1.0,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            1.0,
+            0.06,
+            0.06
+          ],
+          "max": [
+            1.8,
+            2.33,
+            0.0289
+          ],
+          "min": [
+            0.8,
+            2.27,
+            -0.0311
+          ],
+          "origin": [
+            0.8,
+            2.3,
+            -0.0011
+          ],
+          "path": "pipe_thin_100cm_metal",
+          "size": [
+            1.0,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_100cm_pvc": {
+          "local_max": [
+            1.0,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            1.0,
+            0.06,
+            0.06
+          ],
+          "max": [
+            -0.3,
+            2.33,
+            0.0289
+          ],
+          "min": [
+            -1.3,
+            2.27,
+            -0.0311
+          ],
+          "origin": [
+            -1.3,
+            2.3,
+            -0.0011
+          ],
+          "path": "pipe_thin_100cm_pvc",
+          "size": [
+            1.0,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_10cm_metal": {
+          "local_max": [
+            0.1,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            0.1,
+            0.06,
+            0.06
+          ],
+          "max": [
+            0.4,
+            2.43,
+            0.0289
+          ],
+          "min": [
+            0.3,
+            2.37,
+            -0.0311
+          ],
+          "origin": [
+            0.3,
+            2.4,
+            -0.0011
+          ],
+          "path": "pipe_thin_10cm_metal",
+          "size": [
+            0.1,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_10cm_pvc": {
+          "local_max": [
+            0.1,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            0.1,
+            0.06,
+            0.06
+          ],
+          "max": [
+            -1.7,
+            2.43,
+            0.0289
+          ],
+          "min": [
+            -1.8,
+            2.37,
+            -0.0311
+          ],
+          "origin": [
+            -1.8,
+            2.4,
+            -0.0011
+          ],
+          "path": "pipe_thin_10cm_pvc",
+          "size": [
+            0.1,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_140cm_metal": {
+          "local_max": [
+            1.4,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            1.4,
+            0.06,
+            0.06
+          ],
+          "max": [
+            1.5,
+            2.23,
+            0.0289
+          ],
+          "min": [
+            0.1,
+            2.17,
+            -0.0311
+          ],
+          "origin": [
+            0.1,
+            2.2,
+            -0.0011
+          ],
+          "path": "pipe_thin_140cm_metal",
+          "size": [
+            1.4,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_140cm_pvc": {
+          "local_max": [
+            1.4,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            1.4,
+            0.06,
+            0.06
+          ],
+          "max": [
+            -0.6,
+            2.23,
+            0.0289
+          ],
+          "min": [
+            -2.0,
+            2.17,
+            -0.0311
+          ],
+          "origin": [
+            -2.0,
+            2.2,
+            -0.0011
+          ],
+          "path": "pipe_thin_140cm_pvc",
+          "size": [
+            1.4,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_200cm_metal": {
+          "local_max": [
+            2.0,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            2.0,
+            0.06,
+            0.06
+          ],
+          "max": [
+            2.1,
+            2.13,
+            0.0289
+          ],
+          "min": [
+            0.1,
+            2.07,
+            -0.0311
+          ],
+          "origin": [
+            0.1,
+            2.1,
+            -0.0011
+          ],
+          "path": "pipe_thin_200cm_metal",
+          "size": [
+            2.0,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_200cm_pvc": {
+          "local_max": [
+            2.0,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            2.0,
+            0.06,
+            0.06
+          ],
+          "max": [
+            0.0,
+            2.13,
+            0.0289
+          ],
+          "min": [
+            -2.0,
+            2.07,
+            -0.0311
+          ],
+          "origin": [
+            -2.0,
+            2.1,
+            -0.0011
+          ],
+          "path": "pipe_thin_200cm_pvc",
+          "size": [
+            2.0,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_20cm_metal": {
+          "local_max": [
+            0.2,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            0.2,
+            0.06,
+            0.06
+          ],
+          "max": [
+            0.7,
+            2.43,
+            0.0289
+          ],
+          "min": [
+            0.5,
+            2.37,
+            -0.0311
+          ],
+          "origin": [
+            0.5,
+            2.4,
+            -0.0011
+          ],
+          "path": "pipe_thin_20cm_metal",
+          "size": [
+            0.2,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_20cm_pvc": {
+          "local_max": [
+            0.2,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            0.2,
+            0.06,
+            0.06
+          ],
+          "max": [
+            -1.4,
+            2.43,
+            0.0289
+          ],
+          "min": [
+            -1.6,
+            2.37,
+            -0.0311
+          ],
+          "origin": [
+            -1.6,
+            2.4,
+            -0.0011
+          ],
+          "path": "pipe_thin_20cm_pvc",
+          "size": [
+            0.2,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_40cm_metal": {
+          "local_max": [
+            0.4,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            0.4,
+            0.06,
+            0.06
+          ],
+          "max": [
+            1.2,
+            2.43,
+            0.0289
+          ],
+          "min": [
+            0.8,
+            2.37,
+            -0.0311
+          ],
+          "origin": [
+            0.8,
+            2.4,
+            -0.0011
+          ],
+          "path": "pipe_thin_40cm_metal",
+          "size": [
+            0.4,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_40cm_pvc": {
+          "local_max": [
+            0.4,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            0.4,
+            0.06,
+            0.06
+          ],
+          "max": [
+            -0.9,
+            2.43,
+            0.0289
+          ],
+          "min": [
+            -1.3,
+            2.37,
+            -0.0311
+          ],
+          "origin": [
+            -1.3,
+            2.4,
+            -0.0011
+          ],
+          "path": "pipe_thin_40cm_pvc",
+          "size": [
+            0.4,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_5cm_metal": {
+          "local_max": [
+            0.05,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            0.05,
+            0.06,
+            0.06
+          ],
+          "max": [
+            0.15,
+            2.43,
+            0.0289
+          ],
+          "min": [
+            0.1,
+            2.37,
+            -0.0311
+          ],
+          "origin": [
+            0.1,
+            2.4,
+            -0.0011
+          ],
+          "path": "pipe_thin_5cm_metal",
+          "size": [
+            0.05,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_5cm_pvc": {
+          "local_max": [
+            0.05,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            0.05,
+            0.06,
+            0.06
+          ],
+          "max": [
+            -1.95,
+            2.43,
+            0.0289
+          ],
+          "min": [
+            -2.0,
+            2.37,
+            -0.0311
+          ],
+          "origin": [
+            -2.0,
+            2.4,
+            -0.0011
+          ],
+          "path": "pipe_thin_5cm_pvc",
+          "size": [
+            0.05,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_60cm_metal": {
+          "local_max": [
+            0.6,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            0.6,
+            0.06,
+            0.06
+          ],
+          "max": [
+            0.7,
+            2.33,
+            0.0289
+          ],
+          "min": [
+            0.1,
+            2.27,
+            -0.0311
+          ],
+          "origin": [
+            0.1,
+            2.3,
+            -0.0011
+          ],
+          "path": "pipe_thin_60cm_metal",
+          "size": [
+            0.6,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_60cm_pvc": {
+          "local_max": [
+            0.6,
+            0.03,
+            0.03
+          ],
+          "local_min": [
+            0.0,
+            -0.03,
+            -0.03
+          ],
+          "local_size": [
+            0.6,
+            0.06,
+            0.06
+          ],
+          "max": [
+            -1.4,
+            2.33,
+            0.0289
+          ],
+          "min": [
+            -2.0,
+            2.27,
+            -0.0311
+          ],
+          "origin": [
+            -2.0,
+            2.3,
+            -0.0011
+          ],
+          "path": "pipe_thin_60cm_pvc",
+          "size": [
+            0.6,
+            0.06,
+            0.06
+          ]
+        },
+        "pipe_thin_end_metal": {
+          "local_max": [
+            0.0381,
+            0.0,
+            0.0996
+          ],
+          "local_min": [
+            -0.0381,
+            -0.2658,
+            -0.0377
+          ],
+          "local_size": [
+            0.0763,
+            0.2658,
+            0.1373
+          ],
+          "max": [
+            1.7381,
+            1.9,
+            0.0984
+          ],
+          "min": [
+            1.6619,
+            1.6342,
+            -0.0388
+          ],
+          "origin": [
+            1.7,
+            1.9,
+            -0.0011
+          ],
+          "path": "pipe_thin_end_metal",
+          "size": [
+            0.0763,
+            0.2658,
+            0.1373
+          ]
+        },
+        "pipe_thin_end_pvc": {
+          "local_max": [
+            0.0381,
+            0.0,
+            0.0996
+          ],
+          "local_min": [
+            -0.0381,
+            -0.2658,
+            -0.0377
+          ],
+          "local_size": [
+            0.0763,
+            0.2658,
+            0.1373
+          ],
+          "max": [
+            -0.3619,
+            1.9,
+            0.0984
+          ],
+          "min": [
+            -0.4381,
+            1.6342,
+            -0.0388
+          ],
+          "origin": [
+            -0.4,
+            1.9,
+            -0.0011
+          ],
+          "path": "pipe_thin_end_pvc",
+          "size": [
+            0.0763,
+            0.2658,
+            0.1373
+          ]
+        },
+        "pipe_thin_junction_t_metal": {
+          "local_max": [
+            0.1,
+            0.13,
+            0.03
+          ],
+          "local_min": [
+            -0.1,
+            0.0,
+            -0.03
+          ],
+          "local_size": [
+            0.2,
+            0.13,
+            0.06
+          ],
+          "max": [
+            1.8,
+            1.13,
+            0.0289
+          ],
+          "min": [
+            1.6,
+            1.0,
+            -0.0311
+          ],
+          "origin": [
+            1.7,
+            1.0,
+            -0.0011
+          ],
+          "path": "pipe_thin_junction_t_metal",
+          "size": [
+            0.2,
+            0.13,
+            0.06
+          ]
+        },
+        "pipe_thin_junction_t_pvc": {
+          "local_max": [
+            0.1,
+            0.13,
+            0.03
+          ],
+          "local_min": [
+            -0.1,
+            0.0,
+            -0.03
+          ],
+          "local_size": [
+            0.2,
+            0.13,
+            0.06
+          ],
+          "max": [
+            -0.3,
+            1.13,
+            0.0289
+          ],
+          "min": [
+            -0.5,
+            1.0,
+            -0.0311
+          ],
+          "origin": [
+            -0.4,
+            1.0,
+            -0.0011
+          ],
+          "path": "pipe_thin_junction_t_pvc",
+          "size": [
+            0.2,
+            0.13,
+            0.06
+          ]
+        },
+        "pipe_thin_junction_x_metal": {
+          "local_max": [
+            0.1,
+            0.2,
+            0.03
+          ],
+          "local_min": [
+            -0.1,
+            0.0,
+            -0.03
+          ],
+          "local_size": [
+            0.2,
+            0.2,
+            0.06
+          ],
+          "max": [
+            2.1,
+            1.2,
+            0.0289
+          ],
+          "min": [
+            1.9,
+            1.0,
+            -0.0311
+          ],
+          "origin": [
+            2.0,
+            1.0,
+            -0.0011
+          ],
+          "path": "pipe_thin_junction_x_metal",
+          "size": [
+            0.2,
+            0.2,
+            0.06
+          ]
+        },
+        "pipe_thin_junction_x_pvc": {
+          "local_max": [
+            0.1,
+            0.2,
+            0.03
+          ],
+          "local_min": [
+            -0.1,
+            0.0,
+            -0.03
+          ],
+          "local_size": [
+            0.2,
+            0.2,
+            0.06
+          ],
+          "max": [
+            0.0,
+            1.2,
+            0.0289
+          ],
+          "min": [
+            -0.2,
+            1.0,
+            -0.0311
+          ],
+          "origin": [
+            -0.1,
+            1.0,
+            -0.0011
+          ],
+          "path": "pipe_thin_junction_x_pvc",
+          "size": [
+            0.2,
+            0.2,
+            0.06
+          ]
+        },
+        "pipe_thin_s_curve_1_metal": {
+          "local_max": [
+            0.1318,
+            0.2,
+            0.0318
+          ],
+          "local_min": [
+            -0.0318,
+            0.0,
+            -0.0318
+          ],
+          "local_size": [
+            0.1637,
+            0.2,
+            0.0637
+          ],
+          "max": [
+            2.1318,
+            1.7,
+            0.0307
+          ],
+          "min": [
+            1.9682,
+            1.5,
+            -0.033
+          ],
+          "origin": [
+            2.0,
+            1.5,
+            -0.0011
+          ],
+          "path": "pipe_thin_s_curve_1_metal",
+          "size": [
+            0.1637,
+            0.2,
+            0.0637
+          ]
+        },
+        "pipe_thin_s_curve_1_pvc": {
+          "local_max": [
+            0.1318,
+            0.2,
+            0.0318
+          ],
+          "local_min": [
+            -0.0318,
+            0.0,
+            -0.0318
+          ],
+          "local_size": [
+            0.1637,
+            0.2,
+            0.0637
+          ],
+          "max": [
+            0.0318,
+            1.7,
+            0.0307
+          ],
+          "min": [
+            -0.1318,
+            1.5,
+            -0.033
+          ],
+          "origin": [
+            -0.1,
+            1.5,
+            -0.0011
+          ],
+          "path": "pipe_thin_s_curve_1_pvc",
+          "size": [
+            0.1637,
+            0.2,
+            0.0637
+          ]
+        },
+        "pipe_thin_s_curve_2_metal": {
+          "local_max": [
+            0.2318,
+            0.3,
+            0.0318
+          ],
+          "local_min": [
+            -0.0318,
+            0.0,
+            -0.0319
+          ],
+          "local_size": [
+            0.2637,
+            0.3,
+            0.0637
+          ],
+          "max": [
+            2.0318,
+            1.8,
+            0.0307
+          ],
+          "min": [
+            1.7682,
+            1.5,
+            -0.033
+          ],
+          "origin": [
+            1.8,
+            1.5,
+            -0.0011
+          ],
+          "path": "pipe_thin_s_curve_2_metal",
+          "size": [
+            0.2637,
+            0.3,
+            0.0637
+          ]
+        },
+        "pipe_thin_s_curve_2_pvc": {
+          "local_max": [
+            0.2318,
+            0.3,
+            0.0318
+          ],
+          "local_min": [
+            -0.0318,
+            0.0,
+            -0.0319
+          ],
+          "local_size": [
+            0.2637,
+            0.3,
+            0.0637
+          ],
+          "max": [
+            -0.0682,
+            1.8,
+            0.0307
+          ],
+          "min": [
+            -0.3318,
+            1.5,
+            -0.033
+          ],
+          "origin": [
+            -0.3,
+            1.5,
+            -0.0011
+          ],
+          "path": "pipe_thin_s_curve_2_pvc",
+          "size": [
+            0.2637,
+            0.3,
+            0.0637
+          ]
+        },
+        "pipe_thin_support_crossover_metal": {
+          "local_max": [
+            0.0349,
+            0.0349,
+            0.3349
+          ],
+          "local_min": [
+            -0.0349,
+            -0.0349,
+            0.0
+          ],
+          "local_size": [
+            0.0699,
+            0.0699,
+            0.3349
+          ],
+          "max": [
+            1.7349,
+            2.4349,
+            0.2338
+          ],
+          "min": [
+            1.6651,
+            2.3651,
+            -0.1011
+          ],
+          "origin": [
+            1.7,
+            2.4,
+            -0.1011
+          ],
+          "path": "pipe_thin_support_crossover_metal",
+          "size": [
+            0.0699,
+            0.0699,
+            0.3349
+          ]
+        },
+        "pipe_thin_support_crossover_pvc": {
+          "local_max": [
+            0.0349,
+            0.0349,
+            0.3349
+          ],
+          "local_min": [
+            -0.0349,
+            -0.0349,
+            0.0
+          ],
+          "local_size": [
+            0.0699,
+            0.0699,
+            0.3349
+          ],
+          "max": [
+            -0.3651,
+            2.4349,
+            0.2338
+          ],
+          "min": [
+            -0.4349,
+            2.3651,
+            -0.1011
+          ],
+          "origin": [
+            -0.4,
+            2.4,
+            -0.1011
+          ],
+          "path": "pipe_thin_support_crossover_pvc",
+          "size": [
+            0.0699,
+            0.0699,
+            0.3349
+          ]
+        },
+        "pipe_thin_support_double_metal": {
+          "local_max": [
+            0.0162,
+            0.0349,
+            0.3349
+          ],
+          "local_min": [
+            -0.0162,
+            -0.0349,
+            0.0
+          ],
+          "local_size": [
+            0.0324,
+            0.0699,
+            0.3349
+          ],
+          "max": [
+            1.5162,
+            2.4349,
+            0.2338
+          ],
+          "min": [
+            1.4838,
+            2.3651,
+            -0.1011
+          ],
+          "origin": [
+            1.5,
+            2.4,
+            -0.1011
+          ],
+          "path": "pipe_thin_support_double_metal",
+          "size": [
+            0.0324,
+            0.0699,
+            0.3349
+          ]
+        },
+        "pipe_thin_support_double_pvc": {
+          "local_max": [
+            0.0162,
+            0.0349,
+            0.3349
+          ],
+          "local_min": [
+            -0.0162,
+            -0.0349,
+            0.0
+          ],
+          "local_size": [
+            0.0324,
+            0.0699,
+            0.3349
+          ],
+          "max": [
+            -0.5838,
+            2.4349,
+            0.2338
+          ],
+          "min": [
+            -0.6162,
+            2.3651,
+            -0.1011
+          ],
+          "origin": [
+            -0.6,
+            2.4,
+            -0.1011
+          ],
+          "path": "pipe_thin_support_double_pvc",
+          "size": [
+            0.0324,
+            0.0699,
+            0.3349
+          ]
+        },
+        "pipe_thin_support_long_metal": {
+          "local_max": [
+            0.0162,
+            0.0349,
+            0.2349
+          ],
+          "local_min": [
+            -0.0162,
+            -0.0349,
+            0.0
+          ],
+          "local_size": [
+            0.0324,
+            0.0699,
+            0.2349
+          ],
+          "max": [
+            1.9162,
+            2.4349,
+            0.1338
+          ],
+          "min": [
+            1.8838,
+            2.3651,
+            -0.1011
+          ],
+          "origin": [
+            1.9,
+            2.4,
+            -0.1011
+          ],
+          "path": "pipe_thin_support_long_metal",
+          "size": [
+            0.0324,
+            0.0699,
+            0.2349
+          ]
+        },
+        "pipe_thin_support_long_pvc": {
+          "local_max": [
+            0.0162,
+            0.0349,
+            0.2349
+          ],
+          "local_min": [
+            -0.0162,
+            -0.0349,
+            0.0
+          ],
+          "local_size": [
+            0.0324,
+            0.0699,
+            0.2349
+          ],
+          "max": [
+            -0.1838,
+            2.4349,
+            0.1338
+          ],
+          "min": [
+            -0.2162,
+            2.3651,
+            -0.1011
+          ],
+          "origin": [
+            -0.2,
+            2.4,
+            -0.1011
+          ],
+          "path": "pipe_thin_support_long_pvc",
+          "size": [
+            0.0324,
+            0.0699,
+            0.2349
+          ]
+        },
+        "pipe_thin_support_metal": {
+          "local_max": [
+            0.0162,
+            0.0349,
+            0.1349
+          ],
+          "local_min": [
+            -0.0162,
+            -0.0349,
+            0.0
+          ],
+          "local_size": [
+            0.0324,
+            0.0699,
+            0.1349
+          ],
+          "max": [
+            1.3162,
+            2.4349,
+            0.0338
+          ],
+          "min": [
+            1.2838,
+            2.3651,
+            -0.1011
+          ],
+          "origin": [
+            1.3,
+            2.4,
+            -0.1011
+          ],
+          "path": "pipe_thin_support_metal",
+          "size": [
+            0.0324,
+            0.0699,
+            0.1349
+          ]
+        },
+        "pipe_thin_support_pvc": {
+          "local_max": [
+            0.0162,
+            0.0349,
+            0.1349
+          ],
+          "local_min": [
+            -0.0162,
+            -0.0349,
+            0.0
+          ],
+          "local_size": [
+            0.0324,
+            0.0699,
+            0.1349
+          ],
+          "max": [
+            -0.7838,
+            2.4349,
+            0.0338
+          ],
+          "min": [
+            -0.8162,
+            2.3651,
+            -0.1011
+          ],
+          "origin": [
+            -0.8,
+            2.4,
+            -0.1011
+          ],
+          "path": "pipe_thin_support_pvc",
+          "size": [
+            0.0324,
+            0.0699,
+            0.1349
+          ]
+        },
+        "pipe_thin_turn_long_metal": {
+          "local_max": [
+            0.2,
+            0.2318,
+            0.0318
+          ],
+          "local_min": [
+            -0.0318,
+            0.0,
+            -0.0318
+          ],
+          "local_size": [
+            0.2318,
+            0.2318,
+            0.0637
+          ],
+          "max": [
+            1.9,
+            1.4318,
+            0.0307
+          ],
+          "min": [
+            1.6682,
+            1.2,
+            -0.033
+          ],
+          "origin": [
+            1.7,
+            1.2,
+            -0.0011
+          ],
+          "path": "pipe_thin_turn_long_metal",
+          "size": [
+            0.2318,
+            0.2318,
+            0.0637
+          ]
+        },
+        "pipe_thin_turn_long_pvc": {
+          "local_max": [
+            0.2,
+            0.2318,
+            0.0318
+          ],
+          "local_min": [
+            -0.0318,
+            0.0,
+            -0.0318
+          ],
+          "local_size": [
+            0.2318,
+            0.2318,
+            0.0637
+          ],
+          "max": [
+            -0.2,
+            1.4318,
+            0.0307
+          ],
+          "min": [
+            -0.4318,
+            1.2,
+            -0.033
+          ],
+          "origin": [
+            -0.4,
+            1.2,
+            -0.0011
+          ],
+          "path": "pipe_thin_turn_long_pvc",
+          "size": [
+            0.2318,
+            0.2318,
+            0.0637
+          ]
+        },
+        "pipe_thin_turn_short_metal": {
+          "local_max": [
+            0.1,
+            0.1318,
+            0.0318
+          ],
+          "local_min": [
+            -0.0318,
+            0.0,
+            -0.0318
+          ],
+          "local_size": [
+            0.1318,
+            0.1318,
+            0.0637
+          ],
+          "max": [
+            2.1,
+            1.4318,
+            0.0307
+          ],
+          "min": [
+            1.9682,
+            1.3,
+            -0.033
+          ],
+          "origin": [
+            2.0,
+            1.3,
+            -0.0011
+          ],
+          "path": "pipe_thin_turn_short_metal",
+          "size": [
+            0.1318,
+            0.1318,
+            0.0637
+          ]
+        },
+        "pipe_thin_turn_short_pvc": {
+          "local_max": [
+            0.1,
+            0.1318,
+            0.0318
+          ],
+          "local_min": [
+            -0.0318,
+            0.0,
+            -0.0318
+          ],
+          "local_size": [
+            0.1318,
+            0.1318,
+            0.0637
+          ],
+          "max": [
+            0.0,
+            1.4318,
+            0.0307
+          ],
+          "min": [
+            -0.1318,
+            1.3,
+            -0.033
+          ],
+          "origin": [
+            -0.1,
+            1.3,
+            -0.0011
+          ],
+          "path": "pipe_thin_turn_short_pvc",
+          "size": [
+            0.1318,
+            0.1318,
+            0.0637
+          ]
+        },
+        "pipe_thin_valve_1_metal": {
+          "local_max": [
+            0.0411,
+            0.1,
+            0.2003
+          ],
+          "local_min": [
+            -0.0411,
+            -0.1,
+            -0.0416
+          ],
+          "local_size": [
+            0.0822,
+            0.2,
+            0.2418
+          ],
+          "max": [
+            1.5411,
+            1.6,
+            0.1991
+          ],
+          "min": [
+            1.4589,
+            1.4,
+            -0.0427
+          ],
+          "origin": [
+            1.5,
+            1.5,
+            -0.0011
+          ],
+          "path": "pipe_thin_valve_1_metal",
+          "size": [
+            0.0822,
+            0.2,
+            0.2418
+          ]
+        },
+        "pipe_thin_valve_1_pvc": {
+          "local_max": [
+            0.0411,
+            0.1,
+            0.2003
+          ],
+          "local_min": [
+            -0.0411,
+            -0.1,
+            -0.0416
+          ],
+          "local_size": [
+            0.0822,
+            0.2,
+            0.2418
+          ],
+          "max": [
+            -0.5589,
+            1.6,
+            0.1991
+          ],
+          "min": [
+            -0.6411,
+            1.4,
+            -0.0427
+          ],
+          "origin": [
+            -0.6,
+            1.5,
+            -0.0011
+          ],
+          "path": "pipe_thin_valve_1_pvc",
+          "size": [
+            0.0822,
+            0.2,
+            0.2418
+          ]
+        },
+        "pipe_thin_valve_2_metal": {
+          "local_max": [
+            0.0502,
+            0.2317,
+            0.0858
+          ],
+          "local_min": [
+            -0.0502,
+            0.0,
+            -0.0502
+          ],
+          "local_size": [
+            0.1004,
+            0.2317,
+            0.136
+          ],
+          "max": [
+            1.5502,
+            1.9317,
+            0.0847
+          ],
+          "min": [
+            1.4498,
+            1.7,
+            -0.0513
+          ],
+          "origin": [
+            1.5,
+            1.7,
+            -0.0011
+          ],
+          "path": "pipe_thin_valve_2_metal",
+          "size": [
+            0.1004,
+            0.2317,
+            0.136
+          ]
+        },
+        "pipe_thin_valve_2_pvc": {
+          "local_max": [
+            0.0502,
+            0.2317,
+            0.0858
+          ],
+          "local_min": [
+            -0.0502,
+            0.0,
+            -0.0502
+          ],
+          "local_size": [
+            0.1004,
+            0.2317,
+            0.136
+          ],
+          "max": [
+            -0.5498,
+            1.9317,
+            0.0847
+          ],
+          "min": [
+            -0.6502,
+            1.7,
+            -0.0513
+          ],
+          "origin": [
+            -0.6,
+            1.7,
+            -0.0011
+          ],
+          "path": "pipe_thin_valve_2_pvc",
+          "size": [
+            0.1004,
+            0.2317,
+            0.136
+          ]
+        },
+        "pipe_to_thin_metal": {
+          "local_max": [
+            0.05,
+            0.05,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            0.05,
+            0.1
+          ],
+          "max": [
+            2.05,
+            0.65,
+            0.0489
+          ],
+          "min": [
+            1.95,
+            0.6,
+            -0.0511
+          ],
+          "origin": [
+            2.0,
+            0.6,
+            -0.0011
+          ],
+          "path": "pipe_to_thin_metal",
+          "size": [
+            0.1,
+            0.05,
+            0.1
+          ]
+        },
+        "pipe_to_thin_pvc": {
+          "local_max": [
+            0.05,
+            0.05,
+            0.05
+          ],
+          "local_min": [
+            -0.05,
+            0.0,
+            -0.05
+          ],
+          "local_size": [
+            0.1,
+            0.05,
+            0.1
+          ],
+          "max": [
+            -0.05,
+            0.65,
+            0.0489
+          ],
+          "min": [
+            -0.15,
+            0.6,
+            -0.0511
+          ],
+          "origin": [
+            -0.1,
+            0.6,
+            -0.0011
+          ],
+          "path": "pipe_to_thin_pvc",
+          "size": [
+            0.1,
+            0.05,
+            0.1
+          ]
+        },
+        "pipe_turn_long_metal": {
+          "local_max": [
+            0.2,
+            0.2526,
+            0.0527
+          ],
+          "local_min": [
+            -0.0526,
+            0.0,
+            -0.0527
+          ],
+          "local_size": [
+            0.2526,
+            0.2526,
+            0.1054
+          ],
+          "max": [
+            1.1,
+            0.4526,
+            0.0516
+          ],
+          "min": [
+            0.8474,
+            0.2,
+            -0.0538
+          ],
+          "origin": [
+            0.9,
+            0.2,
+            -0.0011
+          ],
+          "path": "pipe_turn_long_metal",
+          "size": [
+            0.2526,
+            0.2526,
+            0.1054
+          ]
+        },
+        "pipe_turn_long_pvc": {
+          "local_max": [
+            0.2,
+            0.2526,
+            0.0527
+          ],
+          "local_min": [
+            -0.0526,
+            0.0,
+            -0.0527
+          ],
+          "local_size": [
+            0.2526,
+            0.2526,
+            0.1054
+          ],
+          "max": [
+            -1.0,
+            0.4526,
+            0.0516
+          ],
+          "min": [
+            -1.2526,
+            0.2,
+            -0.0538
+          ],
+          "origin": [
+            -1.2,
+            0.2,
+            -0.0011
+          ],
+          "path": "pipe_turn_long_pvc",
+          "size": [
+            0.2526,
+            0.2526,
+            0.1054
+          ]
+        },
+        "pipe_turn_short_metal": {
+          "local_max": [
+            0.1,
+            0.1526,
+            0.0527
+          ],
+          "local_min": [
+            -0.0526,
+            0.0,
+            -0.0527
+          ],
+          "local_size": [
+            0.1526,
+            0.1526,
+            0.1054
+          ],
+          "max": [
+            1.0,
+            0.1526,
+            0.0516
+          ],
+          "min": [
+            0.8474,
+            0.0,
+            -0.0538
+          ],
+          "origin": [
+            0.9,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_turn_short_metal",
+          "size": [
+            0.1526,
+            0.1526,
+            0.1054
+          ]
+        },
+        "pipe_turn_short_pvc": {
+          "local_max": [
+            0.1,
+            0.1526,
+            0.0527
+          ],
+          "local_min": [
+            -0.0526,
+            0.0,
+            -0.0527
+          ],
+          "local_size": [
+            0.1526,
+            0.1526,
+            0.1054
+          ],
+          "max": [
+            -1.1,
+            0.1526,
+            0.0516
+          ],
+          "min": [
+            -1.2526,
+            0.0,
+            -0.0538
+          ],
+          "origin": [
+            -1.2,
+            0.0,
+            -0.0011
+          ],
+          "path": "pipe_turn_short_pvc",
+          "size": [
+            0.1526,
+            0.1526,
+            0.1054
+          ]
+        },
+        "pipe_uturn_metal": {
+          "local_max": [
+            0.2526,
+            0.1519,
+            0.0527
+          ],
+          "local_min": [
+            -0.0526,
+            0.0,
+            -0.0527
+          ],
+          "local_size": [
+            0.3053,
+            0.1519,
+            0.1054
+          ],
+          "max": [
+            1.4526,
+            0.5519,
+            0.0516
+          ],
+          "min": [
+            1.1474,
+            0.4,
+            -0.0538
+          ],
+          "origin": [
+            1.2,
+            0.4,
+            -0.0011
+          ],
+          "path": "pipe_uturn_metal",
+          "size": [
+            0.3053,
+            0.1519,
+            0.1054
+          ]
+        },
+        "pipe_uturn_pvc": {
+          "local_max": [
+            0.2526,
+            0.1519,
+            0.0527
+          ],
+          "local_min": [
+            -0.0526,
+            0.0,
+            -0.0527
+          ],
+          "local_size": [
+            0.3053,
+            0.1519,
+            0.1054
+          ],
+          "max": [
+            -0.6474,
+            0.5519,
+            0.0516
+          ],
+          "min": [
+            -0.9526,
+            0.4,
+            -0.0538
+          ],
+          "origin": [
+            -0.9,
+            0.4,
+            -0.0011
+          ],
+          "path": "pipe_uturn_pvc",
+          "size": [
+            0.3053,
+            0.1519,
+            0.1054
+          ]
+        },
+        "pipe_valve_large_metal": {
+          "local_max": [
+            0.1199,
+            0.5,
+            0.3443
+          ],
+          "local_min": [
+            -0.1199,
+            0.0,
+            -0.1135
+          ],
+          "local_size": [
+            0.2399,
+            0.5,
+            0.4578
+          ],
+          "max": [
+            1.3199,
+            1.9,
+            0.3432
+          ],
+          "min": [
+            1.0801,
+            1.4,
+            -0.1146
+          ],
+          "origin": [
+            1.2,
+            1.4,
+            -0.0011
+          ],
+          "path": "pipe_valve_large_metal",
+          "size": [
+            0.2399,
+            0.5,
+            0.4578
+          ]
+        },
+        "pipe_valve_large_pvc": {
+          "local_max": [
+            0.1199,
+            0.5,
+            0.3443
+          ],
+          "local_min": [
+            -0.1199,
+            0.0,
+            -0.1135
+          ],
+          "local_size": [
+            0.2399,
+            0.5,
+            0.4578
+          ],
+          "max": [
+            -0.7801,
+            1.9,
+            0.3432
+          ],
+          "min": [
+            -1.0199,
+            1.4,
+            -0.1146
+          ],
+          "origin": [
+            -0.9,
+            1.4,
+            -0.0011
+          ],
+          "path": "pipe_valve_large_pvc",
+          "size": [
+            0.2399,
+            0.5,
+            0.4578
+          ]
+        },
+        "pipe_valve_small_1_metal": {
+          "local_max": [
+            0.0757,
+            0.4,
+            0.1824
+          ],
+          "local_min": [
+            -0.0757,
+            0.0,
+            -0.0702
+          ],
+          "local_size": [
+            0.1513,
+            0.4,
+            0.2526
+          ],
+          "max": [
+            1.2757,
+            1.3,
+            0.1813
+          ],
+          "min": [
+            1.1243,
+            0.9,
+            -0.0713
+          ],
+          "origin": [
+            1.2,
+            0.9,
+            -0.0011
+          ],
+          "path": "pipe_valve_small_1_metal",
+          "size": [
+            0.1513,
+            0.4,
+            0.2526
+          ]
+        },
+        "pipe_valve_small_1_pvc": {
+          "local_max": [
+            0.0757,
+            0.4,
+            0.1824
+          ],
+          "local_min": [
+            -0.0757,
+            0.0,
+            -0.0702
+          ],
+          "local_size": [
+            0.1513,
+            0.4,
+            0.2526
+          ],
+          "max": [
+            -0.8243,
+            1.3,
+            0.1813
+          ],
+          "min": [
+            -0.9757,
+            0.9,
+            -0.0713
+          ],
+          "origin": [
+            -0.9,
+            0.9,
+            -0.0011
+          ],
+          "path": "pipe_valve_small_1_pvc",
+          "size": [
+            0.1513,
+            0.4,
+            0.2526
+          ]
+        },
+        "pipe_valve_small_2_metal": {
+          "local_max": [
+            0.0757,
+            0.4,
+            0.1824
+          ],
+          "local_min": [
+            -0.0757,
+            0.0,
+            -0.0702
+          ],
+          "local_size": [
+            0.1513,
+            0.4,
+            0.2526
+          ],
+          "max": [
+            1.4757,
+            1.3,
+            0.1813
+          ],
+          "min": [
+            1.3243,
+            0.9,
+            -0.0713
+          ],
+          "origin": [
+            1.4,
+            0.9,
+            -0.0011
+          ],
+          "path": "pipe_valve_small_2_metal",
+          "size": [
+            0.1513,
+            0.4,
+            0.2526
+          ]
+        },
+        "pipe_valve_small_2_pvc": {
+          "local_max": [
+            0.0757,
+            0.4,
+            0.1824
+          ],
+          "local_min": [
+            -0.0757,
+            0.0,
+            -0.0702
+          ],
+          "local_size": [
+            0.1513,
+            0.4,
+            0.2526
+          ],
+          "max": [
+            -0.6243,
+            1.3,
+            0.1813
+          ],
+          "min": [
+            -0.7757,
+            0.9,
+            -0.0713
+          ],
+          "origin": [
+            -0.7,
+            0.9,
+            -0.0011
+          ],
+          "path": "pipe_valve_small_2_pvc",
+          "size": [
+            0.1513,
+            0.4,
+            0.2526
+          ]
+        }
+      },
+      "submeshes": [
+        "pipe_5cm_metal",
+        "pipe_10cm_metal",
+        "pipe_20cm_metal",
+        "pipe_40cm_metal",
+        "pipe_60cm_metal",
+        "pipe_100cm_metal",
+        "pipe_140cm_metal",
+        "pipe_200cm_metal",
+        "pipe_chamber_large_metal",
+        "pipe_chamber_small_metal",
+        "pipe_junction_t_2_metal",
+        "pipe_junction_t_3_metal",
+        "pipe_junction_t_metal",
+        "pipe_junction_x_2_metal",
+        "pipe_junction_x_metal",
+        "pipe_s_curve_1_metal",
+        "pipe_s_curve_2_metal",
+        "pipe_s_curve_3_metal",
+        "pipe_s_curve_4_metal",
+        "pipe_support_crossover_metal",
+        "pipe_support_double_metal",
+        "pipe_support_extension_long_metal",
+        "pipe_support_extension_short_metal",
+        "pipe_support_long_metal",
+        "pipe_support_metal",
+        "pipe_thin_5cm_metal",
+        "pipe_thin_10cm_metal",
+        "pipe_thin_20cm_metal",
+        "pipe_thin_40cm_metal",
+        "pipe_thin_60cm_metal",
+        "pipe_thin_100cm_metal",
+        "pipe_thin_140cm_metal",
+        "pipe_thin_200cm_metal",
+        "pipe_thin_end_metal",
+        "pipe_thin_junction_t_metal",
+        "pipe_thin_junction_x_metal",
+        "pipe_thin_s_curve_1_metal",
+        "pipe_thin_s_curve_2_metal",
+        "pipe_thin_support_crossover_metal",
+        "pipe_thin_support_double_metal",
+        "pipe_thin_support_long_metal",
+        "pipe_thin_support_metal",
+        "pipe_thin_turn_long_metal",
+        "pipe_thin_turn_short_metal",
+        "pipe_thin_valve_1_metal",
+        "pipe_thin_valve_2_metal",
+        "pipe_to_thin_metal",
+        "pipe_turn_long_metal",
+        "pipe_turn_short_metal",
+        "pipe_uturn_metal",
+        "pipe_valve_large_metal",
+        "pipe_valve_small_1_metal",
+        "pipe_valve_small_2_metal",
+        "pipe_5cm_pvc",
+        "pipe_10cm_pvc",
+        "pipe_20cm_pvc",
+        "pipe_40cm_pvc",
+        "pipe_60cm_pvc",
+        "pipe_100cm_pvc",
+        "pipe_140cm_pvc",
+        "pipe_200cm_pvc",
+        "pipe_chamber_large_pvc",
+        "pipe_chamber_small_pvc",
+        "pipe_junction_t_2_pvc",
+        "pipe_junction_t_3_pvc",
+        "pipe_junction_t_pvc",
+        "pipe_junction_x_2_pvc",
+        "pipe_junction_x_pvc",
+        "pipe_s_curve_1_pvc",
+        "pipe_s_curve_2_pvc",
+        "pipe_s_curve_3_pvc",
+        "pipe_s_curve_4_pvc",
+        "pipe_support_crossover_pvc",
+        "pipe_support_double_pvc",
+        "pipe_support_extension_long_pvc",
+        "pipe_support_extension_short_pvc",
+        "pipe_support_long_pvc",
+        "pipe_support_pvc",
+        "pipe_thin_5cm_pvc",
+        "pipe_thin_10cm_pvc",
+        "pipe_thin_20cm_pvc",
+        "pipe_thin_40cm_pvc",
+        "pipe_thin_60cm_pvc",
+        "pipe_thin_100cm_pvc",
+        "pipe_thin_140cm_pvc",
+        "pipe_thin_200cm_pvc",
+        "pipe_thin_end_pvc",
+        "pipe_thin_junction_t_pvc",
+        "pipe_thin_junction_x_pvc",
+        "pipe_thin_s_curve_1_pvc",
+        "pipe_thin_s_curve_2_pvc",
+        "pipe_thin_support_crossover_pvc",
+        "pipe_thin_support_double_pvc",
+        "pipe_thin_support_long_pvc",
+        "pipe_thin_support_pvc",
+        "pipe_thin_turn_long_pvc",
+        "pipe_thin_turn_short_pvc",
+        "pipe_thin_valve_1_pvc",
+        "pipe_thin_valve_2_pvc",
+        "pipe_to_thin_pvc",
+        "pipe_turn_long_pvc",
+        "pipe_turn_short_pvc",
+        "pipe_uturn_pvc",
+        "pipe_valve_large_pvc",
+        "pipe_valve_small_1_pvc",
+        "pipe_valve_small_2_pvc"
+      ]
+    },
+    "mounted_fluorescent_lights": {
+      "max": [
+        0.4561,
+        0.0001,
+        0.3201
+      ],
+      "min": [
+        -0.4561,
+        -0.0353,
+        -0.3254
+      ],
+      "res_path": "res://assets/cc0_models/mounted_fluorescent_lights/mounted_fluorescent_lights_1k.gltf",
+      "size": [
+        0.9122,
+        0.0354,
+        0.6454
+      ],
+      "submesh_bounds": {
+        "mounted_fluorescent_lights_a": {
+          "local_max": [
+            0.4561,
+            0.0001,
+            0.0201
+          ],
+          "local_min": [
+            -0.4561,
+            -0.0353,
+            -0.0201
+          ],
+          "local_size": [
+            0.9122,
+            0.0354,
+            0.0402
+          ],
+          "max": [
+            0.4561,
+            0.0001,
+            0.3201
+          ],
+          "min": [
+            -0.4561,
+            -0.0353,
+            0.2799
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.3
+          ],
+          "path": "mounted_fluorescent_lights_a",
+          "size": [
+            0.9122,
+            0.0354,
+            0.0402
+          ]
+        },
+        "mounted_fluorescent_lights_b": {
+          "local_max": [
+            0.4561,
+            0.0001,
+            0.0203
+          ],
+          "local_min": [
+            -0.4561,
+            -0.0353,
+            -0.0201
+          ],
+          "local_size": [
+            0.9122,
+            0.0354,
+            0.0404
+          ],
+          "max": [
+            0.4561,
+            0.0001,
+            0.2203
+          ],
+          "min": [
+            -0.4561,
+            -0.0353,
+            0.1799
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.2
+          ],
+          "path": "mounted_fluorescent_lights_b",
+          "size": [
+            0.9122,
+            0.0354,
+            0.0404
+          ]
+        },
+        "mounted_fluorescent_lights_c": {
+          "local_max": [
+            0.4561,
+            0.0001,
+            0.0203
+          ],
+          "local_min": [
+            -0.4561,
+            -0.0353,
+            -0.0201
+          ],
+          "local_size": [
+            0.9122,
+            0.0354,
+            0.0404
+          ],
+          "max": [
+            0.4561,
+            0.0001,
+            0.1203
+          ],
+          "min": [
+            -0.4561,
+            -0.0353,
+            0.0799
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.1
+          ],
+          "path": "mounted_fluorescent_lights_c",
+          "size": [
+            0.9122,
+            0.0354,
+            0.0404
+          ]
+        },
+        "mounted_fluorescent_lights_d": {
+          "local_max": [
+            0.4555,
+            0.0001,
+            0.0211
+          ],
+          "local_min": [
+            -0.4555,
+            -0.0323,
+            -0.0211
+          ],
+          "local_size": [
+            0.9109,
+            0.0324,
+            0.0422
+          ],
+          "max": [
+            0.4555,
+            0.0001,
+            0.0211
+          ],
+          "min": [
+            -0.4555,
+            -0.0323,
+            -0.0211
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "mounted_fluorescent_lights_d",
+          "size": [
+            0.9109,
+            0.0324,
+            0.0422
+          ]
+        },
+        "mounted_fluorescent_lights_e": {
+          "local_max": [
+            0.4555,
+            0.0001,
+            0.0211
+          ],
+          "local_min": [
+            -0.4555,
+            -0.0323,
+            -0.0211
+          ],
+          "local_size": [
+            0.9109,
+            0.0324,
+            0.0422
+          ],
+          "max": [
+            0.4555,
+            0.0001,
+            -0.0789
+          ],
+          "min": [
+            -0.4555,
+            -0.0323,
+            -0.1211
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            -0.1
+          ],
+          "path": "mounted_fluorescent_lights_e",
+          "size": [
+            0.9109,
+            0.0324,
+            0.0422
+          ]
+        },
+        "mounted_fluorescent_lights_f": {
+          "local_max": [
+            0.4555,
+            0.0001,
+            0.0228
+          ],
+          "local_min": [
+            -0.4555,
+            -0.0319,
+            -0.0229
+          ],
+          "local_size": [
+            0.9109,
+            0.032,
+            0.0457
+          ],
+          "max": [
+            0.4555,
+            0.0001,
+            -0.1772
+          ],
+          "min": [
+            -0.4555,
+            -0.0319,
+            -0.2229
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            -0.2
+          ],
+          "path": "mounted_fluorescent_lights_f",
+          "size": [
+            0.9109,
+            0.032,
+            0.0457
+          ]
+        },
+        "mounted_fluorescent_lights_g": {
+          "local_max": [
+            0.4527,
+            0.0,
+            0.0248
+          ],
+          "local_min": [
+            -0.4527,
+            -0.027,
+            -0.0254
+          ],
+          "local_size": [
+            0.9055,
+            0.027,
+            0.0502
+          ],
+          "max": [
+            0.4527,
+            0.0,
+            -0.2752
+          ],
+          "min": [
+            -0.4527,
+            -0.027,
+            -0.3254
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            -0.3
+          ],
+          "path": "mounted_fluorescent_lights_g",
+          "size": [
+            0.9055,
+            0.027,
+            0.0502
+          ]
+        }
+      },
+      "submeshes": [
+        "mounted_fluorescent_lights_a",
+        "mounted_fluorescent_lights_f",
+        "mounted_fluorescent_lights_d",
+        "mounted_fluorescent_lights_b",
+        "mounted_fluorescent_lights_g",
+        "mounted_fluorescent_lights_e",
+        "mounted_fluorescent_lights_c"
+      ]
+    },
+    "plastic_crate_01": {
+      "max": [
+        0.149,
+        0.2642,
+        0.204
+      ],
+      "min": [
+        -0.149,
+        0.0,
+        -0.204
+      ],
+      "res_path": "res://assets/cc0_models/plastic_crate_01/plastic_crate_01_1k.gltf",
+      "size": [
+        0.298,
+        0.2642,
+        0.408
+      ],
+      "submesh_bounds": {
+        "plastic_crate_01": {
+          "local_max": [
+            0.149,
+            0.2642,
+            0.204
+          ],
+          "local_min": [
+            -0.149,
+            0.0,
+            -0.204
+          ],
+          "local_size": [
+            0.298,
+            0.2642,
+            0.408
+          ],
+          "max": [
+            0.149,
+            0.2642,
+            0.204
+          ],
+          "min": [
+            -0.149,
+            0.0,
+            -0.204
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "plastic_crate_01",
+          "size": [
+            0.298,
+            0.2642,
+            0.408
+          ]
+        }
+      },
+      "submeshes": [
+        "plastic_crate_01"
+      ]
+    },
+    "plastic_thermos": {
+      "max": [
+        0.0546,
+        0.3204,
+        0.0546
+      ],
+      "min": [
+        -0.0859,
+        0.0,
+        -0.0546
+      ],
+      "res_path": "res://assets/cc0_models/plastic_thermos/plastic_thermos_1k.gltf",
+      "size": [
+        0.1406,
+        0.3204,
+        0.1093
+      ],
+      "submesh_bounds": {
+        "plastic_thermos": {
+          "local_max": [
+            0.0546,
+            0.3204,
+            0.0546
+          ],
+          "local_min": [
+            -0.0859,
+            0.0,
+            -0.0546
+          ],
+          "local_size": [
+            0.1406,
+            0.3204,
+            0.1093
+          ],
+          "max": [
+            0.0546,
+            0.3204,
+            0.0546
+          ],
+          "min": [
+            -0.0859,
+            0.0,
+            -0.0546
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "plastic_thermos",
+          "size": [
+            0.1406,
+            0.3204,
+            0.1093
+          ]
+        }
+      },
+      "submeshes": [
+        "plastic_thermos"
+      ]
+    },
+    "power_box_01": {
+      "max": [
+        0.175,
+        0.2516,
+        0.3545
+      ],
+      "min": [
+        -0.2876,
+        -0.2516,
+        -0.0475
+      ],
+      "res_path": "res://assets/cc0_models/power_box_01/power_box_01_1k.gltf",
+      "size": [
+        0.4626,
+        0.5031,
+        0.402
+      ],
+      "submesh_bounds": {
+        "power_box_01_box": {
+          "local_max": [
+            0.175,
+            0.2516,
+            0.047
+          ],
+          "local_min": [
+            -0.1705,
+            -0.2516,
+            -0.0475
+          ],
+          "local_size": [
+            0.3455,
+            0.5031,
+            0.0945
+          ],
+          "max": [
+            0.175,
+            0.2516,
+            0.047
+          ],
+          "min": [
+            -0.1705,
+            -0.2516,
+            -0.0475
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "power_box_01_box",
+          "size": [
+            0.3455,
+            0.5031,
+            0.0945
+          ]
+        },
+        "power_box_01_door": {
+          "local_max": [
+            0.3285,
+            0.2416,
+            0.0165
+          ],
+          "local_min": [
+            -0.0033,
+            -0.2455,
+            -0.0033
+          ],
+          "local_size": [
+            0.3319,
+            0.4871,
+            0.0197
+          ],
+          "max": [
+            -0.1597,
+            0.2416,
+            0.3545
+          ],
+          "min": [
+            -0.2876,
+            -0.2455,
+            0.0346
+          ],
+          "origin": [
+            -0.1638,
+            0.0,
+            0.0432
+          ],
+          "path": "power_box_01_door",
+          "size": [
+            0.1279,
+            0.4871,
+            0.3199
+          ]
+        }
+      },
+      "submeshes": [
+        "power_box_01_door",
+        "power_box_01_box"
+      ]
+    },
+    "retro_multimeter": {
+      "max": [
+        0.0805,
+        0.2786,
+        0.172
+      ],
+      "min": [
+        -0.1354,
+        -0.0001,
+        -0.0307
+      ],
+      "res_path": "res://assets/cc0_models/retro_multimeter/retro_multimeter_1k.gltf",
+      "size": [
+        0.216,
+        0.2786,
+        0.2026
+      ],
+      "submesh_bounds": {
+        "retro_multimeter_LOD0": {
+          "local_max": [
+            0.065,
+            0.2201,
+            0.045
+          ],
+          "local_min": [
+            -0.065,
+            0.0,
+            -0.0307
+          ],
+          "local_size": [
+            0.13,
+            0.2201,
+            0.0757
+          ],
+          "max": [
+            0.065,
+            0.2201,
+            0.045
+          ],
+          "min": [
+            -0.065,
+            0.0,
+            -0.0307
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "retro_multimeter_LOD0",
+          "size": [
+            0.13,
+            0.2201,
+            0.0757
+          ]
+        },
+        "retro_multimeter_buttons_LOD0": {
+          "local_max": [
+            0.0001,
+            0.0569,
+            0.0701
+          ],
+          "local_min": [
+            -0.0422,
+            0.0496,
+            0.0499
+          ],
+          "local_size": [
+            0.0423,
+            0.0073,
+            0.0202
+          ],
+          "max": [
+            0.0001,
+            0.0569,
+            0.0429
+          ],
+          "min": [
+            -0.0422,
+            0.0496,
+            0.0227
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            -0.0272
+          ],
+          "path": "retro_multimeter_buttons_LOD0",
+          "size": [
+            0.0423,
+            0.0073,
+            0.0202
+          ]
+        },
+        "retro_multimeter_cables_LOD0": {
+          "local_max": [
+            0.0805,
+            0.0283,
+            0.1992
+          ],
+          "local_min": [
+            -0.1354,
+            -0.0001,
+            0.0688
+          ],
+          "local_size": [
+            0.216,
+            0.0284,
+            0.1304
+          ],
+          "max": [
+            0.0805,
+            0.0283,
+            0.172
+          ],
+          "min": [
+            -0.1354,
+            -0.0001,
+            0.0416
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            -0.0272
+          ],
+          "path": "retro_multimeter_cables_LOD0",
+          "size": [
+            0.216,
+            0.0284,
+            0.1304
+          ]
+        },
+        "retro_multimeter_dial_LOD0": {
+          "local_max": [
+            0.021,
+            0.1141,
+            0.0738
+          ],
+          "local_min": [
+            -0.021,
+            0.0721,
+            0.06
+          ],
+          "local_size": [
+            0.0421,
+            0.0421,
+            0.0138
+          ],
+          "max": [
+            0.021,
+            0.1141,
+            0.0466
+          ],
+          "min": [
+            -0.021,
+            0.0721,
+            0.0328
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            -0.0272
+          ],
+          "path": "retro_multimeter_dial_LOD0",
+          "size": [
+            0.0421,
+            0.0421,
+            0.0138
+          ]
+        },
+        "retro_multimeter_handle_LOD0": {
+          "local_max": [
+            0.0703,
+            0.0762,
+            0.0129
+          ],
+          "local_min": [
+            -0.0703,
+            -0.0098,
+            -0.0129
+          ],
+          "local_size": [
+            0.1407,
+            0.0861,
+            0.0258
+          ],
+          "max": [
+            0.0703,
+            0.2786,
+            0.0157
+          ],
+          "min": [
+            -0.0703,
+            0.1925,
+            -0.0101
+          ],
+          "origin": [
+            0.0,
+            0.2023,
+            0.0028
+          ],
+          "path": "retro_multimeter_handle_LOD0",
+          "size": [
+            0.1407,
+            0.0861,
+            0.0258
+          ]
+        },
+        "retro_multimeter_knob_LOD0": {
+          "local_max": [
+            0.044,
+            0.0598,
+            0.0766
+          ],
+          "local_min": [
+            0.0307,
+            0.0466,
+            0.06
+          ],
+          "local_size": [
+            0.0132,
+            0.0132,
+            0.0166
+          ],
+          "max": [
+            0.044,
+            0.0598,
+            0.0494
+          ],
+          "min": [
+            0.0307,
+            0.0466,
+            0.0328
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            -0.0272
+          ],
+          "path": "retro_multimeter_knob_LOD0",
+          "size": [
+            0.0132,
+            0.0132,
+            0.0166
+          ]
+        },
+        "retro_multimeter_needle_LOD0": {
+          "local_max": [
+            0.0003,
+            0.0575,
+            0.0
+          ],
+          "local_min": [
+            -0.0003,
+            0.0,
+            0.0
+          ],
+          "local_size": [
+            0.0006,
+            0.0575,
+            0.0
+          ],
+          "max": [
+            0.0003,
+            0.2025,
+            0.024
+          ],
+          "min": [
+            -0.0003,
+            0.145,
+            0.024
+          ],
+          "origin": [
+            0.0,
+            0.145,
+            0.024
+          ],
+          "path": "retro_multimeter_needle_LOD0",
+          "size": [
+            0.0006,
+            0.0575,
+            0.0
+          ]
+        }
+      },
+      "submeshes": [
+        "retro_multimeter_LOD0",
+        "retro_multimeter_buttons_LOD0",
+        "retro_multimeter_handle_LOD0",
+        "retro_multimeter_dial_LOD0",
+        "retro_multimeter_knob_LOD0",
+        "retro_multimeter_cables_LOD0",
+        "retro_multimeter_needle_LOD0"
+      ]
+    },
+    "small_lpg_tank": {
+      "max": [
+        0.2053,
+        0.642,
+        0.2043
+      ],
+      "min": [
+        -0.2047,
+        0.0,
+        -0.2049
+      ],
+      "res_path": "res://assets/cc0_models/small_lpg_tank/small_lpg_tank_1k.gltf",
+      "size": [
+        0.41,
+        0.642,
+        0.4092
+      ],
+      "submesh_bounds": {
+        "small_lpg_tank": {
+          "local_max": [
+            0.2053,
+            0.642,
+            0.2043
+          ],
+          "local_min": [
+            -0.2047,
+            0.0,
+            -0.2049
+          ],
+          "local_size": [
+            0.41,
+            0.642,
+            0.4092
+          ],
+          "max": [
+            0.2053,
+            0.642,
+            0.2043
+          ],
+          "min": [
+            -0.2047,
+            0.0,
+            -0.2049
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "small_lpg_tank",
+          "size": [
+            0.41,
+            0.642,
+            0.4092
+          ]
+        }
+      },
+      "submeshes": [
+        "small_lpg_tank"
+      ]
+    },
+    "trashbag": {
+      "max": [
+        0.2676,
+        0.5735,
+        0.2231
+      ],
+      "min": [
+        -0.2605,
+        -0.0015,
+        -0.2398
+      ],
+      "res_path": "res://assets/cc0_models/trashbag/trashbag_1k.gltf",
+      "size": [
+        0.5281,
+        0.575,
+        0.4629
+      ],
+      "submesh_bounds": {
+        "trashbag": {
+          "local_max": [
+            0.2676,
+            0.5735,
+            0.2231
+          ],
+          "local_min": [
+            -0.2605,
+            -0.0015,
+            -0.2398
+          ],
+          "local_size": [
+            0.5281,
+            0.575,
+            0.4629
+          ],
+          "max": [
+            0.2676,
+            0.5735,
+            0.2231
+          ],
+          "min": [
+            -0.2605,
+            -0.0015,
+            -0.2398
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "trashbag",
+          "size": [
+            0.5281,
+            0.575,
+            0.4629
+          ]
+        }
+      },
+      "submeshes": [
+        "trashbag"
+      ]
+    },
+    "vintage_radio_transceiver": {
+      "max": [
+        0.261,
+        0.4329,
+        0.2797
+      ],
+      "min": [
+        -0.3571,
+        -0.0015,
+        -0.1382
+      ],
+      "res_path": "res://assets/cc0_models/vintage_radio_transceiver/vintage_radio_transceiver_1k.gltf",
+      "size": [
+        0.6182,
+        0.4344,
+        0.4179
+      ],
+      "submesh_bounds": {
+        "vintage_radio_transceiver": {
+          "local_max": [
+            0.108,
+            0.068,
+            0.1669
+          ],
+          "local_min": [
+            -0.1495,
+            -0.0684,
+            -0.1487
+          ],
+          "local_size": [
+            0.2575,
+            0.1364,
+            0.3155
+          ],
+          "max": [
+            0.1575,
+            0.1364,
+            0.1193
+          ],
+          "min": [
+            -0.158,
+            0.0,
+            -0.1382
+          ],
+          "origin": [
+            0.0089,
+            0.0684,
+            0.0113
+          ],
+          "path": "vintage_radio_transceiver",
+          "size": [
+            0.3155,
+            0.1364,
+            0.2575
+          ]
+        },
+        "vintage_radio_transceiver_antenna": {
+          "local_max": [
+            0.0966,
+            0.3315,
+            0.0958
+          ],
+          "local_min": [
+            -0.0973,
+            -0.1014,
+            -0.0981
+          ],
+          "local_size": [
+            0.1939,
+            0.4329,
+            0.1939
+          ],
+          "max": [
+            -0.1122,
+            0.4329,
+            0.1241
+          ],
+          "min": [
+            -0.3571,
+            0.0,
+            -0.1209
+          ],
+          "origin": [
+            -0.2347,
+            0.1014,
+            0.0028
+          ],
+          "path": "vintage_radio_transceiver_antenna",
+          "size": [
+            0.245,
+            0.4329,
+            0.245
+          ]
+        },
+        "vintage_radio_transceiver_antenna_plug_a": {
+          "local_max": [
+            0.01,
+            0.0105,
+            0.0106
+          ],
+          "local_min": [
+            -0.0282,
+            -0.0107,
+            -0.0106
+          ],
+          "local_size": [
+            0.0382,
+            0.0212,
+            0.0212
+          ],
+          "max": [
+            -0.0993,
+            0.0846,
+            0.1501
+          ],
+          "min": [
+            -0.1205,
+            0.0634,
+            0.1119
+          ],
+          "origin": [
+            -0.1099,
+            0.074,
+            0.122
+          ],
+          "path": "vintage_radio_transceiver_antenna_plug_a",
+          "size": [
+            0.0212,
+            0.0212,
+            0.0382
+          ]
+        },
+        "vintage_radio_transceiver_antenna_plug_b": {
+          "local_max": [
+            0.0096,
+            0.0056,
+            0.0059
+          ],
+          "local_min": [
+            -0.0206,
+            -0.0056,
+            -0.0059
+          ],
+          "local_size": [
+            0.0301,
+            0.0112,
+            0.0117
+          ],
+          "max": [
+            -0.0906,
+            0.1176,
+            0.1413
+          ],
+          "min": [
+            -0.1024,
+            0.1064,
+            0.1111
+          ],
+          "origin": [
+            -0.0965,
+            0.112,
+            0.1207
+          ],
+          "path": "vintage_radio_transceiver_antenna_plug_b",
+          "size": [
+            0.0117,
+            0.0112,
+            0.0301
+          ]
+        },
+        "vintage_radio_transceiver_cable": {
+          "local_max": [
+            0.0967,
+            0.0015,
+            0.0015
+          ],
+          "local_min": [
+            -0.0015,
+            -0.0015,
+            -0.0015
+          ],
+          "local_size": [
+            0.0983,
+            0.003,
+            0.003
+          ],
+          "max": [
+            0.0967,
+            0.0015,
+            0.0015
+          ],
+          "min": [
+            -0.0015,
+            -0.0015,
+            -0.0015
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "vintage_radio_transceiver_cable",
+          "size": [
+            0.0983,
+            0.003,
+            0.003
+          ]
+        },
+        "vintage_radio_transceiver_cables": {
+          "local_max": [
+            0.3036,
+            0.1425,
+            0.0423
+          ],
+          "local_min": [
+            -0.1847,
+            -0.0022,
+            -0.2337
+          ],
+          "local_size": [
+            0.4883,
+            0.1447,
+            0.2761
+          ],
+          "max": [
+            0.2453,
+            0.1447,
+            0.2008
+          ],
+          "min": [
+            -0.243,
+            0.0,
+            -0.0752
+          ],
+          "origin": [
+            -0.0583,
+            0.0021,
+            0.1585
+          ],
+          "path": "vintage_radio_transceiver_cables",
+          "size": [
+            0.4883,
+            0.1447,
+            0.2761
+          ]
+        },
+        "vintage_radio_transceiver_dial": {
+          "local_max": [
+            0.0198,
+            0.0431,
+            0.0431
+          ],
+          "local_min": [
+            0.0,
+            -0.0431,
+            -0.0431
+          ],
+          "local_size": [
+            0.0198,
+            0.0862,
+            0.0862
+          ],
+          "max": [
+            0.0074,
+            0.0925,
+            0.1232
+          ],
+          "min": [
+            -0.0788,
+            0.0064,
+            0.1035
+          ],
+          "origin": [
+            -0.0357,
+            0.0495,
+            0.1035
+          ],
+          "path": "vintage_radio_transceiver_dial",
+          "size": [
+            0.0862,
+            0.0862,
+            0.0198
+          ]
+        },
+        "vintage_radio_transceiver_microphone": {
+          "local_max": [
+            0.043,
+            0.107,
+            0.0471
+          ],
+          "local_min": [
+            -0.0469,
+            -0.1107,
+            -0.0618
+          ],
+          "local_size": [
+            0.09,
+            0.2177,
+            0.1089
+          ],
+          "max": [
+            0.261,
+            0.2177,
+            0.2397
+          ],
+          "min": [
+            0.1288,
+            0.0,
+            0.1005
+          ],
+          "origin": [
+            0.193,
+            0.1107,
+            0.1774
+          ],
+          "path": "vintage_radio_transceiver_microphone",
+          "size": [
+            0.1322,
+            0.2177,
+            0.1392
+          ]
+        },
+        "vintage_radio_transceiver_microphone_plug": {
+          "local_max": [
+            0.0072,
+            0.008,
+            0.008
+          ],
+          "local_min": [
+            -0.0148,
+            -0.008,
+            -0.008
+          ],
+          "local_size": [
+            0.022,
+            0.0159,
+            0.0159
+          ],
+          "max": [
+            0.1284,
+            0.0816,
+            0.1265
+          ],
+          "min": [
+            0.1125,
+            0.0657,
+            0.1045
+          ],
+          "origin": [
+            0.1205,
+            0.0737,
+            0.1117
+          ],
+          "path": "vintage_radio_transceiver_microphone_plug",
+          "size": [
+            0.0159,
+            0.0159,
+            0.022
+          ]
+        },
+        "vintage_radio_transceiver_morse_key_arm": {
+          "local_max": [
+            0.0778,
+            0.0231,
+            0.0116
+          ],
+          "local_min": [
+            -0.0306,
+            -0.0094,
+            -0.0116
+          ],
+          "local_size": [
+            0.1084,
+            0.0325,
+            0.0232
+          ],
+          "max": [
+            0.1346,
+            0.042,
+            0.2797
+          ],
+          "min": [
+            0.0447,
+            0.0095,
+            0.1838
+          ],
+          "origin": [
+            0.0738,
+            0.0189,
+            0.2143
+          ],
+          "path": "vintage_radio_transceiver_morse_key_arm",
+          "size": [
+            0.0899,
+            0.0325,
+            0.0959
+          ]
+        },
+        "vintage_radio_transceiver_morse_key_base": {
+          "local_max": [
+            0.0472,
+            0.0125,
+            0.0306
+          ],
+          "local_min": [
+            -0.0531,
+            -0.0099,
+            -0.0241
+          ],
+          "local_size": [
+            0.1003,
+            0.0224,
+            0.0547
+          ],
+          "max": [
+            0.1329,
+            0.0224,
+            0.272
+          ],
+          "min": [
+            0.025,
+            0.0,
+            0.1609
+          ],
+          "origin": [
+            0.0833,
+            0.0099,
+            0.2165
+          ],
+          "path": "vintage_radio_transceiver_morse_key_base",
+          "size": [
+            0.1079,
+            0.0224,
+            0.1111
+          ]
+        },
+        "vintage_radio_transceiver_morse_key_plug": {
+          "local_max": [
+            0.006,
+            0.0021,
+            0.0021
+          ],
+          "local_min": [
+            -0.0078,
+            -0.0021,
+            -0.0021
+          ],
+          "local_size": [
+            0.0138,
+            0.0042,
+            0.0042
+          ],
+          "max": [
+            0.1226,
+            0.0536,
+            0.1173
+          ],
+          "min": [
+            0.1184,
+            0.0494,
+            0.1035
+          ],
+          "origin": [
+            0.1205,
+            0.0515,
+            0.1095
+          ],
+          "path": "vintage_radio_transceiver_morse_key_plug",
+          "size": [
+            0.0042,
+            0.0042,
+            0.0138
+          ]
+        },
+        "vintage_radio_transceiver_speaker": {
+          "local_max": [
+            0.0335,
+            0.035,
+            0.0124
+          ],
+          "local_min": [
+            -0.0339,
+            -0.0324,
+            -0.048
+          ],
+          "local_size": [
+            0.0674,
+            0.0674,
+            0.0604
+          ],
+          "max": [
+            -0.0084,
+            0.2007,
+            0.0889
+          ],
+          "min": [
+            -0.0857,
+            0.1332,
+            0.0173
+          ],
+          "origin": [
+            -0.0436,
+            0.1656,
+            0.0706
+          ],
+          "path": "vintage_radio_transceiver_speaker",
+          "size": [
+            0.0773,
+            0.0674,
+            0.0716
+          ]
+        },
+        "vintage_radio_transceiver_speaker_plug": {
+          "local_max": [
+            0.0066,
+            0.0097,
+            0.0096
+          ],
+          "local_min": [
+            -0.0199,
+            -0.0095,
+            -0.0096
+          ],
+          "local_size": [
+            0.0264,
+            0.0192,
+            0.0192
+          ],
+          "max": [
+            0.1301,
+            0.1103,
+            0.1318
+          ],
+          "min": [
+            0.1109,
+            0.0911,
+            0.1053
+          ],
+          "origin": [
+            0.1205,
+            0.1009,
+            0.1119
+          ],
+          "path": "vintage_radio_transceiver_speaker_plug",
+          "size": [
+            0.0192,
+            0.0192,
+            0.0264
+          ]
+        }
+      },
+      "submeshes": [
+        "vintage_radio_transceiver",
+        "vintage_radio_transceiver_dial",
+        "vintage_radio_transceiver_cable",
+        "vintage_radio_transceiver_antenna",
+        "vintage_radio_transceiver_antenna_plug_a",
+        "vintage_radio_transceiver_antenna_plug_b",
+        "vintage_radio_transceiver_microphone",
+        "vintage_radio_transceiver_microphone_plug",
+        "vintage_radio_transceiver_morse_key_arm",
+        "vintage_radio_transceiver_morse_key_base",
+        "vintage_radio_transceiver_morse_key_plug",
+        "vintage_radio_transceiver_speaker",
+        "vintage_radio_transceiver_speaker_plug",
+        "vintage_radio_transceiver_cables"
+      ]
+    },
+    "vintage_suitcase": {
+      "max": [
+        0.8048,
+        0.5678,
+        0.1104
+      ],
+      "min": [
+        -0.8034,
+        -0.0001,
+        -0.1288
+      ],
+      "res_path": "res://assets/cc0_models/vintage_suitcase/vintage_suitcase_1k.gltf",
+      "size": [
+        1.6082,
+        0.5679,
+        0.2392
+      ],
+      "submesh_bounds": {
+        "vintage_suitcase_01_bottom": {
+          "local_max": [
+            0.2182,
+            0.0091,
+            0.0849
+          ],
+          "local_min": [
+            -0.2189,
+            -0.3432,
+            -0.0009
+          ],
+          "local_size": [
+            0.4371,
+            0.3523,
+            0.0858
+          ],
+          "max": [
+            0.8048,
+            0.5591,
+            0.0073
+          ],
+          "min": [
+            0.111,
+            -0.0001,
+            -0.1288
+          ],
+          "origin": [
+            0.4585,
+            0.0144,
+            0.0059
+          ],
+          "path": "vintage_suitcase_01_bottom",
+          "size": [
+            0.6938,
+            0.5592,
+            0.1361
+          ]
+        },
+        "vintage_suitcase_01_clasp": {
+          "local_max": [
+            0.1439,
+            0.0016,
+            0.0014
+          ],
+          "local_min": [
+            -0.1439,
+            -0.0012,
+            -0.0394
+          ],
+          "local_size": [
+            0.2878,
+            0.0029,
+            0.0408
+          ],
+          "max": [
+            0.6856,
+            0.5445,
+            0.0323
+          ],
+          "min": [
+            0.2288,
+            0.54,
+            -0.0325
+          ],
+          "origin": [
+            0.4572,
+            0.5426,
+            -0.0303
+          ],
+          "path": "vintage_suitcase_01_clasp",
+          "size": [
+            0.4568,
+            0.0045,
+            0.0647
+          ]
+        },
+        "vintage_suitcase_01_handle": {
+          "local_max": [
+            0.0627,
+            0.0073,
+            0.051
+          ],
+          "local_min": [
+            -0.0627,
+            -0.0125,
+            -0.0046
+          ],
+          "local_size": [
+            0.1255,
+            0.0199,
+            0.0556
+          ],
+          "max": [
+            0.5585,
+            0.5678,
+            -0.0071
+          ],
+          "min": [
+            0.3593,
+            0.5363,
+            -0.0954
+          ],
+          "origin": [
+            0.4589,
+            0.5479,
+            -0.0144
+          ],
+          "path": "vintage_suitcase_01_handle",
+          "size": [
+            0.1992,
+            0.0315,
+            0.0883
+          ]
+        },
+        "vintage_suitcase_01_top": {
+          "local_max": [
+            0.2182,
+            0.0091,
+            0.0011
+          ],
+          "local_min": [
+            -0.2189,
+            -0.3338,
+            -0.0658
+          ],
+          "local_size": [
+            0.4371,
+            0.343,
+            0.0669
+          ],
+          "max": [
+            0.8048,
+            0.5442,
+            0.1104
+          ],
+          "min": [
+            0.111,
+            -0.0001,
+            0.0042
+          ],
+          "origin": [
+            0.4585,
+            0.0144,
+            0.0059
+          ],
+          "path": "vintage_suitcase_01_top",
+          "size": [
+            0.6938,
+            0.5443,
+            0.1061
+          ]
+        },
+        "vintage_suitcase_02_bottom": {
+          "local_max": [
+            0.2182,
+            0.0091,
+            0.0849
+          ],
+          "local_min": [
+            -0.2189,
+            -0.3432,
+            -0.0009
+          ],
+          "local_size": [
+            0.4371,
+            0.3523,
+            0.0858
+          ],
+          "max": [
+            -0.1096,
+            0.5591,
+            0.0073
+          ],
+          "min": [
+            -0.8034,
+            -0.0001,
+            -0.1288
+          ],
+          "origin": [
+            -0.4559,
+            0.0144,
+            0.0059
+          ],
+          "path": "vintage_suitcase_02_bottom",
+          "size": [
+            0.6938,
+            0.5592,
+            0.1361
+          ]
+        },
+        "vintage_suitcase_02_clasp": {
+          "local_max": [
+            0.1439,
+            0.0016,
+            0.0014
+          ],
+          "local_min": [
+            -0.1439,
+            -0.0012,
+            -0.0394
+          ],
+          "local_size": [
+            0.2878,
+            0.0029,
+            0.0408
+          ],
+          "max": [
+            -0.2288,
+            0.5445,
+            0.0323
+          ],
+          "min": [
+            -0.6856,
+            0.54,
+            -0.0325
+          ],
+          "origin": [
+            -0.4572,
+            0.5426,
+            -0.0303
+          ],
+          "path": "vintage_suitcase_02_clasp",
+          "size": [
+            0.4568,
+            0.0045,
+            0.0647
+          ]
+        },
+        "vintage_suitcase_02_handle": {
+          "local_max": [
+            0.0627,
+            0.0073,
+            0.051
+          ],
+          "local_min": [
+            -0.0627,
+            -0.0125,
+            -0.0046
+          ],
+          "local_size": [
+            0.1255,
+            0.0199,
+            0.0556
+          ],
+          "max": [
+            -0.3559,
+            0.5678,
+            -0.0071
+          ],
+          "min": [
+            -0.5551,
+            0.5363,
+            -0.0954
+          ],
+          "origin": [
+            -0.4555,
+            0.5479,
+            -0.0144
+          ],
+          "path": "vintage_suitcase_02_handle",
+          "size": [
+            0.1992,
+            0.0315,
+            0.0883
+          ]
+        },
+        "vintage_suitcase_02_top": {
+          "local_max": [
+            0.2182,
+            0.0091,
+            0.0011
+          ],
+          "local_min": [
+            -0.2189,
+            -0.3338,
+            -0.0658
+          ],
+          "local_size": [
+            0.4371,
+            0.343,
+            0.0669
+          ],
+          "max": [
+            -0.1096,
+            0.5442,
+            0.1104
+          ],
+          "min": [
+            -0.8034,
+            -0.0001,
+            0.0042
+          ],
+          "origin": [
+            -0.4559,
+            0.0144,
+            0.0059
+          ],
+          "path": "vintage_suitcase_02_top",
+          "size": [
+            0.6938,
+            0.5443,
+            0.1061
+          ]
+        }
+      },
+      "submeshes": [
+        "vintage_suitcase_01_bottom",
+        "vintage_suitcase_01_clasp",
+        "vintage_suitcase_01_handle",
+        "vintage_suitcase_01_top",
+        "vintage_suitcase_02_bottom",
+        "vintage_suitcase_02_clasp",
+        "vintage_suitcase_02_handle",
+        "vintage_suitcase_02_top"
+      ]
+    },
+    "wall_clock": {
+      "max": [
+        0.1602,
+        0.1602,
+        0.0472
+      ],
+      "min": [
+        -0.1602,
+        -0.1602,
+        0.0
+      ],
+      "res_path": "res://assets/cc0_models/wall_clock/wall_clock_1k.gltf",
+      "size": [
+        0.3205,
+        0.3205,
+        0.0472
+      ],
+      "submesh_bounds": {
+        "wall_clock": {
+          "local_max": [
+            0.1602,
+            0.1602,
+            0.0472
+          ],
+          "local_min": [
+            -0.1602,
+            -0.1602,
+            0.0
+          ],
+          "local_size": [
+            0.3205,
+            0.3205,
+            0.0472
+          ],
+          "max": [
+            0.1602,
+            0.1602,
+            0.0472
+          ],
+          "min": [
+            -0.1602,
+            -0.1602,
+            0.0
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "wall_clock",
+          "size": [
+            0.3205,
+            0.3205,
+            0.0472
+          ]
+        },
+        "wall_clock_hours_hand": {
+          "local_max": [
+            0.0122,
+            0.0546,
+            0.0283
+          ],
+          "local_min": [
+            -0.0766,
+            -0.0098,
+            0.028
+          ],
+          "local_size": [
+            0.0888,
+            0.0644,
+            0.0003
+          ],
+          "max": [
+            0.0122,
+            0.0546,
+            0.0283
+          ],
+          "min": [
+            -0.0766,
+            -0.0098,
+            0.028
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "wall_clock_hours_hand",
+          "size": [
+            0.0888,
+            0.0644,
+            0.0003
+          ]
+        },
+        "wall_clock_minute_hand": {
+          "local_max": [
+            0.1005,
+            0.0641,
+            0.0293
+          ],
+          "local_min": [
+            -0.0174,
+            -0.0118,
+            0.029
+          ],
+          "local_size": [
+            0.1179,
+            0.0759,
+            0.0003
+          ],
+          "max": [
+            0.1005,
+            0.0641,
+            0.0293
+          ],
+          "min": [
+            -0.0174,
+            -0.0118,
+            0.029
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "wall_clock_minute_hand",
+          "size": [
+            0.1179,
+            0.0759,
+            0.0003
+          ]
+        },
+        "wall_clock_second_hand": {
+          "local_max": [
+            0.0228,
+            0.0285,
+            0.0313
+          ],
+          "local_min": [
+            -0.0072,
+            -0.1328,
+            0.0252
+          ],
+          "local_size": [
+            0.03,
+            0.1613,
+            0.0061
+          ],
+          "max": [
+            0.0228,
+            0.0285,
+            0.0313
+          ],
+          "min": [
+            -0.0072,
+            -0.1328,
+            0.0252
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "wall_clock_second_hand",
+          "size": [
+            0.03,
+            0.1613,
+            0.0061
+          ]
+        }
+      },
+      "submeshes": [
+        "wall_clock_minute_hand",
+        "wall_clock_second_hand",
+        "wall_clock_hours_hand",
+        "wall_clock"
+      ]
+    },
+    "wheelchair_01": {
+      "max": [
+        0.4104,
+        1.1093,
+        0.6052
+      ],
+      "min": [
+        -0.4137,
+        0.0058,
+        -0.4857
+      ],
+      "res_path": "res://assets/cc0_models/wheelchair_01/wheelchair_01_1k.gltf",
+      "size": [
+        0.8241,
+        1.1035,
+        1.0909
+      ],
+      "submesh_bounds": {
+        "wheelchair_01": {
+          "local_max": [
+            0.4104,
+            1.1093,
+            0.6052
+          ],
+          "local_min": [
+            -0.4137,
+            0.0058,
+            -0.4857
+          ],
+          "local_size": [
+            0.8241,
+            1.1035,
+            1.0909
+          ],
+          "max": [
+            0.4104,
+            1.1093,
+            0.6052
+          ],
+          "min": [
+            -0.4137,
+            0.0058,
+            -0.4857
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "wheelchair_01",
+          "size": [
+            0.8241,
+            1.1035,
+            1.0909
+          ]
+        }
+      },
+      "submeshes": [
+        "wheelchair_01"
+      ]
+    },
+    "wicker_basket_01": {
+      "max": [
+        0.1913,
+        0.1165,
+        0.1471
+      ],
+      "min": [
+        -0.1919,
+        -0.0009,
+        -0.1479
+      ],
+      "res_path": "res://assets/cc0_models/wicker_basket_01/wicker_basket_01_1k.gltf",
+      "size": [
+        0.3832,
+        0.1174,
+        0.295
+      ],
+      "submesh_bounds": {
+        "wicker_basket_01": {
+          "local_max": [
+            0.1913,
+            0.1165,
+            0.1471
+          ],
+          "local_min": [
+            -0.1919,
+            -0.0009,
+            -0.1479
+          ],
+          "local_size": [
+            0.3832,
+            0.1174,
+            0.295
+          ],
+          "max": [
+            0.1913,
+            0.1165,
+            0.1471
+          ],
+          "min": [
+            -0.1919,
+            -0.0009,
+            -0.1479
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "wicker_basket_01",
+          "size": [
+            0.3832,
+            0.1174,
+            0.295
+          ]
+        }
+      },
+      "submeshes": [
+        "wicker_basket_01"
+      ]
+    },
+    "wooden_broom": {
+      "max": [
+        0.2451,
+        1.3313,
+        0.0563
+      ],
+      "min": [
+        -0.2451,
+        -0.1223,
+        -0.0563
+      ],
+      "res_path": "res://assets/cc0_models/wooden_broom/wooden_broom_1k.gltf",
+      "size": [
+        0.4902,
+        1.4536,
+        0.1125
+      ],
+      "submesh_bounds": {
+        "wooden_broom": {
+          "local_max": [
+            0.2309,
+            0.0387,
+            0.0451
+          ],
+          "local_min": [
+            -0.2309,
+            -0.1209,
+            -0.0451
+          ],
+          "local_size": [
+            0.4618,
+            0.1596,
+            0.0902
+          ],
+          "max": [
+            0.2309,
+            0.0387,
+            0.0451
+          ],
+          "min": [
+            -0.2309,
+            -0.1209,
+            -0.0451
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "wooden_broom",
+          "size": [
+            0.4618,
+            0.1596,
+            0.0902
+          ]
+        },
+        "wooden_broom_bristles": {
+          "local_max": [
+            0.2451,
+            -0.0507,
+            0.0563
+          ],
+          "local_min": [
+            -0.2451,
+            -0.1223,
+            -0.0563
+          ],
+          "local_size": [
+            0.4902,
+            0.0715,
+            0.1125
+          ],
+          "max": [
+            0.2451,
+            -0.0507,
+            0.0563
+          ],
+          "min": [
+            -0.2451,
+            -0.1223,
+            -0.0563
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "wooden_broom_bristles",
+          "size": [
+            0.4902,
+            0.0715,
+            0.1125
+          ]
+        },
+        "wooden_broom_handle": {
+          "local_max": [
+            0.0143,
+            1.3313,
+            0.0135
+          ],
+          "local_min": [
+            -0.0141,
+            -0.0411,
+            -0.0141
+          ],
+          "local_size": [
+            0.0284,
+            1.3724,
+            0.0275
+          ],
+          "max": [
+            0.0143,
+            1.3313,
+            0.0135
+          ],
+          "min": [
+            -0.0141,
+            -0.0411,
+            -0.0141
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "wooden_broom_handle",
+          "size": [
+            0.0284,
+            1.3724,
+            0.0275
+          ]
+        }
+      },
+      "submeshes": [
+        "wooden_broom_bristles",
+        "wooden_broom_handle",
+        "wooden_broom"
+      ]
+    },
+    "wooden_ladder": {
+      "max": [
+        0.4743,
+        1.3349,
+        0.25
+      ],
+      "min": [
+        -0.4849,
+        0.0,
+        -0.25
+      ],
+      "res_path": "res://assets/cc0_models/wooden_ladder/wooden_ladder_1k.gltf",
+      "size": [
+        0.9592,
+        1.3349,
+        0.5
+      ],
+      "submesh_bounds": {
+        "wooden_ladder_steps": {
+          "local_max": [
+            0.0919,
+            0.2301,
+            0.25
+          ],
+          "local_min": [
+            -0.4849,
+            -1.1048,
+            -0.25
+          ],
+          "local_size": [
+            0.5768,
+            1.3349,
+            0.5
+          ],
+          "max": [
+            0.0919,
+            1.3349,
+            0.25
+          ],
+          "min": [
+            -0.4849,
+            0.0,
+            -0.25
+          ],
+          "origin": [
+            0.0,
+            1.1048,
+            0.0
+          ],
+          "path": "wooden_ladder_steps",
+          "size": [
+            0.5768,
+            1.3349,
+            0.5
+          ]
+        },
+        "wooden_ladder_supports": {
+          "local_max": [
+            0.4743,
+            0.1105,
+            0.2485
+          ],
+          "local_min": [
+            -0.0104,
+            -1.1048,
+            -0.2485
+          ],
+          "local_size": [
+            0.4847,
+            1.2153,
+            0.497
+          ],
+          "max": [
+            0.4743,
+            1.2153,
+            0.2485
+          ],
+          "min": [
+            -0.0104,
+            0.0,
+            -0.2485
+          ],
+          "origin": [
+            0.0,
+            1.1048,
+            0.0
+          ],
+          "path": "wooden_ladder_supports",
+          "size": [
+            0.4847,
+            1.2153,
+            0.497
+          ]
+        }
+      },
+      "submeshes": [
+        "wooden_ladder_supports",
+        "wooden_ladder_steps"
+      ]
+    }
+  }
+}

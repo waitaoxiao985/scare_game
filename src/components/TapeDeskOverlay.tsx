@@ -21,6 +21,8 @@ export interface TapeDeskOverlayProps {
   /** Optional override for the tape currently inside the VCR during `floor_advance`. */
   previousFloor?: number;
   deathLabel?: string;
+  /** When true, skips the dark walk-in animation (player arrives already seated with lamp ON). */
+  skipRoomIntro?: boolean;
   onReadyToPlayFloor: (floor: number) => void;
   onBackToTitle?: () => void;
 }
@@ -56,6 +58,7 @@ export const TapeDeskOverlay: React.FC<TapeDeskOverlayProps> = ({
   clearedFloors,
   previousFloor,
   deathLabel,
+  skipRoomIntro = false,
   onReadyToPlayFloor,
   onBackToTitle,
 }) => {
@@ -67,6 +70,7 @@ export const TapeDeskOverlay: React.FC<TapeDeskOverlayProps> = ({
       clearedFloors,
       previousFloor,
       deathLabel,
+      skipRoomIntro,
     })
   );
   const [webglFallback, setWebglFallback] = useState(false);
@@ -90,11 +94,12 @@ export const TapeDeskOverlay: React.FC<TapeDeskOverlayProps> = ({
       clearedFloors,
       previousFloor,
       deathLabel,
+      skipRoomIntro,
     });
     stateRef.current = fresh;
     setDeskState(fresh);
     controllerRef.current?.syncState(fresh);
-  }, [mode, activeFloor, clearedKey, previousFloor, deathLabel]);
+  }, [mode, activeFloor, clearedKey, previousFloor, deathLabel, skipRoomIntro]);
 
   // Publish read-only DOM probes for automated verification
   useEffect(() => {
@@ -245,6 +250,10 @@ export const TapeDeskOverlay: React.FC<TapeDeskOverlayProps> = ({
   const isEntering = deskState.step === 'entering_room';
   const isZooming = deskState.step === 'zoom_into_tv' || deskState.step === 'done';
   const isFault = deskState.mode === 'death_retry' && (deskState.step === 'eject_old' || deskState.step === 'rewrap_failed');
+  const canQuickSkipToFloor1 =
+    !deskState.isAnimating &&
+    deskState.step === 'pick_target' &&
+    deskState.alternateTargets.some((t) => t.kind === 'tape' && t.floor === 1);
 
   return (
     <div
@@ -268,13 +277,25 @@ export const TapeDeskOverlay: React.FC<TapeDeskOverlayProps> = ({
             </p>
             <p className="mt-3 text-base text-[#f0e5cc]">{deskState.promptText}</p>
             {(isEntering || (!deskState.isAnimating && deskState.expectedTarget)) && (
-              <button
-                type="button"
-                onClick={handlePrimaryShortcut}
-                className="mt-5 border border-amber-400/60 bg-amber-500/15 px-5 py-2 text-sm text-amber-100 transition hover:bg-amber-500/25"
-              >
-                {isEntering ? '落座并开灯' : '执行当前动作'}
-              </button>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={handlePrimaryShortcut}
+                  className="border border-amber-400/60 bg-amber-500/15 px-5 py-2 text-sm text-amber-100 transition hover:bg-amber-500/25"
+                >
+                  {isEntering ? '落座并开灯' : '执行当前动作'}
+                </button>
+                {canQuickSkipToFloor1 && (
+                  <button
+                    type="button"
+                    data-testid="tape-desk-skip-to-1f-fallback"
+                    onClick={() => handleTargetClick({ kind: 'tape', floor: 1 })}
+                    className="border border-stone-500/45 bg-stone-900/70 px-4 py-2 text-xs text-stone-200 transition hover:border-amber-300/60 hover:text-amber-100"
+                  >
+                    直接插入 01 · 1F（跳过教程）
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -371,6 +392,16 @@ export const TapeDeskOverlay: React.FC<TapeDeskOverlayProps> = ({
             <span className="font-mono-meter hidden border border-amber-200/20 bg-amber-200/5 px-1.5 py-0.5 text-[10px] tracking-wider text-amber-200/70 sm:inline-block">
               Enter / 鼠标点击
             </span>
+          )}
+          {canQuickSkipToFloor1 && (
+            <button
+              type="button"
+              data-testid="tape-desk-skip-to-1f-btn"
+              onClick={() => handleTargetClick({ kind: 'tape', floor: 1 })}
+              className="pointer-events-auto cursor-pointer border border-stone-400/35 bg-stone-900/70 px-2.5 py-0.5 text-[11px] tracking-[0.08em] text-stone-200/90 transition hover:border-amber-300/65 hover:bg-amber-500/15 hover:text-amber-100"
+            >
+              也可直点 01 · 1F 跳过教程
+            </button>
           )}
         </div>
       </div>

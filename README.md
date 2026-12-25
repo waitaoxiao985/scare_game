@@ -8,7 +8,7 @@
 
 - **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（纯下载页，游戏本体在 Windows 客户端）
 - **Windows 安装包**：[Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [查看全部 Releases](https://github.com/waitaoxiao985/scare_game/releases/latest)
-- **当前版本**：`v2.24.0`（Electron 桌面客户端 + React / TypeScript / Three.js WebGL2）
+- **当前版本**：`v2.25.0`（Electron 桌面客户端 + Three.js WebGL2 / Godot 4.8 Forward+ 双客户端）
 
 ---
 
@@ -25,6 +25,18 @@
 ---
 
 ## 游戏画面
+
+### Godot 4.8 Forward+ 高画质实机（1F 港诡级光影 · MPFB2 高精手 · 极简 UI）
+
+| 极简 1999 监控风标题页 | 1F 港诡级光影走廊（MPFB2 高精手 + 2K 老手电） |
+| :---: | :---: |
+| ![Godot 极简标题页](docs/screenshots/godot_title_minimal.png) | ![Godot 1F 走廊](docs/screenshots/godot_1f_corridor.png) |
+
+| 1F 暖光传达室与零弹窗 5 步新手教程 | 6F 404 血光走廊与林素秋 |
+| :---: | :---: |
+| ![Godot 1F 传达室](docs/screenshots/godot_1f_duty_office.png) | ![Godot 6F 404 鬼影](docs/screenshots/godot_6f_404_ghost.png) |
+
+### Three.js 540p 复古像素桌面版
 
 | 1999 监控风标题页（右下角老周复训便签） | 暗室台灯录像带桌（540p 清晰像素） | 1F 红漆墙字与门牌夹板（540p） |
 | :---: | :---: | :---: |
@@ -121,6 +133,12 @@ npm run build
 
 # 在 Windows 本机打 NSIS 安装程序（输出到 release/）
 npm run dist:win
+
+# Godot 4.8 Forward+ 高画质客户端（同步既有 63 套 GLB / 音效 + 拉取免费 CC0 扫描资产 + 导出单机数据 + 启动）
+npm run godot:sync-assets
+node scripts/fetch-cc0-aaa-assets.mjs
+npm run godot:export-sp
+npm run godot:play
 ```
 
 ### 几个顺手的调试 URL 参数
@@ -174,6 +192,10 @@ A：不通用。两边的异常图鉴和进度都存在各自来源的 `localSto
 
 ## 最近改动与版本
 
+- **v2.25.0**：上线 **102 秒全真 3D 电影级开场动画**（MPFB2 解剖角色 + 540p Bayer 20 阶抖动 + Flow Music / CC0 音轨）与首启直播无缝交棒实体 `00 · 序章` 录像带入桌；新增**《幸福里 404：百鬼夜签》无限人数纯第一人称联机大沙盘**（活人 4 职业 / 阵亡即时转生鬼 4 职业、强制云端 AI 鬼脑总指挥、3D 空间语音与盗声库、极简大白话大厅与街区简图）；新增**全新 Godot 4.8 Forward+ 高画质客户端（`godot-client/`）**，统一单机 1F–7F 与联机双模式并 100% 保留既有 63 套 Blender 建模、原 3D 剥落墙皮/天花板、44 张民俗贴花与 51 条真实 `.ogg` 音效（`F2` 实时切原生 Forward+ 与 540p 复古像素）；1F 全面对标《港诡实录 / 甜蜜家园》级高对比光影与细节（AgX + SSR 局部水洼倒影、23 套免费 Poly Haven 扫描资产 + 10 套 AmbientCG 漏水贴花、光学手电投影光斑、0 成本换装 MPFB2 真人解剖高精手 + 2K 扫描老手电）、极简 1999 监控风标题页/局内 HUD 及 1F 零弹窗 5 步沉浸式新手教程。
+- **v2.24.0**：首页恐怖监控氛围整页重构（释放右侧 4 套 1999 实景与老玩家右下角红章「老周留档」复训便签）；Stage A 播片期间延迟挂载 3D 场景实现 61.4 FPS 零卡顿纯第一人称 240 帧过场与林素秋 35 骨自然垂臂步态；新增 1F–6F 拉闸后 2.3 秒第一人称眩晕侧摔退场；修复 0 体力按住 Shift 疾跑抖手，换装自然室内走路脚步声、去常驻嗡嗡底噪并升级随心率指数放大的重低音炮心跳。
+- **v2.23.0**：60 套场景/家具/墙壳/女鬼 GLB 源头去 311 张冗余 PBR + WebP + 无损 Meshopt 瘦身 69.4%（`16.18→4.95 MB`，6F 贴图加载提速 3.2×）；Blender 4.5 EEVEE Next 实拍 7 镜头 3D 受损磁带入楼过场与 Stage B 三拍惊魂环顾 3D 站起。
+- **v2.22.1**：主菜单「新手教程」三段显示逻辑、全线升级 `960×540` 清晰像素风与中文贴图防断笔画、两段式纯 2D 受损磁带倒地马赛克过场 + 6 帧 GPU 暖帧门禁消除入楼卡顿。
 - **v2.22.0**：全面转型**《恶魔轮盘》风 480×270 粗像素 3D 美术**（全宇宙 12 级色深断层 + 强 4×4 Bayer 棋盘暗部抖动 + 剥离冗余法线/粗糙度贴图 + 四周 CRT/VHS 录像带框，停用第一人称下身双腿仅留轻量 5 指双臂，6F 实测 **165 FPS**）；上线 **270p 暗室台灯录像带桌**（走近→落座→啪嗒开台灯入场动画 + 开局插带/死亡拔带倒带重包/通关自动 `END OF TAPE` 退仓换带 + 4 套 CC0 真实 VCR 音效）并彻底移除楼梯间与出生点身后门；引入免费商用 SIL OFL《钟齐志莽行书》把走廊绿底牌子改为 **2.55×1.05m 超大垂流油漆艺术墙字**；新增启动强制预载片头（Electron 首帧自动播 BGM）与极简主菜单；彻底修复 6F 序章 404 女鬼消失卡关死锁，并亲耳试听重制 25 条瑕疵音效（根除脚步误叠门轴尖叫，全面换装 CC0 1.0 真录音，完整版权台账见 `docs/AUDIO_SOURCES.md` 与 `docs/FONT_SOURCES.md`）。
 - **v2.21.0**：全量 **44 个局内旧音效 100% 替换为 Flow Music（Lyria 4）真实音频样本**（零振荡器/零手写合成噪音），新增 39 个轻量化 `.ogg`（总计仅 363.8 KiB，涵盖 50Hz 走廊底噪、三类脚步与跺脚、翻页红笔、手电开关与电闸、敲门回敲/锈蚀门轴/防火门、贴耳鬼息、衣柜外鼻息嗅探、门后老者咳嗽、独奏二胡戏腔尖啸、医学心跳双拍与心电停跳长鸣），重构纯样本播放引擎并补齐零合成红线单测与真 GPU 47/47 全音频解码验收。
 - **v2.20.0**：补全 1F–4F 4 套 Flow Music 无鼓空间氛围音（1F 传达室/101 堂屋孤寂大提琴、2F 205 澡堂湿冷瓷砖水滴、3F 天井黑井暴雨低频、4F 烧纸盆/断头纸人铜锣二胡），全楼 **1F–7F 共 8 套 `.ogg` / 13 处空间声源 100% 覆盖**，并支持 2F 澡堂双门任一推开即通透及 2F/4F 收音机 404 戏腔伏笔。

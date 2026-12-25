@@ -1,13 +1,13 @@
 # 代码仓地图与大文件行号索引（CODEBASE MAP）
 
 > 由 `npm run codemap`（`scripts/generate-code-map.mjs`）自动扫描生成。重大结构改动后请重新运行一次以同步精确行号。
-> 当前统计：业务源码 **125** 份 · 桌面端脚本 **8** 份 · 自动化脚本 **25** 份 · 自动化测试 **57** 份。
+> 当前统计：业务源码 **144** 份 · 桌面端脚本 **11** 份 · 自动化脚本 **32** 份 · 自动化测试 **63** 份。
 
 ## 入口与总控层 (`src/App.tsx`, `CorridorPreview`)
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/App.tsx` | 0-总控 | 999 | — | `buildClearedFloorsUpTo`, `parseInitialTapeDeskFromUrl`, `App` |
+| `src/App.tsx` | 0-总控 | 1220 | — | `buildClearedFloorsUpTo`, `parseInitialTapeDeskFromUrl`, `App` |
 | `src/components/CorridorPreview.tsx` | 0-总控 | 4773 | — | Main gameplay coordinator (Dept 0 — Lead & Integration exclusive). |
 | `src/components/corridorPreviewTypes.ts` | 0-总控 | 50 | — | Shared state, transition, and death-summary interfaces for `CorridorPreview`. |
 | `src/main.tsx` | 0-通用 | 6 | — | — |
@@ -46,7 +46,7 @@
 | `src/utils/footstepEngine.ts` | 4-UI音频 | 88 | ✅ | `FootstepVariant`, `FootstepVariantSpec`, `FOOTSTEP_VARIANTS`, `FOOTSTEP_CADENCE_RAD`, `pickRandomFootstep`, `computeFootstepPitchScale` |
 | `src/utils/fpArmsEngine.ts` | 2-核心引擎 | 216 | ✅ | Pure TypeScript state & kinematics helpers for Chen Mo's first-person arms ... |
 | `src/utils/fpLegsEngine.ts` | 2-核心引擎 | 218 | ✅ | `FpLegsLocomotionClip`, `FpLegsOneShotAction`, `FpLegsClipName`, `FP_LEGS_REQUIRED_CLIPS`, `FP_LEGS_TURN_DEADZONE_RAD`, `FP_LEGS_BACK_OFFSET_M` |
-| `src/utils/gameSettings.ts` | 2-核心引擎 | 327 | ✅ | `GraphicsQuality`, `CrosshairStyle`, `CrosshairColorId`, `HudTextSize`, `HUD_TEXT_SIZES`, `CROSSHAIR_STYLES` |
+| `src/utils/gameSettings.ts` | 2-核心引擎 | 371 | ✅ | `GraphicsQuality`, `CrosshairStyle`, `CrosshairColorId`, `HudTextSize`, `HUD_TEXT_SIZES`, `CROSSHAIR_STYLES` |
 | `src/utils/gameStore.ts` | 2-核心引擎 | 453 | ✅ | 游戏状态中心（Game Store） |
 | `src/utils/ghostEngine.ts` | 2-核心引擎 | 2868 | ✅ | Pure-function AI state machine & grid BFS pathfinder for the Onryo ghost (D... |
 | `src/utils/hallucinationEngine.ts` | 2-核心引擎 | 233 | ✅ | `HallucinationEffectId`, `HallucinationGrade`, `HallucinationEffect`, `HALLUCINATION_CONFIG`, `HALLUCINATION_EFFECTS`, `advanceDarknessExposure` |
@@ -56,6 +56,7 @@
 | `src/utils/interactionFocus.ts` | 2-核心引擎 | 1290 | ✅ | Shared crosshair-center 3D interaction focus (single source of truth). |
 | `src/utils/introSequenceEngine.ts` | 2-核心引擎 | 335 | ✅ | `BootMilestone`, `CRT_BOOT_MILESTONES`, `CRT_BOOT_MIN_DURATION_MS`, `BootProgressSnapshot`, `evaluateBootProgress`, `IntroAudioCue` |
 | `src/utils/noiseTexture.ts` | 3-3D场景 | 46 | — | Boot-time baked grain tile for the darkness-hallucination overlay. |
+| `src/utils/openingCinemaEngine.ts` | 2-核心引擎 | 606 | ✅ | Pure TypeScript state, first-launch routing, and 4-act subtitle timeline en... |
 | `src/utils/pixelRetroEngine.ts` | 2-核心引擎 | 199 | ✅ | 1999 VHS 录像带 540p 清晰像素风底层纯函数引擎（零 DOM / 零 React / 零 Three.js） |
 | `src/utils/playerPoseStore.ts` | 2-核心引擎 | 50 | — | 玩家位姿广播（Player Pose Store） |
 | `src/utils/postProcessEngine.ts` | 3-3D场景 | 403 | ✅ | `HorrorPostInput`, `HorrorPostParams`, `clamp01`, `computeHorrorPostParams`, `ANALOG_HORROR_FILM_SHADER`, `createVolumetricBeamMaterial` |
@@ -68,9 +69,9 @@
 | `src/utils/spatialAudioEngine.ts` | 2-核心引擎 | 564 | ✅ | Pure-TypeScript spatial audio mix math for 1F–7F whole-building diegetic lo... |
 | `src/utils/startupPreloadEngine.ts` | 2-核心引擎 | 230 | ✅ | Pure TypeScript startup mandatory preload & 3-card cinematic splash state e... |
 | `src/utils/tapeCorruptIntroEngine.ts` | 2-核心引擎 | 608 | ✅ | Pure TypeScript state machine, 7-shot horror director timeline, and Stage-B... |
-| `src/utils/tapeDeskEngine.ts` | 2-核心引擎 | 805 | ✅ | Pure TypeScript state machine for the Buckshot-Roulette-style darkroom VHS ... |
+| `src/utils/tapeDeskEngine.ts` | 2-核心引擎 | 882 | ✅ | Pure TypeScript state machine for the Buckshot-Roulette-style darkroom VHS ... |
 | `src/utils/titleAudioState.ts` | 2-核心引擎 | 86 | ✅ | 标题页背景音乐与局内楼道底噪的纯状态决策（零 React / 零 Web Audio 依赖）。 |
-| `src/utils/titleMenuNav.ts` | 4-UI音频 | 188 | ✅ | 标题页菜单结构与键盘焦点流转（纯函数，零 DOM / 零 React 依赖，便于单测）。 |
+| `src/utils/titleMenuNav.ts` | 4-UI音频 | 212 | ✅ | 标题页菜单结构与键盘焦点流转（纯函数，零 DOM / 零 React 依赖，便于单测）。 |
 | `src/utils/tutorialEngine.ts` | 2-核心引擎 | 455 | ✅ | First-patrol step-by-step tutorial engine for《幸福里 404：夜间抄表守则》. |
 | `src/utils/walkieTalkieEngine.ts` | 2-核心引擎 | 502 | ✅ | 所长对讲机引擎（Walkie-Talkie Engine） |
 
@@ -96,13 +97,16 @@
 | `src/scene/globalAssetPreloader.ts` | 3-3D场景 | 382 | — | App-wide singleton asset preloader executed during the mandatory startup sp... |
 | `src/scene/gltfLoaderFactory.ts` | 3-3D场景 | 57 | — | `createConfiguredGltfLoader` |
 | `src/scene/interiorProps.ts` | 3-3D场景 | 2151 | — | `markNoShadowCast`, `getMeshMaterialName`, `disposeObjectTree`, `InteractiveDoorRig`, `hashDoorKey`, `resolveDoorDecalTextures` |
+| `src/scene/mpCameraEngine.ts` | 3-3D场景 | 358 | ✅ | 联机版 1999 幸福里大沙盘：纯第一人称相机引擎（纯 TS，零 React / 零 Three.js） |
+| `src/scene/mpDistrictRenderer.ts` | 3-3D场景 | 2467 | — | 《幸福里 404：百鬼夜签》540p 复古像素 **纯第一人称** 3D 雨夜拆迁大沙盘渲染器 |
+| `src/scene/mpVisionConeShader.ts` | 3-3D场景 | 431 | — | 《暗黑森林 Darkwood》式实时 2D 射线扇形视野阴影遮罩（96 条射线 + DataTexture + 顶层暗雾 Shader） |
 | `src/scene/pixelMaterialPass.ts` | 3-3D场景 | 221 | — | 1999 VHS 录像带 540p 清晰像素风场景材质通道（Pixel-Retro Material Pass） |
 | `src/scene/propBatchUtils.ts` | 3-3D场景 | 182 | ✅ | `normalizeGeometryForBatch`, `MergeStaticSubtreeOptions`, `mergeStaticSubtreeMeshes`, `countSubtreeMeshes` |
 | `src/scene/propModelsLoader.ts` | 3-3D场景 | 489 | — | `PropModelTemplates`, `PROP_MODEL_TOTAL_COUNT`, `getFurnitureTemplate`, `isSharedPropGeometry`, `isSharedPropMaterial`, `cloneInstanceStandardMaterial` |
 | `src/scene/propProgressionRig.ts` | 3-3D场景 | 445 | — | `ReactivePropMount`, `PropProgressionUpdateResult`, `FloorPropProgressionRig`, `isPrimaryEmissiveMatch`, `isSecondaryEmissiveMatch`, `categoryUsesColorDarken` |
 | `src/scene/rooftopSky.ts` | 3-3D场景 | 245 | — | 7F 天台夜空（Rooftop Night Sky） |
 | `src/scene/staticFloorBatcher.ts` | 3-3D场景 | 782 | ✅ | `WallShellThemeColors`, `DEFAULT_WALL_SHELL_COLORS`, `FloorBatchMaterials`, `BatchedFloorArchitecture`, `scaleWallBoxUVs`, `scaleFloorPlaneUVs` |
-| `src/scene/tapeDeskScene.ts` | 3-3D场景 | 2057 | — | Buckshot-Roulette-style coarse-pixel 3D darkroom desk hub (Reality Desk Hub). |
+| `src/scene/tapeDeskScene.ts` | 3-3D场景 | 2147 | — | Buckshot-Roulette-style coarse-pixel 3D darkroom desk hub (Reality Desk Hub). |
 | `src/scene/wallPlasterTextures.ts` | 3-3D场景 | 287 | — | Photographic 1990s peeling plaster ("墙皮") architectural shell & seamless fa... |
 
 ## HUD 与弹窗 / 过场 UI 层 (`src/components/`)
@@ -117,15 +121,18 @@
 | `src/components/FloorMinimap.tsx` | 4-UI音频 | 200 | — | `FloorMinimap` |
 | `src/components/FloorTransitionOverlay.tsx` | 4-UI音频 | 208 | — | `useSmoothProgress`, `FloorTransitionOverlay` |
 | `src/components/MeterInspectModal.tsx` | 4-UI音频 | 357 | — | `MeterInspectModal` |
-| `src/components/MinimalTitleScreen.tsx` | 4-UI音频 | 430 | — | `MinimalTitleScreenProps`, `MinimalTitleScreen` |
-| `src/components/OpeningIntroOverlay.tsx` | 4-UI音频 | 373 | — | `OpeningIntroOverlay` |
+| `src/components/MinimalTitleScreen.tsx` | 4-UI音频 | 496 | — | `MinimalTitleScreenProps`, `MinimalTitleScreen` |
+| `src/components/MultiplayerArena3D.tsx` | 4-UI音频 | 549 | — | `MultiplayerArena3DProps`, `isTextInputFocused`, `MultiplayerArena3D` |
+| `src/components/MultiplayerHud.tsx` | 4-UI音频 | 1243 | — | 《幸福里 404：百鬼夜签》极简大白话 1999 民俗俯视角联机 HUD |
+| `src/components/MultiplayerLobbyModal.tsx` | 4-UI音频 | 1112 | — | 《幸福里 404：百鬼夜签》极简大白话联机大厅与强制云端 LLM API 校验建房面板 |
+| `src/components/OpeningIntroOverlay.tsx` | 4-UI音频 | 621 | — | `OpeningIntroOverlayProps`, `OpeningIntroOverlay` |
 | `src/components/PrologueBriefingOverlay.tsx` | 4-UI音频 | 362 | — | `PrologueBriefingOverlay` |
 | `src/components/PrologueClimaxOverlay.tsx` | 4-UI音频 | 309 | — | 序章 · 老周终幕交互演出遮罩 |
 | `src/components/SceneWarmupOverlay.tsx` | 4-UI音频 | 201 | — | `SceneWarmupOverlay` |
 | `src/components/SettingsModal.tsx` | 4-UI音频 | 657 | — | `SettingsModal` |
 | `src/components/StoryNoteModal.tsx` | 4-UI音频 | 100 | — | `StoryNoteModal` |
 | `src/components/TapeCorruptIntroOverlay.tsx` | 4-UI音频 | 762 | — | `TapeCorruptIntroOverlayProps`, `makeRng`, `drawFallbackCorridor`, `drawVhsTapePostOverlay`, `drawCenterCorruptMosaic`, `drawVhsHudAndSubtitle` |
-| `src/components/TapeDeskOverlay.tsx` | 4-UI音频 | 380 | — | `TapeDeskOverlayProps`, `playCueAudio`, `TapeDeskOverlay` |
+| `src/components/TapeDeskOverlay.tsx` | 4-UI音频 | 411 | — | `TapeDeskOverlayProps`, `playCueAudio`, `TapeDeskOverlay` |
 | `src/components/TitleBootLoader.tsx` | 4-UI音频 | 380 | — | `TitleBootLoader` |
 | `src/components/TitleEmblem.tsx` | 4-UI音频 | 376 | — | `TitleEmblem` |
 | `src/components/TitleUpdateEntry.tsx` | 4-UI音频 | 86 | — | 标题页底部的更新状态入口： |
@@ -163,8 +170,11 @@
 | :--- | :---: | ---: | :---: | :--- |
 | `desktop/displayMode.cjs` | 5-QA发行 | 120 | ✅ | `displayModeFile`, `forceFullscreenMarkerFile`, `lastRunVersionFile`, `readDisplayModePreference`, `writeDisplayModePreference`, `readLastRunVersion` |
 | `desktop/electron-builder.config.cjs` | 5-QA发行 | 35 | — | — |
-| `desktop/main.cjs` | 5-QA发行 | 246 | — | `persistDisplayMode`, `broadcastFullscreenState`, `applyFullscreen`, `resolveAssetPath`, `createGameWindow` |
-| `desktop/preload.cjs` | 5-QA发行 | 61 | — | — |
+| `desktop/main.cjs` | 5-QA发行 | 295 | — | `getMultiplayerServerMod`, `persistDisplayMode`, `broadcastFullscreenState`, `applyFullscreen`, `resolveAssetPath`, `createGameWindow` |
+| `desktop/mpCoreBundle.cjs` | 5-QA发行 | 3786 | — | `isHumanClass`, `isGhostClass`, `getClassMeta`, `hashPlayerId`, `getPlayerSkinVariant`, `hslToHex` |
+| `desktop/multiplayerServer.cjs` | 5-QA发行 | 730 | ✅ | `loadCoreBundle`, `getLocalLanIPv4s`, `generateRoomCode`, `getHostStatus` |
+| `desktop/preload.cjs` | 5-QA发行 | 68 | — | — |
+| `desktop/rfc6455.cjs` | 5-QA发行 | 617 | — | `computeAcceptKey`, `encodeFrame`, `encodeCloseFrame`, `writeJson`, `readJsonBody`, `rejectUpgrade` |
 | `desktop/updateDiff.cjs` | 5-QA发行 | 522 | ✅ | `decodeBlockmapBuffer`, `parseBlockmapJson`, `buildBlockIndex`, `mergeSegments`, `planDifferentialUpdate`, `isAbortError` |
 | `desktop/updateManifest.cjs` | 5-QA发行 | 226 | ✅ | `normalizeVersion`, `parseVersionTuple`, `compareVersions`, `isNewer`, `requiresMandatoryUpdate`, `safeFileName` |
 | `desktop/updateSwapScript.cjs` | 5-QA发行 | 805 | ✅ | `escapePowerShell`, `buildSwapScript`, `buildInstallerUpgradeScript`, `buildInstallerWshScript`, `buildInstallerCmdScript`, `buildInstallerProgressHta` |
@@ -174,15 +184,21 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `scripts/build-exe.mjs` | 5-QA发行 | 93 | — | Single-command Windows .exe / macOS .dmg / Linux AppImage packager for 《幸福里... |
+| `scripts/build-exe.mjs` | 5-QA发行 | 96 | — | Single-command Windows .exe / macOS .dmg / Linux AppImage packager for 《幸福里... |
+| `scripts/build-mp-server.mjs` | 5-QA发行 | 42 | — | Bundle pure-TS multiplayer server core (`src/multiplayer/serverCore.ts`) |
+| `scripts/fetch-cc0-aaa-assets.mjs` | 5-QA发行 | 948 | — | `ensureDir`, `md5File`, `isFileValid`, `generateFlashlightProjector`, `checkGodotOutputForErrors`, `verifyImportSidecars` |
 | `scripts/generate-app-icons.mjs` | 5-QA发行 | 390 | — | Zero-dependency generator for 《幸福里 404》 1999 retro electric-meter & 404 red... |
 | `scripts/generate-code-map.mjs` | 5-QA发行 | 234 | — | Auto-generates `docs/CODEBASE_MAP.md` so any AI agent model can jump straight |
 | `scripts/inspect-gpu.mjs` | 5-QA发行 | 122 | — | — |
+| `scripts/launch-godot.mjs` | 5-QA发行 | 39 | — | Launches the Godot 4.8 Forward+ client or 3D editor for 《幸福里 404：百鬼夜签》. |
+| `scripts/mp-local-demo.mjs` | 5-QA发行 | 223 | — | 本地单人预览联机大沙盘启动脚本（免填云端 Key，仅供本机逛图/双开测试）。 |
+| `scripts/mp-server.mjs` | 5-QA发行 | 128 | — | Standalone headless multiplayer dedicated server CLI for 《幸福里 404：百鬼夜签》. |
 | `scripts/optimize-pixel-glbs.mjs` | 5-QA发行 | 260 | — | `getTextureBudget`, `findGltfTransformNodeModules`, `snapshotStructure`, `assertSameArray` |
 | `scripts/publish-update.mjs` | 5-QA发行 | 469 | — | `parseArgs`, `readNotes`, `hashFile`, `toUrl`, `deriveReleaseUrl`, `pick` |
-| `scripts/run-tests.mjs` | 5-QA发行 | 102 | — | Cross-platform test & quality-gate runner for 《幸福里 404》. |
+| `scripts/run-tests.mjs` | 5-QA发行 | 103 | — | Cross-platform test & quality-gate runner for 《幸福里 404》. |
 | `scripts/shot-patrol.mjs` | 5-QA发行 | 111 | — | — |
 | `scripts/shot.mjs` | 5-QA发行 | 156 | — | — |
+| `scripts/sync-godot-assets.mjs` | 5-QA发行 | 363 | — | Syncs existing 90s Blender GLB models, real OGG audio, and folklore decals |
 | `scripts/trace-intro.mjs` | 5-QA发行 | 123 | — | — |
 | `scripts/verify-char-chenmo-four-players.mjs` | 5-QA发行 | 1349 | — | `loadGLB`, `loadVariantTexture`, `applyVariantTexture`, `makePixelTextureFilter`, `checkNoNaNAndCollectBones`, `computeSkinnedWorldBox` |
 | `scripts/verify-char-chenmo-glb.mjs` | 5-QA发行 | 1244 | — | `parseGlb`, `parseImageDimensions`, `readAccessor`, `mat4Identity`, `mat4FromTRS`, `mat4Mul` |
@@ -198,6 +214,7 @@
 | `scripts/verify-intro-pacing.mjs` | 5-QA发行 | 257 | — | — |
 | `scripts/verify-intro-prewarm.mjs` | 5-QA发行 | 248 | — | — |
 | `scripts/verify-lin-suqiu-glb.mjs` | 5-QA发行 | 182 | — | — |
+| `scripts/verify-multiplayer-e2e.mjs` | 5-QA发行 | 1123 | — | `getFreePort`, `httpGetJson`, `readRequestBody`, `startMockOpenAiServer` |
 | `scripts/verify-no-rerender.mjs` | 5-QA发行 | 226 | — | — |
 
 ## 超大文件分区行号索引（≥ 600 行）
@@ -355,11 +372,11 @@
 | L1841 | export function createFloorCorridorTenementProps() |
 | L1912 | export function createWallMountedFakeDoors() |
 
-### `src/scene/tapeDeskScene.ts` (2057 行 · 3-3D场景)
+### `src/scene/tapeDeskScene.ts` (2147 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L683 | export function mountTapeDeskScene() |
+| L729 | export function mountTapeDeskScene() |
 
 ### `src/utils/buildingLayouts.ts` (1819 行 · 2-核心引擎)
 
@@ -435,6 +452,14 @@
 | L1236 | export function pickFocusedInteraction() |
 | L1244 | export function isInteractionTargetFocused() |
 
+### `src/components/MultiplayerLobbyModal.tsx` (1112 行 · 4-UI音频)
+
+| 起始行 | 分区 / 关键函数 |
+| ---: | :--- |
+| L130 | 房主创建配置 |
+| L153 | 加入房间（支持 URL ?ws=&autojoin=1&autostart=1&name= 快捷预览） |
+| L178 | 真实麦克风音量测试条（零振荡器） |
+
 ### `src/utils/floorLayout.ts` (1096 行 · 2-核心引擎)
 
 | 起始行 | 分区 / 关键函数 |
@@ -464,6 +489,26 @@
 | L859 | export function createRainField() |
 | L940 | export function buildFloorDressing() |
 
+### `src/multiplayer/spatialVoiceClient.ts` (965 行 · 0-通用)
+
+| 起始行 | 分区 / 关键函数 |
+| ---: | :--- |
+| L99 | export function createInitialVadState() |
+| L108 | export function clamp01() |
+| L115 | export function clampClipDurationMs() |
+| L126 | export function shouldAcceptVadClip() |
+| L139 | export function stepVadState() |
+| L216 | export function computeRmsLevel() |
+| L232 | export function computeSpatialPan() |
+| L249 | export function computeSpatialGain() |
+| L274 | export function computeSpatialFilterParams() |
+| L308 | export function pickSupportedAudioMimeType() |
+| L326 | export function downsampleFloat32() |
+| L360 | export function encodePcmToWavBytes() |
+| L396 | export function concatFloat32Chunks() |
+| L408 | export function bytesToBase64() |
+| L419 | export function base64ToBytes() |
+
 ### `src/scene/floorProps.ts` (892 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
@@ -477,6 +522,21 @@
 | L509 | export function createStairwellAssemblyGroup() |
 | L521 | export function createWestVoidExtensionGroup() |
 | L739 | export function createFloorWallDecalsGroup() |
+
+### `src/utils/tapeDeskEngine.ts` (882 行 · 2-核心引擎)
+
+| 起始行 | 分区 / 关键函数 |
+| ---: | :--- |
+| L225 | export function clampTapeFloor() |
+| L233 | export function getTapeMeta() |
+| L238 | export function formatTapeCode() |
+| L243 | export function isAnimatingStep() |
+| L579 | export function createTapeDeskState() |
+| L638 | export function isTapeDeskTargetMatch() |
+| L654 | export function isTapeDeskTargetAccepted() |
+| L665 | export function handleTapeDeskClick() |
+| L762 | export function advanceTapeDeskAnimation() |
+| L876 | export function triggerPrimaryTapeDeskAction() |
 
 ### `src/audio/ambientAudio.ts` (874 行 · 4-UI音频)
 
@@ -536,6 +596,34 @@
 | L283 | FLOOR ENVIRONMENT RIG FACTORY |
 | L290 | export function createFloorEnvironmentRig() |
 
+### `src/multiplayer/mpClientStore.ts` (848 行 · 0-通用)
+
+| 起始行 | 分区 / 关键函数 |
+| ---: | :--- |
+| L48 | 连接与房间 |
+| L59 | 阶段与相机 |
+| L66 | 地图与怨气缩放 |
+| L72 | 自身状态 |
+| L80 | AOI 实体快照 |
+| L88 | 全局人数与进度 |
+| L95 | 动态怪谈规则 / 鬼脑指令 / 盗声库 |
+| L101 | 转生 / 局终 |
+| L105 | 局内短时飘字提示 |
+| L113 | 麦克风 |
+| L123 | export function quantizeMicLevel() |
+| L128 | export function quantizeTenths() |
+| L133 | export function createInitialMpClientState() |
+| L272 | export function createMpClientStore() |
+| L580 | export function mpShallowEqual() |
+| L596 | export function mpTupleEqual() |
+| L693 | export function collectMpDataset() |
+| L712 | export function createMpDatasetMirror() |
+| L738 | export function attachMpDatasetMirror() |
+| L780 | export function formatRuleKindLabel() |
+| L791 | export function filterShareableLanUrls() |
+| L810 | export function computeCompassDirection() |
+| L826 | export function findNearestUnsealedNode() |
+
 ### `src/utils/propProgressionEngine.ts` (847 行 · 2-核心引擎)
 
 | 起始行 | 分区 / 关键函数 |
@@ -564,19 +652,17 @@
 | L793 | export function evaluateDoorInteract() |
 | L826 | export function canAscendFloor() |
 
-### `src/utils/tapeDeskEngine.ts` (805 行 · 2-核心引擎)
+### `src/multiplayer/districtMap.ts` (782 行 · 0-通用)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L209 | export function clampTapeFloor() |
-| L217 | export function getTapeMeta() |
-| L221 | export function formatTapeCode() |
-| L226 | export function isAnimatingStep() |
-| L515 | export function createTapeDeskState() |
-| L573 | export function isTapeDeskTargetMatch() |
-| L589 | export function handleTapeDeskClick() |
-| L685 | export function advanceTapeDeskAnimation() |
-| L799 | export function triggerPrimaryTapeDeskAction() |
+| L75 | export function computeRingCountForPlayers() |
+| L83 | export function computeMapSizeForRings() |
+| L192 | export function buildDistrictMap() |
+| L583 | export function findZoneIdAt() |
+| L612 | export function resolveCircleObstacles() |
+| L737 | export function isSegmentBlockedByWalls() |
+| L761 | export function raycastObstacles() |
 
 ### `src/scene/staticFloorBatcher.ts` (782 行 · 3-3D场景)
 
@@ -599,6 +685,16 @@
 | L426 | export function getPrologueGuidance() |
 | L684 | export function projectWorldTargetToViewport() |
 
+### `src/multiplayer/llmGhostBrain.ts` (732 行 · 0-通用)
+
+| 起始行 | 分区 / 关键函数 |
+| ---: | :--- |
+| L164 | export function normalizeBaseUrl() |
+| L197 | export function verifyLlmApiConfig() |
+| L274 | export function buildGhostBrainSystemPrompt() |
+| L310 | export function parseGhostBrainAction() |
+| L418 | export function extractActionsFromChatMessage() |
+
 ### `src/utils/tapeCorruptIntroEngine.ts` (608 行 · 2-核心引擎)
 
 | 起始行 | 分区 / 关键函数 |
@@ -609,6 +705,18 @@
 | L347 | export function computeFloorStandUpPose() |
 | L454 | export function computeFloorExitCollapsePose() |
 | L548 | export function computeFallingCameraSample() |
+
+### `src/utils/openingCinemaEngine.ts` (606 行 · 2-核心引擎)
+
+| 起始行 | 分区 / 关键函数 |
+| ---: | :--- |
+| L318 | export function loadOpeningCinemaSeen() |
+| L329 | export function saveOpeningCinemaSeen() |
+| L338 | export function clearOpeningCinemaSeen() |
+| L357 | export function shouldAutoPlayOpeningCinema() |
+| L379 | export function computeCinemaVideoVolume() |
+| L390 | export function evaluateOpeningCinemaPlayback() |
+| L475 | export function parseStoryboardTimeline() |
 
 ### `src/scene/ghostPresentation.ts` (605 行 · 3-3D场景)
 

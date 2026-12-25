@@ -1,0 +1,648 @@
+{
+  "schemaVersion": "1.0.0",
+  "project": "幸福里 404：夜间抄表守则",
+  "title": "1999 胶片电影开场动画 · 封楼 / 失联 / 顶班 / 暗室落座",
+  "videoSpec": {
+    "width": 1920,
+    "height": 1080,
+    "aspectRatio": "16:9",
+    "fps": 24,
+    "totalDurationSec": 102.0,
+    "totalFrames": 2448,
+    "outputVideoPath": "public/video/opening_cinema_1999.webm",
+    "outputEndframePath": "public/video/opening_cinema_endframe.webp",
+    "targetSizeMB": [15, 30],
+    "visualStyle": "1999 35mm Chinese/HK suspense-horror theatrical film (Kodak Vision 500T, natural film grain, warm tungsten halation, damp terrazzo, peeling emerald-green dado walls, authentic real human cinema actors, ZERO geometric/blocky 3D figures)",
+    "protagonistPovIronLaw": "Chen Mo is 100% 1st-person POV throughout Acts 3 & 4 (dark-navy utility jacket sleeves #202C38, ribbed silver-gray iron flashlight, wooden clipboard, kraft box). ZERO 3rd-person shots of Chen Mo's face or body."
+  },
+  "characters": [
+    {
+      "id": "lin_suqiu",
+      "name": "林素秋（林老板）",
+      "age": "62",
+      "role": "Retired municipal Peking opera qingyi actress, Room 404 resident",
+      "referenceSheetPath": "art-source/opening_cinema/characters/lin_suqiu_1999.png",
+      "shots": ["shot_02", "shot_04"]
+    },
+    {
+      "id": "lao_zhou",
+      "name": "老周",
+      "age": "50",
+      "role": "Veteran Chengnan Power Supply Station meter reader (LEFT-HANDED, 17 years on Building 4)",
+      "referenceSheetPath": "art-source/opening_cinema/characters/lao_zhou_1999.png",
+      "shots": ["shot_07", "shot_08", "shot_10"]
+    },
+    {
+      "id": "director_he",
+      "name": "何所长",
+      "age": "45",
+      "role": "Chengnan Power Supply Station Chief (calm, bureaucratic, detached)",
+      "referenceSheetPath": "art-source/opening_cinema/characters/director_he_1999.png",
+      "shots": ["shot_13", "shot_14"]
+    },
+    {
+      "id": "chen_mo_fp_only",
+      "name": "陈默（全程第一人称）",
+      "age": "23",
+      "role": "Apprentice night meter reader — ONLY 1st-person dark-navy sleeved hands/forearms visible",
+      "referenceSheetPath": "art-source/references/char_chenmo_three_view.png",
+      "shots": ["shot_12", "shot_15", "shot_17", "shot_18", "shot_19", "shot_20", "shot_21", "shot_22"]
+    }
+  ],
+  "acts": [
+    {
+      "actIndex": 0,
+      "id": "act-sealed",
+      "chapterTitle": "封楼",
+      "dateCode": "一九九九年 · 中元节夜",
+      "accentTone": "amber",
+      "startSec": 0.0,
+      "endSec": 28.0,
+      "shotIds": ["shot_01", "shot_02", "shot_03", "shot_04", "shot_05", "shot_06"],
+      "musicDirection": "Rainstorm ambience + brooding low solo cello + distant warm AM Peking opera radio bleeding in Shot 02, violently cut by electric arc & tense low string tremolo during corridor fire (Shot 03-04), dropping to hollow resonant drone in Shot 05-06."
+    },
+    {
+      "actIndex": 1,
+      "id": "act-missing",
+      "chapterTitle": "失联",
+      "dateCode": "三日前 · 1999-11-24 00:05",
+      "accentTone": "crimson",
+      "startSec": 28.0,
+      "endSec": 52.0,
+      "shotIds": ["shot_07", "shot_08", "shot_09", "shot_10", "shot_11"],
+      "musicDirection": "Sparse melancholy piano & low cello pulse in the duty office, stripping down to tense sub-bass breath & muffled heartbeat in the corridor (Shot 08-10), resolving into cold rain-washed dawn silence with faint lonely erhu overtone (Shot 11)."
+    },
+    {
+      "actIndex": 2,
+      "id": "act-tonight",
+      "chapterTitle": "顶班",
+      "dateCode": "1999-11-27 · 00:05",
+      "accentTone": "crimson",
+      "startSec": 52.0,
+      "endSec": 76.0,
+      "shotIds": ["shot_12", "shot_13", "shot_14", "shot_15", "shot_16"],
+      "musicDirection": "Claustrophobic minimal office silence + ticking wall clock + low dark piano sustain beneath Director He's cold voice, culminating in heavy metallic iron gate slam & padlock snap (Shot 16)."
+    },
+    {
+      "actIndex": 3,
+      "id": "act-darkroom",
+      "chapterTitle": "暗室落座",
+      "dateCode": "供南字第 044 号 · 铁律",
+      "accentTone": "phosphor",
+      "startSec": 76.0,
+      "endSec": 102.0,
+      "shotIds": ["shot_17", "shot_18", "shot_19", "shot_20", "shot_21", "shot_22"],
+      "musicDirection": "Near-silent darkroom footsteps & muffled damp acoustics, zero music swell during approach & sit-down (pure Foley tension), crisp mechanical desk lamp switch click at 96.20s followed by a single deep warm-dark cello resolution fading seamlessly into TapeDeskOverlay."
+    }
+  ],
+  "voiceLinesSummary": [
+    {
+      "shotId": "shot_07",
+      "speaker": "老周",
+      "startSec": 29.4,
+      "endSec": 32.8,
+      "text": "……六月三十号那个勾，早该划掉了。",
+      "delivery": "50yo male, exhausted, quiet hoarse murmur to himself, heavy 1999 indoor office acoustics + subtle analog tape roll-off (NEVER announcer tone)"
+    },
+    {
+      "shotId": "shot_13",
+      "speaker": "何所长",
+      "startSec": 56.8,
+      "endSec": 60.9,
+      "text": "老周没回来。单子上的名字，所里已经替你填好了。",
+      "delivery": "45yo male, flat, matter-of-fact bureaucratic calm, 1999 tungsten office room mic + slight tape warmth"
+    },
+    {
+      "shotId": "shot_15",
+      "speaker": "何所长",
+      "startSec": 67.3,
+      "endSec": 70.6,
+      "text": "照着夹板上写的做，别自己拿主意。",
+      "delivery": "45yo male, detached quiet authority as Chen Mo lifts the archive box"
+    }
+  ],
+  "act4HandoffSpec": {
+    "sourceReference": "src/scene/tapeDeskScene.ts",
+    "lockedBySwarmMessages": ["#8", "#9"],
+    "camera": {
+      "fovDeg": 38,
+      "walkStartPos": [0.04, 0.96, 1.82],
+      "walkStartLook": [0.0, 0.19, -0.22],
+      "standChairPos": [0.0, 0.99, 1.19],
+      "standChairLook": [0.0, 0.16, -0.15],
+      "restPos": [0.0, 0.76, 1.04],
+      "restLook": [0.0, 0.12, -0.1]
+    },
+    "lampClickExactSec": 96.2,
+    "lampClickExactFrame": 2309,
+    "props": {
+      "lampBasePos": [-0.58, 0.0, -0.24],
+      "lampSpotPos": [-0.44, 0.395, -0.13],
+      "lampSpotTarget": [-0.02, 0.02, 0.04],
+      "vcrPos": [0.02, 0.0, -0.34],
+      "crtPos": [0.02, 0.096, -0.37],
+      "clearedTrayPos": [0.49, 0.0, 0.07],
+      "clearedTrayRotY": -0.09
+    },
+    "tapeSlots": [
+      { "floor": 0, "code": "00 · 序章", "labelTitle": "老周 11.24 失联实录", "archiveStamp": "1999-11-24 00:05", "accentHex": "#c84b42", "x": -0.04, "z": 0.25, "rotY": -0.04 },
+      { "floor": 1, "code": "01 · 1F", "x": -0.46, "z": -0.05, "rotY": 0.04 },
+      { "floor": 2, "code": "02 · 2F", "x": -0.25, "z": -0.06, "rotY": -0.03 },
+      { "floor": 3, "code": "03 · 3F", "x": -0.04, "z": -0.05, "rotY": 0.02 },
+      { "floor": 4, "code": "04 · 4F", "x": 0.17, "z": -0.04, "rotY": -0.03 },
+      { "floor": 5, "code": "05 · 5F", "x": -0.36, "z": 0.105, "rotY": 0.03 },
+      { "floor": 6, "code": "06 · 6F", "x": -0.15, "z": 0.115, "rotY": -0.02 },
+      { "floor": 7, "code": "07 · 7F", "x": 0.06, "z": 0.105, "rotY": 0.03 }
+    ],
+    "endframeHoldSec": [100.8, 102.0],
+    "handoffNote": "Final frame (102.0s, frame 2448) matches TapeDeskOverlay initial seated lit frame 1:1 (skipRoomIntro=true, lampOn=true, activeFloor=0) with dusty crimson-tagged 00 · 序章 front-and-center under the warm lamp cone."
+  },
+  "shots": [
+    {
+      "shotId": "shot_01",
+      "actIndex": 0,
+      "startSec": 0.0,
+      "endSec": 5.0,
+      "cameraMove": "slow_push_in_tilt_up",
+      "motionType": "depth_25d",
+      "blenderOverlayFx": ["volumetric_rain_streaks", "distant_window_flicker", "35mm_halation"],
+      "subtitle": "一九九九年，中元节夜。暴雨倾盆，幸福里四号楼起火。",
+      "subtitleStartSec": 0.6,
+      "subtitleEndSec": 4.7,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "rain_heavy_storm", "timeSec": 0.0, "sourceHint": "public/audio/f3_courtyard_rain_loop.ogg + CC0 rainstorm" },
+        { "cue": "distant_thunder_rumble", "timeSec": 1.1, "sourceHint": "CC0 low thunder" },
+        { "cue": "radio_opera_distant_bleed", "timeSec": 2.8, "sourceHint": "public/audio/f6_404_radio_opera_loop.ogg (heavily muffled)" }
+      ],
+      "lightingTone": "cold_rain_sodium_amber",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_01.png",
+      "visualSummary": "Rain-drenched 1999 exterior of crumbling 7-story Xingfuli Building 4 at night; wet concrete, warm amber hallway windows, faint orange fire glow beginning high up, sodium streetlamp halation in pouring rain."
+    },
+    {
+      "shotId": "shot_02",
+      "actIndex": 0,
+      "startSec": 5.0,
+      "endSec": 10.0,
+      "cameraMove": "gentle_dolly_in_portrait",
+      "motionType": "portrait_animate",
+      "portraitTarget": "lin_suqiu",
+      "blenderOverlayFx": ["warm_dust_motes", "rain_window_shadow_flicker", "shallow_dof_rack"],
+      "subtitle": "四〇四室独居的林素秋，退休前在市京剧团唱青衣。",
+      "subtitleStartSec": 5.4,
+      "subtitleEndSec": 9.6,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "radio_opera_warm_room", "timeSec": 5.0, "sourceHint": "public/audio/f6_404_radio_opera_loop.ogg (warm indoor AM radio EQ)" },
+        { "cue": "rain_on_glass_muffled", "timeSec": 5.0, "sourceHint": "public/audio/f3_courtyard_rain_loop.ogg (lowpass 900Hz)" }
+      ],
+      "lightingTone": "warm_tungsten_intimate",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_02.png",
+      "visualSummary": "Inside warm tungsten-lit Room 404. Retired 62yo Peking opera actress Lin Suqiu (matching lin_suqiu_1999.png) gently wipes her vintage wooden Red-Lantern tube radio with glowing amber dial; a pair of neat red embroidered cloth shoes sits beside the iron bedframe in foreground."
+    },
+    {
+      "shotId": "shot_03",
+      "actIndex": 0,
+      "startSec": 10.0,
+      "endSec": 14.0,
+      "cameraMove": "handheld_shock_push",
+      "motionType": "depth_25d",
+      "blenderOverlayFx": ["blue_white_arc_flash", "rising_sparks_embers", "camera_shake_jolt"],
+      "subtitle": "竖井里的私接铜线暗烧了两个月，那一晚终于炸穿了楼道。",
+      "subtitleStartSec": 10.4,
+      "subtitleEndSec": 13.8,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "meter_arc_jolt", "timeSec": 10.15, "sourceHint": "public/audio/sfx/meter_arc_jolt.ogg" },
+        { "cue": "fire_ignition_roar", "timeSec": 11.0, "sourceHint": "CC0 tenement fire crackle/whoosh" },
+        { "cue": "radio_cutoff", "timeSec": 13.5, "sourceHint": "public/audio/sfx/radio_cutoff.ogg" }
+      ],
+      "lightingTone": "arc_cyan_to_crimson_fire",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_03.png",
+      "visualSummary": "Macro-medium shot inside the damp concrete utility shaft: illegal bypassed copper wires tangled behind rusted meter conduit erupt in blinding blue-white electric arcs, igniting soot and timber into surging orange-crimson flames."
+    },
+    {
+      "shotId": "shot_04",
+      "actIndex": 0,
+      "startSec": 14.0,
+      "endSec": 19.5,
+      "cameraMove": "urgent_handheld_drift",
+      "motionType": "portrait_animate",
+      "portraitTarget": "lin_suqiu",
+      "blenderOverlayFx": ["thick_volumetric_smoke", "pulsing_crimson_firelight", "drifting_ash_embers"],
+      "subtitle": "她赤脚逃出四〇四，拍响走廊里每一扇门。猫眼亮了，却没有一扇打开。",
+      "subtitleStartSec": 14.4,
+      "subtitleEndSec": 19.2,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "frantic_iron_door_pounding", "timeSec": 14.2, "sourceHint": "CC0 frantic pounding on metal door + public/audio/sfx/door_thud_behind.ogg" },
+        { "cue": "cough_smoke_choked", "timeSec": 16.0, "sourceHint": "public/audio/sfx/cough_behind_door.ogg" },
+        { "cue": "fire_crackle_corridor", "timeSec": 14.0, "sourceHint": "CC0 fire crackle bed" },
+        { "cue": "horror_sub_impact", "timeSec": 18.8, "sourceHint": "public/audio/sfx/horror_sub_impact.ogg" }
+      ],
+      "lightingTone": "crimson_smoke_inferno",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_04.png",
+      "visualSummary": "Smoke-choked dark emerald-green dado corridor bathed in red firelight: Lin Suqiu (matching lin_suqiu_1999.png), barefoot on soot-streaked terrazzo with loosened hair and sweat-streaked face, frantically pounds a closed rusted green resident iron door while a cold indifferent eye glints behind the tarnished brass peephole."
+    },
+    {
+      "shotId": "shot_05",
+      "actIndex": 0,
+      "startSec": 19.5,
+      "endSec": 23.5,
+      "cameraMove": "slow_pan_down_rack_focus",
+      "motionType": "depth_25d",
+      "blenderOverlayFx": ["drifting_gray_ash", "subtle_flicker_tungsten"],
+      "subtitle": "火调报告盖上了四个红字：线路老化。",
+      "subtitleStartSec": 20.0,
+      "subtitleEndSec": 23.2,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "paper_flip", "timeSec": 20.0, "sourceHint": "public/audio/sfx/paper_flip.ogg" },
+        { "cue": "official_stamp_thud", "timeSec": 21.1, "sourceHint": "low muted thud / paper impact" }
+      ],
+      "lightingTone": "ash_desaturated_amber",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_05.png",
+      "visualSummary": "Charred yellow-black fire cordon tape draped across a soot-dusted wooden table beside a 1999 typewritten Fire Investigation Report stamped starkly in red ink: 「线路老化」."
+    },
+    {
+      "shotId": "shot_06",
+      "actIndex": 0,
+      "startSec": 23.5,
+      "endSec": 28.0,
+      "cameraMove": "slow_creep_push_in",
+      "motionType": "depth_25d",
+      "blenderOverlayFx": ["eerie_bulb_micro_flicker", "floating_corridor_dust", "meter_red_led_pulse"],
+      "subtitle": "楼封了，人搬空了。可每到午夜，四〇四门前的电表，还在自己走字。",
+      "subtitleStartSec": 23.9,
+      "subtitleEndSec": 27.6,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "corridor_hum_faint", "timeSec": 23.5, "sourceHint": "subtle 50Hz room tone (low level)" },
+        { "cue": "meter_disc_whir_tick", "timeSec": 24.2, "sourceHint": "subtle mechanical meter tick" },
+        { "cue": "horror_sub_impact", "timeSec": 27.4, "sourceHint": "public/audio/sfx/horror_sub_impact.ogg" }
+      ],
+      "lightingTone": "sickly_amber_midnight",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_06.png",
+      "visualSummary": "Dead-silent sealed corridor at midnight: peeling dark-green dado wall under a single sickly amber bulb, rusted enamel doorplate 「404」, and a glass-fronted 1999 mechanical electric meter whose aluminum disc spins eerily all by itself."
+    },
+    {
+      "shotId": "shot_07",
+      "actIndex": 1,
+      "startSec": 28.0,
+      "endSec": 33.5,
+      "cameraMove": "slow_push_in_portrait",
+      "motionType": "portrait_animate",
+      "portraitTarget": "lao_zhou",
+      "blenderOverlayFx": ["curling_cigarette_smoke", "overhead_fluorescent_subtle_hum"],
+      "subtitle": "三日前，十一月二十四日零点零五分。老周盯着台账上的红勾，彻夜难眠。",
+      "subtitleStartSec": 28.4,
+      "subtitleEndSec": 33.2,
+      "voiceLine": {
+        "speaker": "老周",
+        "startSec": 29.4,
+        "endSec": 32.8,
+        "text": "……六月三十号那个勾，早该划掉了。",
+        "style": "aged_50yo_male_tired_raspy_1999_room_mic"
+      },
+      "sfxCues": [
+        { "cue": "office_clock_tick", "timeSec": 28.0, "sourceHint": "CC0 analog clock tick" },
+        { "cue": "red_pen_scratch", "timeSec": 30.8, "sourceHint": "public/audio/sfx/red_pen_scratch.ogg" }
+      ],
+      "lightingTone": "fluorescent_green_tungsten",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_07.png",
+      "visualSummary": "Chengnan Power Supply Station duty office late at night. Lao Zhou (50yo, matching lao_zhou_1999.png, stubble, worn dark-navy work jacket) sits hunched in haunted guilt, gripping a red ballpoint pen in his LEFT HAND over an open yellowed meter ledger marked 「6月30日 · 303 √」, beside a crumpled Red Pagoda cigarette pack and smoking ashtray."
+    },
+    {
+      "shotId": "shot_08",
+      "actIndex": 1,
+      "startSec": 33.5,
+      "endSec": 38.0,
+      "cameraMove": "tracking_follow_in",
+      "motionType": "depth_25d",
+      "blenderOverlayFx": ["volumetric_flashlight_cone", "cold_night_mist"],
+      "subtitle": "他独自提着手电与木夹板，推开了封存已久的四号楼。",
+      "subtitleStartSec": 33.9,
+      "subtitleEndSec": 37.6,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "fire_door_hinge", "timeSec": 34.0, "sourceHint": "public/audio/sfx/fire_door_hinge.ogg" },
+        { "cue": "flashlight_click", "timeSec": 35.1, "sourceHint": "public/audio/sfx/flashlight_click.ogg" },
+        { "cue": "footstep_damp_1", "timeSec": 35.8, "sourceHint": "public/audio/sfx/footstep_damp.ogg" },
+        { "cue": "footstep_damp_2", "timeSec": 36.8, "sourceHint": "public/audio/sfx/footstep_damp.ogg" }
+      ],
+      "lightingTone": "cold_midnight_beam",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_08.png",
+      "visualSummary": "Rear-side cinematic medium shot of Lao Zhou (matching lao_zhou_1999.png, NOT Chen Mo) stepping past peeling seal tape into the yawning midnight entrance of Building 4, carrying a vintage iron flashlight and wooden clipboard."
+    },
+    {
+      "shotId": "shot_09",
+      "actIndex": 1,
+      "startSec": 38.0,
+      "endSec": 42.5,
+      "cameraMove": "beam_sweep_pan_right",
+      "motionType": "depth_25d",
+      "blenderOverlayFx": ["flashlight_dust_cone", "damp_wall_glint"],
+      "subtitle": "手电光扫过褪色的白事挽联，门上那张「福」字正往下渗水。",
+      "subtitleStartSec": 38.4,
+      "subtitleEndSec": 42.1,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "footstep_concrete_1", "timeSec": 38.3, "sourceHint": "public/audio/sfx/footstep_concrete.ogg" },
+        { "cue": "door_creak", "timeSec": 40.2, "sourceHint": "public/audio/sfx/door_creak.ogg" },
+        { "cue": "ghost_whisper", "timeSec": 41.0, "sourceHint": "public/audio/sfx/ghost_whisper.ogg (very soft)" }
+      ],
+      "lightingTone": "flashlight_cone_emerald_crimson",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_09.png",
+      "visualSummary": "Harsh handheld iron flashlight beam cutting across a pitch-dark damp green-dado corridor, illuminating a dark bleeding red paper 「福」 character and weathered white paper funeral couplets clinging to a rusted iron door."
+    },
+    {
+      "shotId": "shot_10",
+      "actIndex": 1,
+      "startSec": 42.5,
+      "endSec": 47.5,
+      "cameraMove": "tilt_down_dread_zoom",
+      "motionType": "portrait_animate",
+      "portraitTarget": "lao_zhou",
+      "blenderOverlayFx": ["trembling_flashlight_cone", "cold_breath_vapor"],
+      "subtitle": "老周僵在原地。颤抖的光圈里，是一双鞋尖朝他的红绣花鞋。",
+      "subtitleStartSec": 42.9,
+      "subtitleEndSec": 47.1,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "heartbeat_lub_1", "timeSec": 43.0, "sourceHint": "public/audio/sfx/heartbeat_lub.ogg" },
+        { "cue": "heartbeat_dub_1", "timeSec": 43.35, "sourceHint": "public/audio/sfx/heartbeat_dub.ogg" },
+        { "cue": "heartbeat_lub_2", "timeSec": 44.3, "sourceHint": "public/audio/sfx/heartbeat_lub.ogg" },
+        { "cue": "heartbeat_dub_2", "timeSec": 44.65, "sourceHint": "public/audio/sfx/heartbeat_dub.ogg" },
+        { "cue": "opera_shriek_distant", "timeSec": 46.1, "sourceHint": "public/audio/sfx/opera_shriek_stinger.ogg (low-passed, restrained)" }
+      ],
+      "lightingTone": "stark_flashlight_crimson_accent",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_10.png",
+      "visualSummary": "Dramatic dread composition in the dark corridor: Lao Zhou (matching lao_zhou_1999.png) frozen in cold sweat staring down in horror as his trembling flashlight beam illuminates a pristine pair of red embroidered cloth shoes resting on the wet terrazzo floor right in front of his boots."
+    },
+    {
+      "shotId": "shot_11",
+      "actIndex": 1,
+      "startSec": 47.5,
+      "endSec": 52.0,
+      "cameraMove": "slow_crane_down_stillness",
+      "motionType": "depth_25d",
+      "blenderOverlayFx": ["gentle_dawn_rain", "puddle_ripple_subtle"],
+      "subtitle": "第三天清晨，老周的木夹板出现在供电所台阶上。撕掉的六页，一页也没回来。",
+      "subtitleStartSec": 47.9,
+      "subtitleEndSec": 51.7,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "rain_light_dawn", "timeSec": 47.5, "sourceHint": "public/audio/f3_courtyard_rain_loop.ogg (softened)" },
+        { "cue": "paper_flip_wet", "timeSec": 49.4, "sourceHint": "public/audio/sfx/paper_flip.ogg (subtle wind)" }
+      ],
+      "lightingTone": "cold_dawn_desaturated_blue",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_11.png",
+      "visualSummary": "Cold rain-washed dawn on the concrete entrance steps of Chengnan Power Supply Station: Lao Zhou's weathered wooden clipboard lies alone in rainwater, rusted metal clip clutching jagged torn paper stubs where six pages were ripped out."
+    },
+    {
+      "shotId": "shot_12",
+      "actIndex": 2,
+      "startSec": 52.0,
+      "endSec": 56.0,
+      "cameraMove": "fp_walk_push_in",
+      "motionType": "depth_25d",
+      "povConstraint": "100%_FIRST_PERSON_CHEN_MO_NO_FACE",
+      "blenderOverlayFx": ["warm_doorway_light_dust", "fp_subtle_step_sway"],
+      "subtitle": "一九九九年十一月二十七日，零点零五分。城南供电所夜班办公室。",
+      "subtitleStartSec": 52.4,
+      "subtitleEndSec": 55.7,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "door_latch_clunk", "timeSec": 52.3, "sourceHint": "public/audio/sfx/door_latch_clunk.ogg" },
+        { "cue": "door_creak", "timeSec": 52.7, "sourceHint": "public/audio/sfx/door_creak.ogg" },
+        { "cue": "footstep_concrete", "timeSec": 54.4, "sourceHint": "public/audio/sfx/footstep_concrete.ogg" }
+      ],
+      "lightingTone": "dim_corridor_to_warm_office",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_12.png",
+      "visualSummary": "100% 1st-person POV (Chen Mo): right hand in dark-navy 1999 utility jacket sleeve (#202C38) pushing open a worn dark-green wooden office door, revealing dim amber tungsten desk light spilling out of the smoky night-shift office."
+    },
+    {
+      "shotId": "shot_13",
+      "actIndex": 2,
+      "startSec": 56.0,
+      "endSec": 61.5,
+      "cameraMove": "fp_subtle_breathing_hold",
+      "motionType": "portrait_animate",
+      "portraitTarget": "director_he",
+      "povConstraint": "100%_FIRST_PERSON_CHEN_MO_NO_FACE",
+      "blenderOverlayFx": ["tungsten_desk_dust", "glass_lens_micro_glint"],
+      "subtitle": "“老周没回来。单子上的名字，所里已经替你填好了。”",
+      "subtitleStartSec": 56.7,
+      "subtitleEndSec": 61.1,
+      "voiceLine": {
+        "speaker": "何所长",
+        "startSec": 56.8,
+        "endSec": 60.9,
+        "text": "老周没回来。单子上的名字，所里已经替你填好了。",
+        "style": "calm_45yo_male_bureaucratic_cold_1999_office_acoustics"
+      },
+      "sfxCues": [
+        { "cue": "office_clock_tick", "timeSec": 56.0, "sourceHint": "CC0 quiet wall clock" },
+        { "cue": "paper_slide_desk", "timeSec": 58.2, "sourceHint": "public/audio/sfx/paper_flip.ogg + slide" }
+      ],
+      "lightingTone": "tungsten_desk_chiaroscuro",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_13.png",
+      "visualSummary": "100% 1st-person POV across a worn wooden office desk under a warm tungsten desk lamp: Director He (45yo, matching director_he_1999.png, thin metal glasses, neat dark-gray cadre jacket) stares straight into our camera lens with cold bureaucratic detachment while sliding Lao Zhou's wooden clipboard and a stamped cancellation form toward us."
+    },
+    {
+      "shotId": "shot_14",
+      "actIndex": 2,
+      "startSec": 61.5,
+      "endSec": 66.5,
+      "cameraMove": "slow_push_in_macro",
+      "motionType": "portrait_animate",
+      "portraitTarget": "director_he",
+      "povConstraint": "100%_FIRST_PERSON_CHEN_MO_NO_FACE",
+      "blenderOverlayFx": ["shallow_dof_focus_breathe", "warm_ink_specular"],
+      "subtitle": "销户单上，「抄表员：陈默」四个字，早已用钢笔填妥。",
+      "subtitleStartSec": 61.9,
+      "subtitleEndSec": 66.1,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "fountain_pen_scratch_memory", "timeSec": 62.2, "sourceHint": "CC0 fountain pen writing on paper + public/audio/sfx/sign_check.ogg" },
+        { "cue": "horror_sub_impact", "timeSec": 64.9, "sourceHint": "public/audio/sfx/horror_sub_impact.ogg" }
+      ],
+      "lightingTone": "amber_paper_cold_gaze",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_14.png",
+      "visualSummary": "100% 1st-person POV looking slightly down at the desk: crisp macro focus on the official 1999 cancellation form 「城南供电所 · 销户单」 showing handwritten fountain-pen ink 「抄表员：陈默」 and crimson official seal, with Director He's cold eyes behind glasses watching unblinkingly in shallow focus at the upper frame."
+    },
+    {
+      "shotId": "shot_15",
+      "actIndex": 2,
+      "startSec": 66.5,
+      "endSec": 71.5,
+      "cameraMove": "fp_lift_weight_rise",
+      "motionType": "depth_25d",
+      "povConstraint": "100%_FIRST_PERSON_CHEN_MO_NO_FACE",
+      "blenderOverlayFx": ["warm_tungsten_dust", "fp_heavy_lift_sway"],
+      "subtitle": "“照着夹板上写的做，别自己拿主意。”",
+      "subtitleStartSec": 67.2,
+      "subtitleEndSec": 70.9,
+      "voiceLine": {
+        "speaker": "何所长",
+        "startSec": 67.3,
+        "endSec": 70.6,
+        "text": "照着夹板上写的做，别自己拿主意。",
+        "style": "calm_45yo_male_bureaucratic_cold_1999_office_acoustics"
+      },
+      "sfxCues": [
+        { "cue": "cardboard_box_lift", "timeSec": 67.0, "sourceHint": "CC0 cardboard handling / creak" },
+        { "cue": "vhs_case_rattle_subtle", "timeSec": 68.5, "sourceHint": "public/audio/sfx/vcr_wrap_case.ogg (softened)" }
+      ],
+      "lightingTone": "warm_kraft_tungsten_shadows",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_15.png",
+      "visualSummary": "100% 1st-person POV looking down at our own dark-navy sleeved hands/forearms (#202C38) lifting a heavy worn kraft archival cardboard box stamped 「幸福里四号楼 · 夜间影像封存 00–07」 off the wooden desk, vintage VHS kraft sleeves and ribbed iron flashlight visible inside the parted flaps."
+    },
+    {
+      "shotId": "shot_16",
+      "actIndex": 2,
+      "startSec": 71.5,
+      "endSec": 76.0,
+      "cameraMove": "fp_jolt_backward_lock",
+      "motionType": "depth_25d",
+      "povConstraint": "100%_FIRST_PERSON_CHEN_MO_NO_FACE",
+      "blenderOverlayFx": ["gate_impact_camera_shake", "cold_rain_mist_behind_bars"],
+      "subtitle": "身后的单元铁栅门重重合拢，铜锁咔哒一声扣死。",
+      "subtitleStartSec": 72.1,
+      "subtitleEndSec": 75.7,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "iron_gate_slam", "timeSec": 72.3, "sourceHint": "public/audio/sfx/locked_iron_rattle.ogg + heavy iron slam" },
+        { "cue": "padlock_snap_click", "timeSec": 73.45, "sourceHint": "public/audio/sfx/deadbolt_click.ogg + unlock_padlock.ogg" }
+      ],
+      "lightingTone": "cold_steel_rain_darkness",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_16.png",
+      "visualSummary": "100% 1st-person POV looking at the rusted dark-green iron security gate slamming shut across the damp archway behind us, heavy tarnished brass padlock snapping closed against cold night rain."
+    },
+    {
+      "shotId": "shot_17",
+      "actIndex": 3,
+      "startSec": 76.0,
+      "endSec": 81.5,
+      "cameraMove": "fp_walking_bob_forward",
+      "motionType": "depth_25d",
+      "povConstraint": "100%_FIRST_PERSON_CHEN_MO_NO_FACE",
+      "blenderOverlayFx": ["volumetric_flashlight_cone", "subterranean_damp_mist", "fp_stride_bob"],
+      "subtitle": "穿过潮湿的地下长廊，尽头便是封存夜间影像的暗室。",
+      "subtitleStartSec": 76.5,
+      "subtitleEndSec": 81.0,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "footstep_damp_1", "timeSec": 76.6, "sourceHint": "public/audio/sfx/footstep_damp.ogg" },
+        { "cue": "footstep_damp_2", "timeSec": 77.5, "sourceHint": "public/audio/sfx/footstep_damp.ogg" },
+        { "cue": "footstep_damp_3", "timeSec": 78.4, "sourceHint": "public/audio/sfx/footstep_damp.ogg" },
+        { "cue": "footstep_damp_4", "timeSec": 79.3, "sourceHint": "public/audio/sfx/footstep_damp.ogg" },
+        { "cue": "footstep_damp_5", "timeSec": 80.2, "sourceHint": "public/audio/sfx/footstep_damp.ogg" }
+      ],
+      "lightingTone": "pitch_subterranean_flashlight",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_17.png",
+      "visualSummary": "100% 1st-person POV walking down a narrow damp subterranean dark-green corridor: left navy-sleeved forearm cradling the kraft archive box (00–07) at lower-left, right navy-sleeved hand holding the ribbed silver-gray iron flashlight (red slide switch) casting a dusty tungsten cone toward a sealed dark doorway ahead."
+    },
+    {
+      "shotId": "shot_18",
+      "actIndex": 3,
+      "startSec": 81.5,
+      "endSec": 86.0,
+      "cameraMove": "fp_door_push_enter",
+      "motionType": "depth_25d",
+      "povConstraint": "100%_FIRST_PERSON_CHEN_MO_NO_FACE",
+      "blenderOverlayFx": ["crt_red_led_glow", "darkroom_dust_drift"],
+      "subtitle": "推开封存暗室的门，黑暗里只剩旧电视机一点红灯。",
+      "subtitleStartSec": 82.0,
+      "subtitleEndSec": 85.6,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "door_creak_open", "timeSec": 81.8, "sourceHint": "public/audio/sfx/door_creak.ogg" },
+        { "cue": "footstep_concrete_enter", "timeSec": 83.8, "sourceHint": "public/audio/sfx/footstep_concrete.ogg" }
+      ],
+      "lightingTone": "darkroom_silhouette_red_dot",
+      "keyframePath": "art-source/opening_cinema/keyframes/shot_18.png",
+      "visualSummary": "100% 1st-person POV right hand (dark-navy sleeve) pushing open a dark timber darkroom door with torn paper seal strip, glimpsing inside the pitch-black archive room: silhouetted wooden desk, 14-inch CRT TV atop black VHS VCR deck with a single glowing tiny red standby LED dot, and green-enamel desk lamp silhouette on the left."
+    },
+    {
+      "shotId": "shot_19",
+      "actIndex": 3,
+      "startSec": 86.0,
+      "endSec": 90.5,
+      "cameraMove": "blender_fp_approach_set_box",
+      "motionType": "blender_3d_fp",
+      "povConstraint": "100%_FIRST_PERSON_CHEN_MO_FP_ARMS_GLB",
+      "subtitle": "放下档案箱，拉开桌前木椅。",
+      "subtitleStartSec": 86.8,
+      "subtitleEndSec": 89.8,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "footstep_concrete_approach_1", "timeSec": 86.4, "sourceHint": "public/audio/sfx/footstep_concrete.ogg" },
+        { "cue": "footstep_concrete_approach_2", "timeSec": 87.3, "sourceHint": "public/audio/sfx/footstep_concrete.ogg" },
+        { "cue": "cardboard_box_thud_wood", "timeSec": 88.4, "sourceHint": "CC0 cardboard box thud on wood desk" },
+        { "cue": "wooden_chair_scrape", "timeSec": 89.6, "sourceHint": "CC0 wooden chair scrape on floor" }
+      ],
+      "lightingTone": "darkroom_dim_crt_standby",
+      "keyframePath": null,
+      "visualSummary": "Blender 4.5 continuous 1st-person 3D shot (Part 1/4): walking from CAM_WALK_START_POS (0.04, 0.96, 1.82) to behind chair (0.0, 0.99, 1.19), setting heavy kraft archive box down beside the dark wooden desk in faint CRT standby glow."
+    },
+    {
+      "shotId": "shot_20",
+      "actIndex": 3,
+      "startSec": 90.5,
+      "endSec": 94.5,
+      "cameraMove": "blender_fp_sit_settle_exact_rest",
+      "motionType": "blender_3d_fp",
+      "povConstraint": "100%_FIRST_PERSON_CHEN_MO_FP_ARMS_GLB",
+      "subtitle": null,
+      "subtitleStartSec": null,
+      "subtitleEndSec": null,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "chair_creak_sit", "timeSec": 91.4, "sourceHint": "CC0 wooden chair settle creak" },
+        { "cue": "jacket_cloth_rustle", "timeSec": 92.6, "sourceHint": "subtle cloth settle" }
+      ],
+      "lightingTone": "darkroom_dim_crt_standby",
+      "keyframePath": null,
+      "visualSummary": "Blender 4.5 continuous 1st-person 3D shot (Part 2/4): sitting down smoothly from (0.0, 0.99, 1.19) to exact tapeDeskScene.ts CAM_REST_POS (0.0, 0.76, 1.04) looking at (0.0, 0.12, -0.10), fov=38; tense seated silence facing the dark CRT/VCR."
+    },
+    {
+      "shotId": "shot_21",
+      "actIndex": 3,
+      "startSec": 94.5,
+      "endSec": 98.0,
+      "cameraMove": "blender_fp_locked_rest_lamp_click",
+      "motionType": "blender_3d_fp",
+      "povConstraint": "100%_FIRST_PERSON_CHEN_MO_FP_ARMS_GLB",
+      "subtitle": null,
+      "subtitleStartSec": null,
+      "subtitleEndSec": null,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "desk_lamp_switch_click", "timeSec": 96.2, "sourceHint": "CC0 crisp vintage lamp switch click + public/audio/sfx/flashlight_click.ogg (FRAME-EXACT 2309)" }
+      ],
+      "lightingTone": "dark_to_warm_tungsten_pool",
+      "keyframePath": null,
+      "visualSummary": "Blender 4.5 continuous 1st-person 3D shot (Part 3/4): camera at exact CAM_REST_POS (0.0, 0.76, 1.04); right 5-finger forearm (char_chenmo_fp_arms.glb) reaches left toward the vintage desk lamp base (-0.58, 0, -0.24) and clicks it ON at EXACT 96.20s (frame 2309), flooding the worn wood desk, CRT, VCR, 01-07 tapes, and front-center dusty crimson-tagged 00 · 序章 (老周 11.24 失联实录) at (-0.04, 0, 0.25, rotY=-0.04) in warm tungsten light."
+    },
+    {
+      "shotId": "shot_22",
+      "actIndex": 3,
+      "startSec": 98.0,
+      "endSec": 102.0,
+      "cameraMove": "blender_fp_locked_handoff_still",
+      "motionType": "blender_3d_fp",
+      "povConstraint": "100%_FIRST_PERSON_CHEN_MO_NO_HANDS_CLEAR",
+      "subtitle": "天亮之前，只签正常的表，只认看见的账。",
+      "subtitleStartSec": 98.3,
+      "subtitleEndSec": 101.6,
+      "voiceLine": null,
+      "sfxCues": [
+        { "cue": "crt_standby_warm_hum", "timeSec": 98.0, "sourceHint": "subtle darkroom warm hush" }
+      ],
+      "lightingTone": "warm_tungsten_tape_desk_locked",
+      "keyframePath": null,
+      "visualSummary": "Blender 4.5 continuous 1st-person 3D shot (Part 4/4): hands withdrawn; camera locked 1:1 at CAM_REST_POS (0.0, 0.76, 1.04) -> (0.0, 0.12, -0.10), fov=38; floating dust motes under warm tungsten lamp highlighting dusty red-tagged 00 · 序章 (老周 11.24 失联实录) front-and-center alongside 01-07 tapes. Final frame (102.0s) exported as opening_cinema_endframe.webp for seamless crossfade into interactive TapeDeskOverlay."
+    }
+  ]
+}

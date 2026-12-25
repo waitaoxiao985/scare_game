@@ -1,372 +1,620 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { Volume2 } from 'lucide-react';
 import { ambientAudio } from '../audio/ambientAudio';
+import { INTRO_STORY_ACTS } from '../utils/introSequenceEngine';
 import {
-  advanceIntroStep,
-  createIntroStep,
-  INTRO_STORY_ACTS,
-} from '../utils/introSequenceEngine';
+  DEFAULT_OPENING_CINEMA_TIMELINE,
+  OPENING_CINEMA_ACTS,
+  OPENING_CINEMA_DEFAULT_DURATION_SEC,
+  OPENING_CINEMA_ENDFRAME_URL,
+  OPENING_CINEMA_SKIP_TRANSITION_MS,
+  OPENING_CINEMA_TRANSITION_MS,
+  OPENING_CINEMA_VIDEO_URL,
+  computeCinemaVideoVolume,
+  evaluateOpeningCinemaPlayback,
+  saveOpeningCinemaSeen,
+  type OpeningCinemaAct,
+  type OpeningCinemaSubtitleCue,
+} from '../utils/openingCinemaEngine';
 
-interface OpeningIntroOverlayProps {
+export interface OpeningIntroOverlayProps {
+  /** Master audio volume (0..1) from `gameSettings.masterVolume`. */
+  masterVolume?: number;
+  /** Mute toggle mirrored from `ambientAudio.isMuted()`. */
+  muted?: boolean;
+  /** Invoked after the 0.45s pixel-dither handoff finishes so App mounts seated lit TapeDeskOverlay. */
   onComplete: () => void;
 }
 
-/** Per-page gentle entrance (backdrop drift + text rise). Never auto-advances. */
-const STEP_ENTRY_ANIM_MS = 760;
-/** Ignores the Enter/Space that clicked 「开始巡楼」 so page 1 is not skipped instantly. */
-const INPUT_GUARD_MS = 320;
+type OverlayVisualPhase = 'playing' | 'fallback' | 'dither_handoff';
+
+interface DiscreteUiState {
+  phase: OverlayVisualPhase;
+  actIndex: number;
+  act: OpeningCinemaAct;
+  subtitle: OpeningCinemaSubtitleCue | null;
+  canSkip: boolean;
+  /** True only if browser autoplay policy forced initial muted playback before user gesture. */
+  autoplayMutedHint: boolean;
+  /** True when handoff was triggered by natural endframe (displays exact `opening_cinema_endframe.webp`). */
+  useEndframeBridge: boolean;
+}
 
 /**
- * 1999 archival story opening, played when the player starts patrol.
+ * Full-bleed 1080p 1999 cinema opening player (`public/video/opening_cinema_1999.webm`)
+ * synchronized with `storyboard.json` 4-act chapter markers & Chinese cinema subtitles.
  *
- * Reader-paced: each 幕 is one page and stays on screen until the player clicks 「下一步」
- * (or presses Enter / Space / →). Nothing advances on a timer, so nobody is rushed past the
- * story while the 3D floor pre-warms behind the overlay.
- *
- * Acts: 封楼（中元节的火与写歪的结论）→ 失联（老周进楼，夹板自己回来了）
- * → 顶班（何所长递来一张已经填好你名字的销户单）→ 午夜巡楼（铁律）。
+ * - Syncs `<video>` audio directly to `gameSettings.masterVolume` and `ambientAudio.isMuted()`.
+ * - Stops title BGM / corridor audio immediately on mount so the cinema master mix owns the room.
+ * - Unlocks clean `Esc` / `跳过开场 (Esc)` skip after 1.0s.
+ * - Gracefully falls back to archival timed stills if a headless environment cannot decode WebM.
+ * - Ends with a crisp 0.45s 540p Bayer pixel-dither bridge from `opening_cinema_endframe.webp`
+ *   straight into the already-seated, lamp-ON `TapeDeskOverlay` (`skipRoomIntro: true`).
+ * - Zero high-frequency React `useState` inside rAF (progress bar & dataset probes update via DOM refs).
  */
-export const OpeningIntroOverlay: React.FC<OpeningIntroOverlayProps> = ({ onComplete }) => {
-  const [stepIndex, setStepIndex] = useState(0);
-  const [closing, setClosing] = useState(false);
+export const OpeningIntroOverlay: React.FC<OpeningIntroOverlayProps> = ({
+  masterVolume = 0.75,
+  muted = false,
+  onComplete,
+}) => {
+  const initialSnap = evaluateOpeningCinemaPlayback(0, OPENING_CINEMA_DEFAULT_DURATION_SEC);
+  const [ui, setUi] = useState<DiscreteUiState>({
+    phase: 'playing',
+    actIndex: initialSnap.actIndex,
+    act: initialSnap.act,
+    subtitle: initialSnap.subtitle,
+    canSkip: false,
+    autoplayMutedHint: false,
+    useEndframeBridge: false,
+  });
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const handoffRootRef = useRef<HTMLDivElement | null>(null);
+
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  const volumeRef = useRef(masterVolume);
+  const mutedRef = useRef(muted);
+  volumeRef.current = masterVolume;
+  mutedRef.current = muted;
 
   const finishedRef = useRef(false);
+  const canSkipRef = useRef(false);
+  const fallbackModeRef = useRef(false);
+  const autoplayMutedRef = useRef(false);
   const mountedAtRef = useRef(0);
-  /** Debounces keydown + click double-firing on the same physical press. */
-  const lastAdvanceAtRef = useRef(0);
+  const fallbackStartAtRef = useRef(0);
+  const handoffTimerRef = useRef<number | null>(null);
 
-  const backdropImgRef = useRef<HTMLImageElement | null>(null);
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const bloomRef = useRef<HTMLDivElement | null>(null);
-  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const lastDiscreteRef = useRef<{
+    actIndex: number;
+    subtitleId: string | null;
+    canSkip: boolean;
+  }>({
+    actIndex: initialSnap.actIndex,
+    subtitleId: initialSnap.subtitle?.id ?? null,
+    canSkip: false,
+  });
 
-  const step = createIntroStep(stepIndex);
-  const act = step.act;
-
-  const finishIntro = useCallback(() => {
-    if (finishedRef.current) return;
-    finishedRef.current = true;
-    setClosing(true);
-    window.setTimeout(() => {
-      delete document.body.dataset.introAct;
-      delete document.body.dataset.introStep;
-      delete document.body.dataset.introTotalSteps;
-      delete document.body.dataset.introProgress;
-      onComplete();
-    }, 260);
-  }, [onComplete]);
-
-  /** Advances one page; the final page hands control to the 3D corridor. */
-  const goNext = useCallback(() => {
-    const now = performance.now();
-    if (finishedRef.current) return;
-    if (now - mountedAtRef.current < INPUT_GUARD_MS) return;
-    if (now - lastAdvanceAtRef.current < 180) return;
-    lastAdvanceAtRef.current = now;
-    if (step.isLast) {
-      finishIntro();
-      return;
-    }
-    setStepIndex((current) => advanceIntroStep(current));
-  }, [step.isLast, finishIntro]);
-
-  // Preload every archival backdrop so page turns are instant.
-  useEffect(() => {
-    mountedAtRef.current = performance.now();
-    const seenUrls = new Set<string>();
-    for (const storyAct of INTRO_STORY_ACTS) {
-      if (!seenUrls.has(storyAct.imageUrl)) {
-        seenUrls.add(storyAct.imageUrl);
-        const preload = new Image();
-        preload.src = storyAct.imageUrl;
-      }
-    }
+  const syncVideoAudio = useCallback((forceMuted = false) => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    const targetVol = computeCinemaVideoVolume(volumeRef.current, mutedRef.current);
+    vid.volume = targetVol;
+    vid.muted = forceMuted || mutedRef.current || targetVol <= 0.001;
   }, []);
 
-  // Audio cue for the page that just appeared.
-  useEffect(() => {
-    const storyAct = INTRO_STORY_ACTS[stepIndex];
-    if (!storyAct) return;
-    if (storyAct.cue === 'paper_flip') {
-      ambientAudio.playPaperFlip();
-    } else if (storyAct.cue === 'gate_lock') {
-      ambientAudio.playStomp();
-    } else if (storyAct.cue === 'flashlight_click') {
-      ambientAudio.playFlashlightClick(true);
-    }
-  }, [stepIndex]);
+  const beginHandoff = useCallback((naturalEnd: boolean) => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    saveOpeningCinemaSeen();
 
-  // Gentle entrance for each page (fade + slow push-in). Stops after ~0.8s so it never
-  // competes with the 3D floor warm-up running behind the overlay.
-  useEffect(() => {
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReducedMotion) {
-      if (backdropImgRef.current) {
-        backdropImgRef.current.style.opacity = '0.36';
-        backdropImgRef.current.style.transform = 'scale(1.03)';
+    const vid = videoRef.current;
+    if (vid) {
+      try {
+        vid.pause();
+      } catch {
+        // Ignore cleanup pause errors
       }
-      if (stageRef.current) {
-        stageRef.current.style.opacity = '1';
-        stageRef.current.style.transform = 'none';
-      }
-      if (bloomRef.current) {
-        bloomRef.current.style.opacity = step.isLast ? '0.36' : '0';
-      }
-      if (progressBarRef.current) {
-        progressBarRef.current.style.transform = `scaleX(${step.progress.toFixed(4)})`;
-      }
-      return;
     }
 
+    if (progressBarRef.current) {
+      progressBarRef.current.style.transform = 'scaleX(1)';
+    }
+    document.body.dataset.introAct = String(OPENING_CINEMA_ACTS.length);
+    document.body.dataset.introStep = String(OPENING_CINEMA_ACTS.length);
+    document.body.dataset.introTotalSteps = String(OPENING_CINEMA_ACTS.length);
+    document.body.dataset.introProgress = '1.00';
+
+    setUi((prev) => ({
+      ...prev,
+      phase: 'dither_handoff',
+      actIndex: OPENING_CINEMA_ACTS.length - 1,
+      act: OPENING_CINEMA_ACTS[OPENING_CINEMA_ACTS.length - 1],
+      subtitle: null,
+      useEndframeBridge: naturalEnd && !fallbackModeRef.current,
+    }));
+
+    const durationMs = naturalEnd ? OPENING_CINEMA_TRANSITION_MS : OPENING_CINEMA_SKIP_TRANSITION_MS;
+    if (handoffTimerRef.current !== null) {
+      window.clearTimeout(handoffTimerRef.current);
+    }
+    handoffTimerRef.current = window.setTimeout(() => {
+      handoffTimerRef.current = null;
+      delete document.body.dataset.introAct;
+      delete document.body.dataset.introStep;
+      delete document.body.dataset.introTotalSteps;
+      delete document.body.dataset.introProgress;
+      onCompleteRef.current();
+    }, durationMs);
+  }, []);
+
+  const requestSkip = useCallback(() => {
+    if (finishedRef.current) return;
+    const elapsedSec = (performance.now() - mountedAtRef.current) / 1000;
+    if (!canSkipRef.current && elapsedSec < 1.0) return;
+    ambientAudio.unlock();
+    ambientAudio.playFlashlightClick(true);
+    beginHandoff(false);
+  }, [beginHandoff]);
+
+  const unmuteAutoplayOnGesture = useCallback(() => {
+    if (!autoplayMutedRef.current) return;
+    autoplayMutedRef.current = false;
+    ambientAudio.unlock();
+    syncVideoAudio(false);
+    setUi((prev) => (prev.autoplayMutedHint ? { ...prev, autoplayMutedHint: false } : prev));
+  }, [syncVideoAudio]);
+
+  // Keep `<video>` volume & mute live-synced whenever settings change
+  useEffect(() => {
+    syncVideoAudio(autoplayMutedRef.current);
+  }, [masterVolume, muted, syncVideoAudio]);
+
+  // Stop competing audio beds, preload endframe, start 1080p cinema playback, and drive rAF sync
+  useEffect(() => {
+    mountedAtRef.current = performance.now();
+    ambientAudio.stopTitleBgm(0.25);
+    ambientAudio.stop();
+
+    // Publish initial verification probes immediately
+    document.body.dataset.introAct = '1';
+    document.body.dataset.introStep = '1';
+    document.body.dataset.introTotalSteps = String(OPENING_CINEMA_ACTS.length);
+    document.body.dataset.introProgress = '0.00';
+
+    // Preload exact Act 4 endframe so the 0.45s 540p pixel-dither handoff has zero decode pop
+    const preloadEndframe = new Image();
+    preloadEndframe.src = OPENING_CINEMA_ENDFRAME_URL;
+
+    const vid = videoRef.current;
+    let cancelled = false;
     let rafId = 0;
-    const startMs = performance.now();
-    const animate = (now: number) => {
-      const t = Math.min(1, (now - startMs) / STEP_ENTRY_ANIM_MS);
-      const eased = 1 - Math.pow(1 - t, 3);
-      if (backdropImgRef.current) {
-        backdropImgRef.current.style.opacity = (0.36 * eased).toFixed(3);
-        backdropImgRef.current.style.transform = `scale(${(1.015 + eased * 0.05).toFixed(4)})`;
+
+    const enterFallbackMode = () => {
+      if (cancelled || fallbackModeRef.current || finishedRef.current) return;
+      fallbackModeRef.current = true;
+      fallbackStartAtRef.current = performance.now();
+      setUi((prev) =>
+        prev.phase === 'fallback'
+          ? prev
+          : { ...prev, phase: 'fallback', autoplayMutedHint: false }
+      );
+    };
+
+    if (vid) {
+      syncVideoAudio(false);
+      vid.currentTime = 0;
+      const playPromise = vid.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((err: unknown) => {
+          if (cancelled || finishedRef.current) return;
+          const name = err instanceof Error ? err.name : '';
+          if (name === 'NotAllowedError') {
+            // Browser blocked unmuted autoplay: immediately start muted & unmute on first gesture
+            autoplayMutedRef.current = true;
+            syncVideoAudio(true);
+            setUi((prev) => ({ ...prev, autoplayMutedHint: true }));
+            vid.play().catch(() => {
+              enterFallbackMode();
+            });
+          } else {
+            enterFallbackMode();
+          }
+        });
       }
-      if (stageRef.current) {
-        stageRef.current.style.opacity = eased.toFixed(3);
-        stageRef.current.style.transform = `translateY(${((1 - eased) * 12).toFixed(2)}px)`;
+    } else {
+      enterFallbackMode();
+    }
+
+    // Safety watch: if headless browser neither fires error nor advances video readyState within 3.5s,
+    // switch seamlessly into archival fallback cadence so the user/test is never stuck on black.
+    const decodeGuardTimer = window.setTimeout(() => {
+      if (cancelled || finishedRef.current || fallbackModeRef.current) return;
+      const v = videoRef.current;
+      if (!v || (v.readyState < 2 && v.currentTime < 0.05)) {
+        enterFallbackMode();
       }
-      if (bloomRef.current) {
-        bloomRef.current.style.opacity = step.isLast ? (eased * 0.4).toFixed(3) : '0';
+    }, 3500);
+
+    const tick = (nowMs: number) => {
+      if (cancelled || finishedRef.current) return;
+
+      let currentSec = 0;
+      let durationSec = OPENING_CINEMA_DEFAULT_DURATION_SEC;
+
+      if (fallbackModeRef.current) {
+        // Accelerated archival fallback (14s total across 4 acts) if video codec unavailable
+        const elapsedFallbackSec = (nowMs - fallbackStartAtRef.current) / 1000;
+        const fallbackDurationSec = 14;
+        currentSec =
+          (Math.min(fallbackDurationSec, elapsedFallbackSec) / fallbackDurationSec) *
+          OPENING_CINEMA_DEFAULT_DURATION_SEC;
+        durationSec = OPENING_CINEMA_DEFAULT_DURATION_SEC;
+        if (elapsedFallbackSec >= fallbackDurationSec) {
+          beginHandoff(false);
+          return;
+        }
+      } else if (vid) {
+        currentSec = Number.isFinite(vid.currentTime) ? vid.currentTime : 0;
+        durationSec =
+          Number.isFinite(vid.duration) && vid.duration > 1
+            ? vid.duration
+            : OPENING_CINEMA_DEFAULT_DURATION_SEC;
+        if (vid.ended) {
+          beginHandoff(true);
+          return;
+        }
       }
+
+      const snap = evaluateOpeningCinemaPlayback(
+        currentSec,
+        durationSec,
+        DEFAULT_OPENING_CINEMA_TIMELINE
+      );
+      const wallElapsedSec = (nowMs - mountedAtRef.current) / 1000;
+      const effectiveCanSkip = snap.canSkip || wallElapsedSec >= 1.0;
+      canSkipRef.current = effectiveCanSkip;
+
+      // Update high-frequency progress bar & dataset probes directly (zero React re-renders!)
       if (progressBarRef.current) {
-        progressBarRef.current.style.transform = `scaleX(${step.progress.toFixed(4)})`;
+        progressBarRef.current.style.transform = `scaleX(${snap.progress.toFixed(4)})`;
       }
-      if (t < 1) rafId = window.requestAnimationFrame(animate);
-    };
-    rafId = window.requestAnimationFrame(animate);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [stepIndex, step.isLast, step.progress]);
+      const nextActStr = String(snap.actStep);
+      const nextProgStr = snap.progress.toFixed(2);
+      if (document.body.dataset.introAct !== nextActStr) {
+        document.body.dataset.introAct = nextActStr;
+        document.body.dataset.introStep = nextActStr;
+      }
+      if (document.body.dataset.introProgress !== nextProgStr) {
+        document.body.dataset.introProgress = nextProgStr;
+      }
 
-  // Reader controls: Enter / Space / → turn the page, Esc skips the whole opening.
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (performance.now() - mountedAtRef.current < INPUT_GUARD_MS) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        finishIntro();
-        return;
-      }
+      // Commit React state ONLY on discrete chapter / subtitle / skip-unlock changes
+      const subId = snap.subtitle?.id ?? null;
+      const last = lastDiscreteRef.current;
       if (
-        e.key === ' ' ||
-        e.key === 'Enter' ||
-        e.key === 'ArrowRight' ||
-        e.key === 'ArrowDown'
+        last.actIndex !== snap.actIndex ||
+        last.subtitleId !== subId ||
+        last.canSkip !== effectiveCanSkip
       ) {
-        e.preventDefault();
-        goNext();
+        last.actIndex = snap.actIndex;
+        last.subtitleId = subId;
+        last.canSkip = effectiveCanSkip;
+        setUi((prev) => ({
+          ...prev,
+          actIndex: snap.actIndex,
+          act: snap.act,
+          subtitle: snap.subtitle,
+          canSkip: effectiveCanSkip,
+        }));
       }
+
+      rafId = window.requestAnimationFrame(tick);
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [goNext, finishIntro]);
+    rafId = window.requestAnimationFrame(tick);
 
-  // Deterministic probes for the verification scripts.
-  useEffect(() => {
-    document.body.dataset.introAct = String(step.index + 1);
-    document.body.dataset.introStep = String(step.index + 1);
-    document.body.dataset.introTotalSteps = String(step.total);
-    document.body.dataset.introProgress = step.progress.toFixed(2);
     return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(decodeGuardTimer);
+      if (handoffTimerRef.current !== null) {
+        window.clearTimeout(handoffTimerRef.current);
+        handoffTimerRef.current = null;
+      }
+      if (vid) {
+        try {
+          vid.pause();
+        } catch {
+          // Ignore cleanup errors
+        }
+      }
       delete document.body.dataset.introAct;
       delete document.body.dataset.introStep;
       delete document.body.dataset.introTotalSteps;
       delete document.body.dataset.introProgress;
     };
-  }, [step.index, step.total, step.progress]);
+  }, [beginHandoff, syncVideoAudio]);
+
+  // Keyboard shortcuts: `Esc` skips cleanly after 1.0s; any key/pointer unlocks browser muted autoplay
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (autoplayMutedRef.current) {
+        unmuteAutoplayOnGesture();
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        requestSkip();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [requestSkip, unmuteAutoplayOnGesture]);
 
   const accentColor =
-    act.accentTone === 'crimson'
-      ? '#e85b50'
-      : act.accentTone === 'phosphor'
-        ? '#88d490'
-        : '#e2b857';
+    ui.act.accentTone === 'crimson'
+      ? '#e2564b'
+      : ui.act.accentTone === 'phosphor'
+        ? '#86d494'
+        : '#dfb862';
+
+  const fallbackBackdropUrl =
+    INTRO_STORY_ACTS[Math.min(INTRO_STORY_ACTS.length - 1, Math.max(0, ui.actIndex))]?.imageUrl ??
+    INTRO_STORY_ACTS[0].imageUrl;
+
+  const isHandoff = ui.phase === 'dither_handoff';
 
   return (
     <div
+      ref={handoffRootRef}
       data-testid="opening-intro-overlay"
+      data-cinema-phase={ui.phase}
       role="dialog"
       aria-modal="true"
-      aria-label="幸福里 404 开场剧情"
-      className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden bg-[#020403] transition-opacity duration-300 ${
-        closing ? 'opacity-0' : 'opacity-100'
-      }`}
+      aria-label="幸福里 404 开场电影"
+      onPointerDown={unmuteAutoplayOnGesture}
+      className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden bg-[#020303] select-none"
     >
-      {/* Full-bleed Archival Key-Art Backdrop with Slow Push-In */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-        <img
-          ref={backdropImgRef}
-          src={act.imageUrl}
-          alt=""
-          referrerPolicy="no-referrer"
-          className="h-full w-full object-cover will-change-transform"
-          style={{
-            opacity: 0,
-            transform: 'scale(1.015)',
-            filter:
-              act.accentTone === 'crimson'
-                ? 'contrast(1.18) saturate(0.75) sepia(0.18)'
-                : 'contrast(1.12) saturate(0.68)',
+      {/* Full-Bleed 1080p 1999 Cinema Video Stage */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden bg-black">
+        <video
+          ref={videoRef}
+          src={OPENING_CINEMA_VIDEO_URL}
+          playsInline
+          preload="auto"
+          onEnded={() => beginHandoff(true)}
+          onError={() => {
+            if (!fallbackModeRef.current && !finishedRef.current) {
+              fallbackModeRef.current = true;
+              fallbackStartAtRef.current = performance.now();
+              setUi((prev) => ({ ...prev, phase: 'fallback', autoplayMutedHint: false }));
+            }
           }}
+          className={`h-full w-full object-cover transition-opacity duration-300 ${
+            ui.phase === 'fallback' ? 'opacity-0' : 'opacity-100'
+          }`}
         />
-        {/* Heavy cinematic vignette scrim for >=7:1 Chinese serif contrast */}
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(ellipse at 50% 48%, rgba(4, 7, 5, 0.42) 0%, rgba(3, 5, 4, 0.84) 64%, rgba(2, 3, 2, 0.98) 100%)',
-          }}
-        />
-        {/* Final-page tungsten flashlight iris bloom as the player steps into 1F */}
-        <div
-          ref={bloomRef}
-          className="absolute inset-0"
-          style={{
-            opacity: 0,
-            background:
-              'radial-gradient(circle at 50% 50%, rgba(255, 226, 162, 0.38) 0%, rgba(226, 184, 87, 0.12) 28%, transparent 56%)',
-          }}
-        />
-        {/* Subtle 1999 VHS/CRT horizontal scanlines */}
-        <div
-          className="absolute inset-0 opacity-25"
-          style={{
-            backgroundImage:
-              'repeating-linear-gradient(0deg, rgba(180, 210, 185, 0.08) 0px, rgba(180, 210, 185, 0.08) 1px, transparent 1px, transparent 3px)',
-          }}
-        />
-      </div>
 
-      {/* Top Cinematic Letterbox Header */}
-      <div className="relative z-10 flex items-center justify-between border-b border-[#588060]/20 bg-[#020403]/75 px-6 py-4 sm:px-12">
-        <div className="font-mono-meter text-xs tracking-[0.22em] text-[#b9c7b2]">
-          档案回放 · {act.dateCode}
-        </div>
-        <div className="flex items-center gap-4">
-          <span className="font-mono-meter hidden text-[11px] tracking-[0.18em] text-[#6f8172] sm:inline">
-            阅读模式 · 手动翻页
-          </span>
-          <div className="font-mono-meter text-xs tabular-nums tracking-[0.2em] text-[#899a84]">
-            第 {step.index + 1} / {step.total} 幕
-          </div>
-        </div>
-      </div>
-
-      {/* Center Narrative Story Stage */}
-      <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center sm:px-14">
-        <div
-          key={step.index}
-          ref={stageRef}
-          className="max-w-2xl will-change-transform"
-          style={{ opacity: 0 }}
-        >
-          <div
-            className="font-mono-meter text-xs font-medium tracking-[0.34em]"
-            style={{ color: accentColor }}
-          >
-            {act.dateCode}
-          </div>
-
-          <h2 className="font-serif-cn mt-3 text-2xl font-bold tracking-[0.28em] text-[#f4efe0] sm:text-4xl">
-            {act.chapterTitle}
-          </h2>
-
-          <div
-            className="mx-auto my-5 h-[1px] w-20"
-            style={{ backgroundColor: accentColor, opacity: 0.55 }}
-            aria-hidden="true"
-          />
-
-          <div className="space-y-3.5">
-            {act.lines.map((line, idx) => (
-              <p
-                key={idx}
-                className="font-serif-cn text-base leading-relaxed tracking-[0.14em] text-[#e4e8d8] sm:text-lg"
-              >
-                {line}
-              </p>
-            ))}
-          </div>
-        </div>
-
-        {/* Page dots — shows how much story is left without a countdown */}
-        <div className="mt-8 flex items-center gap-2" aria-hidden="true">
-          {Array.from({ length: step.total }).map((_, idx) => (
-            <span
-              key={idx}
-              className="h-1.5 w-1.5 transition-colors duration-300"
+        {/* Graceful Archival Fallback if headless/unsupported env cannot play WebM */}
+        {ui.phase === 'fallback' && (
+          <div className="absolute inset-0">
+            <img
+              src={fallbackBackdropUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="h-full w-full scale-[1.04] object-cover opacity-45"
+            />
+            <div
+              className="absolute inset-0"
               style={{
-                backgroundColor: idx === step.index ? accentColor : 'rgba(122, 148, 126, 0.32)',
-                boxShadow: idx === step.index ? `0 0 8px ${accentColor}66` : 'none',
+                background:
+                  'radial-gradient(ellipse at 50% 48%, rgba(4, 6, 5, 0.35) 0%, rgba(2, 3, 3, 0.92) 85%)',
               }}
             />
-          ))}
-        </div>
+          </div>
+        )}
+
+        {/* Subtle Top & Bottom Cinema Readability Scrims (preserve 35mm photography!) */}
+        <div
+          className="absolute inset-x-0 top-0 h-28"
+          aria-hidden="true"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(2, 3, 3, 0.78) 0%, rgba(2, 3, 3, 0.28) 55%, rgba(2, 3, 3, 0) 100%)',
+          }}
+        />
+        <div
+          className="absolute inset-x-0 bottom-0 h-40"
+          aria-hidden="true"
+          style={{
+            background:
+              'linear-gradient(0deg, rgba(2, 3, 3, 0.86) 0%, rgba(2, 3, 3, 0.38) 55%, rgba(2, 3, 3, 0) 100%)',
+          }}
+        />
       </div>
 
-      {/* Bottom Cinematic Letterbox Footer + Page Hairline + Reader Controls */}
-      <div className="relative z-10 border-t border-[#588060]/20 bg-[#020403]/82 px-6 py-4 sm:px-12">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="font-mono-meter text-[11px] tracking-[0.16em] text-[#7f917a]">
-            幸福里四号楼 · 夜间抄表前情提要
+      {/* 0.45s 540p Bayer Pixel-Dither Bridge (0 -> 1) from Act 4 Lit Endframe into Seated TapeDeskOverlay,
+          or clean 0.32s fade-to-black (0 -> 1) when skipping early so skipped video frames never bleed back! */}
+      {isHandoff && (
+        <div
+          data-testid="opening-cinema-handoff"
+          data-handoff-mode={ui.useEndframeBridge ? 'endframe_dither' : 'skip_fade'}
+          className="pointer-events-none absolute inset-0 z-30 overflow-hidden bg-[#030305]"
+          style={{
+            opacity: 0,
+            animation: ui.useEndframeBridge
+              ? `openingCinemaDitherIn ${OPENING_CINEMA_TRANSITION_MS}ms steps(9, end) forwards`
+              : `openingCinemaSkipFadeIn ${OPENING_CINEMA_SKIP_TRANSITION_MS}ms ease-out forwards`,
+          }}
+          aria-hidden="true"
+        >
+          {ui.useEndframeBridge && (
+            <img
+              src={OPENING_CINEMA_ENDFRAME_URL}
+              alt=""
+              className="pixel-retro-canvas h-full w-full object-cover"
+              style={{
+                imageRendering: 'pixelated',
+                filter: 'contrast(1.08) saturate(0.92)',
+              }}
+            />
+          )}
+          {/* Crisp 540p 4x4 Bayer checkerboard dither veil matching TapeDeskOverlay pixel aesthetic */}
+          <div
+            className={`absolute inset-0 ${ui.useEndframeBridge ? 'opacity-45' : 'opacity-25'}`}
+            style={{
+              backgroundImage:
+                'repeating-conic-gradient(rgba(4, 5, 6, 0.55) 0% 25%, transparent 0% 50%), repeating-linear-gradient(0deg, rgba(190, 212, 198, 0.12) 0px, rgba(190, 212, 198, 0.12) 1px, transparent 1px, transparent 3px)',
+              backgroundSize: '4px 4px, 100% 3px',
+            }}
+          />
+        </div>
+      )}
+
+      {/* Top Cinema Chapter Header & Restrained Skip Control */}
+      <header
+        className={`relative z-20 flex items-start justify-between gap-4 px-6 py-5 transition-opacity duration-300 sm:px-10 ${
+          isHandoff ? 'opacity-0' : 'opacity-100'
+        }`}
+      >
+        {/* 4-Act Chapter Marker */}
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2.5 font-mono-meter text-[11px] tracking-[0.24em] text-[#d5ccb8]/85">
+            <span
+              className="inline-block h-1.5 w-1.5 rounded-full"
+              style={{
+                backgroundColor: accentColor,
+                boxShadow: `0 0 8px ${accentColor}`,
+              }}
+              aria-hidden="true"
+            />
+            <span>第 {ui.actIndex + 1} / {OPENING_CINEMA_ACTS.length} 幕</span>
+            <span className="text-[#8e8676]/60" aria-hidden="true">
+              ·
+            </span>
+            <span className="font-serif-cn font-semibold tracking-[0.22em] text-[#f3ebd8]">
+              {ui.act.title}
+            </span>
           </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              data-testid="skip-intro-button"
-              onClick={() => {
-                ambientAudio.playFlashlightClick(true);
-                finishIntro();
-              }}
-              className="cursor-pointer whitespace-nowrap border border-[#588060]/40 bg-transparent px-3.5 py-2 font-mono-meter text-[11px] tracking-[0.16em] text-[#8fa08a] transition-colors hover:border-[#588060]/70 hover:text-[#cbd4c0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2b857]"
-            >
-              跳过开场 (Esc)
-            </button>
-
-            <button
-              type="button"
-              data-testid="intro-next-button"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                if (step.isLast) ambientAudio.playFlashlightClick(true);
-                goNext();
-              }}
-              className="flex cursor-pointer items-center gap-2 whitespace-nowrap border border-[#e2b857]/70 bg-[#16261c]/90 px-5 py-2 font-mono-meter text-xs tracking-[0.18em] text-[#f4ecd2] transition-colors hover:border-[#e2b857] hover:bg-[#20382a] hover:text-[#fff7df] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2b857]"
-            >
-              <span>{step.isLast ? '推门进入 1F' : '下一步'}</span>
-              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+          <div className="font-mono-meter pl-4 text-[10px] tracking-[0.2em] text-[#b4ab97]/75">
+            {ui.act.dateCode}
           </div>
         </div>
 
-        {/* Page progress hairline (0% on page 1 → 100% on the last page) */}
-        <div className="mt-3 h-[2px] w-full overflow-hidden bg-[#17231b]" aria-hidden="true">
+        {/* Right Controls: Autoplay Audio Unlock Hint + 4-Act Dots + Skip Button */}
+        <div className="flex items-center gap-3">
+          {ui.autoplayMutedHint && (
+            <button
+              type="button"
+              onClick={unmuteAutoplayOnGesture}
+              className="flex cursor-pointer items-center gap-1.5 border border-[#dfb862]/45 bg-black/65 px-3 py-1.5 font-mono-meter text-[11px] tracking-[0.14em] text-[#f4e4bd] backdrop-blur-sm transition hover:border-[#dfb862] hover:bg-black/85"
+            >
+              <Volume2 className="h-3.5 w-3.5 text-[#dfb862]" aria-hidden="true" />
+              <span>点击开启电影声轨</span>
+            </button>
+          )}
+
+          {/* Minimal 4-Act Chapter Markers */}
+          <div className="hidden items-center gap-1.5 sm:flex" aria-hidden="true">
+            {OPENING_CINEMA_ACTS.map((item) => {
+              const active = item.index === ui.actIndex;
+              const passed = item.index < ui.actIndex;
+              return (
+                <span
+                  key={item.id}
+                  className="h-[3px] transition-all duration-300"
+                  style={{
+                    width: active ? '22px' : '10px',
+                    backgroundColor: active
+                      ? accentColor
+                      : passed
+                        ? 'rgba(218, 208, 186, 0.55)'
+                        : 'rgba(148, 144, 132, 0.25)',
+                  }}
+                />
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            data-testid="skip-intro-button"
+            disabled={!ui.canSkip}
+            onClick={(e) => {
+              e.stopPropagation();
+              requestSkip();
+            }}
+            className={`whitespace-nowrap border px-3.5 py-1.5 font-mono-meter text-[11px] tracking-[0.18em] backdrop-blur-sm transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2b857] ${
+              ui.canSkip
+                ? 'cursor-pointer border-[#d8cfb8]/35 bg-black/55 text-[#ded6c3]/90 opacity-90 hover:border-[#e2b857]/75 hover:bg-black/80 hover:text-white'
+                : 'cursor-default border-[#d8cfb8]/12 bg-black/25 text-[#8a8478]/45 opacity-40'
+            }`}
+          >
+            跳过开场 (Esc)
+          </button>
+        </div>
+      </header>
+
+      {/* Bottom 1999 Theatrical Chinese Subtitles & Hairline Timeline Progress */}
+      <footer
+        className={`relative z-20 flex flex-col items-center px-6 pb-5 transition-opacity duration-300 sm:px-12 sm:pb-6 ${
+          isHandoff ? 'opacity-0' : 'opacity-100'
+        }`}
+      >
+        <div
+          data-testid="opening-cinema-subtitle"
+          aria-live="polite"
+          className="mb-4 flex min-h-[58px] max-w-3xl items-center justify-center text-center"
+        >
+          {ui.subtitle && (
+            <p
+              key={ui.subtitle.id}
+              className={`font-serif-cn px-4 py-1.5 text-base leading-relaxed tracking-[0.14em] [text-shadow:0_2px_6px_rgba(0,0,0,0.98),0_0_16px_rgba(0,0,0,0.9)] sm:text-[21px] ${
+                ui.subtitle.tone === 'urgent'
+                  ? 'text-[#f8ded6]'
+                  : ui.subtitle.tone === 'dialogue'
+                    ? 'text-[#f8f0da]'
+                    : 'text-[#ece6d6]'
+              }`}
+            >
+              {ui.subtitle.speaker && (
+                <span className="mr-2 font-mono-meter text-xs tracking-[0.2em] text-[#e0b868] sm:text-sm">
+                  {ui.subtitle.speaker}
+                </span>
+              )}
+              <span>{ui.subtitle.text}</span>
+            </p>
+          )}
+        </div>
+
+        {/* Ultra-thin cinema playback hairline (driven via ref in rAF, zero React re-renders) */}
+        <div className="h-[2px] w-full max-w-5xl overflow-hidden bg-[#d8cfb8]/15" aria-hidden="true">
           <div
             ref={progressBarRef}
             className="h-full w-full origin-left will-change-transform"
             style={{
-              transform: `scaleX(${step.progress.toFixed(4)})`,
+              transform: 'scaleX(0)',
               backgroundColor: accentColor,
-              transition: 'transform 420ms cubic-bezier(0.4, 0, 0.2, 1)',
             }}
           />
         </div>
+      </footer>
 
-        <div className="mt-2 flex items-center justify-between font-mono-meter text-[10px] tracking-[0.16em] text-[#5f7566]">
-          <span>Enter / 空格 / → 翻页 · 不会自动播放</span>
-          <span>读完后按「下一步」继续</span>
-        </div>
-      </div>
+      <style>{`
+        @keyframes openingCinemaDitherIn {
+          0% { opacity: 0; filter: contrast(1.02) brightness(1); }
+          55% { opacity: 0.62; filter: contrast(1.1) brightness(0.98); }
+          100% { opacity: 1; filter: contrast(1.14) brightness(0.96); }
+        }
+        @keyframes openingCinemaSkipFadeIn {
+          0% { opacity: 0; }
+          100% { opacity: 1; }
+        }
+      `}</style>
     </div>
   );
 };

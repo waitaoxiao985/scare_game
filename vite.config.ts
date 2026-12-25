@@ -62,7 +62,10 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2,mp3,ogg,webm}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,jpg,webp,svg,woff,woff2,mp3,ogg,webm}'],
+          // Exclude large 1080p cinema WebM (15-30MB) from SW precache so builds never hit
+          // Workbox size limits or bloat offline cache; still bundled into dist/ & Electron app.
+          globIgnores: ['**/opening_cinema_1999.webm'],
           maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
           runtimeCaching: [
             {

@@ -1,0 +1,30 @@
+; Engine configuration file.
+; 《幸福里 404：百鬼夜签》Godot 4.8 Forward+ 高画质第一人称联机客户端
+
+config_version=5
+
+[application]
+
+config/name="幸福里 404：百鬼夜签"
+config/description="1999年中式民俗规则怪谈第一人称高画质联机大沙盘（Godot 4.8 Forward+）"
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/resizable=true
+window/vsync/vsync_mode=0
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+anti_aliasing/quality/msaa_3d=1
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3
+environment/volumetric_fog/volume_size=96
+environment/volumetric_fog/volume_depth=96
+environment/ssao/quality=2
+environment/ssil/quality=1
+textures/vram_compression/import_s3tc_bptc=true

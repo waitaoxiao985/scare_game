@@ -20,11 +20,14 @@ import {
   TAPE_CATALOG,
   TAPE_DESK_ANIMATION_MS,
   formatTapeCode,
+  getTapeMeta,
+  isTapeDeskTargetAccepted,
   isTapeDeskTargetMatch,
   type CrtDisplayMode,
   type TapeDeskClickTarget,
   type TapeDeskState,
   type TapeMetadata,
+  type TapeSlotSnapshot,
 } from '../utils/tapeDeskEngine';
 
 export interface TapeDeskSceneCallbacks {
@@ -116,15 +119,17 @@ function configureCrispLabelTexture<T extends THREE.Texture>(tex: T): T {
 }
 
 const DESK_SLOT_LAYOUTS: readonly DeskSlotLayout[] = [
+  // Front-center spotlight slot under warm desk lamp: 00 · 序章 (locked 1:1 with opening_cinema_1999.webm Act 4)
+  { floor: 0, x: -0.04, z: 0.25, rotY: -0.04 },
   // Back foreground row: 1F - 4F
-  { floor: 1, x: -0.46, z: -0.01, rotY: 0.04 },
-  { floor: 2, x: -0.25, z: -0.02, rotY: -0.03 },
-  { floor: 3, x: -0.04, z: -0.01, rotY: 0.02 },
-  { floor: 4, x: 0.17, z: 0.0, rotY: -0.03 },
-  // Front foreground row: 5F - 7F
-  { floor: 5, x: -0.36, z: 0.15, rotY: 0.03 },
-  { floor: 6, x: -0.15, z: 0.16, rotY: -0.02 },
-  { floor: 7, x: 0.06, z: 0.15, rotY: 0.03 },
+  { floor: 1, x: -0.46, z: -0.05, rotY: 0.04 },
+  { floor: 2, x: -0.25, z: -0.06, rotY: -0.03 },
+  { floor: 3, x: -0.04, z: -0.05, rotY: 0.02 },
+  { floor: 4, x: 0.17, z: -0.04, rotY: -0.03 },
+  // Middle foreground row: 5F - 7F
+  { floor: 5, x: -0.36, z: 0.105, rotY: 0.03 },
+  { floor: 6, x: -0.15, z: 0.115, rotY: -0.02 },
+  { floor: 7, x: 0.06, z: 0.105, rotY: 0.03 },
 ];
 
 const VCR_POS = new THREE.Vector3(0.02, 0.0, -0.34);
@@ -363,66 +368,104 @@ function createKraftSleeveTexture(meta: TapeMetadata): THREE.CanvasTexture {
   canvas.width = 512;
   canvas.height = 320;
   const ctx = canvas.getContext('2d')!;
+  const isPrologueTape = meta.floor === 0;
 
   const g = ctx.createLinearGradient(0, 0, 512, 320);
-  g.addColorStop(0, '#c09c6c');
-  g.addColorStop(0.55, '#aa8554');
-  g.addColorStop(1, '#8c683d');
+  if (isPrologueTape) {
+    // Dusty weathered archive kraft paper for 老周 11.24 失联实录
+    g.addColorStop(0, '#a88357');
+    g.addColorStop(0.55, '#8f6b41');
+    g.addColorStop(1, '#6f4e2d');
+  } else {
+    g.addColorStop(0, '#c09c6c');
+    g.addColorStop(0.55, '#aa8554');
+    g.addColorStop(1, '#8c683d');
+  }
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 512, 320);
 
-  let s = meta.floor * 7919 + 31337;
+  let s = (meta.floor + 1) * 7919 + 31337;
   const rand = () => {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 4294967296;
   };
-  for (let i = 0; i < 360; i++) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(55,34,16,0.09)' : 'rgba(244,222,184,0.08)';
+  const grainCount = isPrologueTape ? 520 : 360;
+  for (let i = 0; i < grainCount; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(55,34,16,0.11)' : 'rgba(244,222,184,0.09)';
     ctx.fillRect(rand() * 512, rand() * 320, 3 + rand() * 9, 2 + rand() * 3);
   }
+  if (isPrologueTape) {
+    // Subtle gray dust film along top edge
+    const dustGrad = ctx.createLinearGradient(0, 0, 0, 120);
+    dustGrad.addColorStop(0, 'rgba(218, 212, 198, 0.16)');
+    dustGrad.addColorStop(1, 'rgba(218, 212, 198, 0)');
+    ctx.fillStyle = dustGrad;
+    ctx.fillRect(0, 0, 512, 120);
+  }
 
-  ctx.strokeStyle = 'rgba(38, 22, 10, 0.72)';
+  ctx.strokeStyle = isPrologueTape ? 'rgba(92, 24, 20, 0.85)' : 'rgba(38, 22, 10, 0.72)';
   ctx.lineWidth = 6;
   ctx.strokeRect(14, 14, 484, 292);
 
   // Colored archive band at top
   ctx.fillStyle = meta.accentHex;
-  ctx.globalAlpha = 0.42;
+  ctx.globalAlpha = isPrologueTape ? 0.62 : 0.42;
   ctx.fillRect(20, 20, 472, 46);
   ctx.globalAlpha = 1;
 
-  ctx.fillStyle = '#1b1108';
+  ctx.fillStyle = isPrologueTape ? '#f8ede0' : '#1b1108';
   ctx.font = 'bold 24px "Microsoft YaHei", "SimHei", "Noto Serif SC", sans-serif';
-  ctx.fillText('城南供电所 · 幸福里四号楼', 32, 52);
+  ctx.fillText(
+    isPrologueTape ? '城南供电所 · 老周失联留档' : '城南供电所 · 幸福里四号楼',
+    32,
+    52
+  );
 
   // Bright high-contrast ivory paper label card so text reads effortlessly from seated POV
-  ctx.fillStyle = '#f7efd8';
+  ctx.fillStyle = isPrologueTape ? '#f4e8cd' : '#f7efd8';
   ctx.fillRect(24, 76, 464, 196);
-  ctx.strokeStyle = '#2b1e12';
+  ctx.strokeStyle = isPrologueTape ? '#6a231e' : '#2b1e12';
   ctx.lineWidth = 4;
   ctx.strokeRect(24, 76, 464, 196);
 
   // Left color-code bar on label card
   ctx.fillStyle = meta.accentHex;
-  ctx.fillRect(26, 78, 18, 192);
+  ctx.fillRect(26, 78, isPrologueTape ? 22 : 18, 192);
 
   // Clean horizontal divider between tape number and Chinese title
-  ctx.strokeStyle = 'rgba(52, 68, 88, 0.34)';
+  ctx.strokeStyle = isPrologueTape ? 'rgba(150, 42, 34, 0.4)' : 'rgba(52, 68, 88, 0.34)';
   ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(56, 178);
   ctx.lineTo(474, 178);
   ctx.stroke();
 
-  // Extra-large bold tape code `01 · 1F`..`07 · 7F`
-  ctx.fillStyle = '#0c0907';
-  ctx.font = '900 76px "IBM Plex Mono", "Consolas", monospace';
-  ctx.fillText(meta.code, 58, 156);
+  // Extra-large bold tape code `00 · 序章` / `01 · 1F`..`07 · 7F`
+  ctx.fillStyle = isPrologueTape ? '#6c1712' : '#0c0907';
+  ctx.font = '900 72px "IBM Plex Mono", "Microsoft YaHei", "Consolas", monospace';
+  ctx.fillText(meta.code, 58, 154, 408);
 
-  // Enlarged bold Chinese floor title
+  // Enlarged bold Chinese title (dynamically fitted for longer prologue subtitle)
   ctx.fillStyle = '#17100a';
-  ctx.font = 'bold 46px "Microsoft YaHei", "SimHei", "Noto Serif SC", sans-serif';
-  ctx.fillText(meta.labelTitle, 58, 242);
+  const sleeveTitlePx = meta.labelTitle.length > 8 ? 38 : 46;
+  ctx.font = `bold ${sleeveTitlePx}px "Microsoft YaHei", "SimHei", "Noto Serif SC", sans-serif`;
+  ctx.fillText(meta.labelTitle, 58, 240, 408);
+
+  // Crimson corner tag for TAPE-00
+  if (isPrologueTape) {
+    ctx.save();
+    ctx.translate(422, 114);
+    ctx.rotate(0.14);
+    ctx.strokeStyle = 'rgba(196, 42, 34, 0.9)';
+    ctx.lineWidth = 3.5;
+    ctx.strokeRect(-42, -18, 84, 34);
+    ctx.fillStyle = 'rgba(196, 42, 34, 0.92)';
+    ctx.font = 'bold 20px "Microsoft YaHei", "SimHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('序章', 0, 1);
+    ctx.restore();
+  }
 
   ctx.fillStyle = '#24170c';
   ctx.font = 'bold 20px "IBM Plex Mono", monospace';
@@ -438,27 +481,29 @@ function createCassetteTopLabelTexture(meta: TapeMetadata): THREE.CanvasTexture 
   canvas.width = 512;
   canvas.height = 192;
   const ctx = canvas.getContext('2d')!;
+  const isPrologueTape = meta.floor === 0;
 
-  ctx.fillStyle = '#f8f0da';
+  ctx.fillStyle = isPrologueTape ? '#f3e5c7' : '#f8f0da';
   ctx.fillRect(0, 0, 512, 192);
 
   ctx.fillStyle = meta.accentHex;
-  ctx.fillRect(0, 0, 26, 192);
+  ctx.fillRect(0, 0, isPrologueTape ? 32 : 26, 192);
 
-  ctx.strokeStyle = 'rgba(54, 72, 96, 0.35)';
+  ctx.strokeStyle = isPrologueTape ? 'rgba(164, 44, 36, 0.42)' : 'rgba(54, 72, 96, 0.35)';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(38, 102);
+  ctx.moveTo(42, 102);
   ctx.lineTo(494, 102);
   ctx.stroke();
 
-  ctx.fillStyle = '#0c0907';
-  ctx.font = '900 74px "IBM Plex Mono", "Consolas", monospace';
-  ctx.fillText(meta.code, 42, 84);
+  ctx.fillStyle = isPrologueTape ? '#6e1812' : '#0c0907';
+  ctx.font = '900 70px "IBM Plex Mono", "Microsoft YaHei", "Consolas", monospace';
+  ctx.fillText(meta.code, 44, 82, 444);
 
   ctx.fillStyle = '#17100a';
-  ctx.font = 'bold 46px "Microsoft YaHei", "SimHei", "Noto Serif SC", sans-serif';
-  ctx.fillText(meta.labelTitle, 42, 162);
+  const cassetteTitlePx = meta.labelTitle.length > 8 ? 36 : 46;
+  ctx.font = `bold ${cassetteTitlePx}px "Microsoft YaHei", "SimHei", "Noto Serif SC", sans-serif`;
+  ctx.fillText(meta.labelTitle, 44, 160, 444);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -607,7 +652,7 @@ class CrtScreenRenderer {
     }
 
     const tapeCode = tapeFloor !== null ? formatTapeCode(tapeFloor) : 'NO TAPE';
-    const meta = tapeFloor !== null ? TAPE_CATALOG[tapeFloor - 1] : null;
+    const meta = tapeFloor !== null ? getTapeMeta(tapeFloor) : null;
     const blinkOn = Math.floor(timeSec * 2.6) % 2 === 0;
 
     this.ctx.textAlign = 'left';
@@ -659,11 +704,12 @@ class CrtScreenRenderer {
       if (meta) {
         this.ctx.fillStyle = 'rgba(232, 248, 238, 0.96)';
         this.ctx.font = 'bold 18px "Microsoft YaHei", "SimHei", sans-serif';
-        this.ctx.fillText(`${meta.code} ${meta.labelTitle}`, 16, 146);
+        this.ctx.fillText(`${meta.code} ${meta.labelTitle}`, 16, 146, 224);
       }
       this.ctx.fillStyle = 'rgba(186, 240, 208, 0.92)';
       this.ctx.font = 'bold 15px "IBM Plex Mono", monospace';
-      this.ctx.fillText('1999-11-27 SP', 16, 174);
+      const dateStamp = meta ? meta.archiveStamp.slice(0, 10) : '1999-11-27';
+      this.ctx.fillText(`${dateStamp} SP`, 16, 174);
 
       if (mode === 'zoom_enter' && zoomProgress > 0.65) {
         const flash = (zoomProgress - 0.65) / 0.35;
@@ -1217,10 +1263,16 @@ export function mountTapeDeskScene(
   });
 
   const tapeRigs: TapeRig[] = [];
+  const tapeRigByFloor = new Map<number, TapeRig>();
+
+  function getSlotSnap(state: TapeDeskState, floor: number): TapeSlotSnapshot | undefined {
+    return state.slots.find((s) => s.floor === floor);
+  }
 
   for (let i = 0; i < TAPE_CATALOG.length; i++) {
     const meta = TAPE_CATALOG[i];
-    const layout = DESK_SLOT_LAYOUTS[i];
+    const layout =
+      DESK_SLOT_LAYOUTS.find((item) => item.floor === meta.floor) ?? DESK_SLOT_LAYOUTS[i];
 
     const sleeveGroup = new THREE.Group();
     sleeveGroup.position.set(layout.x, 0, layout.z);
@@ -1367,7 +1419,7 @@ export function mountTapeDeskScene(
     cassetteGroup.add(cassetteHitbox);
     interactiveMeshes.push(cassetteHitbox);
 
-    tapeRigs.push({
+    const rig: TapeRig = {
       floor: meta.floor,
       meta,
       slotLayout: layout,
@@ -1379,7 +1431,9 @@ export function mountTapeDeskScene(
       cassetteSealOverlay,
       leftReel,
       rightReel,
-    });
+    };
+    tapeRigs.push(rig);
+    tapeRigByFloor.set(meta.floor, rig);
   }
 
   // Helper pose calculators
@@ -1454,7 +1508,7 @@ export function mountTapeDeskScene(
           : state.step === 'zoom_into_tv'
             ? state.targetFloor
             : state.inHandFloor ?? state.oldFloor ?? state.targetFloor;
-      const rig = floor ? tapeRigs[floor - 1] : null;
+      const rig = floor !== null ? tapeRigByFloor.get(floor) ?? null : null;
 
       activeAnim = {
         step: state.step,
@@ -1479,7 +1533,7 @@ export function mountTapeDeskScene(
     const floor = obj.userData.slotFloor as number | undefined;
     if (typeof floor !== 'number') return null;
 
-    const slotSnap = currentState.slots[floor - 1];
+    const slotSnap = getSlotSnap(currentState, floor);
     if (!slotSnap) return null;
 
     if (
@@ -1499,7 +1553,8 @@ export function mountTapeDeskScene(
 
   function snapStaticTapePoses(state: TapeDeskState): void {
     for (const rig of tapeRigs) {
-      const snap = state.slots[rig.floor - 1];
+      const snap = getSlotSnap(state, rig.floor);
+      if (!snap) continue;
       rig.sleeveSealOverlay.visible = snap.sealed;
       rig.cassetteSealOverlay.visible = snap.sealed;
 
@@ -1600,6 +1655,10 @@ export function mountTapeDeskScene(
           picked = candidate;
           break;
         }
+        if (isTapeDeskTargetAccepted(currentState, candidate)) {
+          picked = candidate;
+          continue;
+        }
         if (!picked) picked = candidate;
       }
     }
@@ -1607,7 +1666,7 @@ export function mountTapeDeskScene(
     const isActionable =
       !currentState.isAnimating &&
       hoveredTarget !== null &&
-      isTapeDeskTargetMatch(currentState.expectedTarget, hoveredTarget);
+      isTapeDeskTargetAccepted(currentState, hoveredTarget);
     canvas.style.cursor = isActionable ? 'pointer' : 'default';
   }
 
@@ -1676,7 +1735,7 @@ export function mountTapeDeskScene(
 
     if (activeAnim) {
       const rawT = Math.min(1, Math.max(0, (nowMs - activeAnim.startMs) / activeAnim.durationMs));
-      const rig = activeAnim.floor ? tapeRigs[activeAnim.floor - 1] : null;
+      const rig = activeAnim.floor !== null ? tapeRigByFloor.get(activeAnim.floor) ?? null : null;
 
       if (activeAnim.step === 'entering_room') {
         entryCamDriven = true;
@@ -1879,17 +1938,24 @@ export function mountTapeDeskScene(
 
     for (let i = 0; i < tapeRigs.length; i++) {
       const rig = tapeRigs[i];
-      const snap = currentState.slots[i];
+      const snap = getSlotSnap(currentState, rig.floor);
+      if (!snap) continue;
       const isExpectedTape =
         !currentState.isAnimating &&
         currentState.expectedTarget?.kind === 'tape' &&
         currentState.expectedTarget.floor === rig.floor;
+      const isAlternateTape =
+        !isExpectedTape &&
+        !currentState.isAnimating &&
+        isTapeDeskTargetAccepted(currentState, { kind: 'tape', floor: rig.floor });
       const isExpectedSleeve =
         !currentState.isAnimating &&
         currentState.expectedTarget?.kind === 'kraft_sleeve' &&
         currentState.expectedTarget.floor === rig.floor;
       const isHovered =
-        (isExpectedTape && hoveredTarget?.kind === 'tape' && hoveredTarget.floor === rig.floor) ||
+        ((isExpectedTape || isAlternateTape) &&
+          hoveredTarget?.kind === 'tape' &&
+          hoveredTarget.floor === rig.floor) ||
         (isExpectedSleeve && hoveredTarget?.kind === 'kraft_sleeve' && hoveredTarget.floor === rig.floor);
 
       const sleeveHlMat = rig.sleeveHighlight.material as THREE.MeshBasicMaterial;
@@ -1902,16 +1968,40 @@ export function mountTapeDeskScene(
           ? isHovered
             ? 0.42
             : 0.16 + pulse * 0.16
+          : isAlternateTape
+            ? isHovered
+              ? 0.36
+              : 0.08 + pulse * 0.06
+            : 0;
+      tapeHlMat.opacity = isExpectedTape
+        ? isHovered
+          ? 0.66
+          : 0.22 + pulse * 0.24
+        : isAlternateTape
+          ? isHovered
+            ? 0.56
+            : 0.12 + pulse * 0.08
           : 0;
-      tapeHlMat.opacity = isExpectedTape ? (isHovered ? 0.66 : 0.22 + pulse * 0.24) : 0;
 
-      const targetLift = isHovered ? 0.007 : isExpectedTape ? 0.002 + Math.sin(elapsedSec * 3.1) * 0.0012 : 0;
+      const targetLift = isHovered
+        ? 0.007
+        : isExpectedTape
+          ? 0.002 + Math.sin(elapsedSec * 3.1) * 0.0012
+          : isAlternateTape
+            ? 0.001
+            : 0;
       hoverLiftOffset[i] += (targetLift - hoverLiftOffset[i]) * 0.18;
 
       if (!activeAnim && !snap.sleeveEmpty && snap.status !== 'stored_cleared') {
         rig.sleeveGroup.position.y = hoverLiftOffset[i];
         getSleeveCassetteRestPose(rig, tmpPos, tmpQuat);
-        const slideOut = isHovered ? 0.026 : isExpectedTape ? 0.01 + Math.sin(elapsedSec * 3.1) * 0.004 : 0;
+        const slideOut = isHovered
+          ? 0.026
+          : isExpectedTape
+            ? 0.01 + Math.sin(elapsedSec * 3.1) * 0.004
+            : isAlternateTape
+              ? 0.005
+              : 0;
         const cos = Math.cos(rig.slotLayout.rotY);
         const sin = Math.sin(rig.slotLayout.rotY);
         rig.cassetteGroup.position.set(

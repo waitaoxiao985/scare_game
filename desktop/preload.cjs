@@ -32,6 +32,13 @@ contextBridge.exposeInMainWorld('desktopGame', {
     return () => ipcRenderer.removeListener('game:fullscreen-changed', handler);
   },
   quit: () => ipcRenderer.send('game:quit'),
+  // 联机模式：房主一键开房、停服、状态查询与云端 LLM 连通性校验
+  multiplayer: {
+    startHost: (options) => ipcRenderer.invoke('mp:start-host', options),
+    stopHost: () => ipcRenderer.invoke('mp:stop-host'),
+    getHostStatus: () => ipcRenderer.invoke('mp:host-status'),
+    verifyLlm: (config) => ipcRenderer.invoke('mp:verify-llm', config),
+  },
   // 自更新：主进程负责联网与替换 exe，渲染层只做展示与点击
   updater: {
     getState: () => ipcRenderer.invoke('update:get-state'),
