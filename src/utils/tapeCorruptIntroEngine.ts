@@ -18,6 +18,8 @@ export const TAPE_INTRO_MIN_MOSAIC_HOLD_MS = 1100;
 export const TAPE_INTRO_HANDOFF_MS = 260;
 /** Stage B: Real 3D camera stand-up duration (floor brace -> stunned head-glance -> rise to stand). */
 export const FLOOR_STAND_UP_DURATION_MS = 2600;
+/** Floor-clear exit transition: smooth 1st-person fainting collapse onto the floor before Tape Desk. */
+export const FLOOR_EXIT_COLLAPSE_DURATION_MS = 2300;
 
 export const FLOOR_LYING_EYE_Y = 0.24;
 export const FLOOR_STANDING_EYE_Y = 1.56;
@@ -45,77 +47,75 @@ export interface TapeIntroStoryCue {
 }
 
 /**
- * 7-shot horror narrative director beats synced to `public/video/tape_corrupt_intro.webm` (24fps, 10.0s):
- * - Shot 1 (0.00-1.50s): Low-angle corridor push-in toward cracking 404 blood-Fu door
- * - Shot 2 (1.50-3.00s): Over-the-shoulder tracking behind walking Chen Mo (`01` vest + flashlight)
- * - Shot 3 (3.00-4.50s): Reverse 3/4 close-up on Chen Mo's cotton mask & blank badge; lights slam blood-red
- * - Shot 4 (4.50-6.00s): Dutch-angle telephoto reveal of Lin Suqiu gliding & surging out of red fog
- * - Shot 5 (6.00-7.50s): First-person frantic backstep, dropped iron flashlight tumbling across terrazzo
- * - Shot 6 (7.50-8.75s): Heavy sideways impact onto cold floor (cheek height, eyes wide open!)
- * - Shot 7 (8.75-10.0s): Immobilized lying-on-floor hold; Lin Suqiu's shadow glides behind far doorframe -> mosaic freeze
+ * 100% First-Person POV horror narrative beats synced to `public/video/tape_corrupt_intro.webm` (24fps, 10.0s):
+ * - Beat 1 (0.00-2.00s): First-person walking down 1999 damp corridor, sweeping iron flashlight & clipboard
+ * - Beat 2 (2.00-3.75s): Far 404 door creaks open; overhead corridor bulbs flicker & snap blood-red
+ * - Beat 3 (3.75-6.00s): Lin Suqiu steps out of 404 shadows with a natural slow stalking walk & surges closer
+ * - Beat 4 (6.00-7.75s): Frantic first-person backstep, iron flashlight slips from hand & tumbles across terrazzo
+ * - Beat 5 (7.75-10.0s): Heavy sideways impact onto cold floor (eyes wide open!) -> Lin Suqiu walks out of sight -> mosaic freeze
  */
 export const TAPE_INTRO_STORY_CUES: readonly TapeIntroStoryCue[] = [
   {
     id: 'shot1_corridor',
     startMs: 180,
-    endMs: 1500,
+    endMs: 1850,
     speaker: '',
     text: '1999年11月27日 · 幸福里四号楼 · 磁带回放',
-    shotLabel: 'SHOT 01 · LOW DOLLY',
+    shotLabel: 'POV 01 · WALK IN',
     sfx: 'vcr_play',
   },
   {
     id: 'shot2_chenmo_walk',
-    startMs: 1550,
-    endMs: 3000,
+    startMs: 1900,
+    endMs: 3250,
     speaker: '何所长',
     text: '“小陈，进楼别回头——记住了，这栋楼是认纸的。”',
-    shotLabel: 'SHOT 02 · OTS TRACK',
+    shotLabel: 'POV 02 · CORRIDOR SWEEP',
     sfx: 'walkie_open',
   },
   {
     id: 'shot3_closeup_red',
-    startMs: 3150,
-    endMs: 4480,
+    startMs: 3300,
+    endMs: 4450,
     speaker: '陈默',
-    text: '“……等等，灯怎么红了？前面那扇门刚才自己开了。”',
-    shotLabel: 'SHOT 03 · CLOSE-UP',
+    text: '“……灯怎么红了？前面 404 那扇门刚才自己开了。”',
+    shotLabel: 'POV 03 · CRIMSON BLACKOUT',
     sfx: 'lamp_blackout',
   },
   {
     id: 'shot4_linsuqiu',
-    startMs: 4520,
-    endMs: 5980,
+    startMs: 4500,
+    endMs: 6000,
     speaker: '？？？',
     text: '“……把名字签下来……替我留在里面……”',
-    shotLabel: 'SHOT 04 · DUTCH REVEAL',
+    shotLabel: 'POV 04 · STALKING REVEAL',
     sfx: 'opera_shriek',
   },
   {
     id: 'shot5_collapse',
     startMs: 6050,
-    endMs: 7450,
+    endMs: 7500,
     speaker: '陈默',
     text: '“唔——！手电……！”',
-    shotLabel: 'SHOT 05 · FP COLLAPSE',
+    shotLabel: 'POV 05 · BACKSTEP & DROP',
     sfx: 'footstep_pair',
   },
   {
     id: 'shot6_impact',
-    startMs: 7500,
-    endMs: 8720,
+    startMs: 7550,
+    endMs: 8750,
     speaker: '',
-    text: '后脑重重磕在湿冷的水磨石地上，四肢像灌了铅一样动弹不得……',
-    shotLabel: 'SHOT 06 · FLOOR IMPACT',
+    text: '脚底一滑重重摔在湿冷的水磨石地上，四肢像灌了铅一样动弹不得……',
+    shotLabel: 'POV 06 · FLOOR IMPACT',
     sfx: 'fall_thud',
   },
   {
     id: 'shot7_immobilized',
-    startMs: 8760,
+    startMs: 8800,
     endMs: 10000,
     speaker: '',
     text: '睁着眼盯着走廊尽头，手电光在潮湿瓷砖上发颤，磁带画面开始撕裂……',
-    shotLabel: 'SHOT 07 · IMMOBILIZED',
+    shotLabel: 'POV 07 · IMMOBILIZED',
     sfx: 'ghost_whisper',
   },
 ];
@@ -422,6 +422,122 @@ export function computeFloorStandUpPose(progress01: number): FloorStandUpPose {
   const armLiftRatio = BEAT2_ARM + (1 - BEAT2_ARM) * smoothstep(0.05, 0.96, u3);
   const fovOffsetDeg = -0.8 * (1 - u3);
   return { eyeY, rollRad, pitchOffsetRad, yawOffsetRad, swayX, armLiftRatio, fovOffsetDeg };
+}
+
+export interface FloorExitCollapsePose {
+  eyeY: number;
+  rollRad: number;
+  pitchOffsetRad: number;
+  yawOffsetRad: number;
+  swayX: number;
+  /** 1 -> 0 as hands & flashlight slacken during fainting collapse. */
+  armLiftRatio: number;
+  /** 1 -> 0.08 as the handheld beam dips and dims out. */
+  flashlightScale: number;
+  /** Subtle tunnel-vision FOV contraction (deg). */
+  fovOffsetDeg: number;
+  /** 0 -> 1 smooth fade-to-black/VHS-static veil as consciousness slips away. */
+  blackoutAlpha: number;
+  /** True right when the body hits the corridor floor (~progress 0.70) for one-shot thud SFX. */
+  impactPhase: boolean;
+}
+
+/**
+ * Pure three-beat first-person fainting & sideways collapse curve after clearing a floor
+ * (`FLOOR_EXIT_COLLAPSE_DURATION_MS = 2300ms`):
+ * - Beat 1 (`0.00 -> 0.30`): dizzy blackout wave — vision tunnels, head sways & knees soften.
+ * - Beat 2 (`0.30 -> 0.72`): continuous gravity collapse sideways onto the corridor floor
+ *   (`eyeY: 1.38 -> 0.24`, `rollRad: 0.11 -> 0.58`), hands drop & beam dims.
+ * - Beat 3 (`0.72 -> 1.00`): heavy damp floor impact bounce -> smooth fade to black/static
+ *   ready to hand off back to the 1999 Tape Desk without any abrupt teleport!
+ */
+export function computeFloorExitCollapsePose(progress01: number): FloorExitCollapsePose {
+  const p = clamp01(progress01);
+  if (p <= 0) {
+    return {
+      eyeY: FLOOR_STANDING_EYE_Y,
+      rollRad: 0,
+      pitchOffsetRad: 0,
+      yawOffsetRad: 0,
+      swayX: 0,
+      armLiftRatio: 1,
+      flashlightScale: 1,
+      fovOffsetDeg: 0,
+      blackoutAlpha: 0,
+      impactPhase: false,
+    };
+  }
+  if (p >= 1) {
+    return {
+      eyeY: FLOOR_LYING_EYE_Y,
+      rollRad: 0.58,
+      pitchOffsetRad: 0.1,
+      yawOffsetRad: 0.14,
+      swayX: 0.12,
+      armLiftRatio: 0,
+      flashlightScale: 0.08,
+      fovOffsetDeg: -8.5,
+      blackoutAlpha: 1,
+      impactPhase: true,
+    };
+  }
+
+  const BEAT1_END = 0.3;
+  const BEAT2_END = 0.72;
+  const B1_EYE = 1.38;
+  const B1_ROLL = 0.11;
+  const B1_PITCH = -0.06;
+  const B1_YAW = 0.05;
+  const B1_SWAY = 0.05;
+
+  if (p <= BEAT1_END) {
+    const u = easeInOutCubic(p / BEAT1_END);
+    return {
+      eyeY: FLOOR_STANDING_EYE_Y + (B1_EYE - FLOOR_STANDING_EYE_Y) * u,
+      rollRad: B1_ROLL * u + Math.sin(u * Math.PI) * 0.03,
+      pitchOffsetRad: B1_PITCH * u,
+      yawOffsetRad: B1_YAW * Math.sin(u * Math.PI * 0.8),
+      swayX: B1_SWAY * u,
+      armLiftRatio: 1 - 0.18 * u,
+      flashlightScale: 1 - 0.18 * u,
+      fovOffsetDeg: -4.2 * u,
+      blackoutAlpha: 0.18 * u,
+      impactPhase: false,
+    };
+  }
+
+  if (p <= BEAT2_END) {
+    const u = (p - BEAT1_END) / (BEAT2_END - BEAT1_END);
+    const drop = easeInCubic(u);
+    const tilt = easeInOutCubic(u);
+    return {
+      eyeY: B1_EYE + (FLOOR_LYING_EYE_Y - B1_EYE) * drop,
+      rollRad: B1_ROLL + (0.58 - B1_ROLL) * tilt,
+      pitchOffsetRad: B1_PITCH + (0.1 - B1_PITCH) * tilt - Math.sin(u * Math.PI) * 0.05,
+      yawOffsetRad: B1_YAW + (0.14 - B1_YAW) * tilt,
+      swayX: B1_SWAY + (0.12 - B1_SWAY) * drop,
+      armLiftRatio: Math.max(0, 0.82 * (1 - easeOutCubic(u))),
+      flashlightScale: Math.max(0.12, 0.82 * (1 - u * 0.85)),
+      fovOffsetDeg: -4.2 - 3.6 * tilt,
+      blackoutAlpha: 0.18 + 0.42 * tilt,
+      impactPhase: u >= 0.92,
+    };
+  }
+
+  const u3 = (p - BEAT2_END) / (1 - BEAT2_END);
+  const bounce = Math.sin(u3 * Math.PI * 1.8) * Math.exp(-u3 * 4.2);
+  return {
+    eyeY: FLOOR_LYING_EYE_Y + Math.max(0, bounce) * 0.04,
+    rollRad: 0.58 + bounce * 0.035,
+    pitchOffsetRad: 0.1 + bounce * 0.02,
+    yawOffsetRad: 0.14,
+    swayX: 0.12,
+    armLiftRatio: 0,
+    flashlightScale: Math.max(0.08, 0.12 * (1 - u3)),
+    fovOffsetDeg: -7.8 - 0.7 * easeOutCubic(u3),
+    blackoutAlpha: 0.6 + 0.4 * easeInOutCubic(u3),
+    impactPhase: true,
+  };
 }
 
 /**

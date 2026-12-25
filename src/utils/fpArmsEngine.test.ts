@@ -4,9 +4,12 @@ import {
   computeFpArmsCameraOffset,
   computeFpArmsVisibility,
   createInitialFpArmsQueueState,
+  createInitialSprintStaminaState,
   FP_ARMS_REQUIRED_CLIPS,
   resolveFpLocomotionClip,
+  SPRINT_STAMINA_CONFIG,
   stepFpArmsActionQueue,
+  stepSprintStamina,
 } from './fpArmsEngine';
 
 test('resolveFpLocomotionClip maps stationary/walk/sprint to idle/walk/run', () => {
@@ -128,4 +131,38 @@ test('stepFpArmsActionQueue deduplicates seq, prioritizes discrete actions over 
   assert.equal(step.state.activeOneShot, 'flashlight_on');
 
   assert.equal(FP_ARMS_REQUIRED_CLIPS.length, 7);
+});
+
+test('stepSprintStamina never oscillates walk<->run when holding Shift at 0 stamina until Shift is released & stamina recovers', () => {
+  let state = createInitialSprintStaminaState();
+  let flipsAfterExhausted = 0;
+  let sawExhausted = false;
+
+  // Hold Shift + W continuously for 12 full seconds at 60fps (720 frames)
+  for (let i = 0; i < 720; i++) {
+    const res = stepSprintStamina(state, { wantsMove: true, holdingShift: true, dt: 1 / 60 });
+    state = res.state;
+    if (sawExhausted && res.isSprinting) {
+      flipsAfterExhausted += 1;
+    }
+    if (state.exhausted) {
+      sawExhausted = true;
+    }
+  }
+  assert.equal(sawExhausted, true, 'Must reach exhaustion when sprinting continuously');
+  assert.equal(
+    flipsAfterExhausted,
+    0,
+    'Holding Shift after exhaustion must stay cleanly in walk with ZERO run oscillation!'
+  );
+  assert.equal(state.mustReleaseShift, true);
+
+  // Release Shift once after stamina has recovered past threshold -> can sprint cleanly again!
+  const released = stepSprintStamina(state, { wantsMove: true, holdingShift: false, dt: 0.05 });
+  assert.equal(released.state.mustReleaseShift, false);
+  assert.ok(released.state.stamina >= SPRINT_STAMINA_CONFIG.recoverThreshold);
+  assert.equal(released.state.exhausted, false);
+
+  const reSprint = stepSprintStamina(released.state, { wantsMove: true, holdingShift: true, dt: 0.05 });
+  assert.equal(reSprint.isSprinting, true);
 });

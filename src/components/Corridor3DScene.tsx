@@ -41,16 +41,21 @@ import {
   TAPE_PIXEL_TARGET_HEIGHT,
 } from '../utils/pixelRetroEngine';
 import {
+  computeFloorExitCollapsePose,
   computeFloorStandUpPose,
+  FLOOR_EXIT_COLLAPSE_DURATION_MS,
   FLOOR_STAND_UP_DURATION_MS,
+  type FloorExitCollapsePose,
   type FloorStandUpPose,
 } from '../utils/tapeCorruptIntroEngine';
 import {
   computeFpArmsCameraOffset,
   computeFpArmsVisibility,
   createInitialFpArmsQueueState,
+  createInitialSprintStaminaState,
   resolveFpLocomotionClip,
   stepFpArmsActionQueue,
+  stepSprintStamina,
 } from '../utils/fpArmsEngine';
 import { getStoryNoteForFloor, type ResidentDoorAnchor } from '../data/storyClues';
 import { setPlayerPose } from '../utils/playerPoseStore';
@@ -341,6 +346,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   suspendLoop = false,
   corruptIntroPhase = 'none',
   onStandUpComplete,
+  floorExitCollapseActive = false,
+  onFloorExitCollapseComplete,
+  onFloorExitCollapseAlpha,
   flashlightOn,
   floorNumber = 1,
   openMeterIds,
@@ -421,6 +429,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     suspendLoop,
     corruptIntroPhase,
     onStandUpComplete,
+    floorExitCollapseActive,
+    onFloorExitCollapseComplete,
+    onFloorExitCollapseAlpha,
     flashlightOn,
     floorNumber,
     openMeterIdsRef: openMeterIds,
@@ -508,6 +519,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
   propsRef.current.suspendLoop = suspendLoop;
   propsRef.current.corruptIntroPhase = corruptIntroPhase;
   propsRef.current.onStandUpComplete = onStandUpComplete;
+  propsRef.current.floorExitCollapseActive = floorExitCollapseActive;
+  propsRef.current.onFloorExitCollapseComplete = onFloorExitCollapseComplete;
+  propsRef.current.onFloorExitCollapseAlpha = onFloorExitCollapseAlpha;
   propsRef.current.gameSettings = gameSettings;
   propsRef.current.flashlightOn = flashlightOn;
   propsRef.current.floorNumber = floorNumber;
@@ -2655,11 +2669,17 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let doorFxExitYaw = camState.yaw;
     let doorFxCommitDone = false;
 
-    // Damaged-VHS Stage A (lying immobilized) / Stage B (1.85s real 3D stand-up) runtime tracking
+    // Damaged-VHS Stage A (lying immobilized) / Stage B (real 3D stand-up) runtime tracking
     let prevCorruptIntroPhase: 'none' | 'stage_a' | 'stage_b' =
       propsRef.current.corruptIntroPhase ?? 'none';
     let standUpElapsedMs = 0;
     let standUpCompleteFired = false;
+
+    // Floor-completion first-person fainting collapse runtime tracking (zero React per-frame renders)
+    let prevExitCollapseActive = Boolean(propsRef.current.floorExitCollapseActive);
+    let exitCollapseElapsedMs = 0;
+    let exitCollapseImpactSfxPlayed = false;
+    let exitCollapseCompleteFired = false;
 
     // 常闭式防火门（真实楼梯间门）的手动开合状态：帧循环内驱动，不经过 React 状态
     let stairDoorAmount = 0; // 0 关闭 .. 1 全开
@@ -2727,8 +2747,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
     let lastReportedLocationKey = '';
     let lastTelemetryPush = 0;
     let lastPlayerTelemetryPush = 0;
-    let sprintStamina = 100;
-    let sprintExhausted = false;
+    let sprintState = createInitialSprintStaminaState();
     let wasPausedLastTick = false;
     let lastProcessedStompTs = propsRef.current.stompTimestamp;
     let stompImpulseCount = 0;
@@ -3112,6 +3131,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       if (
         propsRef.current.paused ||
         (propsRef.current.corruptIntroPhase ?? 'none') !== 'none' ||
+        Boolean(propsRef.current.floorExitCollapseActive) ||
         e.button !== 0
       ) {
         return;
@@ -3139,7 +3159,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       if (
         propsRef.current.paused ||
         doorFxActive ||
-        (propsRef.current.corruptIntroPhase ?? 'none') !== 'none'
+        (propsRef.current.corruptIntroPhase ?? 'none') !== 'none' ||
+        Boolean(propsRef.current.floorExitCollapseActive)
       ) {
         if (isDragging) cancelActiveDrag();
         return;
@@ -3233,6 +3254,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         !propsRef.current.paused &&
         !doorFxActive &&
         (propsRef.current.corruptIntroPhase ?? 'none') === 'none' &&
+        !propsRef.current.floorExitCollapseActive &&
         !isPointerLocked()
       ) {
         requestLookLock();
@@ -3247,7 +3269,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       if (
         propsRef.current.paused ||
         doorFxActive ||
-        (propsRef.current.corruptIntroPhase ?? 'none') !== 'none'
+        (propsRef.current.corruptIntroPhase ?? 'none') !== 'none' ||
+        Boolean(propsRef.current.floorExitCollapseActive)
       ) {
         return;
       }
@@ -3693,10 +3716,47 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           }
         }
 
+        // Smooth first-person fainting collapse onto the corridor floor after finishing floor tasks
+        const isFloorExitCollapse = Boolean(propsRef.current.floorExitCollapseActive);
+        if (isFloorExitCollapse !== prevExitCollapseActive) {
+          prevExitCollapseActive = isFloorExitCollapse;
+          exitCollapseElapsedMs = 0;
+          exitCollapseImpactSfxPlayed = false;
+          exitCollapseCompleteFired = false;
+          if (isFloorExitCollapse) {
+            keys.clear();
+            cancelActiveDrag();
+            document.body.dataset.floorExitCollapse = '1';
+          } else {
+            delete document.body.dataset.floorExitCollapse;
+            propsRef.current.onFloorExitCollapseAlpha?.(0);
+          }
+        }
+
+        let exitCollapsePose: FloorExitCollapsePose | null = null;
+        if (isFloorExitCollapse) {
+          exitCollapseElapsedMs += dt * 1000;
+          const progress01 = Math.min(1, exitCollapseElapsedMs / FLOOR_EXIT_COLLAPSE_DURATION_MS);
+          exitCollapsePose = computeFloorExitCollapsePose(progress01);
+          propsRef.current.onFloorExitCollapseAlpha?.(exitCollapsePose.blackoutAlpha);
+          if (exitCollapsePose.impactPhase && !exitCollapseImpactSfxPlayed) {
+            exitCollapseImpactSfxPlayed = true;
+            try {
+              ambientAudio.playDoorThudBehindDoor();
+            } catch {
+              // ignore audio restrictions
+            }
+          }
+          if (progress01 >= 1 && !exitCollapseCompleteFired) {
+            exitCollapseCompleteFired = true;
+            propsRef.current.onFloorExitCollapseComplete?.();
+          }
+        }
+
         elapsed += dt;
 
-        // 固定步长的游戏逻辑（压力 / 禁忌 / 过载 / 电量 / 暗处），受损磁带过场/站起期间保持冻结
-        if (!isCorruptIntro) {
+        // 固定步长的游戏逻辑（压力 / 禁忌 / 过载 / 电量 / 暗处），受损磁带过场或通关晕倒期间保持冻结
+        if (!isCorruptIntro && !isFloorExitCollapse) {
           fixedStep.advance(dt, (stepDt) => propsRef.current.onFixedStep?.(stepDt));
         }
         // Advance world-space wet puddle micro-ripple timer (active on 3F & 7F)
@@ -3877,7 +3937,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         prologueScareWasActive = isPrologueJumpScare;
 
         // 1. Free-look keyboard turning & wardrobe peek yaw clamp (tightens when ghost stalks louvers)
-        if (!isPrologueJumpScare && !isDeathScare && !doorFxActive && !isCorruptIntro) {
+        if (!isPrologueJumpScare && !isDeathScare && !doorFxActive && !isCorruptIntro && !isFloorExitCollapse) {
           const turnInput =
             (keys.has('arrowleft') || keys.has('q') ? 1 : 0) - (keys.has('arrowright') ? 1 : 0);
           if (turnInput !== 0) {
@@ -3911,8 +3971,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         let isSprintingNow = false;
         let playerVx = 0;
         let playerVz = 0;
-        if (isPrologueJumpScare || isDeathScare || doorFxActive || isCorruptIntro) {
-          // Force player to halt completely during cutscenes, death scare, or damaged-VHS stand-up
+        if (isPrologueJumpScare || isDeathScare || doorFxActive || isCorruptIntro || isFloorExitCollapse) {
+          // Force player to halt completely during cutscenes, death scare, stand-up, or faint collapse
           isStationary = true;
           isSprintingNow = false;
         } else if (hidingWardrobe) {
@@ -3921,7 +3981,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           const peekTargetZ = hidingWardrobe.insideZ - Math.cos(hidingWardrobe.peekYaw) * 0.08;
           camState.x = THREE.MathUtils.damp(camState.x, peekTargetX, 10, dt);
           camState.z = THREE.MathUtils.damp(camState.z, peekTargetZ, 10, dt);
-          sprintStamina = Math.min(100, sprintStamina + 26 * dt);
+          sprintState = stepSprintStamina(sprintState, {
+            wantsMove: false,
+            holdingShift: false,
+            dt,
+          }).state;
         } else {
           const forwardInput =
             (keys.has('w') || keys.has('arrowup') ? 1 : 0) -
@@ -3929,16 +3993,13 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           const strafeInput = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
           const wantsMove = forwardInput !== 0 || strafeInput !== 0;
           const holdingShift = keys.has('shift');
-          if (sprintExhausted && sprintStamina >= 18) {
-            sprintExhausted = false;
-          }
-          isSprintingNow = wantsMove && holdingShift && !sprintExhausted && sprintStamina > 1;
-          if (isSprintingNow) {
-            sprintStamina = Math.max(0, sprintStamina - 28 * dt);
-            if (sprintStamina <= 0.5) sprintExhausted = true;
-          } else {
-            sprintStamina = Math.min(100, sprintStamina + (wantsMove ? 14 : 22) * dt);
-          }
+          const sprintStep = stepSprintStamina(sprintState, {
+            wantsMove,
+            holdingShift,
+            dt,
+          });
+          sprintState = sprintStep.state;
+          isSprintingNow = sprintStep.isSprinting;
 
           const moveSpeed = isSprintingNow ? 4.1 : 2.65;
           if (wantsMove) {
@@ -3983,7 +4044,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             pitch: camState.pitch,
             isStationary,
             isSprinting: isSprintingNow && !isStationary,
-            stamina: sprintStamina,
+            stamina: sprintState.stamina,
             x: camState.x,
             z: camState.z,
           });
@@ -4072,6 +4133,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const freezeAmbientGhost =
           isPrologueJumpScare ||
           isCorruptIntro ||
+          isFloorExitCollapse ||
           (Boolean(propsRef.current.pauseAmbientGhost) && ghostState.mode === 'hidden');
         const ghostVisiblePreStep =
           ghostState.mode !== 'hidden' && ghostState.opacity > 0.03;
@@ -4911,12 +4973,22 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           Math.sin(elapsed * 49) * fakeDoorCamShakeAmp * 0.032 +
           stalkCam.rollOffset +
           hitShake.roll;
-        const bobY = prefersReducedMotion || hidingWardrobe || isPrologueJumpScare || isDeathScare || doorFxActive || isCorruptIntro ? 0 : Math.sin(camState.walkPhase) * 0.024;
+        const activePoseOverride = exitCollapsePose ?? standUpPose;
+        const bobY =
+          prefersReducedMotion ||
+          hidingWardrobe ||
+          isPrologueJumpScare ||
+          isDeathScare ||
+          doorFxActive ||
+          isCorruptIntro ||
+          isFloorExitCollapse
+            ? 0
+            : Math.sin(camState.walkPhase) * 0.024;
         const eyeY =
           scareEyeYOverride !== null
             ? scareEyeYOverride
-            : standUpPose !== null
-              ? standUpPose.eyeY
+            : activePoseOverride !== null
+              ? activePoseOverride.eyeY
               : hidingWardrobe
                 ? 1.48 + stalkCam.eyeYOffset
                 : 1.56 + (doorFxActive ? doorFxCamBob : bobY);
@@ -4925,15 +4997,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const effYaw =
           isPrologueJumpScare || isDeathScare
             ? camState.yaw + scareShakeYaw
-            : standUpPose !== null
-              ? camState.yaw + standUpPose.yawOffsetRad
+            : activePoseOverride !== null
+              ? camState.yaw + activePoseOverride.yawOffsetRad
               : doorCamActive
                 ? camState.yaw + doorFxYawSway
                 : camState.yaw + shakeYaw;
         const rawEffPitch = isPrologueJumpScare || isDeathScare
           ? camState.pitch + scareShakePitch
-          : standUpPose !== null
-            ? camState.pitch + standUpPose.pitchOffsetRad
+          : activePoseOverride !== null
+            ? camState.pitch + activePoseOverride.pitchOffsetRad
             : doorCamActive
               ? camState.pitch + doorFxPitchOffset
               : camState.pitch + shakePitch;
@@ -4942,15 +5014,15 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const effRoll =
           isPrologueJumpScare || isDeathScare
             ? scareRollOverride
-            : standUpPose !== null
-              ? -standUpPose.rollRad
+            : activePoseOverride !== null
+              ? -activePoseOverride.rollRad
               : doorCamActive
                 ? 0
                 : shakeRoll;
 
-        // Lateral brace sway during Stage B stand-up projects along camera right (+cos(yaw), -sin(yaw)).
-        const swayRightX = standUpPose !== null ? Math.cos(effYaw) * standUpPose.swayX : 0;
-        const swayRightZ = standUpPose !== null ? -Math.sin(effYaw) * standUpPose.swayX : 0;
+        // Lateral brace/collapse sway projects along camera right (+cos(yaw), -sin(yaw)).
+        const swayRightX = activePoseOverride !== null ? Math.cos(effYaw) * activePoseOverride.swayX : 0;
+        const swayRightZ = activePoseOverride !== null ? -Math.sin(effYaw) * activePoseOverride.swayX : 0;
         const camPoseX =
           camState.x +
           (doorCamActive ? doorFxMoveDirX * doorFxCamForward : 0) +
@@ -4977,11 +5049,11 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
           ? 0
           : -hbTension * 4.2 - beatPulse * hbTension * 1.4 - ghostStep.gazeIntensity * 3.0;
         const desiredFov = propsRef.current.gameSettings.fov;
-        const standUpFovOffset = standUpPose !== null ? standUpPose.fovOffsetDeg : 0;
+        const poseFovOffset = activePoseOverride !== null ? activePoseOverride.fovOffsetDeg : 0;
         const targetFov =
           (hidingWardrobe ? Math.min(54, desiredFov) : desiredFov) +
           dreadFovNarrow +
-          standUpFovOffset +
+          poseFovOffset +
           stalkCam.fovOffset +
           hitShake.fovKick +
           scareFovKick +
@@ -5038,7 +5110,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         const justTurnedFlashlightOn = flashEffectivelyOn && !prevFlashEffectivelyOn;
         prevFlashEffectivelyOn = flashEffectivelyOn;
 
-        const armLiftRatio = standUpPose !== null ? standUpPose.armLiftRatio : 1;
+        const armLiftRatio = activePoseOverride !== null ? activePoseOverride.armLiftRatio : 1;
         if (chenMoFpArms) {
           handheldFlashlight.group.visible = false;
           const fpVisible =
@@ -5071,9 +5143,9 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
             flashEffectivelyOn,
             reducedMotion: prefersReducedMotion,
           });
-          const armDropY = standUpPose !== null ? (1 - armLiftRatio) * -0.44 : 0;
-          const armDropZ = standUpPose !== null ? (1 - armLiftRatio) * 0.16 : 0;
-          const armTiltX = standUpPose !== null ? (1 - armLiftRatio) * -0.58 : 0;
+          const armDropY = activePoseOverride !== null ? (1 - armLiftRatio) * -0.44 : 0;
+          const armDropZ = activePoseOverride !== null ? (1 - armLiftRatio) * 0.16 : 0;
+          const armTiltX = activePoseOverride !== null ? (1 - armLiftRatio) * -0.58 : 0;
           chenMoFpArms.group.position.set(
             fpOffset.x,
             fpOffset.y + armDropY,
@@ -5138,7 +5210,8 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
         lastLitRangeMult = flashTrans.nextLastLitRange;
         lastLitWarmthShift = flashTrans.nextLastLitWarmth;
 
-        const warmIntensityScale = flashTrans.beamIntensityScale;
+        const exitBeamDim = exitCollapsePose !== null ? exitCollapsePose.flashlightScale : 1;
+        const warmIntensityScale = flashTrans.beamIntensityScale * exitBeamDim;
         const beamRangeMultiplier = flashTrans.beamRangeScale;
         const beamConeMultiplier = flashOutput.effectiveOn ? flashOutput.coneMultiplier : lastLitConeMult;
         if (flashOutput.effectiveOn) lastLitConeMult = flashOutput.coneMultiplier;
@@ -6576,6 +6649,7 @@ export const Corridor3DScene: React.FC<Corridor3DSceneProps> = React.memo(({
       delete document.body.dataset.envParticleCount;
       delete document.body.dataset.stompImpulseCount;
       delete document.body.dataset.doorTransitionPhase;
+      delete document.body.dataset.floorExitCollapse;
       delete document.body.dataset.sceneReady;
       delete document.body.dataset.shaderWarmed;
       delete document.body.dataset.ghostPrewarmed;

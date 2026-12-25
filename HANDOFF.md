@@ -1,5 +1,5 @@
-1. 进度：发布 `v2.23.0`（推送 `main` 触发自动发版）：① **方案 A 60 套 GLB 瘦身 69.4%**（剥离 311 张冗余 PBR + WebP + 无损 Meshopt，`16.18→4.95 MB`，6F 贴图提速 3.2×）；② **Blender 4.5 实拍 7 镜头 3D 受损磁带过场**（`831.5 KB` VP9 WebM + 硬锁台词/音效 + 躺地睁眼中央动态马赛克 + Stage B 2.6s 三拍惊魂环顾 3D 站起）。
-2. 改动：`package.json`、`desktop/package.json`、`docs/release-notes.txt`、`README.md`、`CONTEXT.md`、`TASKS.md`、`HANDOFF.md`、`docs/screenshots/`（3 张新过场实拍）、`public/models/*.glb`、`public/video/tape_corrupt_intro.webm`、`render_corrupt_tape_cutscene.py`、`optimize-pixel-glbs.mjs`、`gltfLoaderFactory.ts` 及相关引擎/组件/单测。
-3. 验证：`check`（52 TS+23 桌面+2 smoke）+ `build`（PWA 161 项）+ RTX 4060 真机 0 错全绿。
-4. 下一步：待 CI 发版就位后可继续推进方案 B（光影/暗室/光锥画面精修）。
+1. 进度：发布 `v2.24.0`（推送 `main` 触发自动发版）：首页恐怖监控氛围大重构+老玩家右下角红章复训便签；延迟 3D 挂载零卡顿纯第一人称过场（631KB VP9+自然步态女鬼）；通关 2.3s 晕倒摔地退场；修 0 体力按 Shift 抖手；换自然室内走路脚步、删嗡嗡底噪、升动态重低音心跳。
+2. 改动：版本/日志/文档/3 截图及首页、过场、引擎、音频文件。
+3. 验证：`check`(343+23+smoke)+`build`+RTX4060 全绿。
+4. 下一步：待 CI 自动发布 `latest` 安装包后实机试玩反馈。
 5. 卡点：无。

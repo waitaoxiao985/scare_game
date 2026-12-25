@@ -20,6 +20,12 @@ export interface TapeCorruptIntroOverlayProps {
   sceneReady: boolean;
   /** Optional custom floor title override for the VHS OSD. */
   floorTitle?: string;
+  /**
+   * Invoked once the cutscene finishes collapsing onto the floor and enters `frozen_mosaic`.
+   * Parent defers mounting/compiling `Corridor3DScene` until this fires so the 10s cutscene
+   * plays with 0% WebGL/shader-compile contention (100% butter-smooth!).
+   */
+  onEnterFrozenMosaic?: () => void;
   /** Invoked once `handoff_flash` finishes so the parent transitions seamlessly to 3D stand-up. */
   onStageAComplete: () => void;
 }
@@ -419,6 +425,7 @@ export const TapeCorruptIntroOverlay: React.FC<TapeCorruptIntroOverlayProps> = (
   floor,
   sceneReady,
   floorTitle,
+  onEnterFrozenMosaic,
   onStageAComplete,
 }) => {
   const meta = getTapeMeta(floor);
@@ -430,13 +437,17 @@ export const TapeCorruptIntroOverlay: React.FC<TapeCorruptIntroOverlayProps> = (
   const stateRef = useRef<TapeCorruptIntroState>(createTapeCorruptIntroState(floor));
   const sceneReadyRef = useRef<boolean>(sceneReady);
   const completedRef = useRef<boolean>(false);
+  const frozenNotifiedRef = useRef<boolean>(false);
+  const onEnterFrozenMosaicRef = useRef(onEnterFrozenMosaic);
   const onCompleteRef = useRef(onStageAComplete);
 
   sceneReadyRef.current = sceneReady;
+  onEnterFrozenMosaicRef.current = onEnterFrozenMosaic;
   onCompleteRef.current = onStageAComplete;
 
   useEffect(() => {
     completedRef.current = false;
+    frozenNotifiedRef.current = false;
     stateRef.current = createTapeCorruptIntroState(floor);
     setPhase('falling');
   }, [floor]);
@@ -448,28 +459,28 @@ export const TapeCorruptIntroOverlay: React.FC<TapeCorruptIntroOverlayProps> = (
     };
   }, [phase]);
 
-  // Allow player to press Space/Esc after 1.5s to jump straight to the frozen mosaic hold if replaying
-  const handleSkipToMosaic = () => {
-    const cur = stateRef.current;
-    if (cur.phase === 'falling' && cur.elapsedMs >= 1200) {
-      const jumped = advanceTapeCorruptIntro(
-        cur,
-        Math.max(0, TAPE_INTRO_FALL_MS - cur.elapsedMs + 10),
-        sceneReadyRef.current
-      );
-      stateRef.current = jumped;
-      setPhase(jumped.phase);
-      const vid = videoRef.current;
-      if (vid && Number.isFinite(vid.duration) && vid.duration > 0.2) {
-        try {
-          vid.currentTime = Math.max(0, vid.duration - 0.08);
-          vid.pause();
-        } catch {
-          // Ignore seek errors before metadata load
+      // Allow player to press Space/Esc after 1.2s to jump straight to the frozen mosaic hold if replaying
+      const handleSkipToMosaic = () => {
+        const cur = stateRef.current;
+        if (cur.phase === 'falling' && cur.elapsedMs >= 1200) {
+          const jumped = advanceTapeCorruptIntro(
+            cur,
+            Math.max(0, TAPE_INTRO_FALL_MS - cur.elapsedMs + 10),
+            sceneReadyRef.current
+          );
+          stateRef.current = jumped;
+          setPhase(jumped.phase);
+          const vid = videoRef.current;
+          if (vid && Number.isFinite(vid.duration) && vid.duration > 0.2) {
+            try {
+              vid.currentTime = Math.max(0, vid.duration - 0.06);
+              vid.pause();
+            } catch {
+              // Ignore seek errors before metadata load
+            }
+          }
         }
-      }
-    }
-  };
+      };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -504,8 +515,32 @@ export const TapeCorruptIntroOverlay: React.FC<TapeCorruptIntroOverlayProps> = (
     let lastShotIdx = -1;
     let shotCutPulse = 0;
 
-    // 7 hard-cut shot boundaries in ms (for subtle analog tracking flash on cuts)
-    const SHOT_BOUNDARIES_MS = [0, 1500, 3000, 4500, 6000, 7500, 8750];
+    // Static offscreen snapshot of the immobilized lying-on-floor video frame so that once
+    // `frozen_mosaic` begins we pause `<video>` completely and yield 95%+ CPU/GPU to 3D warmup.
+    const frozenSnapshotCanvas = document.createElement('canvas');
+    frozenSnapshotCanvas.width = CANVAS_W;
+    frozenSnapshotCanvas.height = CANVAS_H;
+    const frozenSnapshotCtx = frozenSnapshotCanvas.getContext('2d');
+    let hasFrozenSnapshot = false;
+
+    // Subtle analog tracking-flick checkpoints aligned to the 1st-person narrative beats
+    const SHOT_BOUNDARIES_MS = [0, 1900, 3300, 4500, 6050, 7550, 8800];
+
+    const onVideoSeeked = () => {
+      if (
+        video &&
+        frozenSnapshotCtx &&
+        stateRef.current.phase !== 'falling' &&
+        video.readyState >= 2 &&
+        video.videoWidth > 0 &&
+        video.currentTime >= 8.5
+      ) {
+        frozenSnapshotCtx.imageSmoothingEnabled = false;
+        frozenSnapshotCtx.drawImage(video, 0, 0, CANVAS_W, CANVAS_H);
+        hasFrozenSnapshot = true;
+      }
+    };
+    video?.addEventListener('seeked', onVideoSeeked);
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Space' || e.code === 'Escape') {
@@ -569,18 +604,34 @@ export const TapeCorruptIntroOverlay: React.FC<TapeCorruptIntroOverlayProps> = (
       }
       shotCutPulse = Math.max(0, shotCutPulse - dtMs * 0.0038);
 
-      // Pause video right on the final immobilized floor-POV frame when entering frozen_mosaic
+      // Pause video right on the final immobilized floor-POV frame when entering frozen_mosaic,
+      // snapshot it once (without resetting currentTime when already at the end!), and notify
+      // parent so deferred 3D loading begins ONLY now (zero cutscene lag!).
       if (!mosaicGlitchPlayed && nextState.phase === 'frozen_mosaic') {
         mosaicGlitchPlayed = true;
         if (video) {
           try {
-            if (Number.isFinite(video.duration) && video.duration > 0.1) {
-              video.currentTime = Math.max(0, video.duration - 0.05);
+            const alreadyNearEnd =
+              video.ended || (Number.isFinite(video.currentTime) && video.currentTime >= 8.8);
+            if (alreadyNearEnd && frozenSnapshotCtx && video.readyState >= 2 && video.videoWidth > 0) {
+              frozenSnapshotCtx.imageSmoothingEnabled = false;
+              frozenSnapshotCtx.drawImage(video, 0, 0, CANVAS_W, CANVAS_H);
+              hasFrozenSnapshot = true;
+              video.pause();
+            } else if (Number.isFinite(video.duration) && video.duration > 0.2) {
+              // User skipped early: seek asynchronously to final lying-on-floor frame; `seeked` listener snapshots it
+              video.pause();
+              video.currentTime = Math.max(0, video.duration - 0.06);
+            } else {
+              video.pause();
             }
-            video.pause();
           } catch {
-            // Ignore pause errors
+            // Ignore pause/seek errors
           }
+        }
+        if (!frozenNotifiedRef.current) {
+          frozenNotifiedRef.current = true;
+          onEnterFrozenMosaicRef.current?.();
         }
         try {
           ambientAudio.playRadioCutoffBehindDoor();
@@ -605,19 +656,29 @@ export const TapeCorruptIntroOverlay: React.FC<TapeCorruptIntroOverlayProps> = (
         return;
       }
 
-      // Yield CPU/GPU during frozen_mosaic (~24fps) so background 3D warms up as fast as possible
-      const minIntervalMs = nextState.phase === 'frozen_mosaic' ? 40 : 16;
+      // During frozen_mosaic, render lightweight ~12fps mosaic ticks over the cached frozen frame
+      // so background 3D compilation owns almost 100% of CPU & GPU bandwidth!
+      const minIntervalMs = nextState.phase === 'frozen_mosaic' ? 80 : 16;
       if (nowMs - lastDrawMs >= minIntervalMs) {
         lastDrawMs = nowMs;
         const timeSec = (nowMs - startMs) / 1000;
 
-        // Draw live Blender EEVEE 3D cinematic frame if decoded, else seamless procedural fallback
         const hasVideoFrame =
           Boolean(video) && video!.readyState >= 2 && video!.videoWidth > 0 && video!.videoHeight > 0;
 
-        if (hasVideoFrame) {
+        if (nextState.phase !== 'falling' && hasFrozenSnapshot) {
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(frozenSnapshotCanvas, 0, 0, CANVAS_W, CANVAS_H);
+        } else if (hasVideoFrame) {
           ctx.imageSmoothingEnabled = false;
           ctx.drawImage(video!, 0, 0, CANVAS_W, CANVAS_H);
+          // Continuously capture lying-on-floor POV frame during the final second (t >= 9.0s)
+          // so frozen_mosaic is guaranteed to display the exact floor-lying open-eyes frame!
+          if (frozenSnapshotCtx && video!.currentTime >= 9.0) {
+            frozenSnapshotCtx.imageSmoothingEnabled = false;
+            frozenSnapshotCtx.drawImage(video!, 0, 0, CANVAS_W, CANVAS_H);
+            hasFrozenSnapshot = true;
+          }
         } else {
           const cam = computeFallingCameraSample(nextState.fallProgress);
           drawFallbackCorridor(ctx, cam.eyeY, cam.rollRad, cam.pitchOffsetRad, cam.swayX, timeSec);
@@ -647,6 +708,7 @@ export const TapeCorruptIntroOverlay: React.FC<TapeCorruptIntroOverlayProps> = (
       cancelled = true;
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', onKeyDown);
+      video?.removeEventListener('seeked', onVideoSeeked);
       if (video) {
         try {
           video.pause();

@@ -79,8 +79,9 @@ export const HEARTBEAT_CONFIG = {
   hidingCalmMultiplier: 1.35,
   /** Instant acute-stress reduction granted upon picking up a corridor battery */
   batteryCalmDrop: 0.28,
-  minVolume: 0.14,
-  maxVolume: 0.98,
+  /** Calm resting heartbeat stays ultra-subtle; escalates aggressively with rising heart rate */
+  minVolume: 0.04,
+  maxVolume: 1.0,
   /** Rolling window for recent horror trigger frequency (ms) */
   eventWindowMs: 45_000,
   /** Exponential recency half-life for recent triggers (ms) */
@@ -239,12 +240,14 @@ export function computeHeartbeatState(inputs: HeartbeatInputs): HeartbeatState {
       (HEARTBEAT_CONFIG.maxBpm - HEARTBEAT_CONFIG.minBpm) * tension
   );
   const intervalMs = Math.round(60_000 / bpm);
-  const lubDubGapMs = Math.round(clamp(intervalMs * 0.27, 92, 240));
+  // Tighter systolic-diastolic spacing at high BPM so rapid heartbeats hit as punchy "通通通通通"
+  const lubDubGapMs = Math.round(clamp(intervalMs * (0.27 - tension * 0.05), 76, 235));
 
+  // Convex sub-bass cannon curve: quiet when calm, dramatically louder & heavier as BPM climbs
   const volume = Number(
     clamp(
       HEARTBEAT_CONFIG.minVolume +
-        (HEARTBEAT_CONFIG.maxVolume - HEARTBEAT_CONFIG.minVolume) * Math.pow(tension, 1.08),
+        (HEARTBEAT_CONFIG.maxVolume - HEARTBEAT_CONFIG.minVolume) * Math.pow(tension, 1.55),
       HEARTBEAT_CONFIG.minVolume,
       HEARTBEAT_CONFIG.maxVolume
     ).toFixed(3)

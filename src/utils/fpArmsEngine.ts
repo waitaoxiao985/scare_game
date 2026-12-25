@@ -43,6 +43,98 @@ export const FP_ARMS_REQUIRED_CLIPS: readonly FpArmsClipName[] = [
   'flashlight_on',
 ] as const;
 
+export interface SprintStaminaState {
+  stamina: number;
+  exhausted: boolean;
+  /**
+   * True after hitting 0 stamina while still holding Shift: player must release Shift once
+   * (or let stamina recover cleanly after releasing) before sprint can re-engage, completely
+   * preventing rapid walk<->run oscillation and violent FP-arms jitter!
+   */
+  mustReleaseShift: boolean;
+}
+
+export interface SprintStaminaStepInput {
+  wantsMove: boolean;
+  holdingShift: boolean;
+  dt: number;
+}
+
+export const SPRINT_STAMINA_CONFIG = {
+  max: 100,
+  drainPerSec: 28,
+  recoverMovePerSec: 14,
+  recoverIdlePerSec: 22,
+  /** Minimum stamina required after exhaustion (once Shift is released) before sprinting again. */
+  recoverThreshold: 28,
+} as const;
+
+export function createInitialSprintStaminaState(): SprintStaminaState {
+  return {
+    stamina: SPRINT_STAMINA_CONFIG.max,
+    exhausted: false,
+    mustReleaseShift: false,
+  };
+}
+
+/**
+ * Pure deterministic sprint stamina & exhaustion latch stepper.
+ * Eliminates the old 0.5..1.0 dead-zone oscillation that rapidly flipped `isSprinting`
+ * every 2 frames when holding Shift at 0 stamina.
+ */
+export function stepSprintStamina(
+  state: SprintStaminaState,
+  input: SprintStaminaStepInput
+): { state: SprintStaminaState; isSprinting: boolean } {
+  const dt = Number.isFinite(input.dt) && input.dt > 0 ? Math.min(0.2, input.dt) : 0;
+  let stamina = Number.isFinite(state.stamina)
+    ? Math.max(0, Math.min(SPRINT_STAMINA_CONFIG.max, state.stamina))
+    : SPRINT_STAMINA_CONFIG.max;
+  let exhausted = Boolean(state.exhausted);
+  let mustReleaseShift = Boolean(state.mustReleaseShift);
+
+  if (!input.holdingShift) {
+    mustReleaseShift = false;
+  }
+
+  if (exhausted && !mustReleaseShift && stamina >= SPRINT_STAMINA_CONFIG.recoverThreshold) {
+    exhausted = false;
+  }
+
+  const canSprint =
+    input.wantsMove &&
+    input.holdingShift &&
+    !exhausted &&
+    !mustReleaseShift &&
+    stamina > 0;
+
+  if (canSprint) {
+    stamina = Math.max(0, stamina - SPRINT_STAMINA_CONFIG.drainPerSec * dt);
+    if (stamina <= 0.5) {
+      stamina = 0;
+      exhausted = true;
+      mustReleaseShift = true;
+    }
+    return {
+      state: { stamina, exhausted, mustReleaseShift },
+      isSprinting: !exhausted,
+    };
+  }
+
+  const recoverRate = input.wantsMove
+    ? SPRINT_STAMINA_CONFIG.recoverMovePerSec
+    : SPRINT_STAMINA_CONFIG.recoverIdlePerSec;
+  stamina = Math.min(SPRINT_STAMINA_CONFIG.max, stamina + recoverRate * dt);
+  if (exhausted && !mustReleaseShift && stamina >= SPRINT_STAMINA_CONFIG.recoverThreshold) {
+    exhausted = false;
+  }
+
+  return {
+    state: { stamina, exhausted, mustReleaseShift },
+    isSprinting: false,
+  };
+}
+
 export function createInitialFpArmsQueueState(): FpArmsActionQueueState {
   return {
     activeOneShot: null,

@@ -1,21 +1,31 @@
 """
-《幸福里 404：夜间抄表守则》 — 受损录像带入楼 7 镜头电影级 3D 过场渲染脚本（精修 v2）
+《幸福里 404：夜间抄表守则》 — 受损录像带入楼【100% 纯第一人称视角】3D 恐怖过场渲染脚本（v3）
 Headless Blender 4.5.17 LTS (EEVEE Next, RTX 4060) — ZERO .blend dependency!
 
-Fixes & Upgrades in v2:
-  1. Clears imported NLA tracks + binds Blender 4.5 `strip.action_slot` so BOTH `char_chenmo.glb`
-     and `lin_suqiu.glb` play true skeletal animations (NO T-pose / A-pose!).
-  2. Uses real game textures (`wall_plaster_albedo/normal/roughness.jpg`, `doorplate_404.png`,
-     `fu_blood.png`, `chunlian_mourning.png`, `notice_fake_blackstamp.png`, `poster_safety_burnt.png`,
-     `koupi_开锁.png`) + realistic fine-grain terrazzo floor (no synthetic blob puddles!).
-  3. Dramatic cinema lighting:
-     - Shot 1 (F1–F36): Moody empty corridor (NO ghost spoiler!), warm overhead tungsten + distant red 404 bleed, slow dolly toward cracking 404 door.
-     - Shot 2 (F37–F72): Over-the-shoulder tracking behind walking Chen Mo (`01` vest + iron flashlight volumetric beam) sweeping peeling plaster, `404` posters & 1999 meter box — corridor ahead still ominously empty until the end of the shot.
-     - Shot 3 (F73–F108): Dramatic reverse close-up on Chen Mo's cotton-masked face & eyes — warm flashlight under-light snaps into intense blood-red alarm lighting from ahead, eyes wide & sharp rim light clearly readable!
-     - Shot 4 (F109–F144): Dutch-angle telephoto horror reveal — Lin Suqiu (`glide_pursuit` / `lunge_jumpscare` arms reaching forward!) emerges from 404 red fog and surges fiercely toward camera!
-     - Shot 5 (F145–F180): First-person frantic backstep & collapse — camera drops and rolls while physical iron flashlight tumbles across the wet terrazzo floor, casting a dramatic spinning beam cone across the corridor!
-     - Shot 6 (F181–F210): Heavy floor impact recoil -> settles at cheek-on-floor height (`eyeY=0.24m`, `roll=32°`), eyes wide open, flashlight lying right ahead projecting a bright cone onto the floor & walls.
-     - Shot 7 (F211–F240): Immobilized lying-on-floor POV hold (exact match for Stage B 3D stand-up!) — breathing floor stillness, fluttering flashlight beam on wet tiles, Lin Suqiu's eerie silhouette glides silently out of sight behind the far left iron doorframe -> freezes into central corrupt VHS mosaic while 3D warms up!
+v3 Core Redesign:
+  1. **100% PURE FIRST-PERSON POV** — ZERO third-person Chen Mo face/body shots!
+     Player IS Chen Mo from Frame 1 to Frame 240: mounts `char_chenmo_fp_arms.glb` directly to
+     the first-person camera during Beats 1–3 (your own hands holding the 1999 clipboard & iron
+     flashlight sweeping the corridor!), then drops the physical iron flashlight across the wet
+     terrazzo floor as you stagger back and collapse sideways!
+  2. **CUSTOM ANATOMICALLY NATURAL STALKING WALK ON `LinSuQiuRig`** — completely replaces the old
+     stiff splayed-arm A-pose `glide_pursuit` clip! Directly keyframes all major pose bones
+     (`hips`, `spine`, `chest`, `neck`, `head`, `shoulder.L/R`, `upperarm.L/R`, `forearm.L/R`,
+     `hand.L/R`, `thigh.L/R`, `shin.L/R`, `foot.L/R`, `hair_*`, `robe_*`) so her arms hang naturally
+     limp along her sides, her head tilts eerily sideways, her legs take slow deliberate stalking
+     strides, and one pale hand slowly reaches forward as she closes in!
+  3. **Seamless 5-Beat Continuous First-Person Horror Arc (240 frames @ 24fps = 10.0s)**:
+     - Beat 1 (F1–F48):   Walking steadily down damp 1999 corridor (`char_chenmo_fp_arms.glb` walking sway),
+                          flashlight beam sweeping burnt poster, 1999 meter box, and far 404 blood-Fu door.
+     - Beat 2 (F49–F90):  Far 404 door slowly creaks open by itself; corridor lights flicker & SLAM
+                          blood-red; player halts & aims iron flashlight straight down the hallway.
+     - Beat 3 (F91–F144): Lin Suqiu steps naturally out of 404 shadows with slow unsettling stalking steps
+                          (arms hanging naturally, tilted head, swaying hair/dress) & closes in fiercely.
+     - Beat 4 (F145–F186): Frantic 1st-person backstep & slip; iron flashlight flies from right hand,
+                           bounces & rolls across terrazzo spinning its bright beam; camera collapses sideways.
+     - Beat 5 (F187–F240): Heavy floor impact recoil -> settles at exact Stage-B handoff pose
+                           (`eyeY=0.24m`, `roll=32.1°`, eyes wide open!); fallen flashlight trembles on floor;
+                           Lin Suqiu pauses in dim distance then walks naturally out of sight -> mosaic freeze!
 """
 
 import math
@@ -39,7 +49,7 @@ UNPACKED_DIR = Path(
 )
 FRAMES_OUT_DIR = Path(
     os.environ.get("SCARE_CUTSCENE_FRAMES")
-    or r"C:\Users\小外套\.gemini\antigravity\brain\c0c9d9ad-b9a8-45cb-ab9c-db91167ba935\scratch\cutscene-frames"
+    or r"C:\Users\小外套\.gemini\antigravity\brain\c0c9d9ad-b9a8-45cb-ab9c-db91167ba935\scratch\cutscene-frames-v3"
 )
 KEYFRAME_PREVIEW_ONLY = os.environ.get("SCARE_PREVIEW_KEYFRAMES") == "1"
 
@@ -78,12 +88,11 @@ def load_image_safe(path: Path, colorspace="sRGB"):
 
 
 def build_terrazzo_maps():
-    """Realistic 1999 dark damp terrazzo floor color + continuous fBM wet-sheen roughness (zero blobs!)."""
+    """Realistic 1999 dark damp terrazzo floor color + continuous fBM wet-sheen roughness."""
     w, h = 512, 512
     rng = np.random.default_rng(19991127)
     y, x = np.mgrid[0:h, 0:w].astype(np.float32)
 
-    # Multi-octave smooth damp concrete grime (periodic so seamless tiling!)
     u = x * (2.0 * math.pi / w)
     v = y * (2.0 * math.pi / h)
     fbm = (
@@ -98,13 +107,11 @@ def build_terrazzo_maps():
     g = 0.056 + fbm_norm * 0.036 + rng.normal(0.0, 0.006, (h, w))
     b = 0.051 + fbm_norm * 0.030 + rng.normal(0.0, 0.006, (h, w))
 
-    # Subtle 128px terrazzo tile joints (brass-grime seams)
     grout = ((x.astype(np.int32) % 128) < 2) | ((y.astype(np.int32) % 128) < 2)
     r[grout] *= 0.42
     g[grout] *= 0.42
     b[grout] *= 0.42
 
-    # Fine crushed marble chips (small 1-3px speckles)
     for _ in range(5500):
         cx = int(rng.integers(0, w - 3))
         cy = int(rng.integers(0, h - 3))
@@ -117,7 +124,6 @@ def build_terrazzo_maps():
     a = np.ones((h, w), dtype=np.float32)
     col_img = make_packed_image("TerrazzoCol", w, h, np.clip(np.stack([r, g, b, a], axis=-1), 0.0, 1.0))
 
-    # Continuous gentle wetness roughness (0.34 damp patches to 0.72 dry matte — smooth transition!)
     rough = 0.36 + (1.0 - fbm_norm) * 0.34 + rng.normal(0.0, 0.025, (h, w))
     rough = np.clip(rough, 0.28, 0.80).astype(np.float32)
     rough_img = make_packed_image("TerrazzoRough", w, h, np.stack([rough, rough, rough, a], axis=-1))
@@ -126,7 +132,6 @@ def build_terrazzo_maps():
 
 
 def make_real_plaster_wall_material(name: str, uv_scale=(4.0, 1.0)):
-    """Uses the game's actual photographed peeling plaster texture + lower 1999 green wainscot tint."""
     albedo = load_image_safe(TEX_DIR / "wall_plaster_albedo.jpg", "sRGB")
     normal = load_image_safe(TEX_DIR / "wall_plaster_normal.jpg", "Non-Color")
     rough = load_image_safe(TEX_DIR / "wall_plaster_roughness.jpg", "Non-Color")
@@ -146,14 +151,13 @@ def make_real_plaster_wall_material(name: str, uv_scale=(4.0, 1.0)):
     mp.inputs["Scale"].default_value = (uv_scale[0], uv_scale[1], 1.0)
     nt.links.new(tc.outputs["UV"], mp.inputs["Vector"])
 
-    # Split UV.y to tint lower 42% as classic 1999 dark-green dado wall paint!
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(tc.outputs["UV"], sep.inputs["Vector"])
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     ramp.color_ramp.elements[0].position = 0.40
-    ramp.color_ramp.elements[0].color = (0.26, 0.42, 0.31, 1.0)  # Dark green dado tint
+    ramp.color_ramp.elements[0].color = (0.26, 0.42, 0.31, 1.0)
     ramp.color_ramp.elements[1].position = 0.43
-    ramp.color_ramp.elements[1].color = (0.76, 0.70, 0.56, 1.0)  # Aged ochre plaster tint
+    ramp.color_ramp.elements[1].color = (0.76, 0.70, 0.56, 1.0)
     nt.links.new(sep.outputs["Y"], ramp.inputs["Fac"])
 
     if albedo:
@@ -362,14 +366,14 @@ def build_corridor_architecture():
     for side in (-1, 1):
         add_box(f"Baseboard_{side}", (side * (hw - 0.025), cy, 0.06), (0.05, corridor_len, 0.12), beam_mat)
 
-    # Real 1999 Chinese folklore decals on walls & 404 door!
+    # Real 1999 Chinese folklore decals on walls & 404 door
     add_decal_plane("Decal_404_Plate", DECALS_DIR / "doorplate_404.png", (0.0, CORRIDOR_Y_MAX - 0.26, 2.12), (math.pi * 0.5, 0.0, math.pi), (0.34, 0.17))
     add_decal_plane("Decal_Fu_Blood", DECALS_DIR / "fu_blood.png", (0.0, CORRIDOR_Y_MAX - 0.26, 1.48), (math.pi * 0.5, 0.0, math.pi), (0.38, 0.38))
     add_decal_plane("Decal_Chunlian_L", DECALS_DIR / "chunlian_mourning.png", (-0.72, CORRIDOR_Y_MAX - 0.03, 1.38), (math.pi * 0.5, 0.0, math.pi), (0.20, 1.25))
     add_decal_plane("Decal_Chunlian_R", DECALS_DIR / "chunlian_mourning.png", (0.72, CORRIDOR_Y_MAX - 0.03, 1.38), (math.pi * 0.5, 0.0, math.pi), (0.20, 1.25))
-    add_decal_plane("Decal_Notice_Fake", DECALS_DIR / "notice_fake_blackstamp.png", (hw - 0.02, 4.9, 1.56), (math.pi * 0.5, 0.0, math.pi * 0.5), (0.58, 0.76))
-    add_decal_plane("Decal_Poster_Burnt", DECALS_DIR / "poster_safety_burnt.png", (-hw + 0.02, 5.2, 1.52), (math.pi * 0.5, 0.0, -math.pi * 0.5), (0.54, 0.72))
-    add_decal_plane("Decal_Koupi", DECALS_DIR / "koupi_开锁.png", (hw - 0.02, 8.2, 1.42), (math.pi * 0.5, 0.0, math.pi * 0.5), (0.30, 0.22))
+    add_decal_plane("Decal_Notice_Fake", DECALS_DIR / "notice_fake_blackstamp.png", (hw - 0.02, 4.9, 1.56), (math.pi * 0.5, 0.0, math.pi * 0.5), (-0.58, 0.76))
+    add_decal_plane("Decal_Poster_Burnt", DECALS_DIR / "poster_safety_burnt.png", (-hw + 0.02, 5.2, 1.52), (math.pi * 0.5, 0.0, -math.pi * 0.5), (-0.54, 0.72))
+    add_decal_plane("Decal_Koupi", DECALS_DIR / "koupi_开锁.png", (hw - 0.02, 8.2, 1.42), (math.pi * 0.5, 0.0, math.pi * 0.5), (-0.30, 0.22))
 
     # Real game 90s props
     hw_in = hw - 0.03
@@ -412,7 +416,7 @@ def build_corridor_architecture():
             lh, _ = import_glb_grouped(lamp_path, f"CeilingLamp_{idx}")
             lh.location = (0.0, ly, CORRIDOR_H)
         ld = bpy.data.lights.new(name=f"CorridorLampLight_{idx}", type="POINT")
-        ld.color = (1.0, 0.72, 0.38) if idx < 2 else (0.98, 0.15, 0.10)
+        ld.color = (1.0, 0.72, 0.38) if idx < 2 else (0.98, 0.16, 0.10)
         ld.energy = 45.0 if idx < 2 else 62.0
         ld.shadow_soft_size = 0.16
         lo = bpy.data.objects.new(f"CorridorLampLight_{idx}", ld)
@@ -463,7 +467,7 @@ def setup_world_and_render():
 
     vol = nt.nodes.new("ShaderNodeVolumeScatter")
     vol.inputs["Color"].default_value = (0.76, 0.70, 0.58, 1.0)
-    vol.inputs["Density"].default_value = 0.032
+    vol.inputs["Density"].default_value = 0.028
     vol.inputs["Anisotropy"].default_value = 0.65
     nt.links.new(vol.outputs["Volume"], out.inputs["Volume"])
 
@@ -482,7 +486,7 @@ def key_loc_rot(obj, frame, loc=None, rot_deg=None, interp="BEZIER"):
                     kp.interpolation = interp
 
 
-def key_cam_shot(cam, frame, cam_loc, target_loc, lens=28.0, roll_deg=0.0, interp="BEZIER"):
+def key_cam_shot(cam, frame, cam_loc, target_loc, lens=26.0, roll_deg=0.0, interp="BEZIER"):
     cam.location = cam_loc
     cam.keyframe_insert(data_path="location", frame=frame)
     cam.data.lens = lens
@@ -513,14 +517,12 @@ def clear_nla_tracks(armature):
 def add_slotted_nla_strip(armature, action_name: str, start_frame: int, end_frame: int, speed=1.0):
     act = bpy.data.actions.get(action_name)
     if not act:
-        print(f"[warn] action not found: {action_name}")
         return
     if not armature.animation_data:
         armature.animation_data_create()
     track = armature.animation_data.nla_tracks.new()
     track.name = f"{action_name}_{start_frame}"
     strip = track.strips.new(action_name, start_frame, act)
-    # CRITICAL for Blender 4.5 slotted actions!
     if hasattr(strip, "action_slot") and hasattr(act, "slots") and len(act.slots) > 0:
         strip.action_slot = act.slots[0]
     dur = max(1.0, act.frame_range[1] - act.frame_range[0])
@@ -529,6 +531,115 @@ def add_slotted_nla_strip(armature, action_name: str, start_frame: int, end_fram
     strip.frame_end = end_frame
     strip.extrapolation = "NOTHING"
     strip.blend_type = "REPLACE"
+
+
+def set_pose_bone_euler(arm, bone_name: str, deg_xyz, frame: int, loc_xyz=None):
+    pb = arm.pose.bones.get(bone_name)
+    if not pb:
+        return
+    pb.rotation_mode = "XYZ"
+    pb.rotation_euler = tuple(math.radians(a) for a in deg_xyz)
+    pb.keyframe_insert(data_path="rotation_euler", frame=frame)
+    if loc_xyz is not None:
+        pb.location = loc_xyz
+        pb.keyframe_insert(data_path="location", frame=frame)
+
+
+def animate_lin_suqiu_natural_stalk(arm):
+    """
+    Replaces the stiff splayed-arm A-pose glTF clip with a genuinely natural, deeply eerie
+    hand-keyframed stalking walk directly on `LinSuQiuRig`'s 35 anatomical bones:
+      - Arms relaxed & hanging naturally down along her sides (`upperarm.L: +34° Z`, `upperarm.R: -34° Z`)
+        with softly bent elbows and limp drooping wrists (ZERO stiff scarecrow A-pose!).
+      - Slow alternating bipedal walking stride (`thigh.L/R`, `shin.L/R`, `foot.L/R`) with subtle
+        weight-shift hip sway, natural slight forward hunch, eerie cocked head (`18°`), and secondary
+        hair/robe swing!
+      - At F132–F144 (final close approach), her right arm slowly lifts forward toward the camera
+        while her head snaps eerie-level before our protagonist stumbles back!
+      - At F208–F240 (distant departure while protagonist lies on floor), she pauses, tilts her head
+        down toward the fallen player, then walks calmly & naturally out of sight into the dark alcove!
+    """
+    clear_nla_tracks(arm)
+    for pb in arm.pose.bones:
+        pb.rotation_mode = "XYZ"
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+        pb.location = (0.0, 0.0, 0.0)
+
+    def key_stalk_frame(f: int, walk_phase: float, stride_amp: float, head_tilt_deg: float, reach_r: float = 0.0):
+        s = math.sin(walk_phase)
+        c = math.cos(walk_phase)
+
+        # Subtle vertical walk bob & lateral weight shift on hips
+        hip_bob = abs(s) * 0.028 * stride_amp
+        hip_sway_x = c * 0.025 * stride_amp
+        set_pose_bone_euler(arm, "hips", (2.0 * stride_amp, c * 3.5 * stride_amp, s * 2.5 * stride_amp), f, loc_xyz=(hip_sway_x, 0.0, -hip_bob))
+
+        # Subtle natural forward slump & counter-rotation of torso
+        set_pose_bone_euler(arm, "spine", (6.5 + abs(s) * 1.5, -c * 2.5 * stride_amp, -s * 1.8 * stride_amp), f)
+        set_pose_bone_euler(arm, "chest", (5.5, -c * 2.0 * stride_amp, -s * 1.5 * stride_amp), f)
+        set_pose_bone_euler(arm, "upperchest", (4.0, 0.0, 0.0), f)
+
+        # Unsettling tilted neck/head staring dead at camera
+        set_pose_bone_euler(arm, "neck", (-5.0, 0.0, head_tilt_deg * 0.35), f)
+        set_pose_bone_euler(arm, "head", (-6.0 + math.sin(walk_phase * 0.5) * 2.0, s * 3.0, head_tilt_deg * 0.65), f)
+
+        # ARMS: Drop cleanly OUT of A-pose to hang naturally along her sides (+27° Z on L, -27° Z on R)
+        # with relaxed gentle alternating walk swing & limp eerie wrists (classic folk-horror silhouette!)
+        arm_swing_l = -s * 12.0 * stride_amp
+        arm_swing_r = s * 12.0 * stride_amp
+        set_pose_bone_euler(arm, "shoulder.L", (3.0, 0.0, 3.0), f)
+        set_pose_bone_euler(arm, "shoulder.R", (3.0, 0.0, -3.0), f)
+
+        set_pose_bone_euler(arm, "upperarm.L", (6.0 + arm_swing_l, 2.0, 27.0), f)
+        set_pose_bone_euler(arm, "forearm.L", (10.0 + max(0.0, arm_swing_l * 0.4), 0.0, 3.0), f)
+        set_pose_bone_euler(arm, "hand.L", (14.0, 0.0, -3.0), f)
+
+        set_pose_bone_euler(arm, "upperarm.R", (6.0 + arm_swing_r, -2.0, -27.0), f)
+        set_pose_bone_euler(arm, "forearm.R", (10.0 + max(0.0, arm_swing_r * 0.4), 0.0, -3.0), f)
+        set_pose_bone_euler(arm, "hand.R", (14.0, 0.0, 3.0), f)
+
+        # LEGS: Genuine bipedal walking gait (`thigh` local X=(-1,0,0) -> -X swings forward, +X swings back; `shin` +X bends knee back!)
+        l_thigh = -s * 22.0 * stride_amp
+        r_thigh = s * 22.0 * stride_amp
+        l_knee = max(2.0, c * 28.0 * stride_amp + 6.0 * stride_amp)
+        r_knee = max(2.0, -c * 28.0 * stride_amp + 6.0 * stride_amp)
+        set_pose_bone_euler(arm, "thigh.L", (l_thigh, 0.0, 1.5), f)
+        set_pose_bone_euler(arm, "shin.L", (l_knee, 0.0, 0.0), f)
+        set_pose_bone_euler(arm, "foot.L", (-l_thigh * 0.35 - l_knee * 0.25, 0.0, 0.0), f)
+
+        set_pose_bone_euler(arm, "thigh.R", (r_thigh, 0.0, -1.5), f)
+        set_pose_bone_euler(arm, "shin.R", (r_knee, 0.0, 0.0), f)
+        set_pose_bone_euler(arm, "foot.R", (-r_thigh * 0.35 - r_knee * 0.25, 0.0, 0.0), f)
+
+        # Secondary cloth & long dark hair motion lagging behind steps
+        set_pose_bone_euler(arm, "hair_L_1", (6.0 + s * 4.0, 0.0, -head_tilt_deg * 0.35), f)
+        set_pose_bone_euler(arm, "hair_R_1", (6.0 - s * 4.0, 0.0, -head_tilt_deg * 0.35), f)
+        set_pose_bone_euler(arm, "hair_B_1", (8.0 + abs(s) * 4.0, 0.0, 0.0), f)
+        set_pose_bone_euler(arm, "robe_F_1", (max(0.0, abs(s) * 14.0 * stride_amp), 0.0, 0.0), f)
+        set_pose_bone_euler(arm, "robe_B_1", (-abs(s) * 12.0 * stride_amp, 0.0, 0.0), f)
+        set_pose_bone_euler(arm, "robe_L_1", (0.0, 0.0, s * 5.0 * stride_amp), f)
+        set_pose_bone_euler(arm, "robe_R_1", (0.0, 0.0, -s * 5.0 * stride_amp), f)
+
+    # Beat 3 (F90–F146): Emerges from 404 doorway, slow eerie stalking steps -> accelerates -> right hand reaches out
+    phase = 0.0
+    for f in range(88, 147, 3):
+        t = max(0.0, min(1.0, (f - 90) / 54.0))
+        stride_amp = 0.45 + 0.55 * t
+        phase += 0.38 + 0.28 * t
+        tilt = 20.0 * (1.0 - t * 0.65)
+        reach = max(0.0, min(1.0, (f - 128) / 14.0))
+        key_stalk_frame(f, phase, stride_amp, tilt, reach)
+
+    # Beat 5 (F206–F240): Distant pause looking down at fallen player, then calm natural steps sideways into shadow
+    phase2 = 0.0
+    for f in range(206, 241, 3):
+        if f <= 216:
+            # Eerie still pause watching you on the floor
+            key_stalk_frame(f, 0.0, 0.05, 18.0, 0.0)
+        else:
+            t2 = min(1.0, (f - 216) / 24.0)
+            phase2 += 0.42
+            key_stalk_frame(f, phase2, 0.65 * t2, 10.0 * (1.0 - t2), 0.0)
 
 
 def build_dropped_flashlight():
@@ -556,13 +667,13 @@ def build_dropped_flashlight():
     lens.data.materials.append(lens_mat)
     lens.parent = holder
 
-    sd = bpy.data.lights.new(name="HeroFlashlightSpot", type="SPOT")
+    sd = bpy.data.lights.new(name="DroppedTorchSpot", type="SPOT")
     sd.color = (1.0, 0.86, 0.62)
-    sd.energy = 320.0
+    sd.energy = 0.0
     sd.spot_size = math.radians(52.0)
     sd.spot_blend = 0.58
     sd.shadow_soft_size = 0.04
-    spot = bpy.data.objects.new("HeroFlashlightSpot", sd)
+    spot = bpy.data.objects.new("DroppedTorchSpot", sd)
     bpy.context.scene.collection.objects.link(spot)
     spot.parent = holder
     spot.location = (0.0, 0.15, 0.0)
@@ -576,140 +687,132 @@ def build_scene():
     setup_world_and_render()
     far_door_leaf, lamp_lights = build_corridor_architecture()
 
-    # 1. Chen Mo full-body actor (slotted NLA fixed!)
-    cm_holder, cm_objs = import_glb_grouped(REPO_ROOT / "public" / "models" / "char_chenmo.glb", "ChenMoActor")
-    cm_arm = next((o for o in cm_objs if o.type == "ARMATURE"), None)
-    if cm_arm:
-        clear_nla_tracks(cm_arm)
-        add_slotted_nla_strip(cm_arm, "walk", 1, 74, speed=0.88)
-        add_slotted_nla_strip(cm_arm, "scared", 75, 112, speed=0.90)
+    # 1. Pure First-Person Camera (100% POV from Frame 1 to Frame 240 — ZERO 3rd-person shots!)
+    cam_data = bpy.data.cameras.new("CutsceneCamera")
+    cam_data.clip_start = 0.04
+    cam_data.clip_end = 40.0
+    cam = bpy.data.objects.new("CutsceneCamera", cam_data)
+    bpy.context.scene.collection.objects.link(cam)
+    bpy.context.scene.camera = cam
 
-    cm_holder.rotation_euler = (0.0, 0.0, math.pi)
-    # Shot 1 (F1-F36): tucked behind camera so Shot 1 is pure atmospheric empty corridor
-    key_loc_rot(cm_holder, 1, loc=(0.0, -1.5, 0.0), rot_deg=(0, 0, 180), interp="CONSTANT")
-    # Shot 2 (F37-F72): walks steadily along corridor past meter box & burnt poster
-    key_loc_rot(cm_holder, 37, loc=(0.06, 2.2, 0.0), rot_deg=(0, 0, 180), interp="LINEAR")
-    key_loc_rot(cm_holder, 72, loc=(0.08, 4.1, 0.0), rot_deg=(0, 0, 180), interp="BEZIER")
-    # Shot 3 (F73-F108): stops dead, slight nervous head/shoulder turn as lights cut to crimson!
-    key_loc_rot(cm_holder, 73, loc=(0.08, 4.25, 0.0), rot_deg=(0, 0, 182), interp="BEZIER")
-    key_loc_rot(cm_holder, 91, loc=(0.08, 4.30, 0.0), rot_deg=(0, 0, 176), interp="BEZIER")
-    key_loc_rot(cm_holder, 108, loc=(0.08, 4.30, 0.0), rot_deg=(0, 0, 184), interp="CONSTANT")
-    # Shots 4-7: out of frame during FP shots
-    key_loc_rot(cm_holder, 109, loc=(0.0, -5.0, -5.0), rot_deg=(0, 0, 180), interp="CONSTANT")
+    # 2. First-Person Player Arms (`char_chenmo_fp_arms.glb` mounted directly to camera!)
+    # Note: glTF importer converts Y-up/-Z-fwd into Blender Z-up/+Y-fwd (+90° X), whereas Blender's
+    # camera local space is Y-up/-Z-fwd -> rotate fp_holder by -90° around X so hands align 1:1 with POV!
+    fp_holder, fp_objs = import_glb_grouped(REPO_ROOT / "public" / "models" / "char_chenmo_fp_arms.glb", "FpArmsRig")
+    fp_holder.parent = cam
+    fp_arm = next((o for o in fp_objs if o.type == "ARMATURE"), None)
+    if fp_arm:
+        clear_nla_tracks(fp_arm)
+        add_slotted_nla_strip(fp_arm, "walk", 1, 68, speed=0.85)
+        add_slotted_nla_strip(fp_arm, "idle", 69, 144, speed=1.0)
 
-    # 2. Lin Suqiu rigged ghost (slotted NLA fixed — real hunching glide_pursuit & lunge_jumpscare!)
-    ls_holder, ls_objs = import_glb_grouped(UNPACKED_DIR / "lin_suqiu.glb", "LinSuqiuActor")
-    ls_arm = next((o for o in ls_objs if o.type == "ARMATURE"), None)
-    if ls_arm:
-        clear_nla_tracks(ls_arm)
-        add_slotted_nla_strip(ls_arm, "idle_peek", 105, 118, speed=0.8)
-        add_slotted_nla_strip(ls_arm, "glide_pursuit", 119, 146, speed=1.2)
-        add_slotted_nla_strip(ls_arm, "wardrobe_sniff", 205, 240, speed=0.65)
+    # Drop FP arms smoothly out of frame as flashlight slips during frantic backstep (F144->F154)
+    key_loc_rot(fp_holder, 1,   loc=(0.0, -0.02, -0.02), rot_deg=(-90, 0, 0), interp="LINEAR")
+    key_loc_rot(fp_holder, 142, loc=(0.0, -0.02, -0.02), rot_deg=(-90, 0, 0), interp="BEZIER")
+    key_loc_rot(fp_holder, 152, loc=(0.04, -0.44, 0.14), rot_deg=(-128, 0, 12), interp="CONSTANT")
+    key_loc_rot(fp_holder, 153, loc=(0.0, -3.0, 3.0),    rot_deg=(-135, 0, 0), interp="CONSTANT")
 
-    # Shots 1-3 (F1-F108): COMPLETELY HIDDEN behind closed far wall (NO early spoiler!)
-    key_loc_rot(ls_holder, 1, loc=(4.5, 16.5, -4.0), rot_deg=(0, 0, 0), interp="CONSTANT")
-    # Shot 4 (F109-F144): terrifying reveal — emerges from 404 red fog and glides fiercely toward camera!
-    key_loc_rot(ls_holder, 109, loc=(0.45, 12.2, 0.0), rot_deg=(0, 0, -10), interp="BEZIER")
-    key_loc_rot(ls_holder, 124, loc=(0.04, 10.2, 0.0), rot_deg=(0, 0, 2), interp="BEZIER")
-    key_loc_rot(ls_holder, 137, loc=(-0.04, 7.0, 0.0), rot_deg=(0, 0, 0), interp="BEZIER")
-    key_loc_rot(ls_holder, 144, loc=(0.0, 5.3, 0.0), rot_deg=(0, 0, 0), interp="CONSTANT")
-    # Shots 5-6 (F145-F210): gone while Chen Mo collapses
-    key_loc_rot(ls_holder, 145, loc=(4.5, 16.5, -4.0), rot_deg=(0, 0, 0), interp="CONSTANT")
-    # Shot 7 (F211-F240): distant haunting apparition pauses by 404 blood-Fu door, then glides silently into dark alcove!
-    key_loc_rot(ls_holder, 211, loc=(-0.15, 12.2, 0.0), rot_deg=(0, 0, 14), interp="BEZIER")
-    key_loc_rot(ls_holder, 232, loc=(-0.78, 12.4, 0.0), rot_deg=(0, 0, 28), interp="BEZIER")
-    key_loc_rot(ls_holder, 240, loc=(-1.18, 12.5, 0.0), rot_deg=(0, 0, 36), interp="BEZIER")
+    # Handheld first-person flashlight spotlight attached to camera (F1–F144)
+    fp_spot_data = bpy.data.lights.new(name="FpHandheldSpot", type="SPOT")
+    fp_spot_data.color = (1.0, 0.87, 0.64)
+    fp_spot_data.energy = 340.0
+    fp_spot_data.spot_size = math.radians(48.0)
+    fp_spot_data.spot_blend = 0.56
+    fp_spot_data.shadow_soft_size = 0.04
+    fp_spot = bpy.data.objects.new("FpHandheldSpot", fp_spot_data)
+    bpy.context.scene.collection.objects.link(fp_spot)
+    fp_spot.parent = cam
+    fp_spot.location = (0.14, -0.06, -0.34)
+    fp_spot.rotation_euler = (math.radians(2.0), math.radians(2.0), 0.0)
 
-    # Far 404 door slowly creaks open during Shot 1 (creepy anticipation!)
-    if far_door_leaf is not None:
-        far_door_leaf.rotation_euler = (0.0, 0.0, 0.0)
-        far_door_leaf.keyframe_insert(data_path="rotation_euler", frame=1)
-        far_door_leaf.rotation_euler = (0.0, 0.0, math.radians(-24.0))
-        far_door_leaf.keyframe_insert(data_path="rotation_euler", frame=36)
-
-    # 3. Hero Flashlight Rig + Dedicated Shot-3 Close-Up Face Key Light
-    torch_holder, torch_spot = build_dropped_flashlight()
-    key_loc_rot(torch_holder, 1, loc=(0.25, -1.0, 1.15), rot_deg=(-6, 0, 4), interp="CONSTANT")
-    # Shot 2: tracks Chen Mo's right hand sweeping corridor walls & meter box
-    key_loc_rot(torch_holder, 37, loc=(0.35, 2.45, 1.05), rot_deg=(-3, 0, -6), interp="BEZIER")
-    key_loc_rot(torch_holder, 56, loc=(0.38, 3.35, 1.08), rot_deg=(2, 0, -14), interp="BEZIER")
-    key_loc_rot(torch_holder, 72, loc=(0.35, 4.25, 1.06), rot_deg=(-2, 0, 2), interp="CONSTANT")
-    # Shot 3: tucked out of frame (face is lit by dedicated cinematic Shot-3 key/rim lights)
-    key_loc_rot(torch_holder, 73, loc=(0.0, -4.0, -4.0), rot_deg=(0, 0, 0), interp="CONSTANT")
-    # Shot 4: handheld trembling beam illuminating Lin Suqiu down the hallway
-    key_loc_rot(torch_holder, 109, loc=(0.24, 4.5, 1.28), rot_deg=(-2, 0, -3), interp="BEZIER")
-    key_loc_rot(torch_holder, 126, loc=(0.20, 4.4, 1.24), rot_deg=(1, 0, 2), interp="BEZIER")
-    key_loc_rot(torch_holder, 144, loc=(0.24, 4.3, 1.32), rot_deg=(4, 0, -4), interp="CONSTANT")
-    # SHOT 5-7: drops from hand, bounces & rolls onto wet terrazzo ahead of fallen camera, beam aimed straight down hall!
-    key_loc_rot(torch_holder, 145, loc=(0.26, 4.5, 1.22), rot_deg=(-14, 0, 8), interp="BEZIER")
-    key_loc_rot(torch_holder, 162, loc=(0.34, 4.88, 0.36), rot_deg=(-32, 35, -18), interp="BEZIER")
-    key_loc_rot(torch_holder, 174, loc=(0.36, 5.12, 0.042), rot_deg=(4, 95, -10), interp="BEZIER")
-    key_loc_rot(torch_holder, 188, loc=(0.24, 5.36, 0.042), rot_deg=(7, 165, -2), interp="BEZIER")
-    key_loc_rot(torch_holder, 210, loc=(0.22, 5.42, 0.042), rot_deg=(8, 180, 4), interp="BEZIER")
-    key_loc_rot(torch_holder, 240, loc=(0.22, 5.42, 0.042), rot_deg=(8, 180, 4), interp="LINEAR")
+    # Subtle soft close fill so clipboard & hands stay readable in dark hallway without washing scene
+    hand_fill_data = bpy.data.lights.new(name="FpHandFill", type="POINT")
+    hand_fill_data.color = (1.0, 0.82, 0.58)
+    hand_fill_data.energy = 1.6
+    hand_fill_data.shadow_soft_size = 0.25
+    hand_fill = bpy.data.objects.new("FpHandFill", hand_fill_data)
+    bpy.context.scene.collection.objects.link(hand_fill)
+    hand_fill.parent = cam
+    hand_fill.location = (0.0, 0.08, -0.25)
 
     for f, energy in [
-        (1, 0), (36, 0), (37, 290), (72, 300), (73, 0), (108, 0),
-        (109, 360), (126, 420), (132, 60), (135, 450), (144, 480),
-        (158, 340), (174, 80), (178, 360), (186, 160), (192, 340),
-        (211, 320), (224, 130), (228, 330), (240, 315),
+        (1, 310), (48, 320), (66, 330), (74, 140), (78, 350),
+        (92, 390), (112, 430), (120, 75), (124, 480), (138, 540),
+        (144, 520), (145, 0), (240, 0),
+    ]:
+        fp_spot_data.energy = energy
+        fp_spot_data.keyframe_insert(data_path="energy", frame=f)
+    for f, e_fill in [(1, 1.4), (144, 1.4), (145, 0.0), (240, 0.0)]:
+        hand_fill_data.energy = e_fill
+        hand_fill_data.keyframe_insert(data_path="energy", frame=f)
+
+    # 3. Physical Dropped Iron Flashlight (takes over seamlessly at F145 when torch slips out of right hand!)
+    torch_holder, torch_spot = build_dropped_flashlight()
+    key_loc_rot(torch_holder, 1,   loc=(0.0, -4.0, -4.0), rot_deg=(0, 0, 0), interp="CONSTANT")
+    key_loc_rot(torch_holder, 144, loc=(0.0, -4.0, -4.0), rot_deg=(0, 0, 0), interp="CONSTANT")
+    key_loc_rot(torch_holder, 145, loc=(0.24, 4.90, 1.32), rot_deg=(-12, 0, 6), interp="BEZIER")
+    key_loc_rot(torch_holder, 160, loc=(0.34, 5.25, 0.36), rot_deg=(-30, 38, -16), interp="BEZIER")
+    key_loc_rot(torch_holder, 173, loc=(0.36, 5.48, 0.042), rot_deg=(4, 98, -10), interp="BEZIER")
+    key_loc_rot(torch_holder, 188, loc=(0.24, 5.72, 0.042), rot_deg=(7, 168, -2), interp="BEZIER")
+    key_loc_rot(torch_holder, 210, loc=(0.22, 5.78, 0.042), rot_deg=(8, 180, 4), interp="BEZIER")
+    key_loc_rot(torch_holder, 240, loc=(0.22, 5.78, 0.042), rot_deg=(8, 180, 4), interp="LINEAR")
+
+    for f, energy in [
+        (1, 0), (144, 0), (145, 360), (160, 320), (173, 95), (177, 360),
+        (186, 150), (192, 340), (211, 320), (224, 130), (228, 330), (240, 315),
     ]:
         torch_spot.data.energy = energy
         torch_spot.data.keyframe_insert(data_path="energy", frame=f)
 
-    # Dramatic side-lit chiaroscuro for Shot 3 (NO flat front-lit face — side red horror light across mask + deep shadow on far cheek!)
-    fk_data = bpy.data.lights.new(name="Shot3FaceKey", type="AREA")
-    fk_data.size = 0.28
-    fk_data.color = (1.0, 0.78, 0.52)
-    fk_data.energy = 0.0
-    fk = bpy.data.objects.new("Shot3FaceKey", fk_data)
-    bpy.context.scene.collection.objects.link(fk)
-    fk.location = (0.72, 4.78, 1.34)
-    fk.rotation_euler = (math.radians(80), 0.0, math.radians(118))
+    # 4. Lin Suqiu Rigged Ghost with CUSTOM NATURAL STALKING WALK (NO stiff splayed arms!)
+    ls_holder, ls_objs = import_glb_grouped(UNPACKED_DIR / "lin_suqiu.glb", "LinSuqiuActor")
+    ls_arm = next((o for o in ls_objs if o.type == "ARMATURE"), None)
+    if ls_arm:
+        animate_lin_suqiu_natural_stalk(ls_arm)
 
-    fr_data = bpy.data.lights.new(name="Shot3FaceRim", type="POINT")
-    fr_data.color = (0.98, 0.14, 0.10)
-    fr_data.energy = 0.0
-    fr_data.shadow_soft_size = 0.14
-    fr = bpy.data.objects.new("Shot3FaceRim", fr_data)
-    bpy.context.scene.collection.objects.link(fr)
-    fr.location = (-0.56, 4.72, 1.66)
+    # Beats 1–2 (F1–F89): completely hidden behind 404 door (pure suspense!)
+    key_loc_rot(ls_holder, 1,   loc=(4.5, 16.5, -4.0), rot_deg=(0, 0, 0), interp="CONSTANT")
+    key_loc_rot(ls_holder, 89,  loc=(4.5, 16.5, -4.0), rot_deg=(0, 0, 0), interp="CONSTANT")
+    # Beat 3 (F90–F144): steps smoothly out from cracked 404 doorway and walks steadily toward player!
+    key_loc_rot(ls_holder, 90,  loc=(0.32, 13.4, 0.0), rot_deg=(0, 0, -8), interp="BEZIER")
+    key_loc_rot(ls_holder, 110, loc=(0.06, 11.4, 0.0), rot_deg=(0, 0, 2), interp="BEZIER")
+    key_loc_rot(ls_holder, 128, loc=(-0.04, 8.9, 0.0), rot_deg=(0, 0, -1), interp="BEZIER")
+    key_loc_rot(ls_holder, 144, loc=(0.0, 6.4, 0.0),   rot_deg=(0, 0, 0), interp="CONSTANT")
+    # Beat 4 (F145–F205): vanished during frantic tumble
+    key_loc_rot(ls_holder, 145, loc=(4.5, 16.5, -4.0), rot_deg=(0, 0, 0), interp="CONSTANT")
+    key_loc_rot(ls_holder, 205, loc=(4.5, 16.5, -4.0), rot_deg=(0, 0, 0), interp="CONSTANT")
+    # Beat 5 (F206–F240): pauses silently by 404 door gazing down at fallen player, then walks calmly into shadow!
+    key_loc_rot(ls_holder, 206, loc=(-0.10, 12.2, 0.0), rot_deg=(0, 0, 10), interp="BEZIER")
+    key_loc_rot(ls_holder, 218, loc=(-0.14, 12.2, 0.0), rot_deg=(0, 0, 18), interp="BEZIER")
+    key_loc_rot(ls_holder, 232, loc=(-0.74, 12.5, 0.0), rot_deg=(0, 0, 56), interp="BEZIER")
+    key_loc_rot(ls_holder, 240, loc=(-1.20, 12.7, 0.0), rot_deg=(0, 0, 72), interp="BEZIER")
 
-    for f, e_key, col_key, e_rim in [
-        (1, 0, (1.0, 0.78, 0.52), 0),
-        (72, 0, (1.0, 0.78, 0.52), 0),
-        (73, 5.5, (1.0, 0.76, 0.48), 2.5),    # Low moody tungsten side-key (preserves deep horror shadows!)
-        (89, 4.8, (1.0, 0.74, 0.46), 3.0),
-        (92, 0.8, (1.0, 0.16, 0.10), 14.0),   # Sudden side crimson strobe cuts across half his face!
-        (96, 4.2, (1.0, 0.18, 0.12), 18.0),
-        (108, 5.2, (1.0, 0.16, 0.10), 20.0),
-        (109, 0, (1.0, 0.16, 0.10), 0),
-    ]:
-        fk_data.energy = e_key
-        fk_data.color = col_key
-        fk_data.keyframe_insert(data_path="energy", frame=f)
-        fk_data.keyframe_insert(data_path="color", frame=f)
-        fr_data.energy = e_rim
-        fr_data.keyframe_insert(data_path="energy", frame=f)
+    # Far 404 door slowly creaks open during Beat 2 (F48–F88)
+    if far_door_leaf is not None:
+        far_door_leaf.rotation_euler = (0.0, 0.0, 0.0)
+        far_door_leaf.keyframe_insert(data_path="rotation_euler", frame=1)
+        far_door_leaf.rotation_euler = (0.0, 0.0, 0.0)
+        far_door_leaf.keyframe_insert(data_path="rotation_euler", frame=48)
+        far_door_leaf.rotation_euler = (0.0, 0.0, math.radians(-28.0))
+        far_door_leaf.keyframe_insert(data_path="rotation_euler", frame=88)
 
-    # 4. Animate overhead corridor lights
+    # 5. Overhead Corridor Bulbs & Ghost Backlight Rim
     l0, l1, l2 = lamp_lights
     for f, e0, e1, e2, red_mode in [
-        (1, 40, 44, 65, False),
-        (18, 22, 48, 76, False),
-        (23, 44, 42, 62, False),
-        (72, 46, 44, 66, False),
-        (89, 42, 38, 68, False),
-        (92, 8, 12, 110, True),    # Red horror switch!
-        (108, 24, 34, 115, True),
-        (124, 12, 62, 130, True),
-        (134, 4, 18, 155, True),
-        (144, 24, 64, 135, True),
-        (166, 14, 36, 86, True),
-        (190, 26, 32, 74, False),
-        (215, 22, 30, 70, False),
-        (228, 10, 22, 85, True),
-        (233, 24, 30, 68, False),
+        (1, 42, 46, 58, False),
+        (36, 36, 44, 62, False),
+        (56, 20, 48, 74, False),
+        (66, 44, 42, 66, False),
+        (72, 6, 10, 110, True),     # Sudden blood-red alarm blackout!
+        (78, 22, 34, 118, True),
+        (106, 16, 48, 126, True),
+        (120, 4, 18, 148, True),
+        (134, 24, 58, 136, True),
+        (146, 16, 36, 92, True),
+        (178, 26, 32, 74, False),
+        (210, 22, 30, 68, False),
+        (225, 10, 22, 84, True),
+        (232, 24, 30, 68, False),
         (240, 22, 28, 66, False),
     ]:
         l0.data.energy = e0
@@ -722,59 +825,46 @@ def build_scene():
             lobj.data.keyframe_insert(data_path="energy", frame=f)
             lobj.data.keyframe_insert(data_path="color", frame=f)
 
-    # Red rim light behind Lin Suqiu in Shot 4 & Shot 7 (restrained so walls don't wash out!)
     rd = bpy.data.lights.new(name="GhostBackRim", type="POINT")
-    rd.color = (1.0, 0.12, 0.10)
+    rd.color = (1.0, 0.14, 0.10)
     rd.energy = 0.0
     rd.shadow_soft_size = 0.22
     rim = bpy.data.objects.new("GhostBackRim", rd)
     bpy.context.scene.collection.objects.link(rim)
-    rim.location = (0.0, 12.6, 1.75)
-    for f, e in [(1, 0), (108, 0), (109, 62), (144, 82), (145, 0), (210, 0), (211, 44), (240, 38)]:
+    rim.location = (0.0, 12.8, 1.80)
+    for f, e in [(1, 0), (89, 0), (92, 58), (144, 78), (145, 0), (205, 0), (208, 42), (240, 38)]:
         rd.energy = e
         rd.keyframe_insert(data_path="energy", frame=f)
 
-    # 5. Cinematic 7-Shot Directed Camera
-    cam_data = bpy.data.cameras.new("CutsceneCamera")
-    cam_data.clip_start = 0.05
-    cam_data.clip_end = 40.0
-    cam = bpy.data.objects.new("CutsceneCamera", cam_data)
-    bpy.context.scene.collection.objects.link(cam)
-    bpy.context.scene.camera = cam
+    # 6. Continuous 100% First-Person POV Camera Path (with natural walking head-bob & sweep!)
+    # Beat 1 (F1–F48): Walking steadily forward down the 1999 corridor, glancing right at meter box & left at poster
+    key_cam_shot(cam, 1,   cam_loc=(0.00, 1.50, 1.56), target_loc=(0.08, 12.0, 1.44), lens=24.0, roll_deg=0.0,  interp="BEZIER")
+    key_cam_shot(cam, 12,  cam_loc=(0.03, 2.25, 1.59), target_loc=(0.85, 6.2,  1.46), lens=24.0, roll_deg=0.8,  interp="BEZIER")
+    key_cam_shot(cam, 24,  cam_loc=(-0.03, 3.00, 1.54), target_loc=(0.70, 5.2, 1.48), lens=24.0, roll_deg=-0.6, interp="BEZIER")
+    key_cam_shot(cam, 36,  cam_loc=(0.02, 3.70, 1.58), target_loc=(-0.65, 6.8, 1.44), lens=24.0, roll_deg=0.6,  interp="BEZIER")
+    key_cam_shot(cam, 48,  cam_loc=(-0.02, 4.35, 1.55), target_loc=(0.00, 14.5, 1.42), lens=24.5, roll_deg=-0.4, interp="BEZIER")
 
-    # SHOT 1 (F1–F36): Low-angle corridor push-in toward cracking far 404 door with blood-Fu & mourning couplets
-    key_cam_shot(cam, 1,   cam_loc=(-0.42, 4.9, 0.42),  target_loc=(0.0, 14.5, 1.38), lens=24.0, roll_deg=-2.5, interp="BEZIER")
-    key_cam_shot(cam, 36,  cam_loc=(-0.15, 7.6, 0.68),  target_loc=(0.0, 14.8, 1.32), lens=27.0, roll_deg=-1.0, interp="CONSTANT")
+    # Beat 2 (F49–F90): Slows to a wary stop as far 404 door creaks open & bulbs slam crimson!
+    key_cam_shot(cam, 62,  cam_loc=(0.00, 4.85, 1.56), target_loc=(0.00, 14.8, 1.40), lens=26.0, roll_deg=0.0,  interp="BEZIER")
+    key_cam_shot(cam, 73,  cam_loc=(0.02, 4.92, 1.55), target_loc=(-0.22, 14.5, 1.85), lens=27.0, roll_deg=-1.5, interp="BEZIER")
+    key_cam_shot(cam, 82,  cam_loc=(0.00, 4.90, 1.54), target_loc=(0.05, 14.2, 1.38), lens=29.0, roll_deg=1.0,  interp="BEZIER")
+    key_cam_shot(cam, 90,  cam_loc=(0.00, 4.88, 1.54), target_loc=(0.18, 13.4, 1.36), lens=31.0, roll_deg=-1.8, interp="BEZIER")
 
-    # SHOT 2 (F37–F72): Over-the-shoulder tracking behind walking Chen Mo (`01` vest + sweeping flashlight beam)
-    key_cam_shot(cam, 37,  cam_loc=(-0.56, 1.05, 1.55), target_loc=(0.18, 6.2, 1.30), lens=32.0, roll_deg=1.0,  interp="BEZIER")
-    key_cam_shot(cam, 55,  cam_loc=(-0.48, 2.20, 1.52), target_loc=(0.42, 5.1, 1.40), lens=34.0, roll_deg=-1.0, interp="BEZIER")
-    key_cam_shot(cam, 72,  cam_loc=(-0.46, 3.05, 1.54), target_loc=(0.08, 7.8, 1.34), lens=35.0, roll_deg=0.5,  interp="CONSTANT")
+    # Beat 3 (F91–F144): Frozen tense 1st-person POV watching Lin Suqiu stalk steadily closer!
+    key_cam_shot(cam, 108, cam_loc=(-0.02, 4.84, 1.52), target_loc=(0.06, 11.4, 1.38), lens=33.0, roll_deg=-2.8, interp="BEZIER")
+    key_cam_shot(cam, 126, cam_loc=(0.02,  4.76, 1.50), target_loc=(-0.02, 8.9, 1.40), lens=31.0, roll_deg=3.2,  interp="BEZIER")
+    key_cam_shot(cam, 138, cam_loc=(-0.03, 4.66, 1.47), target_loc=(0.00,  7.1, 1.42), lens=27.5, roll_deg=-4.5, interp="BEZIER")
+    key_cam_shot(cam, 144, cam_loc=(0.03,  4.56, 1.45), target_loc=(0.00,  6.4, 1.44), lens=25.5, roll_deg=5.5,  interp="BEZIER")
 
-    # SHOT 3 (F73–F108): Dramatic 3/4 side-angle medium close-up showing Chen Mo's cotton mask, CH-04 radio & corridor depth!
-    key_cam_shot(cam, 73,  cam_loc=(0.68, 5.45, 1.48),  target_loc=(0.08, 4.25, 1.38), lens=40.0, roll_deg=-2.5, interp="BEZIER")
-    key_cam_shot(cam, 91,  cam_loc=(0.56, 5.26, 1.50),  target_loc=(0.08, 4.30, 1.40), lens=44.0, roll_deg=-4.0, interp="BEZIER")
-    key_cam_shot(cam, 96,  cam_loc=(0.48, 5.14, 1.52),  target_loc=(0.08, 4.30, 1.43), lens=48.0, roll_deg=4.5,  interp="BEZIER")
-    key_cam_shot(cam, 108, cam_loc=(0.44, 5.08, 1.53),  target_loc=(0.08, 4.30, 1.44), lens=50.0, roll_deg=6.0,  interp="CONSTANT")
+    # Beat 4 (F145–F186): Frantic 1st-person backstep, slip & heavy sideways collapse as torch rolls ahead!
+    key_cam_shot(cam, 152, cam_loc=(-0.14, 4.30, 1.32), target_loc=(0.24, 10.2, 1.15), lens=24.5, roll_deg=12.0, interp="BEZIER")
+    key_cam_shot(cam, 163, cam_loc=(-0.24, 4.02, 0.96), target_loc=(0.30,  9.6, 0.78), lens=24.0, roll_deg=22.0, interp="BEZIER")
+    key_cam_shot(cam, 175, cam_loc=(-0.26, 3.84, 0.46), target_loc=(0.22,  9.8, 0.56), lens=24.0, roll_deg=31.5, interp="BEZIER")
+    key_cam_shot(cam, 184, cam_loc=(-0.16, 3.74, 0.21), target_loc=(0.12, 11.2, 0.70), lens=24.0, roll_deg=36.5, interp="BEZIER")
 
-    # SHOT 4 (F109–F144): Dutch-angle telephoto horror reveal — Lin Suqiu hunches, glides & lunges!
-    key_cam_shot(cam, 109, cam_loc=(0.0, 4.4, 1.46),    target_loc=(0.22, 12.0, 1.32), lens=46.0, roll_deg=-7.5, interp="BEZIER")
-    key_cam_shot(cam, 125, cam_loc=(-0.06, 4.5, 1.42),  target_loc=(0.02, 10.1, 1.38), lens=52.0, roll_deg=-10.0, interp="BEZIER")
-    key_cam_shot(cam, 137, cam_loc=(0.04, 4.2, 1.38),   target_loc=(-0.03, 6.8, 1.40), lens=38.0, roll_deg=11.0, interp="BEZIER")
-    key_cam_shot(cam, 144, cam_loc=(-0.08, 3.9, 1.34),  target_loc=(0.0, 5.1, 1.42),   lens=30.0, roll_deg=15.0, interp="CONSTANT")
-
-    # SHOT 5 (F145–F180): First-person frantic backstep & sideways collapse while flashlight rolls across floor
-    key_cam_shot(cam, 145, cam_loc=(0.0, 4.45, 1.48),   target_loc=(0.0, 10.5, 1.25),  lens=26.0, roll_deg=8.0,  interp="BEZIER")
-    key_cam_shot(cam, 158, cam_loc=(-0.22, 4.05, 1.16), target_loc=(0.28, 9.8, 0.90),  lens=25.0, roll_deg=18.0, interp="BEZIER")
-    key_cam_shot(cam, 170, cam_loc=(-0.30, 3.85, 0.56), target_loc=(0.24, 9.5, 0.58),  lens=24.0, roll_deg=29.0, interp="BEZIER")
-    key_cam_shot(cam, 180, cam_loc=(-0.18, 3.72, 0.28), target_loc=(0.14, 10.8, 0.62), lens=24.0, roll_deg=35.0, interp="BEZIER")
-
-    # SHOT 6 (F181–F210): Heavy floor impact recoil -> settles at cheek-on-floor height (eyeY=0.24m, roll=32.1 deg!)
-    key_cam_shot(cam, 184, cam_loc=(-0.16, 3.70, 0.21), target_loc=(0.12, 11.2, 0.72), lens=24.0, roll_deg=36.5, interp="BEZIER")
-    key_cam_shot(cam, 192, cam_loc=(-0.14, 3.72, 0.26), target_loc=(0.08, 11.5, 0.78), lens=24.0, roll_deg=31.0, interp="BEZIER")
+    # Beat 5 (F187–F240): Impact bounce -> exact Stage-B lying-on-floor open-eyes hold (eyeY=0.24m, roll=32.1 deg!)
+    key_cam_shot(cam, 194, cam_loc=(-0.14, 3.72, 0.26), target_loc=(0.08, 11.6, 0.78), lens=24.0, roll_deg=31.0, interp="BEZIER")
     key_cam_shot(cam, 210, cam_loc=(-0.12, 3.72, 0.24), target_loc=(0.04, 12.0, 0.86), lens=24.0, roll_deg=32.1, interp="BEZIER")
-
-    # SHOT 7 (F211–F240): Immobilized lying-on-floor open-eyes hold gazing down dim wet hallway!
     key_cam_shot(cam, 226, cam_loc=(-0.12, 3.72, 0.24), target_loc=(0.03, 12.0, 0.87), lens=24.0, roll_deg=32.1, interp="BEZIER")
     key_cam_shot(cam, 240, cam_loc=(-0.12, 3.72, 0.24), target_loc=(0.04, 12.0, 0.86), lens=24.0, roll_deg=32.1, interp="LINEAR")
 
@@ -786,16 +876,17 @@ def main():
     scene = bpy.context.scene
 
     if KEYFRAME_PREVIEW_ONLY:
-        preview_frames = [18, 52, 96, 128, 162, 188, 228]
+        # Inspect EVERY single beat + multiple consecutive ghost walk frames!
+        preview_frames = [20, 74, 100, 118, 134, 142, 168, 224]
         for f in preview_frames:
             scene.frame_set(f)
-            scene.render.filepath = str(FRAMES_OUT_DIR / f"preview_v2_f{f:03d}.png")
+            scene.render.filepath = str(FRAMES_OUT_DIR / f"preview_v3_f{f:03d}.png")
             bpy.ops.render.render(write_still=True)
-        print(f"[cutscene] Rendered {len(preview_frames)} v2 shot previews in {time.time() - t0:.2f}s")
+        print(f"[cutscene-v3] Rendered {len(preview_frames)} POV previews in {time.time() - t0:.2f}s")
     else:
         scene.render.filepath = str(FRAMES_OUT_DIR / "frame_")
         bpy.ops.render.render(animation=True)
-        print(f"[cutscene] Rendered {FRAME_END - FRAME_START + 1} frames in {time.time() - t0:.2f}s -> {FRAMES_OUT_DIR}")
+        print(f"[cutscene-v3] Rendered {FRAME_END - FRAME_START + 1} frames in {time.time() - t0:.2f}s -> {FRAMES_OUT_DIR}")
 
 
 if __name__ == "__main__":

@@ -678,18 +678,38 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   const [corruptIntroPhase, setCorruptIntroPhase] = useState<CorruptIntroScenePhase>(() =>
     shouldPlayCorruptIntro ? 'stage_a' : 'none'
   );
+  // Defer mounting heavy 3D scene until Stage A finishes its 10s first-person cutscene and
+  // enters `frozen_mosaic`, guaranteeing 100% stutter-free video playback with 0 WebGL contention!
+  const [allow3dMount, setAllow3dMount] = useState<boolean>(() => !shouldPlayCorruptIntro);
+  // Smooth continuous 1st-person fainting collapse when all floor tasks complete (before Tape Desk)
+  const [floorExitCollapseActive, setFloorExitCollapseActive] = useState<boolean>(false);
+  const floorExitVeilRef = useRef<HTMLDivElement | null>(null);
   const prevTapeIntroKeyRef = useRef<string>(`${floorNumber}:${tapeIntroNonce}`);
   useEffect(() => {
     const nextKey = `${floorNumber}:${tapeIntroNonce}`;
     if (nextKey === prevTapeIntroKeyRef.current) return;
     prevTapeIntroKeyRef.current = nextKey;
+    setFloorExitCollapseActive(false);
+    if (floorExitVeilRef.current) floorExitVeilRef.current.style.opacity = '0';
     if (shouldPlayCorruptIntro) {
       setSceneReady(false);
+      setAllow3dMount(false);
       setCorruptIntroPhase('stage_a');
     } else {
+      setAllow3dMount(true);
       setCorruptIntroPhase('none');
     }
   }, [floorNumber, tapeIntroNonce, shouldPlayCorruptIntro]);
+
+  const handleTapeIntroEnterFrozenMosaic = useCallback(() => {
+    setAllow3dMount(true);
+  }, []);
+
+  const handleFloorExitCollapseAlpha = useCallback((alpha: number) => {
+    const el = floorExitVeilRef.current;
+    if (!el) return;
+    el.style.opacity = Math.max(0, Math.min(1, alpha)).toFixed(3);
+  }, []);
 
   const handleTapeIntroStageAComplete = useCallback(() => {
     setCorruptIntroPhase('stage_b');
@@ -2528,9 +2548,16 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     hideFloorCurtain,
   ]);
 
-  // 独立录像带自动封存退仓：1F–6F 查完本层全部电表且拉合配电闸后延迟 ~0.9s 弹回暗室换带；
-  // 7F 核验完含全楼总表在内的全部电表与配电闸后自动触发三结局结算。
+  // 通关连贯晕倒摔地退场演出：1F–6F 查完本层全部电表且拉合配电闸后，不再突兀硬切回录像带桌，
+  // 而是播放 2.3s 第一人称眼前发黑→踉跄晕倒摔地→画面渐隐，结束后平滑回到暗室封存换带；
+  // 7F 核验完含全楼总表在内的全部任务后同样先晕倒渐隐再进入三结局结算。
   const autoEjectedFloorRef = useRef<number | null>(null);
+  const handleFloorExitCollapseComplete = useCallback(() => {
+    if (gameOverFiredRef.current || runCompleteRef.current) return;
+    setFloorExitCollapseActive(false);
+    ascendFloor();
+  }, [ascendFloor]);
+
   useEffect(() => {
     if (
       isPrologue ||
@@ -2548,21 +2575,34 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
     autoEjectedFloorRef.current = floorNumber;
 
     if (floorNumber >= MAX_FLOOR) {
-      setToast('END OF TAPE · 7F 天台总表与全楼配电已核结，正在归档本夜档案……');
+      setToast('全楼总表与配电已核结……一阵晕眩袭来，眼前骤然发黑……');
     } else {
-      setToast(`END OF TAPE · 本层录像带封存退仓，返回暗室换下一层磁带……`);
+      setToast('本层任务已核清……双腿一软，意识在电流嗡鸣中坠入黑暗……');
+    }
+    try {
+      ambientAudio.playRadioCutoffBehindDoor();
+    } catch {
+      // ignore audio unlock edge cases
     }
 
-    const timer = window.setTimeout(() => {
-      if (gameOverFiredRef.current || runCompleteRef.current) return;
-      ascendFloor();
-    }, 900);
-    return () => {
-      window.clearTimeout(timer);
-      if (!runCompleteRef.current && autoEjectedFloorRef.current === floorNumber) {
-        autoEjectedFloorRef.current = null;
-      }
-    };
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      const timer = window.setTimeout(() => {
+        if (gameOverFiredRef.current || runCompleteRef.current) return;
+        ascendFloor();
+      }, 650);
+      return () => {
+        window.clearTimeout(timer);
+        if (!runCompleteRef.current && autoEjectedFloorRef.current === floorNumber) {
+          autoEjectedFloorRef.current = null;
+        }
+      };
+    }
+
+    setFloorExitCollapseActive(true);
+    return undefined;
   }, [
     isPrologue,
     sceneReady,
@@ -3558,17 +3598,23 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
   // ===== JSX 渲染树：3D 场景、常驻氛围覆盖层、HUD 与各类弹窗 =====
   return (
     <>
-      {/* Live Full-Viewport Multi-Room Modular 3D 1999 Residential Floor Scene */}
-      <Corridor3DScene
-        paused={isEnginePaused}
-        suspendLoop={introCovering}
-        corruptIntroPhase={corruptIntroPhase}
-        onStandUpComplete={handleTapeIntroStandUpComplete}
-        animateMeterDoor={animateMeterDoor}
-        floorNumber={floorNumber}
-        spawnOverride={sceneSpawnOverride}
-        suppressRandomGhost={isPrologue}
-        pauseAmbientGhost={!isPrologue && (isWalkieSpeaking || !floorHorrorArmed)}
+      {/* Live Full-Viewport Multi-Room Modular 3D 1999 Residential Floor Scene.
+          Deferred until Stage A enters `frozen_mosaic` so the 10s 1st-person cutscene runs
+          with ZERO shader-compile / texture-upload lag! */}
+      {allow3dMount && (
+        <Corridor3DScene
+          paused={isEnginePaused}
+          suspendLoop={introCovering}
+          corruptIntroPhase={corruptIntroPhase}
+          onStandUpComplete={handleTapeIntroStandUpComplete}
+          floorExitCollapseActive={floorExitCollapseActive}
+          onFloorExitCollapseComplete={handleFloorExitCollapseComplete}
+          onFloorExitCollapseAlpha={handleFloorExitCollapseAlpha}
+          animateMeterDoor={animateMeterDoor}
+          floorNumber={floorNumber}
+          spawnOverride={sceneSpawnOverride}
+          suppressRandomGhost={isPrologue || floorExitCollapseActive}
+          pauseAmbientGhost={!isPrologue && (isWalkieSpeaking || !floorHorrorArmed || floorExitCollapseActive)}
         prologueJumpScareActive={prologueJumpScarePlaying}
         onPrologueJumpScareComplete={handlePrologueJumpScareComplete}
         deathScareTick={deathScareTick}
@@ -3627,13 +3673,30 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
         onPointerLockStateChange={handlePointerLockStateChange}
         gameSettings={gameSettings}
       />
+      )}
 
-      {/* Stage A Damaged-VHS Cutscene (pure 2D Canvas: fall -> eyes-open lying + central mosaic waiting for 6-frame 3D warm-up) */}
+      {/* Smooth zero-rerender blackout veil driven directly by Corridor3DScene rAF during
+          the 2.3s floor-completion fainting collapse animation before returning to Tape Desk. */}
+      <div
+        ref={floorExitVeilRef}
+        data-testid="floor-exit-collapse-veil"
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-[38]"
+        style={{
+          opacity: 0,
+          background:
+            'radial-gradient(ellipse at center, rgba(6, 5, 5, 0.88) 0%, rgba(2, 2, 2, 0.99) 70%, #000000 100%)',
+          willChange: 'opacity',
+        }}
+      />
+
+      {/* Stage A Damaged-VHS Cutscene (100% 1st-person POV -> eyes-open lying + central mosaic triggering deferred 3D warm-up) */}
       {corruptIntroPhase === 'stage_a' && (
         <TapeCorruptIntroOverlay
           floor={floorNumber}
           sceneReady={sceneReady}
           floorTitle={activeFloor.topologyTitle}
+          onEnterFrozenMosaic={handleTapeIntroEnterFrozenMosaic}
           onStageAComplete={handleTapeIntroStageAComplete}
         />
       )}
@@ -3798,10 +3861,12 @@ const CorridorPreviewBody: React.FC<CorridorPreviewProps & { gameStore: GameStor
       />
 
       {/* World-Matched Playing HUD (zero backdrop-filter over WebGL)。
-          受损磁带倒地/站起过场期间整层 HUD 淡出并禁用指针命中，站起完毕自动恢复。 */}
+          受损磁带倒地/站起过场或通关晕倒摔地期间整层 HUD 淡出并禁用指针命中，站起完毕自动恢复。 */}
       <div
         className={`pointer-events-none fixed inset-0 z-20 transition-opacity duration-200 ${
-          doorTransition || isCorruptIntroActive ? 'door-transition-hidden opacity-0' : 'opacity-100'
+          doorTransition || isCorruptIntroActive || floorExitCollapseActive
+            ? 'door-transition-hidden opacity-0'
+            : 'opacity-100'
         }`}
         data-testid="playing-hud"
         style={getHudFontStyle(gameSettings.hudTextSize)}

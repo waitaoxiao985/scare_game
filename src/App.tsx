@@ -852,6 +852,9 @@ export default function App() {
           versionLabel={APP_DISPLAY_VERSION}
           accentHex={activeMood.accentHex}
           logoVariant={titleLogoVariant}
+          sceneLabel={activePreset.shortLabel}
+          activeSlideIndex={slideIndex}
+          totalSlides={COVER_PRESETS.length}
           backdrop={
             <CoverStage
               preset={activePreset}

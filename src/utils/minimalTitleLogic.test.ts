@@ -9,6 +9,7 @@ import {
   buildTitleMenuItems,
   nextMenuFocusIndex,
   resolvePrimaryTitleAction,
+  shouldShowVeteranTutorialPanel,
 } from './titleMenuNav';
 
 function createMemoryStorage(): Pick<Storage, 'getItem' | 'setItem'> {
@@ -119,7 +120,8 @@ describe('minimalTitleLogic (buildTitleMenuItems & tutorial visibility)', () => 
     assert.equal(beforeItems[0].id, 'tutorial');
     assert.equal(beforeItems[0].testId, 'start-tutorial-btn');
 
-    // Complete 6F prologue tutorial -> persisted in xingfuli404.prologue.v2 -> tutorial permanently hidden
+    // Complete 6F prologue tutorial -> persisted in xingfuli404.prologue.v2 -> removed from primary vertical list
+    // and shown as the right-side veteran archival replay panel beside 开始巡楼!
     savePrologueCompleted(storage);
     const afterDone = !loadPrologueCompleted(storage);
     assert.equal(afterDone, false);
@@ -127,6 +129,9 @@ describe('minimalTitleLogic (buildTitleMenuItems & tutorial visibility)', () => 
     assert.equal(afterItems.some((item) => item.id === 'tutorial'), false);
     assert.equal(afterItems[0].id, 'start');
     assert.equal(afterItems[0].isPrimary, true);
+    assert.equal(shouldShowVeteranTutorialPanel({ showTutorial: beforeDone, webDownloadOnly: false }), false);
+    assert.equal(shouldShowVeteranTutorialPanel({ showTutorial: afterDone, webDownloadOnly: false }), true);
+    assert.equal(shouldShowVeteranTutorialPanel({ showTutorial: afterDone, webDownloadOnly: true }), false);
   });
 
   it('ignores invalid checkpoint/handler flags and wraps arrow-key focus across all visible items', () => {

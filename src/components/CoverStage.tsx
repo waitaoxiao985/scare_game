@@ -319,8 +319,8 @@ export const CoverStage: React.FC<CoverStageProps> = ({
     };
   }, []);
 
-  const crtOpacity = (config.crtStrength / 100) * 0.24;
-  const bayerOpacity = (config.pixelStrength / 100) * 0.56;
+  const crtOpacity = (config.crtStrength / 100) * 0.22;
+  const bayerOpacity = (config.pixelStrength / 100) * 0.34;
 
   return (
     <div
@@ -361,19 +361,20 @@ export const CoverStage: React.FC<CoverStageProps> = ({
           />
         )}
 
-        {/* Smooth directional negative-space scrim bridging left lockup into right focal scene */}
+        {/* Directional negative-space scrim: deep darkroom ink on left 36% for razor-sharp
+            typography while letting the right-side 404 corridor / ghost hand / parlor shine vividly */}
         <div
           className="absolute inset-0"
           style={{
             background:
-              'linear-gradient(96deg, rgba(5,7,6,0.95) 0%, rgba(5,7,6,0.82) 26%, rgba(5,7,6,0.42) 45%, rgba(5,7,6,0.06) 68%, rgba(5,7,6,0.28) 100%)',
+              'linear-gradient(95deg, rgba(4,5,4,0.92) 0%, rgba(4,5,4,0.72) 24%, rgba(5,6,5,0.28) 44%, rgba(5,6,5,0.02) 66%, rgba(4,4,4,0.22) 100%)',
           }}
         />
 
         <div
-          className="absolute inset-x-0 bottom-0 h-32"
+          className="absolute inset-x-0 bottom-0 h-36"
           style={{
-            background: 'linear-gradient(to top, rgba(5,7,6,0.86) 0%, rgba(5,7,6,0) 100%)',
+            background: 'linear-gradient(to top, rgba(3,4,3,0.88) 0%, rgba(3,4,3,0) 100%)',
           }}
         />
       </div>

@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import {
+  FLOOR_EXIT_COLLAPSE_DURATION_MS,
   FLOOR_LYING_EYE_Y,
   FLOOR_LYING_PITCH_OFFSET_RAD,
   FLOOR_LYING_ROLL_RAD,
@@ -15,20 +16,22 @@ import {
   TAPE_INTRO_STORY_CUES,
   advanceTapeCorruptIntro,
   computeFallingCameraSample,
+  computeFloorExitCollapsePose,
   computeFloorStandUpPose,
   createTapeCorruptIntroState,
   getActiveTapeIntroCue,
 } from './tapeCorruptIntroEngine';
 
-test('导出常量与 7 镜头电影过场契约对齐', () => {
+test('导出常量与第一人称受损磁带过场契约对齐', () => {
   assert.equal(TAPE_INTRO_FALL_MS, 10000);
   assert.equal(TAPE_INTRO_MIN_MOSAIC_HOLD_MS, 1100);
   assert.equal(TAPE_INTRO_HANDOFF_MS, 260);
   assert.equal(FLOOR_STAND_UP_DURATION_MS, 2600);
+  assert.equal(FLOOR_EXIT_COLLAPSE_DURATION_MS, 2300);
   assert.equal(TAPE_INTRO_STORY_CUES.length, 7);
-  assert.equal(getActiveTapeIntroCue(2000)?.speaker, '何所长');
+  assert.equal(getActiveTapeIntroCue(2200)?.speaker, '何所长');
   assert.equal(getActiveTapeIntroCue(5000)?.speaker, '？？？');
-  assert.equal(getActiveTapeIntroCue(9500)?.shotLabel, 'SHOT 07 · IMMOBILIZED');
+  assert.equal(getActiveTapeIntroCue(9500)?.shotLabel, 'POV 07 · IMMOBILIZED');
 });
 
 test('预渲染电影级过场视频 public/video/tape_corrupt_intro.webm 存在且体积合理', () => {
@@ -161,4 +164,34 @@ test('Stage A 倒地终点姿态与 Stage B 3D 站起起点姿态无缝对齐', 
 
   const fallStart = computeFallingCameraSample(0);
   assert.equal(fallStart.eyeY, FLOOR_STANDING_EYE_Y);
+});
+
+test('computeFloorExitCollapsePose：通关后连贯平滑晕倒摔地并黑屏过渡', () => {
+  const start = computeFloorExitCollapsePose(0);
+  assert.equal(start.eyeY, FLOOR_STANDING_EYE_Y);
+  assert.equal(start.rollRad, 0);
+  assert.equal(start.armLiftRatio, 1);
+  assert.equal(start.blackoutAlpha, 0);
+  assert.equal(start.impactPhase, false);
+
+  const mid = computeFloorExitCollapsePose(0.5);
+  assert.ok(mid.eyeY < FLOOR_STANDING_EYE_Y && mid.eyeY > FLOOR_LYING_EYE_Y);
+  assert.ok(mid.rollRad > 0.15);
+  assert.ok(mid.armLiftRatio < 0.7);
+  assert.ok(mid.blackoutAlpha > 0.2 && mid.blackoutAlpha < 0.7);
+
+  const end = computeFloorExitCollapsePose(1);
+  assert.equal(end.eyeY, FLOOR_LYING_EYE_Y);
+  assert.equal(end.armLiftRatio, 0);
+  assert.equal(end.blackoutAlpha, 1);
+  assert.equal(end.impactPhase, true);
+
+  // Check smooth C0 continuity at beat edges
+  for (const edge of [0.3, 0.72]) {
+    const a = computeFloorExitCollapsePose(edge - 0.001);
+    const b = computeFloorExitCollapsePose(edge + 0.001);
+    assert.ok(Math.abs(b.eyeY - a.eyeY) < 0.04, `eyeY jump at ${edge}`);
+    assert.ok(Math.abs(b.rollRad - a.rollRad) < 0.04, `rollRad jump at ${edge}`);
+    assert.ok(Math.abs(b.blackoutAlpha - a.blackoutAlpha) < 0.04, `alpha jump at ${edge}`);
+  }
 });

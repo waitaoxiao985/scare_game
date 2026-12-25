@@ -1,16 +1,19 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useMemo, useRef } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { GAME_META } from '../data/gameData';
 import { TitleEmblem } from './TitleEmblem';
 import {
   buildTitleMenuItems,
   nextMenuFocusIndex,
+  shouldShowVeteranTutorialPanel,
   type TitleMenuItem,
 } from '../utils/titleMenuNav';
 
 export interface MinimalTitleScreenProps {
   /**
    * True when the player has not yet completed the 6F prologue tutorial (`xingfuli404.prologue.v2`).
-   * Places「新手教程」at index 0 as the primary highlighted entry; hides it completely once false.
+   * Places「新手教程」at index 0 as the primary highlighted entry; moves it to a bottom-right
+   * archival duty-slip once completed so returning players can replay it anytime.
    */
   showTutorial?: boolean;
   /** Saved floor checkpoint (1–7); when present, shows `继续巡楼 · XF` above `开始巡楼`. */
@@ -19,21 +22,24 @@ export interface MinimalTitleScreenProps {
   isDesktop?: boolean;
   /** True on public GitHub Pages where only the Windows installer download is exposed. */
   webDownloadOnly?: boolean;
-  /**
-   * When true (e.g. boot loader dismissed & no modal open), moves keyboard focus onto the
-   * primary first menu item so Enter/Space activates it immediately.
-   */
+  /** Retained for API compatibility; keyboard Enter/Space in App.tsx handles quick-launch cleanly. */
   autoFocusPrimary?: boolean;
   /** Windows Setup.exe installer URL (used when `webDownloadOnly` is true). */
   downloadUrl?: string;
   /** Optional GitHub Releases URL (used when `webDownloadOnly` is true). */
   releasesUrl?: string;
-  /** Quiet corner version label (e.g. `v2.22.0`). */
+  /** Quiet corner version label (e.g. `v2.24.0`). */
   versionLabel?: string;
   /** Optional accent color forwarded to `TitleEmblem`. */
   accentHex?: string;
   /** Optional `TitleEmblem` ink variant (`ember` default). */
   logoVariant?: 'ink' | 'ember';
+  /** Optional active surveillance reel label (e.g. `404 门廊`) for top-right VHS OSD. */
+  sceneLabel?: string;
+  /** Optional active carousel index (0-based) for subtle surveillance reel counter. */
+  activeSlideIndex?: number;
+  /** Optional total carousel slide count. */
+  totalSlides?: number;
   /** Optional background stage element (e.g. `<CoverStage />`); defaults to darkroom CRT void. */
   backdrop?: React.ReactNode;
   onStartTutorial?: () => void;
@@ -45,11 +51,12 @@ export interface MinimalTitleScreenProps {
 }
 
 /**
- * Ultra-minimal Buckshot Roulette / Inscryption inspired title screen for 《幸福里 404》.
+ * 1999 Chinese Folk-Horror × Haunted VHS Surveillance Title Screen for 《幸福里 404》.
  *
- * Strips away all peripheral toolbars, carousel dots, badges, and status chrome so the player
- * faces only the dark archival backdrop, weathered hand-brushed title lockup, and 3–6 crisp
- * keyboard-navigable text commands driven by `buildTitleMenuItems`.
+ * Balances stark darkroom typography on the left against the vivid chiaroscuro 1999 corridor
+ * scene on the right, framed by diegetic VHS camcorder telemetry (`REC · CH-04`), creeping
+ * crimson aura, and a tactile aged-paper duty slip in the bottom-right corner for veteran
+ * players wishing to revisit the 6F prologue tutorial.
  */
 export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
   showTutorial = false,
@@ -62,6 +69,9 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
   versionLabel,
   accentHex = '#c93c32',
   logoVariant = 'ember',
+  sceneLabel = '404 门廊',
+  activeSlideIndex = 0,
+  totalSlides = 4,
   backdrop,
   onStartTutorial,
   onStartPatrol,
@@ -84,11 +94,11 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
 
   const primaryItemId = menuItems[0]?.id ?? 'start';
   const primaryButtonRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    if (webDownloadOnly || !autoFocusPrimary) return;
-    primaryButtonRef.current?.focus({ preventScroll: true });
-  }, [webDownloadOnly, autoFocusPrimary, primaryItemId]);
+  const showVeteranTutorialCard = shouldShowVeteranTutorialPanel({
+    showTutorial,
+    webDownloadOnly,
+    hasTutorialHandler: Boolean(onStartTutorial),
+  });
 
   const handleMenuKeyDown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
     if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
@@ -137,54 +147,116 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
     [onStartTutorial, onContinueCheckpoint, onStartPatrol, onOpenArchive, onOpenSettings, onQuit]
   );
 
-  const itemBaseClass =
-    'group relative flex w-fit cursor-pointer items-center gap-3.5 py-2 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-6 focus-visible:outline-[#d9bd82]/75';
+  void autoFocusPrimary;
+  void primaryItemId;
+
+  const safeSlideNo = String(Math.max(1, activeSlideIndex + 1)).padStart(2, '0');
+  const safeSlideTotal = String(Math.max(1, totalSlides)).padStart(2, '0');
 
   return (
     <div
       data-testid="title-overlay"
-      className="relative h-full w-full overflow-hidden bg-[#050504] text-[#ece6d8] select-none"
+      onKeyDown={handleMenuKeyDown}
+      className="relative h-full w-full overflow-hidden bg-[#040404] text-[#ece6d8] select-none"
     >
-      {/* Optional live backdrop (e.g. CoverStage) */}
+      {/* Live 1999 haunting corridor / meterbox / parlor / rooftop stage */}
       {backdrop && <div className="pointer-events-none absolute inset-0 z-0">{backdrop}</div>}
 
-      {/* Deep charcoal darkroom scrim & CRT vignette keeping left-lower typography razor-sharp */}
+      {/* Selective left-side darkroom ink gradient ONLY (preserves vivid haunting right-side artwork!) */}
       <div
         className="pointer-events-none absolute inset-0 z-[1]"
         aria-hidden="true"
         style={{
           background:
-            'linear-gradient(98deg, rgba(4, 4, 3, 0.94) 0%, rgba(6, 6, 5, 0.78) 42%, rgba(6, 6, 5, 0.36) 76%, rgba(4, 4, 3, 0.72) 100%)',
-        }}
-      />
-      <div
-        className="pointer-events-none absolute inset-0 z-[1]"
-        aria-hidden="true"
-        style={{
-          background:
-            'radial-gradient(ellipse 80% 75% at 62% 45%, rgba(0, 0, 0, 0) 35%, rgba(2, 2, 2, 0.88) 100%)',
-        }}
-      />
-      <div
-        className="pointer-events-none absolute inset-0 z-[1] opacity-[0.14]"
-        aria-hidden="true"
-        style={{
-          backgroundImage:
-            'repeating-linear-gradient(0deg, rgba(232, 224, 206, 0.08) 0px, rgba(232, 224, 206, 0.08) 1px, transparent 1px, transparent 3px)',
+            'linear-gradient(96deg, rgba(3, 3, 3, 0.88) 0%, rgba(4, 4, 4, 0.56) 28%, rgba(5, 4, 4, 0.12) 52%, rgba(0, 0, 0, 0) 76%, rgba(3, 2, 2, 0.36) 100%)',
         }}
       />
 
-      {/* Foreground stark left-anchored composition */}
-      <div className="relative z-10 flex h-full w-full flex-col justify-end px-8 pb-14 sm:px-16 sm:pb-20 lg:px-24 lg:pb-24">
-        <div className="w-full max-w-[480px]">
-          <div className="title-rise">
+      {/* Creeping blood-crimson mist bleeding softly behind 404 emblem & corridor doorway */}
+      <div
+        className="title-crimson-breath pointer-events-none absolute inset-0 z-[1]"
+        aria-hidden="true"
+        style={{
+          background:
+            'radial-gradient(ellipse 36% 42% at 28% 42%, rgba(164, 28, 22, 0.16) 0%, rgba(110, 14, 12, 0.06) 48%, rgba(0, 0, 0, 0) 100%), radial-gradient(ellipse 28% 36% at 74% 38%, rgba(178, 34, 24, 0.11) 0%, rgba(0, 0, 0, 0) 72%)',
+        }}
+      />
+
+      {/* Deep cinema CRT perimeter vignette */}
+      <div
+        className="pointer-events-none absolute inset-0 z-[1]"
+        aria-hidden="true"
+        style={{
+          background:
+            'radial-gradient(ellipse 84% 82% at 58% 48%, rgba(0, 0, 0, 0) 48%, rgba(2, 2, 2, 0.78) 100%)',
+        }}
+      />
+
+      {/* Slow drifting VHS surveillance tracking shimmer line (compositor-only, zero GPU load) */}
+      <div
+        className="title-vhs-scan pointer-events-none absolute inset-x-0 top-0 z-[2] h-14"
+        aria-hidden="true"
+        style={{
+          background:
+            'linear-gradient(180deg, transparent 0%, rgba(212, 228, 214, 0.08) 46%, rgba(216, 62, 52, 0.12) 52%, transparent 100%)',
+        }}
+      />
+
+      {/* Diegetic 1999 CRT viewfinder corner brackets (mirrors in-game VhsTapeFrameOverlay) */}
+      <div
+        className="pointer-events-none absolute inset-4 z-[3] sm:inset-6"
+        aria-hidden="true"
+      >
+        <span className="absolute top-0 left-0 h-4 w-4 border-t border-l border-[#d8cfb8]/22" />
+        <span className="absolute top-0 right-0 h-4 w-4 border-t border-r border-[#d8cfb8]/22" />
+        <span className="absolute bottom-0 left-0 h-4 w-4 border-b border-l border-[#d8cfb8]/22" />
+        <span className="absolute right-0 bottom-0 h-4 w-4 border-r border-b border-[#d8cfb8]/22" />
+      </div>
+
+      {/* Main full-height horror poster grid: Top VHS bar + Mid-Lower Left Hero/Menu + Bottom-Right Dossier Slip */}
+      <div className="relative z-10 flex h-full w-full flex-col justify-between px-8 py-7 sm:px-14 sm:py-9 lg:px-20 lg:py-11">
+        {/* Top Diegetic 1999 Surveillance Telemetry Header */}
+        <header className="flex items-center justify-between gap-4 font-mono-meter text-[10px] tracking-[0.24em] text-[#cfc7b2]/75 sm:text-[11px]">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-2 text-[#e8d9c4]/90">
+              <span
+                className="title-rec-blink inline-block h-2 w-2 rounded-full bg-[#e03a30] shadow-[0_0_8px_rgba(224,58,48,0.95)]"
+                aria-hidden="true"
+              />
+              <span className="font-semibold text-[#f15e54]">REC</span>
+            </span>
+            <span className="text-[#8f8877]/65" aria-hidden="true">
+              |
+            </span>
+            <span>VHS-SP · CH-04</span>
+            <span className="hidden text-[#9c9482]/75 md:inline">1999-11-27 00:00</span>
+          </div>
+
+          <div className="flex items-center gap-3 text-right">
+            <span className="hidden border border-[#c93c32]/38 bg-[#220908]/65 px-2 py-0.5 text-[10px] tracking-[0.22em] text-[#e78d84]/90 sm:inline-block">
+              封存待拆 · 夜间禁入
+            </span>
+            <span className="text-[#b8b09d]/70">
+              CAM {safeSlideNo}/{safeSlideTotal} · {sceneLabel}
+            </span>
+          </div>
+        </header>
+
+        {/* Center-Lower Split Composition: Left Hero & Sculptural Horror Menu */}
+        <div className="my-auto flex w-full max-w-[560px] flex-col items-start pt-4 pb-2">
+          <div className="title-rise w-full max-w-[500px]">
             <TitleEmblem layout="left" accentHex={accentHex} variant={logoVariant} />
           </div>
 
+          {/* Atmospheric lead-print horror motto with blood-ink vertical bar */}
           <div
-            className="mt-6 mb-8 h-px w-20 bg-[#c93c32]/55"
-            aria-hidden="true"
-          />
+            className="title-rise mt-5 mb-8 flex items-center gap-3.5 border-l-2 border-[#b93229]/80 pl-3.5"
+            style={{ animationDelay: '100ms' }}
+          >
+            <p className="font-serif-cn text-[13px] leading-relaxed tracking-[0.18em] text-[#c9bfa8]/85 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)] sm:text-sm">
+              “{GAME_META.logline}”
+            </p>
+          </div>
 
           {webDownloadOnly ? (
             <div
@@ -201,7 +273,7 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="download-windows-setup-cta"
-                className="group inline-flex cursor-pointer items-center gap-3 border-b border-[#c93c32] pb-1.5 font-serif-cn text-xl font-semibold tracking-[0.26em] text-[#f5efe2] transition-colors hover:border-[#eb5a4f] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-6 focus-visible:outline-[#d9bd82]/80"
+                className="group inline-flex cursor-pointer items-center gap-3 border-b border-[#c93c32] pb-1.5 font-serif-cn text-xl font-semibold tracking-[0.26em] text-[#f5efe2] transition-colors hover:border-[#eb5a4f] hover:text-white focus-visible:outline-none focus-visible:border-[#eb5a4f]"
               >
                 <span className="text-sm text-[#d94136] transition-transform duration-150 group-hover:translate-x-1">
                   ▸
@@ -223,23 +295,12 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
           ) : (
             <nav
               aria-label="主菜单"
-              onKeyDown={handleMenuKeyDown}
-              className="title-rise flex flex-col items-start gap-1.5"
+              className="title-rise flex w-full max-w-[300px] flex-col items-start gap-1"
               style={{ animationDelay: '180ms' }}
             >
               {menuItems.map((item, idx) => {
                 const isFirst = idx === 0;
-                const typographyClass = item.isPrimary
-                  ? 'text-[22px] font-semibold tracking-[0.28em] text-[#f5efe0] hover:text-white sm:text-2xl'
-                  : item.subtle
-                    ? 'mt-1 text-[16px] tracking-[0.26em] text-[#837e72] hover:text-[#e28c83]'
-                    : item.id === 'start' || item.id === 'continue'
-                      ? 'text-[17px] tracking-[0.26em] text-[#b8b2a2] hover:text-[#f5efe0]'
-                      : 'text-[17px] tracking-[0.26em] text-[#a7a192] hover:text-[#f5efe0]';
-
-                const indicatorClass = item.isPrimary
-                  ? 'text-[#d94136] opacity-100'
-                  : 'text-[#c93c32] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100';
+                const isPrimary = item.isPrimary;
 
                 return (
                   <button
@@ -251,34 +312,118 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
                     data-title-nav-start={item.navStart ? 'true' : undefined}
                     data-title-focusable="true"
                     onClick={() => handleItemClick(item)}
-                    className={`${itemBaseClass} font-serif-cn ${typographyClass}`}
+                    className={`group relative flex w-full cursor-pointer items-center gap-3.5 overflow-hidden py-2.5 pl-1 pr-6 text-left font-serif-cn transition-all duration-200 outline-none focus-visible:outline-none ${
+                      isPrimary
+                        ? 'mb-1 text-[23px] font-semibold tracking-[0.3em] text-[#f7f0e0] [text-shadow:0_2px_14px_rgba(0,0,0,0.95)] hover:text-white sm:text-[26px]'
+                        : item.subtle
+                          ? 'mt-1.5 text-[15px] tracking-[0.26em] text-[#8f897b]/80 hover:text-[#eb9087]'
+                          : 'text-[17px] tracking-[0.26em] text-[#c5bca8]/85 [text-shadow:0_1px_10px_rgba(0,0,0,0.95)] hover:text-[#fcf6e8]'
+                    }`}
                   >
+                    {/* Blood-ink atmospheric sweep on hover / focus (zero hard borders!) */}
                     <span
                       aria-hidden="true"
-                      className={`inline-block w-3 text-sm transition-all duration-150 group-hover:translate-x-1 group-focus-visible:translate-x-1 ${indicatorClass}`}
-                    >
-                      ▸
-                    </span>
-                    <span className="transition-transform duration-150 group-hover:translate-x-1 group-focus-visible:translate-x-1">
+                      className={`pointer-events-none absolute inset-0 transition-opacity duration-200 ${
+                        isPrimary
+                          ? 'bg-gradient-to-r from-[#9e1f18]/32 via-[#6c1410]/14 to-transparent opacity-60 group-hover:opacity-100 group-focus-visible:opacity-100'
+                          : 'bg-gradient-to-r from-[#8c1d17]/24 via-[#45110e]/10 to-transparent opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
+                      }`}
+                    />
+
+                    {/* Vertical crimson lacquer indicator bar */}
+                    <span
+                      aria-hidden="true"
+                      className={`relative z-10 inline-block shrink-0 transition-all duration-200 ${
+                        isPrimary
+                          ? 'h-6 w-[3px] bg-[#e04034] shadow-[0_0_12px_rgba(224,64,52,0.9)] group-hover:h-7 group-hover:bg-[#ff5649]'
+                          : 'h-3.5 w-[2px] bg-[#c93c32]/75 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
+                      }`}
+                    />
+
+                    <span className="relative z-10 transition-transform duration-200 group-hover:translate-x-1.5 group-focus-visible:translate-x-1.5">
                       {item.label}
                     </span>
+
+                    {isPrimary && (
+                      <span
+                        aria-hidden="true"
+                        className="relative z-10 ml-auto font-mono-meter text-[10px] tracking-[0.22em] text-[#e07a6e]/80 opacity-75 transition-all duration-200 group-hover:translate-x-1 group-hover:opacity-100"
+                      >
+                        ENTER ▸
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </nav>
           )}
         </div>
-      </div>
 
-      {/* Ultra-quiet archival version stamp (no chrome, no buttons) */}
-      {versionLabel && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute right-7 bottom-6 z-10 font-mono-meter text-[10px] tracking-[0.22em] text-[#7a7568]/55"
-        >
-          {versionLabel}
-        </div>
-      )}
+        {/* Bottom Baseline: Quiet Archival Footer on Left + Tactile Pinned 1999 Duty-Slip Tutorial on Bottom-Right */}
+        <footer className="flex items-end justify-between gap-6">
+          <div className="font-mono-meter flex items-center gap-3 text-[10px] tracking-[0.2em] text-[#9b9380]/58">
+            <span>{GAME_META.docNo}</span>
+            {versionLabel && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{versionLabel}</span>
+              </>
+            )}
+          </div>
+
+          {/* Veteran player tutorial replay: authentic pinned 1999 archival duty-slip tucked
+              harmoniously in the bottom-right corner — never floating awkwardly beside the menu! */}
+          {showVeteranTutorialCard && (
+            <aside
+              aria-label="新手教程复训档案签条"
+              data-testid="veteran-tutorial-panel"
+              className="title-rise"
+              style={{ animationDelay: '260ms' }}
+            >
+              <button
+                type="button"
+                data-testid="replay-tutorial-btn"
+                data-title-nav-start="true"
+                data-title-focusable="true"
+                onClick={() => onStartTutorial?.()}
+                className="group relative flex w-[236px] -rotate-[1.4deg] cursor-pointer flex-col items-start gap-1 border border-[#a58e63]/32 bg-[#120e0b]/82 px-4 py-3 text-left shadow-[0_14px_34px_rgba(0,0,0,0.88)] backdrop-blur-[2px] transition-all duration-200 outline-none hover:rotate-0 hover:border-[#d94136]/68 hover:bg-[#1a110e]/92 hover:shadow-[0_16px_40px_rgba(0,0,0,0.95),0_0_24px_rgba(196,42,34,0.22)] focus-visible:rotate-0 focus-visible:border-[#e2b857]/75"
+              >
+                {/* Aged red masking-tape strip pinning top-left edge */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-[5px] left-5 h-[9px] w-11 -rotate-[2deg] bg-[#8f241d]/75 shadow-[0_1px_4px_rgba(0,0,0,0.75)]"
+                />
+
+                {/* Tilted red-ink rubber stamp "复训" */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-3 top-2.5 rotate-[9deg] border border-[#c93c32]/70 px-1.5 py-0.5 font-serif-cn text-[10px] font-bold tracking-[0.18em] text-[#d94a3f]/88 transition-colors group-hover:border-[#ef574b] group-hover:text-[#ff6b5e]"
+                >
+                  复训
+                </span>
+
+                <div className="font-mono-meter text-[9.5px] tracking-[0.22em] text-[#b5a37e]/75">
+                  TAPE-00 · 老周留档
+                </div>
+
+                <div className="mt-0.5 flex items-center gap-2 font-serif-cn text-[15px] font-semibold tracking-[0.22em] text-[#ebe1c8] transition-colors group-hover:text-white">
+                  <span>重温新手教程</span>
+                  <span
+                    aria-hidden="true"
+                    className="text-xs text-[#d94136] transition-transform duration-200 group-hover:translate-x-1"
+                  >
+                    ▸
+                  </span>
+                </div>
+
+                <div className="font-serif-cn text-[11px] tracking-[0.12em] text-[#9b9079]/85 transition-colors group-hover:text-[#cfc2a6]">
+                  6F 失联夜 · 守则与抄表演练
+                </div>
+              </button>
+            </aside>
+          )}
+        </footer>
+      </div>
     </div>
   );
 };

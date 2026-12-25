@@ -7,8 +7,8 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/App.tsx` | 0-总控 | 996 | — | `buildClearedFloorsUpTo`, `parseInitialTapeDeskFromUrl`, `App` |
-| `src/components/CorridorPreview.tsx` | 0-总控 | 4708 | — | Main gameplay coordinator (Dept 0 — Lead & Integration exclusive). |
+| `src/App.tsx` | 0-总控 | 999 | — | `buildClearedFloorsUpTo`, `parseInitialTapeDeskFromUrl`, `App` |
+| `src/components/CorridorPreview.tsx` | 0-总控 | 4773 | — | Main gameplay coordinator (Dept 0 — Lead & Integration exclusive). |
 | `src/components/corridorPreviewTypes.ts` | 0-总控 | 50 | — | Shared state, transition, and death-summary interfaces for `CorridorPreview`. |
 | `src/main.tsx` | 0-通用 | 6 | — | — |
 
@@ -44,13 +44,13 @@
 | `src/utils/floorLayout.ts` | 2-核心引擎 | 1096 | ✅ | `FloorZoneId`, `FloorZoneMeta`, `FLOOR_ZONE_META`, `Aabb2D`, `FloorSlabSpec`, `WallSegmentSpec` |
 | `src/utils/floorMap.ts` | 2-核心引擎 | 192 | ✅ | `MapProjection`, `FloorMapBounds`, `computeFloorMapBounds`, `createMapProjection`, `MapWallLine`, `MapMarker` |
 | `src/utils/footstepEngine.ts` | 4-UI音频 | 88 | ✅ | `FootstepVariant`, `FootstepVariantSpec`, `FOOTSTEP_VARIANTS`, `FOOTSTEP_CADENCE_RAD`, `pickRandomFootstep`, `computeFootstepPitchScale` |
-| `src/utils/fpArmsEngine.ts` | 2-核心引擎 | 124 | ✅ | Pure TypeScript state & kinematics helpers for Chen Mo's first-person arms ... |
+| `src/utils/fpArmsEngine.ts` | 2-核心引擎 | 216 | ✅ | Pure TypeScript state & kinematics helpers for Chen Mo's first-person arms ... |
 | `src/utils/fpLegsEngine.ts` | 2-核心引擎 | 218 | ✅ | `FpLegsLocomotionClip`, `FpLegsOneShotAction`, `FpLegsClipName`, `FP_LEGS_REQUIRED_CLIPS`, `FP_LEGS_TURN_DEADZONE_RAD`, `FP_LEGS_BACK_OFFSET_M` |
 | `src/utils/gameSettings.ts` | 2-核心引擎 | 327 | ✅ | `GraphicsQuality`, `CrosshairStyle`, `CrosshairColorId`, `HudTextSize`, `HUD_TEXT_SIZES`, `CROSSHAIR_STYLES` |
 | `src/utils/gameStore.ts` | 2-核心引擎 | 453 | ✅ | 游戏状态中心（Game Store） |
 | `src/utils/ghostEngine.ts` | 2-核心引擎 | 2868 | ✅ | Pure-function AI state machine & grid BFS pathfinder for the Onryo ghost (D... |
 | `src/utils/hallucinationEngine.ts` | 2-核心引擎 | 233 | ✅ | `HallucinationEffectId`, `HallucinationGrade`, `HallucinationEffect`, `HALLUCINATION_CONFIG`, `HALLUCINATION_EFFECTS`, `advanceDarknessExposure` |
-| `src/utils/heartbeatEngine.ts` | 2-核心引擎 | 288 | ✅ | `HeartbeatTensionLevel`, `HeartbeatInputs`, `HeartbeatState`, `AcuteStressStepInput`, `CardiacOverloadStepResult`, `HEARTBEAT_CONFIG` |
+| `src/utils/heartbeatEngine.ts` | 2-核心引擎 | 291 | ✅ | `HeartbeatTensionLevel`, `HeartbeatInputs`, `HeartbeatState`, `AcuteStressStepInput`, `CardiacOverloadStepResult`, `HEARTBEAT_CONFIG` |
 | `src/utils/horrorTriggers.ts` | 2-核心引擎 | 187 | ✅ | `HorrorTriggerType`, `HorrorTriggerEvent`, `HORROR_TRIGGER_EVENTS`, `DEFAULT_TRIGGER_INTERVAL`, `computeNextTriggerDelay`, `pickNextHorrorEvent` |
 | `src/utils/hudObjective.ts` | 2-核心引擎 | 159 | ✅ | Pure-function minimalist horror HUD objective & crosshair-prompt generator. |
 | `src/utils/interactionFocus.ts` | 2-核心引擎 | 1290 | ✅ | Shared crosshair-center 3D interaction focus (single source of truth). |
@@ -67,10 +67,10 @@
 | `src/utils/sfxManifest.ts` | 2-核心引擎 | 131 | ✅ | 局内真实音效样本清单（Dept 4 — UI / HUD 与音频体验）。 |
 | `src/utils/spatialAudioEngine.ts` | 2-核心引擎 | 564 | ✅ | Pure-TypeScript spatial audio mix math for 1F–7F whole-building diegetic lo... |
 | `src/utils/startupPreloadEngine.ts` | 2-核心引擎 | 230 | ✅ | Pure TypeScript startup mandatory preload & 3-card cinematic splash state e... |
-| `src/utils/tapeCorruptIntroEngine.ts` | 2-核心引擎 | 492 | ✅ | Pure TypeScript state machine, 7-shot horror director timeline, and Stage-B... |
+| `src/utils/tapeCorruptIntroEngine.ts` | 2-核心引擎 | 608 | ✅ | Pure TypeScript state machine, 7-shot horror director timeline, and Stage-B... |
 | `src/utils/tapeDeskEngine.ts` | 2-核心引擎 | 805 | ✅ | Pure TypeScript state machine for the Buckshot-Roulette-style darkroom VHS ... |
 | `src/utils/titleAudioState.ts` | 2-核心引擎 | 86 | ✅ | 标题页背景音乐与局内楼道底噪的纯状态决策（零 React / 零 Web Audio 依赖）。 |
-| `src/utils/titleMenuNav.ts` | 4-UI音频 | 176 | ✅ | 标题页菜单结构与键盘焦点流转（纯函数，零 DOM / 零 React 依赖，便于单测）。 |
+| `src/utils/titleMenuNav.ts` | 4-UI音频 | 188 | ✅ | 标题页菜单结构与键盘焦点流转（纯函数，零 DOM / 零 React 依赖，便于单测）。 |
 | `src/utils/tutorialEngine.ts` | 2-核心引擎 | 455 | ✅ | First-patrol step-by-step tutorial engine for《幸福里 404：夜间抄表守则》. |
 | `src/utils/walkieTalkieEngine.ts` | 2-核心引擎 | 502 | ✅ | 所长对讲机引擎（Walkie-Talkie Engine） |
 
@@ -78,12 +78,12 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 6612 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
-| `src/scene/chenMoFpArms.ts` | 3-3D场景 | 315 | — | Loads and animates Chen Mo's first-person arms viewmodel (`public/models/ch... |
+| `src/components/Corridor3DScene.tsx` | 3-3D场景 | 6686 | — | Core Three.js WebGL2 first-person 3D engine (Dept 3 — 3D Rendering & Scene ... |
+| `src/scene/chenMoFpArms.ts` | 3-3D场景 | 341 | — | Loads and animates Chen Mo's first-person arms viewmodel (`public/models/ch... |
 | `src/scene/chenMoFpLegs.ts` | 3-3D场景 | 279 | — | Loads and animates Chen Mo's first-person lower-body rig (`public/models/ch... |
 | `src/scene/corridorEnvTexture.ts` | 3-3D场景 | 73 | ✅ | Tiny procedural environment map for the corridor's image-based lighting. |
 | `src/scene/corridorModels.ts` | 3-3D场景 | 2382 | — | `markNoShadowCast`, `getMeshMaterialName`, `createMeterSparkGroup`, `MeterBoxRig`, `Door404Rig`, `CorridorLampRig` |
-| `src/scene/corridorSceneTypes.ts` | 3-3D场景 | 237 | — | Public telemetry payloads, component props, and stateless helpers shared with |
+| `src/scene/corridorSceneTypes.ts` | 3-3D场景 | 250 | — | Public telemetry payloads, component props, and stateless helpers shared with |
 | `src/scene/corridorTextures.ts` | 3-3D场景 | 2719 | — | `ResidentUnitId`, `KoupiDecalKind`, `CorridorDecalTextures`, `CorridorTextureSet`, `createCanvas`, `buildSobelNormalData` |
 | `src/scene/fireDoorTransition.ts` | 3-3D场景 | 361 | — | Procedural "push open the fire door" set piece used by the floor-transition |
 | `src/scene/floorDressing.ts` | 3-3D场景 | 993 | — | 楼层程序化装饰组（Floor Dressing） |
@@ -112,19 +112,19 @@
 | `src/components/ArchiveModal.tsx` | 4-UI音频 | 273 | — | `ArchiveModal` |
 | `src/components/CircularRadarMinimap.tsx` | 4-UI音频 | 481 | — | `CircularRadarMinimap` |
 | `src/components/ClipboardModal.tsx` | 4-UI音频 | 264 | — | Tactile 1999 wooden clipboard holding the live floor patrol register (when ... |
-| `src/components/CoverStage.tsx` | 4-UI音频 | 448 | — | `createBayerTileDataUrl`, `CoverStage` |
+| `src/components/CoverStage.tsx` | 4-UI音频 | 449 | — | `createBayerTileDataUrl`, `CoverStage` |
 | `src/components/DesktopClientModal.tsx` | 4-UI音频 | 275 | — | `DesktopClientModal`, `PWAInstallButton`, `OfflineIndicator` |
 | `src/components/FloorMinimap.tsx` | 4-UI音频 | 200 | — | `FloorMinimap` |
 | `src/components/FloorTransitionOverlay.tsx` | 4-UI音频 | 208 | — | `useSmoothProgress`, `FloorTransitionOverlay` |
 | `src/components/MeterInspectModal.tsx` | 4-UI音频 | 357 | — | `MeterInspectModal` |
-| `src/components/MinimalTitleScreen.tsx` | 4-UI音频 | 285 | — | `MinimalTitleScreenProps`, `MinimalTitleScreen` |
+| `src/components/MinimalTitleScreen.tsx` | 4-UI音频 | 430 | — | `MinimalTitleScreenProps`, `MinimalTitleScreen` |
 | `src/components/OpeningIntroOverlay.tsx` | 4-UI音频 | 373 | — | `OpeningIntroOverlay` |
 | `src/components/PrologueBriefingOverlay.tsx` | 4-UI音频 | 362 | — | `PrologueBriefingOverlay` |
 | `src/components/PrologueClimaxOverlay.tsx` | 4-UI音频 | 309 | — | 序章 · 老周终幕交互演出遮罩 |
 | `src/components/SceneWarmupOverlay.tsx` | 4-UI音频 | 201 | — | `SceneWarmupOverlay` |
 | `src/components/SettingsModal.tsx` | 4-UI音频 | 657 | — | `SettingsModal` |
 | `src/components/StoryNoteModal.tsx` | 4-UI音频 | 100 | — | `StoryNoteModal` |
-| `src/components/TapeCorruptIntroOverlay.tsx` | 4-UI音频 | 682 | — | `TapeCorruptIntroOverlayProps`, `makeRng`, `drawFallbackCorridor`, `drawVhsTapePostOverlay`, `drawCenterCorruptMosaic`, `drawVhsHudAndSubtitle` |
+| `src/components/TapeCorruptIntroOverlay.tsx` | 4-UI音频 | 762 | — | `TapeCorruptIntroOverlayProps`, `makeRng`, `drawFallbackCorridor`, `drawVhsTapePostOverlay`, `drawCenterCorruptMosaic`, `drawVhsHudAndSubtitle` |
 | `src/components/TapeDeskOverlay.tsx` | 4-UI音频 | 380 | — | `TapeDeskOverlayProps`, `playCueAudio`, `TapeDeskOverlay` |
 | `src/components/TitleBootLoader.tsx` | 4-UI音频 | 380 | — | `TitleBootLoader` |
 | `src/components/TitleEmblem.tsx` | 4-UI音频 | 376 | — | `TitleEmblem` |
@@ -154,7 +154,7 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/audio/ambientAudio.ts` | 4-UI音频 | 890 | — | `clamp`, `ambientAudio` |
+| `src/audio/ambientAudio.ts` | 4-UI音频 | 874 | — | `clamp`, `ambientAudio` |
 | `src/audio/spatialSoundscape.ts` | 4-UI音频 | 377 | — | 1F–7F 全楼 Web Audio 空间声场播放器（Dept 4 — UI / HUD 与音频体验）。 |
 
 ## Electron 桌面端与自动更新 (`desktop/`)
@@ -204,44 +204,44 @@
 
 > **省 Token 使用法**：修改以下大文件前，先从本节定位精确行号区间，再用 `read_file` 只读目标区间，切勿整文件通读。
 
-### `src/components/Corridor3DScene.tsx` (6612 行 · 3-3D场景)
+### `src/components/Corridor3DScene.tsx` (6686 行 · 3-3D场景)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L687 | STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT |
-| L839 | STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD |
-| L910 | SHARED FLOOR MATERIALS |
-| L991 | DOOR-EDGE WALL MATERIALS (方案 A：与 3D 墙壳同源贴图 + 同主题着色) |
-| L1034 | STAGE 3: FLOOR ARCHITECTURE, PROPS & LIGHTING RIG |
-| L1059 | DYNAMIC COMPILED FLOOR STATE |
-| L1773 | PALE ONRYO FEMALE GHOST + FLOATING DUST |
-| L1797 | DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) |
-| L1839 | FLOOR-TRANSITION FIRE DOOR SET PIECE |
-| L1894 | 1999 HANDHELD FLASHLIGHT + CHEN MO FP ARMS + VOLUMETRIC CONES |
-| L1961 | POST-PROCESSING (HARDWARE GPU ONLY) |
-| L2386 | CAMERA, MOVEMENT, COLLISION & GHOST STATE |
-| L3334 | RENDER LOOP |
-| L3779 | 楼层过渡「推开防火门」：tick 自增即开演 |
-| L4472 | 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 |
-| L4556 | 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 |
-| L6477 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
-| L6495 | STAGE 5: 6-FRAME GPU WARM-UP GATE & UNVEIL |
+| L701 | STAGE 1: WEBGL RENDERER & IBL ENVIRONMENT |
+| L853 | STAGE 2: PROCEDURAL PBR TEXTURES & GPU UPLOAD |
+| L924 | SHARED FLOOR MATERIALS |
+| L1005 | DOOR-EDGE WALL MATERIALS (方案 A：与 3D 墙壳同源贴图 + 同主题着色) |
+| L1048 | STAGE 3: FLOOR ARCHITECTURE, PROPS & LIGHTING RIG |
+| L1073 | DYNAMIC COMPILED FLOOR STATE |
+| L1787 | PALE ONRYO FEMALE GHOST + FLOATING DUST |
+| L1811 | DARKER NOCTURNAL LIGHTING RIG (4 POOLED LAMPS + 1 ARC = 5 POINTLIGHTS) |
+| L1853 | FLOOR-TRANSITION FIRE DOOR SET PIECE |
+| L1908 | 1999 HANDHELD FLASHLIGHT + CHEN MO FP ARMS + VOLUMETRIC CONES |
+| L1975 | POST-PROCESSING (HARDWARE GPU ONLY) |
+| L2400 | CAMERA, MOVEMENT, COLLISION & GHOST STATE |
+| L3357 | RENDER LOOP |
+| L3839 | 楼层过渡「推开防火门」：tick 自增即开演 |
+| L4534 | 死亡突脸演出（约 0.8s）：鬼脸沿视线急推贴脸 + 血红频闪 + FOV 急推 + 镜头痉挛 |
+| L4618 | 楼层过渡「推开防火门」：黑场 → 微光显门 → 推门透光 → 迈步穿门 → 门合拢 → 手电亮 |
+| L6550 | STAGE 4: FULL GHOST & SCENE SHADER GPU PRE-COMPILATION |
+| L6568 | STAGE 5: 6-FRAME GPU WARM-UP GATE & UNVEIL |
 
-### `src/components/CorridorPreview.tsx` (4708 行 · 0-总控)
+### `src/components/CorridorPreview.tsx` (4773 行 · 0-总控)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
-| L878 | 死亡演出（突脸）调度：演出期间仍保持 phase='playing'，播完才 onCardiacArrest |
-| L1116 | 所长对讲机 |
-| L1237 | Tutorial progression: derive next step from live floor state |
-| L1351 | Stomp full-screen warm flash: bright snap then slow fade |
-| L1428 | Dynamic battery layer: static floor layout + low-battery emergency respawns |
-| L1438 | First-patrol tutorial hint & 3D Waypoint Beacon |
-| L2102 | 交互决策：电表签字 / 拒签 / 敲门 / 主交互 E |
-| L2785 | 固定步长游戏逻辑（1/20s，由 <Corridor3DScene> 的帧循环驱动） |
-| L2903 | 每秒一次：走廊滞留 / 电量消耗 / 暗处累积 / 应急电池补给 |
-| L2956 | Low-battery emergency battery replenish (anti-softlock) |
-| L3558 | JSX 渲染树：3D 场景、常驻氛围覆盖层、HUD 与各类弹窗 |
+| L898 | 死亡演出（突脸）调度：演出期间仍保持 phase='playing'，播完才 onCardiacArrest |
+| L1136 | 所长对讲机 |
+| L1257 | Tutorial progression: derive next step from live floor state |
+| L1371 | Stomp full-screen warm flash: bright snap then slow fade |
+| L1448 | Dynamic battery layer: static floor layout + low-battery emergency respawns |
+| L1458 | First-patrol tutorial hint & 3D Waypoint Beacon |
+| L2122 | 交互决策：电表签字 / 拒签 / 敲门 / 主交互 E |
+| L2825 | 固定步长游戏逻辑（1/20s，由 <Corridor3DScene> 的帧循环驱动） |
+| L2943 | 每秒一次：走廊滞留 / 电量消耗 / 暗处累积 / 应急电池补给 |
+| L2996 | Low-battery emergency battery replenish (anti-softlock) |
+| L3598 | JSX 渲染树：3D 场景、常驻氛围覆盖层、HUD 与各类弹窗 |
 
 ### `src/utils/ghostEngine.ts` (2868 行 · 2-核心引擎)
 
@@ -478,7 +478,7 @@
 | L521 | export function createWestVoidExtensionGroup() |
 | L739 | export function createFloorWallDecalsGroup() |
 
-### `src/audio/ambientAudio.ts` (890 行 · 4-UI音频)
+### `src/audio/ambientAudio.ts` (874 行 · 4-UI音频)
 
 | 起始行 | 分区 / 关键函数 |
 | ---: | :--- |
@@ -491,42 +491,42 @@
 | L140 | public setMuted() |
 | L149 | public isMuted() |
 | L153 | public start() |
-| L184 | public stop() |
-| L198 | public isRunning() |
-| L202 | public isTitleBgmActive() |
-| L257 | public startTitleBgm() |
-| L288 | public stopTitleBgm() |
-| L413 | public playFlashlightClick() |
-| L418 | public playStomp() |
-| L423 | public playPaperFlip() |
-| L428 | public playHorrorTrigger() |
-| L462 | public playHeartbeatPulse() |
-| L496 | public playHallucinationDistortion() |
-| L516 | public playBatteryPickup() |
-| L521 | public playLowBatteryWarning() |
-| L539 | public playBatteryDepleted() |
-| L547 | public playRandomizedFootstep() |
-| L558 | public playFootstepVariant() |
-| L574 | public playGhostWhisper() |
-| L579 | public playCardiacFlatline() |
-| L584 | public playGhostBeamSnap() |
-| L596 | public playGhostBlinkVanish() |
-| L607 | public playKnockDoor() |
-| L618 | public playCoughBehindDoor() |
-| L623 | public playWoodDoorLockedRattle() |
-| L628 | public playKnockBackBehindDoor() |
-| L641 | public playDoorThudBehindDoor() |
-| L646 | public playFootstepsRetreatBehindDoor() |
-| L659 | public playRadioCutoffBehindDoor() |
-| L664 | public playScratchBehindDoor() |
-| L675 | public playDeadboltClickBehindDoor() |
-| L680 | public playSignCheck() |
-| L685 | public playRuleViolationBuzz() |
-| L690 | public playStairAscend() |
-| L695 | public playDoorCreak() |
-| L708 | public playDoorTransitionBed() |
-| L718 | public playFireDoorHinge() |
-| L728 | public playDoorTransitionStep() |
+| L171 | public stop() |
+| L185 | public isRunning() |
+| L189 | public isTitleBgmActive() |
+| L244 | public startTitleBgm() |
+| L275 | public stopTitleBgm() |
+| L400 | public playFlashlightClick() |
+| L405 | public playStomp() |
+| L410 | public playPaperFlip() |
+| L415 | public playHorrorTrigger() |
+| L453 | public playHeartbeatPulse() |
+| L481 | public playHallucinationDistortion() |
+| L501 | public playBatteryPickup() |
+| L506 | public playLowBatteryWarning() |
+| L524 | public playBatteryDepleted() |
+| L532 | public playRandomizedFootstep() |
+| L543 | public playFootstepVariant() |
+| L558 | public playGhostWhisper() |
+| L563 | public playCardiacFlatline() |
+| L568 | public playGhostBeamSnap() |
+| L580 | public playGhostBlinkVanish() |
+| L591 | public playKnockDoor() |
+| L602 | public playCoughBehindDoor() |
+| L607 | public playWoodDoorLockedRattle() |
+| L612 | public playKnockBackBehindDoor() |
+| L625 | public playDoorThudBehindDoor() |
+| L630 | public playFootstepsRetreatBehindDoor() |
+| L643 | public playRadioCutoffBehindDoor() |
+| L648 | public playScratchBehindDoor() |
+| L659 | public playDeadboltClickBehindDoor() |
+| L664 | public playSignCheck() |
+| L669 | public playRuleViolationBuzz() |
+| L674 | public playStairAscend() |
+| L679 | public playDoorCreak() |
+| L692 | public playDoorTransitionBed() |
+| L702 | public playFireDoorHinge() |
+| L712 | public playDoorTransitionStep() |
 
 ### `src/scene/folkloreEnvironmentRig.ts` (857 行 · 3-3D场景)
 
@@ -598,6 +598,17 @@
 | L409 | export function shouldTriggerPrologueFakeDeath() |
 | L426 | export function getPrologueGuidance() |
 | L684 | export function projectWorldTargetToViewport() |
+
+### `src/utils/tapeCorruptIntroEngine.ts` (608 行 · 2-核心引擎)
+
+| 起始行 | 分区 / 关键函数 |
+| ---: | :--- |
+| L123 | export function getActiveTapeIntroCue() |
+| L215 | export function createTapeCorruptIntroState() |
+| L236 | export function advanceTapeCorruptIntro() |
+| L347 | export function computeFloorStandUpPose() |
+| L454 | export function computeFloorExitCollapsePose() |
+| L548 | export function computeFallingCameraSample() |
 
 ### `src/scene/ghostPresentation.ts` (605 行 · 3-3D场景)
 

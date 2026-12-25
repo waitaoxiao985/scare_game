@@ -38,11 +38,11 @@
 
 | 运行时文件 (`public/audio/sfx/`) | 用途 | 原始作品与作者 | 核验来源链接 | 协议 |
 | :--- | :--- | :--- | :--- | :--- |
-| `footstep_concrete.ogg` | 室内水泥/水磨石走廊皮鞋胶底单步 | `Footsteps Leather Concrete` — Kinoton | https://freesound.org/people/Kinoton/sounds/546827/ | CC0 1.0 |
-| `footstep_damp.ogg` | 返潮地面扎实微湿鞋底脚步（无泼水） | `WetFootsteps.wav` — sqeeeek + `Footsteps Leather Concrete` — Kinoton | https://freesound.org/people/sqeeeek/sounds/326543/ · https://freesound.org/people/Kinoton/sounds/546827/ | CC0 1.0 |
-| `footstep_creak.ogg` | 老旧木板克制轻嘎吱单步 | `FEETHmn_Squeaky Wooden Parquet Footsteps` — evghenifloca | https://freesound.org/people/evghenifloca/sounds/817482/ | CC0 1.0 |
+| `footstep_concrete.ogg` | 单纯自然室内水泥/水磨石走廊正常步行左步 | `ConcreteFootsteps.wav` — JamGrif | https://freesound.org/people/JamGrif/sounds/554380/ | CC0 1.0 |
+| `footstep_damp.ogg` | 单纯自然室内走廊正常步行右步（同源微温差） | `ConcreteFootsteps.wav` — JamGrif | https://freesound.org/people/JamGrif/sounds/554380/ | CC0 1.0 |
+| `footstep_creak.ogg` | 单纯自然室内走廊正常步行交替步（零刺耳木板吱呀） | `ConcreteFootsteps.wav` — JamGrif | https://freesound.org/people/JamGrif/sounds/554380/ | CC0 1.0 |
 | `stomp_heavy.ogg` | 震亮声控灯厚重靴底踩水泥重跺脚 | `STOMPING with BOOTS on Hard Surface.wav` — KerryPeter | https://freesound.org/people/KerryPeter/sounds/626742/ | CC0 1.0 |
-| `stair_ascend.ogg` | 4 步自然渐远水泥脚步串 | `Footsteps Leather Concrete` — Kinoton | https://freesound.org/people/Kinoton/sounds/546827/ | CC0 1.0 |
+| `stair_ascend.ogg` | 4 步自然渐远水泥脚步串 | `ConcreteFootsteps.wav` — JamGrif | https://freesound.org/people/JamGrif/sounds/554380/ | CC0 1.0 |
 | `door_creak.ogg` | 老式木门低沉木质推合吱呀（不刺耳） | `Creaking Door` — BennettFilmTeacher | https://freesound.org/people/BennettFilmTeacher/sounds/473794/ | CC0 1.0 |
 | `paper_flip.ogg` | 木夹板抄表纸单页翻页 | `Singular Page Turn.wav` — Flem0527 | https://freesound.org/people/Flem0527/sounds/630019/ | CC0 1.0 |
 | `sign_check.ogg` | 抄表签字打钩短划写声 | `Pencil writing on paper (4 strokes)` — ani_music | https://freesound.org/people/ani_music/sounds/632477/ | CC0 1.0 |
@@ -70,4 +70,4 @@
 
 - **首页恐怖循环配乐**：`src/assets/audio/title_bgm_404.mp3`（脚本 `art-source/audio/transform_title_bgm.py`）
 - **1F–7F 全楼 3D 空间声场（8 轨）**：`public/audio/f1_duty_tenement_loop.ogg`、`f2_damp_bath_loop.ogg`、`f3_courtyard_rain_loop.ogg`、`f4_paper_ritual_loop.ogg`、`f5_mourning_hall_loop.ogg`、`f5_costume_rack_cue.ogg`、`f6_404_radio_opera_loop.ogg`、`f7_rooftop_hv_loop.ogg`（脚本 `package_1f_4f_spatial_audio.py`、`package_5f_7f_spatial_audio.py`）
-- **保留的 6 个民俗与恐怖氛围核心 SFX**：`corridor_hum_loop.ogg`（走廊暗流低鸣循环）、`door_transition_bed.ogg`（过门暗调转场铺底）、`ghost_whisper.ogg`（耳畔诡异低语）、`wardrobe_sniff.ogg`（衣柜门缝贴近嗅探）、`horror_sub_impact.ogg`（突发低频重击）、`opera_shriek_stinger.ogg`（中式民俗戏腔尖啸）（脚本 `art-source/audio/package_sfx_bank.py`）
+- **保留的 6 个民俗与恐怖氛围核心 SFX**：`corridor_hum_loop.ogg`（历史保留文件，运行时 `ambientAudio.ts` 已停用常驻嗡嗡低频底噪，改由动态重低音心跳接管压迫感）、`door_transition_bed.ogg`（过门暗调转场铺底）、`ghost_whisper.ogg`（耳畔诡异低语）、`wardrobe_sniff.ogg`（衣柜门缝贴近嗅探）、`horror_sub_impact.ogg`（突发低频重击）、`opera_shriek_stinger.ogg`（中式民俗戏腔尖啸）（脚本 `art-source/audio/package_sfx_bank.py`）

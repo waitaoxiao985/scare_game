@@ -28,9 +28,10 @@ OUT = ROOT / "public" / "audio" / "sfx"
 SR = 44100
 
 # Verified CC0 1.0 real recordings
-FS_STEP_CONCRETE = RAW / "footstep_concrete_546827.mp3"   # Kinoton (#546827, CC0 1.0)
-FS_STEP_DAMP = RAW / "footstep_damp_326543.mp3"           # sqeeeek (#326543, CC0 1.0)
-FS_STEP_CREAK = RAW / "footstep_creak_817482.mp3"         # evghenifloca (#817482, CC0 1.0)
+# Pure, natural everyday indoor walking footsteps on concrete/terrazzo floor (#554380, CC0 1.0)
+FS_STEP_CONCRETE = RAW / "footstep_concrete_554380.mp3"   # Pure indoor concrete walking (#554380, CC0 1.0)
+FS_STEP_DAMP = RAW / "footstep_concrete_554380.mp3"       # Alternate stride from same clean indoor walk (#554380, CC0 1.0)
+FS_STEP_CREAK = RAW / "footstep_concrete_554380.mp3"      # Soft heel-roll stride from same clean indoor walk (#554380, CC0 1.0)
 FS_STOMP_BOOT = RAW / "stomp_heavy_626742.mp3"            # KerryPeter (#626742, CC0 1.0)
 FS_DOOR_CREAK = CAND / "door_creak_3_473794.ogg"          # BennettFilmTeacher (#473794, CC0 1.0)
 
@@ -98,46 +99,43 @@ def build_audited_cc0() -> None:
     # Group A: Rebuilt Footsteps, Boot Stomp & Warmer Wooden Door Creak (6)
     # ------------------------------------------------------------------
 
-    # 1. footstep_concrete.ogg — warm leather-sole shoe single step on concrete
+    # 1. footstep_concrete.ogg — clean, natural everyday indoor walking step (left stride)
     built.append(
         run_ffmpeg(
             [FS_STEP_CONCRETE],
             (
-                "[0:a]atrim=start=2.55:end=2.87,asetpts=PTS-STARTPTS,"
-                "highpass=f=45,lowpass=f=9000,"
-                "afade=t=in:st=0:d=0.004,afade=t=out:st=0.24:d=0.08,"
-                "volume=2.1,alimiter=limit=0.90[out]"
+                "[0:a]atrim=start=4.19:end=4.42,asetpts=PTS-STARTPTS,"
+                "highpass=f=65,lowpass=f=7600,"
+                "afade=t=in:st=0:d=0.004,afade=t=out:st=0.16:d=0.07,"
+                "volume=2.25,alimiter=limit=0.86[out]"
             ),
             "footstep_concrete.ogg",
         )
     )
 
-    # 2. footstep_damp.ogg — grounded damp corridor step (subtle wet grip + low concrete weight, no splash)
+    # 2. footstep_damp.ogg — clean, natural indoor walking step (right stride, slightly warmer floor contact)
     built.append(
         run_ffmpeg(
-            [FS_STEP_DAMP, FS_STEP_CONCRETE],
+            [FS_STEP_DAMP],
             (
-                "[0:a]atrim=start=1.07:end=1.39,asetpts=PTS-STARTPTS,"
-                "highpass=f=65,lowpass=f=5400,"
-                "afade=t=in:st=0:d=0.005,afade=t=out:st=0.24:d=0.08,volume=2.05[wet];"
-                "[1:a]atrim=start=1.57:end=1.89,asetpts=PTS-STARTPTS,"
-                "highpass=f=45,lowpass=f=680,"
-                "afade=t=in:st=0:d=0.004,afade=t=out:st=0.24:d=0.08,volume=0.85[body];"
-                "[wet][body]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.90[out]"
+                "[0:a]atrim=start=8.28:end=8.52,asetpts=PTS-STARTPTS,"
+                "highpass=f=65,lowpass=f=6600,"
+                "afade=t=in:st=0:d=0.004,afade=t=out:st=0.17:d=0.07,"
+                "volume=1.85,alimiter=limit=0.86[out]"
             ),
             "footstep_damp.ogg",
         )
     )
 
-    # 3. footstep_creak.ogg — cohesive natural wooden floorboard step with subtle warm wood creak
+    # 3. footstep_creak.ogg — clean, natural indoor walking step (alternate subtle heel-toe cadence, zero squeak)
     built.append(
         run_ffmpeg(
             [FS_STEP_CREAK],
             (
-                "[0:a]atrim=start=2.04:end=2.54,asetpts=PTS-STARTPTS,"
-                "highpass=f=55,lowpass=f=7200,"
-                "afade=t=in:st=0:d=0.006,afade=t=out:st=0.38:d=0.12,"
-                "volume=2.75,alimiter=limit=0.88[out]"
+                "[0:a]atrim=start=11.18:end=11.42,asetpts=PTS-STARTPTS,"
+                "highpass=f=70,lowpass=f=7200,"
+                "afade=t=in:st=0:d=0.004,afade=t=out:st=0.17:d=0.07,"
+                "volume=1.95,alimiter=limit=0.86[out]"
             ),
             "footstep_creak.ogg",
         )
@@ -163,15 +161,15 @@ def build_audited_cc0() -> None:
             [FS_STEP_CONCRETE],
             (
                 "[0:a]asplit=4[a1][a2][a3][a4];"
-                "[a1]atrim=start=0.61:end=0.93,asetpts=PTS-STARTPTS,highpass=f=45,lowpass=f=8800,"
-                "afade=t=in:st=0:d=0.004,afade=t=out:st=0.24:d=0.08,volume=2.05[s1];"
-                "[a2]atrim=start=1.57:end=1.89,asetpts=PTS-STARTPTS,highpass=f=45,lowpass=f=8200,"
-                "afade=t=in:st=0:d=0.004,afade=t=out:st=0.24:d=0.08,adelay=300|300,volume=1.78[s2];"
-                "[a3]atrim=start=2.55:end=2.87,asetpts=PTS-STARTPTS,highpass=f=45,lowpass=f=7600,"
-                "afade=t=in:st=0:d=0.004,afade=t=out:st=0.24:d=0.08,adelay=600|600,volume=1.48[s3];"
-                "[a4]atrim=start=3.51:end=3.83,asetpts=PTS-STARTPTS,highpass=f=45,lowpass=f=6800,"
-                "afade=t=in:st=0:d=0.004,afade=t=out:st=0.24:d=0.08,adelay=900|900,volume=1.18[s4];"
-                "[s1][s2][s3][s4]amix=inputs=4:duration=longest:normalize=0,alimiter=limit=0.90[out]"
+                "[a1]atrim=start=4.19:end=4.42,asetpts=PTS-STARTPTS,highpass=f=65,lowpass=f=7600,"
+                "afade=t=in:st=0:d=0.004,afade=t=out:st=0.16:d=0.07,volume=2.1[s1];"
+                "[a2]atrim=start=6.04:end=6.26,asetpts=PTS-STARTPTS,highpass=f=65,lowpass=f=7200,"
+                "afade=t=in:st=0:d=0.004,afade=t=out:st=0.15:d=0.07,adelay=320|320,volume=1.85[s2];"
+                "[a3]atrim=start=8.28:end=8.52,asetpts=PTS-STARTPTS,highpass=f=65,lowpass=f=6800,"
+                "afade=t=in:st=0:d=0.004,afade=t=out:st=0.17:d=0.07,adelay=640|640,volume=1.55[s3];"
+                "[a4]atrim=start=11.18:end=11.42,asetpts=PTS-STARTPTS,highpass=f=65,lowpass=f=6200,"
+                "afade=t=in:st=0:d=0.004,afade=t=out:st=0.17:d=0.07,adelay=960|960,volume=1.25[s4];"
+                "[s1][s2][s3][s4]amix=inputs=4:duration=longest:normalize=0,alimiter=limit=0.88[out]"
             ),
             "stair_ascend.ogg",
         )

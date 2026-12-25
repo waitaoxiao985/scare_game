@@ -127,6 +127,18 @@ export function buildTitleMenuItems(
 }
 
 /**
+ * 老玩家（已完成 6F 新手教程）在首页「开始巡楼」右侧展示克制的复训板块，
+ * 确保想回头重温操作/机制的玩家随时都能再次进入新手教程；未完成教程的玩家保持在最上方主项。
+ */
+export function shouldShowVeteranTutorialPanel(input: {
+  showTutorial?: boolean;
+  webDownloadOnly?: boolean;
+  hasTutorialHandler?: boolean;
+}): boolean {
+  return !input.webDownloadOnly && !input.showTutorial && input.hasTutorialHandler !== false;
+}
+
+/**
  * 解析当前标题页的默认 Enter / Space 主行动 ID（恒与 `buildTitleMenuItems` 第 1 项一致）。
  */
 export function resolvePrimaryTitleAction(

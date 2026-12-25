@@ -280,13 +280,69 @@
   will-change: transform;
 }
 
+@keyframes titleRecBlink {
+  0%,
+  46% {
+    opacity: 1;
+  }
+  54%,
+  100% {
+    opacity: 0.16;
+  }
+}
+
+.title-rec-blink {
+  animation: titleRecBlink 1.5s steps(2, end) infinite;
+  will-change: opacity;
+}
+
+@keyframes titleVhsScan {
+  0% {
+    transform: translate3d(0, -14vh, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.14;
+  }
+  88% {
+    opacity: 0.12;
+  }
+  100% {
+    transform: translate3d(0, 112vh, 0);
+    opacity: 0;
+  }
+}
+
+.title-vhs-scan {
+  animation: titleVhsScan 11.5s linear infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes titleCrimsonBreath {
+  0%,
+  100% {
+    opacity: 0.36;
+  }
+  50% {
+    opacity: 0.68;
+  }
+}
+
+.title-crimson-breath {
+  animation: titleCrimsonBreath 7.5s ease-in-out infinite;
+  will-change: opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .title-rise,
   .cover-breath,
   .cover-grain,
   .cover-voltage-cut,
   .title-logo-breathe,
-  .ink-sheen {
+  .ink-sheen,
+  .title-rec-blink,
+  .title-vhs-scan,
+  .title-crimson-breath {
     animation: none;
   }
 }

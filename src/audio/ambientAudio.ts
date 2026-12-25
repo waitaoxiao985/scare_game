@@ -157,28 +157,15 @@ class CorridorAmbientAudio {
     this.setMuted(false);
     this.preloadCoreSfx(ctx);
 
+    // 取消常驻低频嗡嗡底噪（corridor_hum_loop），保持干净安静的走廊声场，
+    // 让脚步声、门响与随心率剧烈抬升的重低音心跳“通通通”层次清晰分明。
     const now = ctx.currentTime;
     this.ambientGain.gain.cancelScheduledValues(now);
-    this.ambientGain.gain.setTargetAtTime(0.26, now, 0.35);
-
-    // 走廊底噪：真实 Flow Music 循环样本（替换旧版 50Hz / 100Hz 振荡器）
-    const gen = ++this.ambientLoopGeneration;
-    void this.loadSfxBuffer(ctx, 'corridor_hum_loop').then((buffer) => {
-      if (!buffer || !this.running || gen !== this.ambientLoopGeneration) return;
-      if (this.ctx !== ctx || !this.ambientGain) return;
-      const startAt = ctx.currentTime;
-      const instanceGain = ctx.createGain();
-      instanceGain.gain.setValueAtTime(SILENT_GAIN, startAt);
-      instanceGain.gain.linearRampToValueAtTime(1, startAt + 0.35);
-      instanceGain.connect(this.ambientGain);
-
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.loop = true;
-      source.connect(instanceGain);
-      source.start(startAt);
-      this.ambientLoopActive = { source, gain: instanceGain };
-    });
+    this.ambientGain.gain.setTargetAtTime(SILENT_GAIN, now, 0.2);
+    this.ambientLoopGeneration += 1;
+    const prevLoop = this.ambientLoopActive;
+    this.ambientLoopActive = null;
+    if (prevLoop) this.fadeOutBufferInstance(prevLoop, 0.15);
   }
 
   public stop(): void {
@@ -458,38 +445,36 @@ class CorridorAmbientAudio {
     });
   }
 
-  /** 心跳双拍（lub-dub）：紧张度越高越亮越紧，濒死时叠加耳畔低语。 */
+  /**
+   * 动态重低音心跳双拍（通-通）：
+   * - 平静时极低微克制（不扰耳、无持续低频嗡嗡声）；
+   * - 心率越快，重低炮音增益呈指数放大、节拍越急促（通通通通通），直接锤击胸口。
+   */
   public playHeartbeatPulse(volume: number, tension: number, lubDubGapMs: number): void {
-    const vol = clamp(volume, 0.05, 1);
+    const vol = clamp(volume, 0.02, 1);
     const t = clamp(tension, 0, 1);
-    const gapSec = clamp(lubDubGapMs / 1000, 0.11, 0.28);
+    // 平静低心率下极轻柔；紧张度升高后重低音炮冲击力显著放大
+    const cannonBoost = 0.24 + Math.pow(t, 1.35) * 1.18;
+    const lubGain = clamp(vol * cannonBoost, 0.02, 1.35);
+    const dubGain = clamp(vol * cannonBoost * (0.76 + t * 0.14), 0.015, 1.18);
+    const gapSec = clamp(lubDubGapMs / 1000, 0.075, 0.26);
 
     this.playSample('heartbeat_lub', {
       delaySec: 0,
-      gain: vol * 0.95,
-      playbackRate: 0.96 + t * 0.14,
+      gain: lubGain,
+      playbackRate: 0.92 + t * 0.22,
       filterType: 'lowpass',
-      filterFreq: 190 + t * 140,
-      filterQ: 1.4,
+      filterFreq: 165 + t * 220,
+      filterQ: 1.55 + t * 0.65,
     });
     this.playSample('heartbeat_dub', {
       delaySec: gapSec,
-      gain: vol * 0.76,
-      playbackRate: 0.98 + t * 0.16,
+      gain: dubGain,
+      playbackRate: 0.95 + t * 0.24,
       filterType: 'lowpass',
-      filterFreq: 220 + t * 150,
-      filterQ: 1.4,
+      filterFreq: 185 + t * 235,
+      filterQ: 1.45 + t * 0.55,
     });
-    if (t > 0.52) {
-      this.playSample('ghost_whisper', {
-        delaySec: 0.02,
-        durationSec: 0.24,
-        gain: (t - 0.52) * vol * 0.35,
-        filterType: 'lowpass',
-        filterFreq: 260,
-        fadeOutSec: 0.08,
-      });
-    }
   }
 
   /** 幻觉失真：带通戏腔尖啸 + 电弧嘶鸣。 */
@@ -554,20 +539,19 @@ class CorridorAmbientAudio {
     return variant;
   }
 
-  /** 播放指定地面材质的走廊脚步，带有机音高浮动（绝不叠加尖锐门轴声）。 */
+  /** 播放单纯自然的室内走路脚步声（统一克制音量与轻微音高浮动，零突兀异响）。 */
   public playFootstepVariant(variant: FootstepVariant, pitchScale = 1): void {
-    const p = clamp(pitchScale, 0.85, 1.15);
+    const p = clamp(pitchScale, 0.9, 1.1);
 
     if (variant === 'concrete floor') {
-      this.playSample('footstep_concrete', { playbackRate: p, gain: 0.62 });
+      this.playSample('footstep_concrete', { playbackRate: p, gain: 0.46 });
       return;
     }
     if (variant === 'damp floor') {
-      this.playSample('footstep_damp', { playbackRate: p, gain: 0.64 });
+      this.playSample('footstep_damp', { playbackRate: p, gain: 0.44 });
       return;
     }
-    // 'distant creak' — 仅播放克制自然的木地板轻嘎吱脚步声
-    this.playSample('footstep_creak', { playbackRate: p, gain: 0.64 });
+    this.playSample('footstep_creak', { playbackRate: p, gain: 0.45 });
   }
 
   /** 耳畔女声低语。 */

@@ -81,6 +81,11 @@ export async function loadChenMoFpArmsRig(
   modelRoot.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
+    // Hide stray Blender bone-shape helper (`Icosphere`) if present in exported GLB
+    if (/^icosphere/i.test(mesh.name)) {
+      mesh.visible = false;
+      return;
+    }
     mesh.castShadow = false;
     mesh.userData.noShadowCast = true;
     mesh.receiveShadow = false;
@@ -158,13 +163,34 @@ export async function loadChenMoFpArmsRig(
   let activeOneShot: FpArmsOneShotAction | null = null;
   let oneShotFinishedFlag = false;
 
-  const startLocoAction = (next: FpArmsLocomotionClip, fadeSec = 0.16) => {
+  const startLocoAction = (next: FpArmsLocomotionClip, fadeSec = 0.22) => {
     const nextAction = actions.get(next);
     if (!nextAction) return;
     const prevAction = actions.get(currentLoco);
     currentLoco = next;
     if (activeOneShot) return;
-    nextAction.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
+
+    // Preserve normalized gait phase across walk <-> run transitions so hands smoothly
+    // modulate swing cadence instead of snapping abruptly back to frame 0.
+    let syncedPhaseTime = 0;
+    if (
+      prevAction &&
+      prevAction !== nextAction &&
+      (next === 'walk' || next === 'run') &&
+      prevAction.getClip().duration > 0.05 &&
+      nextAction.getClip().duration > 0.05
+    ) {
+      const prevNorm =
+        ((prevAction.time % prevAction.getClip().duration) + prevAction.getClip().duration) %
+        prevAction.getClip().duration /
+        prevAction.getClip().duration;
+      syncedPhaseTime = prevNorm * nextAction.getClip().duration;
+    }
+
+    nextAction.enabled = true;
+    nextAction.setEffectiveTimeScale(1).setEffectiveWeight(1);
+    nextAction.time = syncedPhaseTime;
+    nextAction.play();
     if (prevAction && prevAction !== nextAction) {
       prevAction.crossFadeTo(nextAction, fadeSec, false);
     }
@@ -197,7 +223,7 @@ export async function loadChenMoFpArmsRig(
       currentLoco = clip;
       return;
     }
-    startLocoAction(clip, 0.16);
+    startLocoAction(clip, 0.22);
   };
 
   const playOneShot = (actionName: FpArmsOneShotAction): boolean => {

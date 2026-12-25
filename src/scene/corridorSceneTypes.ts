@@ -73,8 +73,21 @@ export interface Corridor3DSceneProps {
    * - `'none'`: Normal first-person exploration.
    */
   corruptIntroPhase?: CorruptIntroScenePhase;
-  /** Fires once when the 1.85s Stage B 3D stand-up finishes and hands control to the player. */
+  /** Fires once when the Stage B 3D stand-up finishes and hands control to the player. */
   onStandUpComplete?: () => void;
+  /**
+   * True once all floor tasks (meters + breaker) complete: plays a smooth continuous 2.3s
+   * first-person fainting & sideways collapse animation onto the corridor floor before
+   * transitioning back to the 1999 Tape Desk (or 7F ending).
+   */
+  floorExitCollapseActive?: boolean;
+  /** Fires once when the 2.3s floor-exit collapse animation finishes. */
+  onFloorExitCollapseComplete?: () => void;
+  /**
+   * High-frequency DOM-ref callback (0..1 blackout veil opacity) driven directly from rAF
+   * with zero React re-renders during the floor-exit fainting collapse.
+   */
+  onFloorExitCollapseAlpha?: (alpha: number) => void;
   flashlightOn: boolean;
   /** Active building floor (1..7), compiled dynamically with unique winding topology & enterable rooms */
   floorNumber?: number;
