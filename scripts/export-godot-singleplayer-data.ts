@@ -25,7 +25,17 @@ import {
   type FloorFurniturePlacement,
   type FurnitureKind,
 } from '../src/utils/floorFurnitureLayout';
-import { buildFloorScenario, MASTER_METER_ID, TRUE_ENDING_REQUIRED_NOTES } from '../src/utils/ruleEngine';
+import {
+  buildFloorScenario,
+  createRuleTaboo,
+  evaluateDoorKnock,
+  FAKE_DOOR_REACTION_POOL,
+  formatFakeDoorLockedMessage,
+  MASTER_METER_ID,
+  OPERA_LOOK_DOWN_PITCH_RAD,
+  stepRuleTaboo,
+  TRUE_ENDING_REQUIRED_NOTES,
+} from '../src/utils/ruleEngine';
 import {
   getFloorSpatialLoopEmitters,
   SPATIAL_AUDIO_ASSET_PATHS,
@@ -35,11 +45,49 @@ import {
   getReactivePropCategory,
   type ReactivePropCategory,
 } from '../src/utils/propProgressionEngine';
-import { WALKIE_SCRIPT, type WalkieBeat } from '../src/utils/walkieTalkieEngine';
+import {
+  WALKIE_CONFIG,
+  WALKIE_SCRIPT,
+  type WalkieBeat,
+  type WalkieBeatId,
+} from '../src/utils/walkieTalkieEngine';
+import {
+  DEFAULT_TRIGGER_INTERVAL,
+  HORROR_TRIGGER_EVENTS,
+} from '../src/utils/horrorTriggers';
+import {
+  HALLUCINATION_CONFIG,
+  HALLUCINATION_EFFECTS,
+} from '../src/utils/hallucinationEngine';
+import {
+  CRT_BOOT_MILESTONES,
+  CRT_BOOT_MIN_DURATION_MS,
+  INTRO_STORY_ACTS,
+  INTRO_TOTAL_DURATION_MS,
+  PROLOGUE_INTRO_ACTS,
+} from '../src/utils/introSequenceEngine';
+import {
+  OPENING_CINEMA_ACTS,
+  OPENING_CINEMA_DEFAULT_DURATION_SEC,
+  OPENING_CINEMA_LAMP_CLICK_SEC,
+  OPENING_CINEMA_SKIP_UNLOCK_SEC,
+  OPENING_CINEMA_SUBTITLES,
+} from '../src/utils/openingCinemaEngine';
+import {
+  PROLOGUE_GHOST_PURSUIT_SPAWN,
+  PROLOGUE_INITIAL_OPEN_DOORS,
+  PROLOGUE_LOCKED_DISTRACTION_DOORS,
+  PROLOGUE_SPAWN,
+  validatePrologueMeterDecision,
+} from '../src/utils/prologueEngine';
+import { HEARTBEAT_CONFIG } from '../src/utils/heartbeatEngine';
+import { BATTERY_CONFIG } from '../src/utils/batteryEngine';
+import { BATTERY_REPLENISH_CONFIG } from '../src/utils/batteryRespawnEngine';
+import { ALL_SFX_ASSET_IDS } from '../src/utils/sfxManifest';
 import { getFloorTheme } from '../src/scene/floorTheme';
 import { formatDoorLabel, STORY_NOTES } from '../src/data/storyClues';
-import { ENDING_COPY } from '../src/data/endings';
-import { RULES } from '../src/data/gameData';
+import { ENDING_COPY, getEndingToast, NORMAL_ENDING_HINT } from '../src/data/endings';
+import { ANOMALIES, COVER_PRESETS, GAME_META, LIGHTING_MOODS, RULES } from '../src/data/gameData';
 
 const FURNITURE_KIND_TO_GLB: Record<FurnitureKind, string> = {
   furn_luohan_bed: 'furn_luohan_bed.glb',
@@ -164,6 +212,8 @@ interface ExportedWalkieChoice {
   key: string;
   label: string;
   reply: string;
+  response: string;
+  stance: 'probe' | 'comply' | 'defy';
 }
 
 interface ExportedWalkieBeat {
@@ -171,6 +221,9 @@ interface ExportedWalkieBeat {
   trigger: 'enter' | 'first_meter' | 'breaker';
   speaker: string;
   lines: string[];
+  defiantLines: string[];
+  silenceResponse: string | null;
+  coughBefore: boolean;
   choices: ExportedWalkieChoice[];
 }
 
@@ -983,10 +1036,15 @@ function formatWalkieBeat(
     trigger,
     speaker: DIRECTOR_HE_SPEAKER,
     lines: [...beat.lines],
+    defiantLines: beat.defiantLines ? [...beat.defiantLines] : [],
+    silenceResponse: beat.silenceResponse ?? null,
+    coughBefore: Boolean(beat.coughBefore),
     choices: (beat.choices ?? []).map((c) => ({
       key: c.key,
       label: c.label,
       reply: c.response,
+      response: c.response,
+      stance: c.stance,
     })),
   };
 }
@@ -1007,6 +1065,9 @@ function buildWalkieBeatsForFloor(floorNumber: number): ExportedWalkieBeat[] {
           trigger: 'breaker',
           speaker: DIRECTOR_HE_SPEAKER,
           lines: ['二楼总闸合上了？电表都记完就赶紧上三楼，别在二〇三厨房多待。'],
+          defiantLines: [],
+          silenceResponse: null,
+          coughBefore: false,
           choices: [],
         },
       ];
@@ -1024,6 +1085,9 @@ function buildWalkieBeatsForFloor(floorNumber: number): ExportedWalkieBeat[] {
           trigger: 'breaker',
           speaker: DIRECTOR_HE_SPEAKER,
           lines: ['弱电井主闸通了？行，把观察室那块表签了，赶紧上五楼。'],
+          defiantLines: [],
+          silenceResponse: null,
+          coughBefore: false,
           choices: [],
         },
       ];
@@ -1036,6 +1100,9 @@ function buildWalkieBeatsForFloor(floorNumber: number): ExportedWalkieBeat[] {
           trigger: 'breaker',
           speaker: DIRECTOR_HE_SPEAKER,
           lines: ['水泵房闸拉好了？别听楼道里唱戏，抄完表直接上六楼。'],
+          defiantLines: [],
+          silenceResponse: null,
+          coughBefore: false,
           choices: [],
         },
       ];
@@ -1048,6 +1115,9 @@ function buildWalkieBeatsForFloor(floorNumber: number): ExportedWalkieBeat[] {
           trigger: 'breaker',
           speaker: DIRECTOR_HE_SPEAKER,
           lines: ['水表室拉完闸就上天台，四〇四那屋里没什么好看的。'],
+          defiantLines: [],
+          silenceResponse: null,
+          coughBefore: false,
           choices: [],
         },
       ];
@@ -1061,12 +1131,166 @@ function buildWalkieBeatsForFloor(floorNumber: number): ExportedWalkieBeat[] {
   }
 }
 
+function extractImageFilename(imageUrl: string): string {
+  try {
+    return path.basename(new URL(imageUrl).pathname);
+  } catch {
+    return path.basename(imageUrl.split('?')[0]);
+  }
+}
+
+function buildWalkieScriptExport() {
+  const result: Record<
+    string,
+    {
+      id: WalkieBeatId;
+      speaker: string;
+      lines: string[];
+      defiantLines: string[];
+      silenceResponse: string | null;
+      coughBefore: boolean;
+      choices: ExportedWalkieChoice[];
+    }
+  > = {};
+  for (const beatId of Object.keys(WALKIE_SCRIPT) as WalkieBeatId[]) {
+    const beat = WALKIE_SCRIPT[beatId];
+    result[beatId] = {
+      id: beat.id,
+      speaker: DIRECTOR_HE_SPEAKER,
+      lines: [...beat.lines],
+      defiantLines: beat.defiantLines ? [...beat.defiantLines] : [],
+      silenceResponse: beat.silenceResponse ?? null,
+      coughBefore: Boolean(beat.coughBefore),
+      choices: (beat.choices ?? []).map((c) => ({
+        key: c.key,
+        label: c.label,
+        reply: c.response,
+        response: c.response,
+        stance: c.stance,
+      })),
+    };
+  }
+  return result;
+}
+
+function buildFakeDoorReactionsExport() {
+  const sampleLabel = formatDoorLabel('03', 1);
+  const reactions = FAKE_DOOR_REACTION_POOL.map((_, idx) => {
+    const res = evaluateDoorKnock('03', 1, null, false, {
+      isFakeDoor: true,
+      knockCount: idx,
+    });
+    return {
+      kind: res.kind,
+      messageTemplate: res.message.replaceAll(sampleLabel, '{door}'),
+      stressDelta: res.stressDelta,
+      delayMs: res.delayMs ?? 0,
+      doorImpulse: res.doorImpulse ?? 'none',
+      cameraShake: res.cameraShake ?? 0,
+    };
+  });
+
+  const slam404 = evaluateDoorKnock('404', 1, null, false);
+  const coughVerified = evaluateDoorKnock('03', 3, '03', false);
+  const peepholeStare = evaluateDoorKnock('01', 2, null, false);
+  const scratching = evaluateDoorKnock('02', 1, null, false);
+  const silence = evaluateDoorKnock('04', 1, null, false);
+
+  return {
+    poolOrder: [...FAKE_DOOR_REACTION_POOL],
+    reactions,
+    lockedFirstTemplate: formatFakeDoorLockedMessage('03', 1, false).replaceAll(sampleLabel, '{door}'),
+    lockedRepeatTemplate: formatFakeDoorLockedMessage('03', 1, true).replaceAll(sampleLabel, '{door}'),
+    specialKnocks: {
+      slam_404: {
+        kind: slam404.kind,
+        messageTemplate: slam404.message,
+        stressDelta: slam404.stressDelta,
+        anomalyIdToUnlock: slam404.anomalyIdToUnlock,
+        doorImpulse: slam404.doorImpulse ?? 'none',
+        cameraShake: slam404.cameraShake ?? 0,
+      },
+      cough_verified: {
+        kind: coughVerified.kind,
+        messageTemplate: coughVerified.message.replaceAll(formatDoorLabel('03', 3), '{door}'),
+        stressDelta: coughVerified.stressDelta,
+        anomalyIdToUnlock: coughVerified.anomalyIdToUnlock,
+        delayMs: coughVerified.delayMs ?? 360,
+      },
+      peephole_stare: {
+        kind: peepholeStare.kind,
+        messageTemplate: peepholeStare.message.replaceAll(formatDoorLabel('01', 2), '{door}'),
+        stressDelta: peepholeStare.stressDelta,
+        anomalyIdToUnlock: peepholeStare.anomalyIdToUnlock,
+      },
+      scratching: {
+        kind: scratching.kind,
+        messageTemplate: scratching.message.replaceAll(formatDoorLabel('02', 1), '{door}'),
+        stressDelta: scratching.stressDelta,
+        anomalyIdToUnlock: scratching.anomalyIdToUnlock,
+        delayMs: scratching.delayMs ?? 620,
+      },
+      silence: {
+        kind: silence.kind,
+        messageTemplate: silence.message.replaceAll(formatDoorLabel('04', 1), '{door}'),
+        stressDelta: silence.stressDelta,
+        anomalyIdToUnlock: silence.anomalyIdToUnlock,
+      },
+    },
+  };
+}
+
+function buildRuleTabooConfigExport() {
+  const redInit = createRuleTaboo('red_light_freeze');
+  const redToStomp = stepRuleTaboo(
+    { ...redInit, holdProgressSec: redInit.requiredHoldSec - 0.1, elapsedSec: redInit.graceSec + 1 },
+    { dtSec: 0.2, flashlightOn: false, isStationary: true, cameraPitchRad: 0, justStomped: false }
+  );
+  const redResolved = stepRuleTaboo(redToStomp.taboo, {
+    dtSec: 0.1,
+    flashlightOn: false,
+    isStationary: true,
+    cameraPitchRad: 0,
+    justStomped: true,
+  });
+
+  const operaInit = createRuleTaboo('opera_look_down');
+  const operaResolved = stepRuleTaboo(
+    { ...operaInit, holdProgressSec: operaInit.requiredHoldSec - 0.1, elapsedSec: operaInit.graceSec + 1 },
+    {
+      dtSec: 0.2,
+      flashlightOn: true,
+      isStationary: true,
+      cameraPitchRad: OPERA_LOOK_DOWN_PITCH_RAD - 0.05,
+      justStomped: false,
+    }
+  );
+
+  return {
+    operaLookDownPitchRad: OPERA_LOOK_DOWN_PITCH_RAD,
+    redLight: {
+      graceSec: redInit.graceSec,
+      requiredHoldSec: redInit.requiredHoldSec,
+      unlockAnomalyId: redResolved.anomalyIdToUnlock ?? 10,
+      awaitStompMessage: redToStomp.statusMessage ?? '',
+      resolvedMessage: redResolved.statusMessage ?? '',
+    },
+    opera: {
+      graceSec: operaInit.graceSec,
+      requiredHoldSec: operaInit.requiredHoldSec,
+      unlockAnomalyId: operaResolved.anomalyIdToUnlock ?? 11,
+      resolvedMessage: operaResolved.statusMessage ?? '',
+    },
+  };
+}
+
 // ---------- Asset Discovery & Main Export ----------
 
 const assetsRoot = path.resolve(process.cwd(), 'godot-client', 'assets');
 const modelsDir = path.join(assetsRoot, 'models');
 const decalsDir = path.join(assetsRoot, 'decals');
 const audioDir = path.join(assetsRoot, 'audio');
+const imagesDir = path.join(assetsRoot, 'images');
 
 const availableModels = new Set(
   fs.existsSync(modelsDir) ? fs.readdirSync(modelsDir).filter((f) => f.endsWith('.glb')) : []
@@ -1075,13 +1299,15 @@ const availableDecals = new Set(
   fs.existsSync(decalsDir) ? fs.readdirSync(decalsDir).filter((f) => f.endsWith('.png')) : []
 );
 
-function assertAssetExists(kind: 'glb' | 'decal' | 'audio', relFile: string, context: string): void {
+function assertAssetExists(kind: 'glb' | 'decal' | 'audio' | 'image', relFile: string, context: string): void {
   const full =
     kind === 'glb'
       ? path.join(modelsDir, relFile)
       : kind === 'decal'
         ? path.join(decalsDir, relFile)
-        : path.join(audioDir, relFile);
+        : kind === 'image'
+          ? path.join(imagesDir, relFile)
+          : path.join(audioDir, relFile);
   if (!fs.existsSync(full)) {
     throw new Error(`[export-godot-sp] Missing ${kind} asset "${relFile}" referenced by ${context} (${full})`);
   }
@@ -1184,6 +1410,15 @@ for (let f = 1; f <= 7; f++) {
     doors: compiled.doors,
     keys: compiled.keys,
     breakers: compiled.breakers,
+    breakerChain: {
+      isMultiBreaker: compiled.breakers.length > 1,
+      order: compiled.breakers.map((b) => ({
+        id: b.id,
+        label: b.label,
+        role: b.role,
+        requiresBreakerId: b.requiresBreakerId,
+      })),
+    },
     meters: compiled.meters.map((m) => ({
       ...m,
       manifest: scenario.meters[m.id] ?? null,
@@ -1208,10 +1443,102 @@ for (let f = 1; f <= 7; f++) {
   });
 }
 
+const pkgJson = JSON.parse(
+  fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')
+) as { version?: string };
+const rawVersion = typeof pkgJson.version === 'string' && pkgJson.version.trim() ? pkgJson.version.trim() : '3.0.0';
+
+const coverPresetsExport = COVER_PRESETS.map((preset) => {
+  const imageFile = extractImageFilename(preset.imageUrl);
+  assertAssetExists('image', imageFile, `coverPreset "${preset.id}"`);
+  return {
+    id: preset.id,
+    name: preset.name,
+    shortLabel: preset.shortLabel,
+    aspect: preset.aspect,
+    imageFile,
+    imagePath: `res://assets/images/${imageFile}`,
+    alt: preset.alt,
+    tagline: preset.tagline,
+    recommendedMood: preset.recommendedMood,
+    lampOrigin: { ...preset.lampOrigin },
+  };
+});
+
+const introActsExport = INTRO_STORY_ACTS.map((act) => {
+  const imageFile = extractImageFilename(act.imageUrl);
+  assertAssetExists('image', imageFile, `introAct "${act.id}"`);
+  return {
+    id: act.id,
+    index: act.index,
+    startMs: act.startMs,
+    endMs: act.endMs,
+    dateCode: act.dateCode,
+    chapterTitle: act.chapterTitle,
+    lines: [...act.lines],
+    accentTone: act.accentTone,
+    imageFile,
+    imagePath: `res://assets/images/${imageFile}`,
+    cue: act.cue,
+  };
+});
+
+const prologueIntroActsExport = PROLOGUE_INTRO_ACTS.map((act) => {
+  const imageFile = extractImageFilename(act.imageUrl);
+  assertAssetExists('image', imageFile, `prologueIntroAct "${act.id}"`);
+  return {
+    id: act.id,
+    index: act.index,
+    stamp: act.stamp,
+    headline: act.headline,
+    subline: act.subline,
+    detail: act.detail,
+    accentTone: act.accentTone,
+    imageFile,
+    imagePath: `res://assets/images/${imageFile}`,
+    cue: act.cue,
+  };
+});
+
+// Verify synced title BGM (prefer .ogg, allow .mp3 fallback)
+const hasTitleBgmOgg = fs.existsSync(path.join(audioDir, 'title_bgm_404.ogg'));
+const hasTitleBgmMp3 = fs.existsSync(path.join(audioDir, 'title_bgm_404.mp3'));
+if (!hasTitleBgmOgg && !hasTitleBgmMp3) {
+  throw new Error(
+    `[export-godot-sp] Missing title BGM in ${audioDir} (expected title_bgm_404.ogg or title_bgm_404.mp3). Run "npm run godot:sync-assets" first.`
+  );
+}
+const titleBgmFile = hasTitleBgmOgg ? 'title_bgm_404.ogg' : 'title_bgm_404.mp3';
+
+// Verify all 43 SFX .ogg files exist in godot-client/assets/audio/sfx/
+for (const sfxId of ALL_SFX_ASSET_IDS) {
+  assertAssetExists('audio', path.join('sfx', `${sfxId}.ogg`), `sfxManifest "${sfxId}"`);
+}
+
+const walkieScriptExport = buildWalkieScriptExport();
+const fakeDoorReactionsExport = buildFakeDoorReactionsExport();
+const ruleTabooConfigExport = buildRuleTabooConfigExport();
+
+const normalZeroParagraphs = ENDING_COPY.normal.paragraphs(0);
+const normalTemplateParagraphs = ENDING_COPY.normal.paragraphs(999).map((p) => p.replace('999', '{n}'));
+
 const payload = {
   version: 2,
   masterMeterId: MASTER_METER_ID,
   trueEndingRequiredNotes: TRUE_ENDING_REQUIRED_NOTES,
+  meta: {
+    title: GAME_META.title,
+    subtitle: GAME_META.subtitle,
+    englishSub: GAME_META.englishSub,
+    edition: GAME_META.edition,
+    docNo: GAME_META.docNo,
+    stampDate: GAME_META.stampDate,
+    logline: GAME_META.logline,
+    warning: GAME_META.warning,
+    repoUrl: GAME_META.repoUrl,
+    version: `v${rawVersion}`,
+    rawVersion,
+  },
   rules: RULES.map((r) => ({
     id: r.id,
     tag: r.tag,
@@ -1220,23 +1547,190 @@ const payload = {
     keys: r.keys,
     handwrittenNote: r.handwrittenNote ?? null,
   })),
+  anomalies: ANOMALIES.map((a) => ({
+    id: a.id,
+    key: a.key,
+    name: a.name,
+    klass: a.klass,
+    danger: a.danger,
+    desc: a.desc,
+    note: a.note,
+    hint: a.hint,
+  })),
+  storyNotes: STORY_NOTES.map((n) => ({
+    id: n.id,
+    floor: n.floor,
+    title: n.title,
+    dateStamp: n.dateStamp,
+    author: n.author,
+    zone: n.zone,
+    x: n.x,
+    z: n.z,
+    shortLabel: n.shortLabel,
+    paragraphs: [...n.paragraphs],
+    marginNote: n.marginNote,
+    relatedAnomalyId: n.relatedAnomalyId ?? null,
+  })),
   endings: {
     true: {
       badge: ENDING_COPY.true.badge,
       title: ENDING_COPY.true.title,
+      tone: ENDING_COPY.true.tone,
+      toast: getEndingToast('true'),
       paragraphs: ENDING_COPY.true.paragraphs(6),
     },
     normal: {
       badge: ENDING_COPY.normal.badge,
       title: ENDING_COPY.normal.title,
-      paragraphs: ENDING_COPY.normal.paragraphs(3),
+      tone: ENDING_COPY.normal.tone,
+      toast: getEndingToast('normal'),
+      paragraphs: normalZeroParagraphs,
+      paragraphsZero: normalZeroParagraphs,
+      paragraphsWithCountTemplate: normalTemplateParagraphs,
     },
     hidden: {
       badge: ENDING_COPY.hidden.badge,
       title: ENDING_COPY.hidden.title,
+      tone: ENDING_COPY.hidden.tone,
+      toast: getEndingToast('hidden'),
       emphasis: ENDING_COPY.hidden.emphasis ?? '',
       paragraphs: ENDING_COPY.hidden.paragraphs(0),
     },
+  },
+  normalEndingHint: NORMAL_ENDING_HINT,
+  masterConfirmSignLabel: '这是四〇四的销户签字。落笔就收不回了。',
+  hiddenEndingRule6Annotation: '（你的笔迹）别签。不管是谁让你签。',
+  walkieConfig: { ...WALKIE_CONFIG },
+  walkieScript: walkieScriptExport,
+  horrorTriggers: {
+    interval: { ...DEFAULT_TRIGGER_INTERVAL },
+    events: HORROR_TRIGGER_EVENTS.map((e) => ({ ...e })),
+  },
+  hallucinations: {
+    config: { ...HALLUCINATION_CONFIG },
+    effects: HALLUCINATION_EFFECTS.map((e) => ({
+      id: e.id,
+      label: e.label,
+      caption: e.caption,
+      cssFilter: e.cssFilter,
+      grade: {
+        hue: e.grade.hue,
+        saturation: e.grade.saturation,
+        contrast: e.grade.contrast,
+        brightness: e.grade.brightness,
+        invert: e.grade.invert,
+        tint: [...e.grade.tint],
+        tintAmount: e.grade.tintAmount,
+      },
+      noiseOpacity: e.noiseOpacity,
+      tintColor: e.tintColor,
+      durationMs: e.durationMs,
+    })),
+  },
+  introActs: {
+    totalDurationMs: INTRO_TOTAL_DURATION_MS,
+    bootMinDurationMs: CRT_BOOT_MIN_DURATION_MS,
+    bootMilestones: CRT_BOOT_MILESTONES.map((m) => ({ ...m })),
+    acts: introActsExport,
+    prologueIntroActs: prologueIntroActsExport,
+  },
+  openingCinema: {
+    durationSec: OPENING_CINEMA_DEFAULT_DURATION_SEC,
+    skipUnlockSec: OPENING_CINEMA_SKIP_UNLOCK_SEC,
+    lampClickSec: OPENING_CINEMA_LAMP_CLICK_SEC,
+    acts: OPENING_CINEMA_ACTS.map((a) => ({ ...a })),
+    subtitles: OPENING_CINEMA_SUBTITLES.map((s) => ({
+      id: s.id,
+      actIndex: s.actIndex,
+      startSec: s.startSec,
+      endSec: s.endSec,
+      speaker: s.speaker ?? null,
+      text: s.text,
+      tone: s.tone ?? 'narration',
+    })),
+  },
+  prologue: {
+    spawn: { ...PROLOGUE_SPAWN },
+    initialOpenDoors: [...PROLOGUE_INITIAL_OPEN_DOORS],
+    lockedDistractionDoors: [...PROLOGUE_LOCKED_DISTRACTION_DOORS],
+    ghostPursuitSpawn: { ...PROLOGUE_GHOST_PURSUIT_SPAWN },
+    introActs: prologueIntroActsExport,
+    meterValidation: {
+      waterMustSign: validatePrologueMeterDecision('water_normal', 'meter-6f-water', 'flag').blockReason ?? '',
+      fire603MustFlag: validatePrologueMeterDecision('fire_anomaly_key', 'meter-6f-603', 'sign').blockReason ?? '',
+    },
+    climax: {
+      stubTag: '404 室表箱内壁夹层 · 泛黄存根',
+      stubTitle: '幸福里供电所 · 夜间销户存根',
+      stubStamp: '已归档',
+      stubUnit: '户号：幸福里 404 室',
+      stubMeterNo: '表号：DD862-404-1999',
+      stubDate: '日期：1999 年 11 月 24 日',
+      stubReason: '事由：户主销户 · 当夜接替核销',
+      forgedSignLabel: '抄表员签字（代签生效）：',
+      forgedSigner: '老周',
+      forgedBadge: '何所长代签',
+      monologue: '「怪不得走不出去……楼是认纸的，姓何的早就替我把名签了！」',
+      writeButtonLabel: '[E / 点击] 拔出红笔给徒弟留话',
+      redNoteHeader: '抄表守则夹板 · 空白页边',
+      redNoteLines: ['红笔批注：异常表绝不能签！', '听见戏腔躲进衣柜屏息！'],
+      redNoteSignoff: '—— 1999.11.24 00:42 · 周',
+      aftermathDate: '三日后 · 1999.11.27 00:05',
+      aftermathLine: '夹板出现在了供电所台阶上',
+    },
+  },
+  fakeDoorReactions: fakeDoorReactionsExport,
+  deathCopy: {
+    ghost_caught: {
+      tag: 'GAME OVER · CAUGHT IN CORRIDOR',
+      title: '被她认出了',
+      descTemplate: '苍白寿衣的身影在「{zone}」的廊道深处追上了你——回头看清那张脸的瞬间，呼吸戛然而止。',
+      ruleId: 4,
+    },
+    wardrobe_breach: {
+      tag: 'GAME OVER · WARDROBE BREACHED',
+      title: '柜门被拽开了',
+      descTemplate: '她在「{zone}」的百叶柜门外听见了你的喘息——木条应声碎裂，冷风直扑面门。',
+      ruleId: 4,
+    },
+    rule_violation: {
+      tag: 'GAME OVER · RULE 2 VIOLATION',
+      title: '签字即认账',
+      descTemplate: '你给「{detail}」落了笔。墨迹未干，认账的回执便已生效——冰凉的手指从背后搭上了你的肩，心跳声停在了这一页。',
+      ruleId: 2,
+    },
+    cardiac_arrest: {
+      tag: 'GAME OVER · CARDIAC ARREST',
+      title: '心源性猝死',
+      descTemplate: '心率持续达到 180 BPM 以上超过 6.5 秒，你在「{zone}」的浓黑长廊中骤然倒下。',
+      ruleId: 3,
+    },
+  },
+  heartbeatConfig: { ...HEARTBEAT_CONFIG },
+  batteryConfig: { ...BATTERY_CONFIG },
+  batteryReplenishConfig: { ...BATTERY_REPLENISH_CONFIG },
+  breakerChainCopy: {
+    outOfOrderStressDelta: 0.12,
+    outOfOrderTemplate:
+      '「{target}」刚合上就「啪」地跳回——整层断电，楼梯间门禁纹丝不动。先副后主：得先去拉「{missing}」，再来合这把主闸。',
+    partialTemplate:
+      '「{target}」已拉合。本层还有「{next}」待拉——先副后主，两把都合上才能解除楼梯间门禁。',
+    completeTemplate:
+      '「{target}」已拉合！走廊应急绿灯亮起，安全出口铁门电磁锁已解除。',
+  },
+  ruleTabooConfig: ruleTabooConfigExport,
+  coverPresets: coverPresetsExport,
+  lightingMoods: LIGHTING_MOODS.map((m) => ({ ...m })),
+  mediaAssets: {
+    titleBgmFile,
+    titleBgmPath: `res://assets/audio/${titleBgmFile}`,
+    coverImages: fs
+      .readdirSync(imagesDir)
+      .filter((f) => /\.(jpg|jpeg|png|webp)$/i.test(f))
+      .sort()
+      .map((f) => `res://assets/images/${f}`),
+    sfxDir: 'res://assets/audio/sfx',
+    sfxIds: [...ALL_SFX_ASSET_IDS],
   },
   floors,
 };

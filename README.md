@@ -8,7 +8,7 @@
 
 - **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（纯下载页，游戏本体在 Windows 客户端）
 - **Windows 安装包**：[Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [查看全部 Releases](https://github.com/waitaoxiao985/scare_game/releases/latest)
-- **当前版本**：`v2.25.0`（Electron 桌面客户端 + Three.js WebGL2 / Godot 4.8 Forward+ 双客户端）
+- **当前版本**：`v3.0.0`（Electron 桌面客户端 + Three.js WebGL2 / Godot 4.8 Forward+ / UE 5.9 Lumen & Nanite 1F 垂直切片）
 
 ---
 
@@ -26,15 +26,21 @@
 
 ## 游戏画面
 
-### Godot 4.8 Forward+ 高画质实机（1F 港诡级光影 · MPFB2 高精手 · 极简 UI）
+### UE 5.9 Lumen + Nanite《P.T.》级 1F 垂直切片实机（照片扫描 PBR · MPFB2 手电 · 林素秋月光初见）
 
-| 极简 1999 监控风标题页 | 1F 港诡级光影走廊（MPFB2 高精手 + 2K 老手电） |
+| 1F 冷月光走廊、MPFB2 第一人称手电与林素秋初见 | 1F 四户电表核销 / 7s 红灯禁忌 / 窗外暴雨双闪玩法闭环 |
 | :---: | :---: |
-| ![Godot 极简标题页](docs/screenshots/godot_title_minimal.png) | ![Godot 1F 走廊](docs/screenshots/godot_1f_corridor.png) |
+| ![UE 5.9 1F 走廊与林素秋初见](docs/screenshots/ue5_1f_pt_corridor.png) | ![UE 5.9 1F 可玩玩法闭环](docs/screenshots/ue5_1f_gameplay_loop.png) |
 
-| 1F 暖光传达室与零弹窗 5 步新手教程 | 6F 404 血光走廊与林素秋 |
+### Godot 4.8 Forward+ 高画质实机（1:1 原版菜单玩法 · 1F 透空钢窗外景与叙事阻断 · MPFB2 高精手）
+
+| 1:1 还原原版监控风标题页（含老周留档便签） | 1F 真透空钢窗与统一四面 1999 雨夜小区外景 |
 | :---: | :---: |
-| ![Godot 1F 传达室](docs/screenshots/godot_1f_duty_office.png) | ![Godot 6F 404 鬼影](docs/screenshots/godot_6f_404_ghost.png) |
+| ![Godot 原版监控风标题页](docs/screenshots/godot_title_minimal.png) | ![Godot 1F 透空钢窗与雨夜外景](docs/screenshots/godot_1f_windows_exterior.png) |
+
+| 1F 港诡级光影走廊（MPFB2 高精手 + 2K 老手电） | 6F 404 血光走廊与林素秋 |
+| :---: | :---: |
+| ![Godot 1F 走廊](docs/screenshots/godot_1f_corridor.png) | ![Godot 6F 404 鬼影](docs/screenshots/godot_6f_404_ghost.png) |
 
 ### Three.js 540p 复古像素桌面版
 
@@ -139,6 +145,16 @@ npm run godot:sync-assets
 node scripts/fetch-cc0-aaa-assets.mjs
 npm run godot:export-sp
 npm run godot:play
+
+# UE 5.9 Lumen + Nanite 1F 垂直切片（PowerShell 5.1：默认增量 -NullRHI 零显卡负载，自动重定向缓存至 E:\UE_DDC）
+cd ue5-demo
+.\run_build_demo.ps1                            # 增量跳过未变资产（-Mode incremental + -NullRHI，0% GPU）
+.\run_build_demo.ps1 -Mode gameplay-only        # 仅极速更新蓝图 / HUD / 关卡
+.\run_build_demo.ps1 -CaptureOnly -Shot 1       # 按需单拍 1 张主视角图（杜绝整批烤机）
+.\run_build_demo.ps1 -SkipBuild -Launch         # 直接打开 UnrealEditor 按 Alt+P 试玩 1F 闭环
+
+# Google Colab Ultra/Pro 云端重算力资产一键入库（Hunyuan3D-2 / Real-ESRGAN 4K PBR / Blender OptiX 烘焙）
+.\scripts\import_colab_bundle.ps1 -ZipPath "<path-to-colab-pack.zip>" -Force -SyncUE5
 ```
 
 ### 几个顺手的调试 URL 参数
@@ -158,10 +174,12 @@ scare_game/
 ├── art-source/            # Blender 建模脚本、参考图与音频封装脚本
 ├── desktop/               # Electron 主进程、preload 与差量更新器
 ├── docs/                  # 架构说明、代码索引、音频/字体溯源台账与发布说明
+├── godot-client/          # Godot 4.8 Forward+ 高画质统一客户端（1F–7F 单机 1:1 还原 + 百鬼夜签联机）
 ├── public/
 │   ├── audio/             # 真实音频库：8 套 Flow Music 空间环境音 + 43 个真实局内/VCR 音效（sfx/）
 │   └── models/            # 运行时加载的 90 年代家具/门窗/角色 GLB 模型
 ├── scripts/               # 单测运行器、codemap 生成、无头 Chrome 验收脚本
+├── ue5-demo/              # UE 5.9 Lumen + Nanite 1F 可玩垂直切片、增量零烤机脚本与 Colab 云端资产管线
 └── src/
     ├── App.tsx            # 启动强制预载、极简标题页、暗室录像带桌与桌面桥接
     ├── assets/            # 封面原画、老楼墙门贴花、SIL OFL 油漆艺术字体与首页恐怖 BGM
@@ -192,6 +210,7 @@ A：不通用。两边的异常图鉴和进度都存在各自来源的 `localSto
 
 ## 最近改动与版本
 
+- **v3.0.0**：新增 **UE 5.9 Lumen + Nanite《P.T.》级 1F 可玩垂直切片（`ue5-demo/`）**，涵盖 16m L 形 1999 筒子楼走廊、2K/4K 照片扫描 PBR、水磨石镜面水洼与菲涅尔/SSS 着色器、13 套 1999 杂物与正字中文民俗贴花、MPFB2 第一人称手电与冷月光林素秋初见、11 个 0 错原生蓝图（四户电表 `[1]/[2]` 核销/异常电弧、7s 红灯禁忌、L 翼拉闸、窗外暴雨双闪远雷与动态心跳）；同步上线 **UE 增量零烤机模式**（`-Mode incremental` + `-NullRHI` 哈希缓存，0% 显卡负载、停用自动截屏、按需 `-Shot 1` 单拍）与 **Google Colab Ultra/Pro 重算力资产云端卸载流水线（`ue5-demo/colab/`）**（Hunyuan3D-2 3D 高模、Real-ESRGAN 4K PBR、Linux Blender OptiX/CUDA 烘焙及本地一键增量合入）；**Godot 4.8 客户端** 1F 升级 14 套 1999 本土叙事物理阻断、10 扇真透空钢窗与统一四面 3D 雨夜小区外景（58 套免费 CC0 模型 + Layer 3 零串光隔离），修复 1F 北穿廊隐藏碰撞阻塞，并实现原版监控风标题页、异常档案、21 项系统设置、4 幕开场电影、老周红蓝批注守则、4 户电表特写、对讲机 `1/2/3` 分支与三结局结算 1:1 还原（100% 零删除既有资产）。
 - **v2.25.0**：上线 **102 秒全真 3D 电影级开场动画**（MPFB2 解剖角色 + 540p Bayer 20 阶抖动 + Flow Music / CC0 音轨）与首启直播无缝交棒实体 `00 · 序章` 录像带入桌；新增**《幸福里 404：百鬼夜签》无限人数纯第一人称联机大沙盘**（活人 4 职业 / 阵亡即时转生鬼 4 职业、强制云端 AI 鬼脑总指挥、3D 空间语音与盗声库、极简大白话大厅与街区简图）；新增**全新 Godot 4.8 Forward+ 高画质客户端（`godot-client/`）**，统一单机 1F–7F 与联机双模式并 100% 保留既有 63 套 Blender 建模、原 3D 剥落墙皮/天花板、44 张民俗贴花与 51 条真实 `.ogg` 音效（`F2` 实时切原生 Forward+ 与 540p 复古像素）；1F 全面对标《港诡实录 / 甜蜜家园》级高对比光影与细节（AgX + SSR 局部水洼倒影、23 套免费 Poly Haven 扫描资产 + 10 套 AmbientCG 漏水贴花、光学手电投影光斑、0 成本换装 MPFB2 真人解剖高精手 + 2K 扫描老手电）、极简 1999 监控风标题页/局内 HUD 及 1F 零弹窗 5 步沉浸式新手教程。
 - **v2.24.0**：首页恐怖监控氛围整页重构（释放右侧 4 套 1999 实景与老玩家右下角红章「老周留档」复训便签）；Stage A 播片期间延迟挂载 3D 场景实现 61.4 FPS 零卡顿纯第一人称 240 帧过场与林素秋 35 骨自然垂臂步态；新增 1F–6F 拉闸后 2.3 秒第一人称眩晕侧摔退场；修复 0 体力按住 Shift 疾跑抖手，换装自然室内走路脚步声、去常驻嗡嗡底噪并升级随心率指数放大的重低音炮心跳。
 - **v2.23.0**：60 套场景/家具/墙壳/女鬼 GLB 源头去 311 张冗余 PBR + WebP + 无损 Meshopt 瘦身 69.4%（`16.18→4.95 MB`，6F 贴图加载提速 3.2×）；Blender 4.5 EEVEE Next 实拍 7 镜头 3D 受损磁带入楼过场与 Stage B 三拍惊魂环顾 3D 站起。

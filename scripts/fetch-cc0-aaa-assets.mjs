@@ -24,7 +24,9 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const GODOT_DIR = path.join(REPO_ROOT, 'godot-client');
 const MODELS_DIR = path.join(GODOT_DIR, 'assets', 'cc0_models');
 const DECALS_DIR = path.join(GODOT_DIR, 'assets', 'cc0_decals');
+const HDRIS_DIR = path.join(GODOT_DIR, 'assets', 'cc0_hdris');
 const TEXTURES_DIR = path.join(GODOT_DIR, 'assets', 'textures');
+const EXT_TEXTURES_DIR = path.join(TEXTURES_DIR, 'cc0_exterior');
 const FLASHLIGHT_OUT = path.join(TEXTURES_DIR, 'flashlight_projector.png');
 const MANIFEST_OUT = path.join(GODOT_DIR, 'data', 'cc0_asset_manifest.json');
 
@@ -59,6 +61,57 @@ const POLYHAVEN_MODEL_IDS = [
   'wall_clock',
   'vintage_radio_transceiver',
   'brass_candleholders',
+  // 1F Diegetic Barriers: Structural & Sightline Depth (6)
+  'modular_chainlink_fence',
+  'rollershutter_door',
+  'rollershutter_window_01',
+  'modular_industrial_pipes_01',
+  'modular_metal_gutter',
+  'industrial_caged_sconce',
+  // 1F Diegetic Barriers: Barricade & Eviction Clutter (9)
+  'cement_bag',
+  'hand_truck',
+  'worn_metal_rack',
+  'old_bed_frame',
+  'wooden_crate_02',
+  'plastic_crate_02',
+  'Barrel_02',
+  'old_tyre',
+  'compost_bag_02',
+  // 1F Diegetic Barriers: Utility & Tenement Details (3)
+  'utility_box_01',
+  'crowbar_01',
+  'rubber_boots',
+  // 1F Exterior World: Courtyard Vegetation & Shrubs (5, lightweight 1K GLTF)
+  'shrub_02',
+  'shrub_03',
+  'shrub_04',
+  'fern_02',
+  'weed_plant_02',
+  // 1F Exterior World: Courtyard & Street Props (11, lightweight 1K GLTF)
+  'street_lamp_01',
+  'street_lamp_02',
+  'security_light',
+  'painted_wooden_bench',
+  'concrete_road_barrier_02',
+  'covered_car',
+  'exterior_aircon_unit',
+  'large_iron_gate',
+  'utility_box_02',
+  'barrel_stove',
+  'planter_box_01',
+];
+
+const POLYHAVEN_HDRI_IDS = [
+  'kloppenheim_07_puresky',
+  'qwantani_night_puresky',
+];
+
+const POLYHAVEN_TEXTURE_IDS = [
+  'worn_asphalt',
+  'red_brick_plaster_patch_02',
+  'concrete_pavement',
+  'rusty_corrugated_iron',
 ];
 
 const AMBIENTCG_DECAL_IDS = [
@@ -74,6 +127,13 @@ const AMBIENTCG_DECAL_IDS = [
   'Leaking003',
   'Leaking006',
   'Leaking009',
+  // 1F Ground Drains, Cracks & Additional Wall Seepage (6)
+  'ManholeCover006',
+  'ManholeCover008',
+  'AsphaltDamage001',
+  'Leaking004',
+  'Leaking005',
+  'Leaking008',
 ];
 
 const args = new Set(process.argv.slice(2));
@@ -254,6 +314,101 @@ async function fetchAllPolyHavenModels() {
   const results = await runPool(POLYHAVEN_MODEL_IDS, 4, fetchSinglePolyHavenModel);
   const okCount = results.filter((r) => r.ok).length;
   console.log(`[PolyHaven] Summary: ${okCount}/${POLYHAVEN_MODEL_IDS.length} models ready.`);
+  return results;
+}
+
+// ============================================================================
+// 1b. Poly Haven CC0 Night Sky HDRIs (1K .hdr)
+// ============================================================================
+
+async function fetchSinglePolyHavenHdri(id) {
+  const apiUrl = `https://api.polyhaven.com/files/${id}`;
+  ensureDir(HDRIS_DIR);
+  try {
+    const res = await fetchWithRetry(apiUrl);
+    const data = await res.json();
+    const hdrEntry = data?.hdri?.['1k']?.hdr;
+    if (!hdrEntry?.url) {
+      throw new Error(`No data.hdri['1k'].hdr entry found`);
+    }
+    const filename = `${id}_1k.hdr`;
+    const destPath = path.join(HDRIS_DIR, filename);
+    const out = await downloadFile(hdrEntry.url, destPath, hdrEntry.size, hdrEntry.md5);
+    console.log(
+      `[PolyHaven HDRI] ${out.skipped ? 'CACHED' : 'OK'} ${id} -> ${filename} (${(
+        out.bytes /
+        1024 /
+        1024
+      ).toFixed(2)} MB)`
+    );
+    return { id, ok: true, filename, resPath: `res://assets/cc0_hdris/${filename}` };
+  } catch (err) {
+    console.warn(`[PolyHaven HDRI] WARN failed ${id}: ${err.message}`);
+    return { id, ok: false, error: err.message };
+  }
+}
+
+async function fetchAllPolyHavenHdris() {
+  ensureDir(HDRIS_DIR);
+  console.log(`\n=== [1b/4] Poly Haven CC0 Night Sky HDRIs (${POLYHAVEN_HDRI_IDS.length} targets) ===`);
+  const results = await runPool(POLYHAVEN_HDRI_IDS, 2, fetchSinglePolyHavenHdri);
+  const okCount = results.filter((r) => r.ok).length;
+  console.log(`[PolyHaven HDRI] Summary: ${okCount}/${POLYHAVEN_HDRI_IDS.length} HDRIs ready.`);
+  return results;
+}
+
+// ============================================================================
+// 1c. Poly Haven CC0 1K Exterior PBR Textures (Diffuse, nor_gl, Rough, arm)
+// ============================================================================
+
+const POLYHAVEN_TEX_MAP_SLOTS = [
+  { apiKey: 'Diffuse', outSuffix: 'albedo.jpg' },
+  { apiKey: 'nor_gl', outSuffix: 'normal.jpg' },
+  { apiKey: 'Rough', outSuffix: 'roughness.jpg' },
+  { apiKey: 'arm', outSuffix: 'arm.jpg' },
+];
+
+async function fetchSinglePolyHavenTexture(id) {
+  const apiUrl = `https://api.polyhaven.com/files/${id}`;
+  const texDir = path.join(EXT_TEXTURES_DIR, id);
+  ensureDir(texDir);
+  try {
+    const res = await fetchWithRetry(apiUrl);
+    const data = await res.json();
+    let downloaded = 0;
+    let skipped = 0;
+    let totalBytes = 0;
+    for (const slot of POLYHAVEN_TEX_MAP_SLOTS) {
+      const entry = data?.[slot.apiKey]?.['1k']?.jpg;
+      if (!entry?.url) {
+        throw new Error(`Missing 1k jpg map '${slot.apiKey}' for texture ${id}`);
+      }
+      const destPath = path.join(texDir, `${id}_${slot.outSuffix}`);
+      const out = await downloadFile(entry.url, destPath, entry.size, entry.md5);
+      if (out.skipped) skipped++;
+      else downloaded++;
+      totalBytes += out.bytes;
+    }
+    console.log(
+      `[PolyHaven Tex] OK ${id} (${downloaded} downloaded, ${skipped} cached, ${(
+        totalBytes /
+        1024 /
+        1024
+      ).toFixed(2)} MB)`
+    );
+    return { id, ok: true };
+  } catch (err) {
+    console.warn(`[PolyHaven Tex] WARN failed ${id}: ${err.message}`);
+    return { id, ok: false, error: err.message };
+  }
+}
+
+async function fetchAllPolyHavenTextures() {
+  ensureDir(EXT_TEXTURES_DIR);
+  console.log(`\n=== [1c/4] Poly Haven CC0 1K Exterior PBR Textures (${POLYHAVEN_TEXTURE_IDS.length} targets) ===`);
+  const results = await runPool(POLYHAVEN_TEXTURE_IDS, 4, fetchSinglePolyHavenTexture);
+  const okCount = results.filter((r) => r.ok).length;
+  console.log(`[PolyHaven Tex] Summary: ${okCount}/${POLYHAVEN_TEXTURE_IDS.length} texture sets ready.`);
   return results;
 }
 
@@ -755,6 +910,74 @@ func _init() -> void:
 		ddir.list_dir_end()
 	decals_list.sort()
 
+	# Discover verified HDRIs (res://assets/cc0_hdris/*.hdr)
+	var hdris_dict: Dictionary = {}
+	var hdris_root := "res://assets/cc0_hdris"
+	var hdir := DirAccess.open(hdris_root)
+	var hdri_files: Array[String] = []
+	if hdir != null:
+		hdir.list_dir_begin()
+		var hf := hdir.get_next()
+		while hf != "":
+			if not hdir.current_is_dir() and (hf.ends_with(".hdr") or hf.ends_with(".exr")):
+				hdri_files.append(hf)
+			hf = hdir.get_next()
+		hdir.list_dir_end()
+	hdri_files.sort()
+	for hf in hdri_files:
+		var h_path := "%s/%s" % [hdris_root, hf]
+		var h_tex := ResourceLoader.load(h_path) as Texture2D
+		if h_tex == null:
+			push_error("Failed to load HDRI texture: %s" % h_path)
+			err_count += 1
+		else:
+			var hid := hf.get_basename()
+			if hid.ends_with("_1k"):
+				hid = hid.trim_suffix("_1k")
+			hdris_dict[hid] = {
+				"res_path": h_path,
+				"width": h_tex.get_width(),
+				"height": h_tex.get_height()
+			}
+			print("HDRI_OK %s -> %s (%dx%d)" % [hid, h_path, h_tex.get_width(), h_tex.get_height()])
+
+	# Discover verified exterior PBR texture sets (res://assets/textures/cc0_exterior/<id>/)
+	var ext_textures_dict: Dictionary = {}
+	var ext_tex_root := "res://assets/textures/cc0_exterior"
+	var tdir := DirAccess.open(ext_tex_root)
+	var tex_ids: Array[String] = []
+	if tdir != null:
+		tdir.list_dir_begin()
+		var tid := tdir.get_next()
+		while tid != "":
+			if tdir.current_is_dir() and not tid.begins_with("."):
+				tex_ids.append(tid)
+			tid = tdir.get_next()
+		tdir.list_dir_end()
+	tex_ids.sort()
+	for tid in tex_ids:
+		var p_alb := "%s/%s/%s_albedo.jpg" % [ext_tex_root, tid, tid]
+		var p_nor := "%s/%s/%s_normal.jpg" % [ext_tex_root, tid, tid]
+		var p_rgh := "%s/%s/%s_roughness.jpg" % [ext_tex_root, tid, tid]
+		var p_arm := "%s/%s/%s_arm.jpg" % [ext_tex_root, tid, tid]
+		var t_alb := ResourceLoader.load(p_alb) as Texture2D
+		var t_nor := ResourceLoader.load(p_nor) as Texture2D
+		var t_rgh := ResourceLoader.load(p_rgh) as Texture2D
+		var t_arm := ResourceLoader.load(p_arm) as Texture2D
+		if t_alb != null and t_nor != null and t_rgh != null and t_arm != null:
+			ext_textures_dict[tid] = {
+				"albedo": p_alb,
+				"normal": p_nor,
+				"roughness": p_rgh,
+				"arm": p_arm,
+				"width": t_alb.get_width(),
+				"height": t_alb.get_height()
+			}
+			print("EXT_TEX_OK %s (%dx%d)" % [tid, t_alb.get_width(), t_alb.get_height()])
+		else:
+			push_error("Failed to load exterior PBR texture set: %s" % tid)
+			err_count += 1
+
 	# Also verify flashlight projector loads cleanly with mipmaps enabled
 	var proj_path := "res://assets/textures/flashlight_projector.png"
 	var proj_tex := ResourceLoader.load(proj_path) as Texture2D
@@ -773,6 +996,8 @@ func _init() -> void:
 		"models": models_dict,
 		"decals": decals_list,
 		"decal_meta": decal_meta,
+		"hdris": hdris_dict,
+		"textures": ext_textures_dict,
 		"flashlight_projector": proj_path
 	}
 
@@ -784,7 +1009,7 @@ func _init() -> void:
 	f_out.store_string(JSON.stringify(manifest, "  ", true) + "\\n")
 	f_out.close()
 
-	print("MANIFEST_DONE models=%d decals=%d errors=%d" % [models_dict.size(), decals_list.size(), err_count])
+	print("MANIFEST_DONE models=%d decals=%d hdris=%d textures=%d errors=%d" % [models_dict.size(), decals_list.size(), hdris_dict.size(), ext_textures_dict.size(), err_count])
 	quit(1 if err_count > 0 else 0)
 `;
 
@@ -831,13 +1056,27 @@ function verifyImportSidecars() {
       }
     }
   }
+  for (const id of POLYHAVEN_HDRI_IDS) {
+    const p = path.join(HDRIS_DIR, `${id}_1k.hdr`);
+    if (fs.existsSync(p) && !fs.existsSync(`${p}.import`)) {
+      missing.push(path.relative(GODOT_DIR, `${p}.import`));
+    }
+  }
+  for (const id of POLYHAVEN_TEXTURE_IDS) {
+    for (const slot of POLYHAVEN_TEX_MAP_SLOTS) {
+      const p = path.join(EXT_TEXTURES_DIR, id, `${id}_${slot.outSuffix}`);
+      if (fs.existsSync(p) && !fs.existsSync(`${p}.import`)) {
+        missing.push(path.relative(GODOT_DIR, `${p}.import`));
+      }
+    }
+  }
   if (fs.existsSync(FLASHLIGHT_OUT) && !fs.existsSync(`${FLASHLIGHT_OUT}.import`)) {
     missing.push(path.relative(GODOT_DIR, `${FLASHLIGHT_OUT}.import`));
   }
   if (missing.length > 0) {
     throw new Error(`Missing Godot .import sidecars (${missing.length}): ${missing.slice(0, 8).join(', ')}`);
   }
-  console.log(`[Godot] Verified .import sidecars for all CC0 models, decals, and flashlight projector.`);
+  console.log(`[Godot] Verified .import sidecars for all CC0 models, decals, HDRIs, exterior textures, and flashlight projector.`);
 }
 
 function ensureMipmapsInImportFiles() {
@@ -845,6 +1084,11 @@ function ensureMipmapsInImportFiles() {
   for (const id of AMBIENTCG_DECAL_IDS) {
     for (const suf of ['_albedo.png', '_normal.png', '_roughness.png']) {
       targets.push(path.join(DECALS_DIR, `${id}${suf}.import`));
+    }
+  }
+  for (const id of POLYHAVEN_TEXTURE_IDS) {
+    for (const slot of POLYHAVEN_TEX_MAP_SLOTS) {
+      targets.push(path.join(EXT_TEXTURES_DIR, id, `${id}_${slot.outSuffix}.import`));
     }
   }
   let changed = 0;
@@ -930,6 +1174,8 @@ async function main() {
 
   if (!ONLY_MANIFEST) {
     await fetchAllPolyHavenModels();
+    await fetchAllPolyHavenHdris();
+    await fetchAllPolyHavenTextures();
     await fetchAllAmbientCGDecals();
     generateFlashlightProjector();
   }

@@ -1,5 +1,13 @@
 {
   "decal_meta": {
+    "AsphaltDamage001": {
+      "albedo": "res://assets/cc0_decals/AsphaltDamage001_albedo.png",
+      "aspect": 1.0,
+      "height": 1024,
+      "normal": "res://assets/cc0_decals/AsphaltDamage001_normal.png",
+      "roughness": "res://assets/cc0_decals/AsphaltDamage001_roughness.png",
+      "width": 1024
+    },
     "Leaking001": {
       "albedo": "res://assets/cc0_decals/Leaking001_albedo.png",
       "aspect": 2.0,
@@ -16,6 +24,22 @@
       "roughness": "res://assets/cc0_decals/Leaking003_roughness.png",
       "width": 1024
     },
+    "Leaking004": {
+      "albedo": "res://assets/cc0_decals/Leaking004_albedo.png",
+      "aspect": 2.0,
+      "height": 512,
+      "normal": "res://assets/cc0_decals/Leaking004_normal.png",
+      "roughness": "res://assets/cc0_decals/Leaking004_roughness.png",
+      "width": 1024
+    },
+    "Leaking005": {
+      "albedo": "res://assets/cc0_decals/Leaking005_albedo.png",
+      "aspect": 2.0,
+      "height": 512,
+      "normal": "res://assets/cc0_decals/Leaking005_normal.png",
+      "roughness": "res://assets/cc0_decals/Leaking005_roughness.png",
+      "width": 1024
+    },
     "Leaking006": {
       "albedo": "res://assets/cc0_decals/Leaking006_albedo.png",
       "aspect": 0.25,
@@ -23,6 +47,14 @@
       "normal": "res://assets/cc0_decals/Leaking006_normal.png",
       "roughness": "res://assets/cc0_decals/Leaking006_roughness.png",
       "width": 256
+    },
+    "Leaking008": {
+      "albedo": "res://assets/cc0_decals/Leaking008_albedo.png",
+      "aspect": 4.0,
+      "height": 256,
+      "normal": "res://assets/cc0_decals/Leaking008_normal.png",
+      "roughness": "res://assets/cc0_decals/Leaking008_roughness.png",
+      "width": 1024
     },
     "Leaking009": {
       "albedo": "res://assets/cc0_decals/Leaking009_albedo.png",
@@ -79,22 +111,178 @@
       "normal": "res://assets/cc0_decals/Leaking019A_normal.png",
       "roughness": "res://assets/cc0_decals/Leaking019A_roughness.png",
       "width": 1024
+    },
+    "ManholeCover006": {
+      "albedo": "res://assets/cc0_decals/ManholeCover006_albedo.png",
+      "aspect": 1.0,
+      "height": 1024,
+      "normal": "res://assets/cc0_decals/ManholeCover006_normal.png",
+      "roughness": "res://assets/cc0_decals/ManholeCover006_roughness.png",
+      "width": 1024
+    },
+    "ManholeCover008": {
+      "albedo": "res://assets/cc0_decals/ManholeCover008_albedo.png",
+      "aspect": 1.0,
+      "height": 1024,
+      "normal": "res://assets/cc0_decals/ManholeCover008_normal.png",
+      "roughness": "res://assets/cc0_decals/ManholeCover008_roughness.png",
+      "width": 1024
     }
   },
   "decals": [
+    "AsphaltDamage001",
     "Leaking001",
     "Leaking003",
+    "Leaking004",
+    "Leaking005",
     "Leaking006",
+    "Leaking008",
     "Leaking009",
     "Leaking012A",
     "Leaking013A",
     "Leaking016A",
     "Leaking017A",
     "Leaking018A",
-    "Leaking019A"
+    "Leaking019A",
+    "ManholeCover006",
+    "ManholeCover008"
   ],
   "flashlight_projector": "res://assets/textures/flashlight_projector.png",
+  "hdris": {
+    "kloppenheim_07_puresky": {
+      "height": 512,
+      "res_path": "res://assets/cc0_hdris/kloppenheim_07_puresky_1k.hdr",
+      "width": 1024
+    },
+    "qwantani_night_puresky": {
+      "height": 512,
+      "res_path": "res://assets/cc0_hdris/qwantani_night_puresky_1k.hdr",
+      "width": 1024
+    }
+  },
   "models": {
+    "Barrel_02": {
+      "max": [
+        0.2441,
+        0.8846,
+        0.2423
+      ],
+      "min": [
+        -0.2441,
+        0.0046,
+        -0.2423
+      ],
+      "res_path": "res://assets/cc0_models/Barrel_02/Barrel_02_1k.gltf",
+      "size": [
+        0.4882,
+        0.88,
+        0.4846
+      ],
+      "submesh_bounds": {
+        "Barrel_02": {
+          "local_max": [
+            0.2441,
+            0.8846,
+            0.2423
+          ],
+          "local_min": [
+            -0.2441,
+            0.0046,
+            -0.2423
+          ],
+          "local_size": [
+            0.4882,
+            0.88,
+            0.4846
+          ],
+          "max": [
+            0.2441,
+            0.8846,
+            0.2423
+          ],
+          "min": [
+            -0.2441,
+            0.0046,
+            -0.2423
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "Barrel_02",
+          "size": [
+            0.4882,
+            0.88,
+            0.4846
+          ]
+        }
+      },
+      "submeshes": [
+        "Barrel_02"
+      ]
+    },
+    "barrel_stove": {
+      "max": [
+        0.2963,
+        0.8556,
+        0.2963
+      ],
+      "min": [
+        -0.2963,
+        0.0,
+        -0.2963
+      ],
+      "res_path": "res://assets/cc0_models/barrel_stove/barrel_stove_1k.gltf",
+      "size": [
+        0.5926,
+        0.8556,
+        0.5926
+      ],
+      "submesh_bounds": {
+        "barrel_stove": {
+          "local_max": [
+            0.2963,
+            0.8556,
+            0.2963
+          ],
+          "local_min": [
+            -0.2963,
+            0.0,
+            -0.2963
+          ],
+          "local_size": [
+            0.5926,
+            0.8556,
+            0.5926
+          ],
+          "max": [
+            0.2963,
+            0.8556,
+            0.2963
+          ],
+          "min": [
+            -0.2963,
+            0.0,
+            -0.2963
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "barrel_stove",
+          "size": [
+            0.5926,
+            0.8556,
+            0.5926
+          ]
+        }
+      },
+      "submeshes": [
+        "barrel_stove"
+      ]
+    },
     "brass_candleholders": {
       "max": [
         0.6042,
@@ -356,6 +544,128 @@
         "cardboard_box_01"
       ]
     },
+    "cement_bag": {
+      "max": [
+        0.2336,
+        0.1812,
+        0.3514
+      ],
+      "min": [
+        -0.2289,
+        0.0013,
+        -0.3482
+      ],
+      "res_path": "res://assets/cc0_models/cement_bag/cement_bag_1k.gltf",
+      "size": [
+        0.4625,
+        0.1799,
+        0.6996
+      ],
+      "submesh_bounds": {
+        "cement_bag": {
+          "local_max": [
+            0.2336,
+            0.1812,
+            0.3514
+          ],
+          "local_min": [
+            -0.2289,
+            0.0013,
+            -0.3482
+          ],
+          "local_size": [
+            0.4625,
+            0.1799,
+            0.6996
+          ],
+          "max": [
+            0.2336,
+            0.1812,
+            0.3514
+          ],
+          "min": [
+            -0.2289,
+            0.0013,
+            -0.3482
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "cement_bag",
+          "size": [
+            0.4625,
+            0.1799,
+            0.6996
+          ]
+        }
+      },
+      "submeshes": [
+        "cement_bag"
+      ]
+    },
+    "compost_bag_02": {
+      "max": [
+        0.2588,
+        0.4244,
+        0.2504
+      ],
+      "min": [
+        -0.2805,
+        -0.0093,
+        -0.2201
+      ],
+      "res_path": "res://assets/cc0_models/compost_bag_02/compost_bag_02_1k.gltf",
+      "size": [
+        0.5393,
+        0.4337,
+        0.4705
+      ],
+      "submesh_bounds": {
+        "compost_bag_02": {
+          "local_max": [
+            0.2588,
+            0.4244,
+            0.2504
+          ],
+          "local_min": [
+            -0.2805,
+            -0.0093,
+            -0.2201
+          ],
+          "local_size": [
+            0.5393,
+            0.4337,
+            0.4705
+          ],
+          "max": [
+            0.2588,
+            0.4244,
+            0.2504
+          ],
+          "min": [
+            -0.2805,
+            -0.0093,
+            -0.2201
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "compost_bag_02",
+          "size": [
+            0.5393,
+            0.4337,
+            0.4705
+          ]
+        }
+      },
+      "submeshes": [
+        "compost_bag_02"
+      ]
+    },
     "compost_bags": {
       "max": [
         1.103,
@@ -534,6 +844,623 @@
         "compost_bags_standing"
       ]
     },
+    "concrete_road_barrier_02": {
+      "max": [
+        0.7892,
+        1.1092,
+        0.1881
+      ],
+      "min": [
+        -0.7762,
+        -0.0028,
+        -0.254
+      ],
+      "res_path": "res://assets/cc0_models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf",
+      "size": [
+        1.5654,
+        1.112,
+        0.4421
+      ],
+      "submesh_bounds": {
+        "concrete_road_barrier_02": {
+          "local_max": [
+            0.7892,
+            1.1092,
+            0.1881
+          ],
+          "local_min": [
+            -0.7762,
+            -0.0028,
+            -0.254
+          ],
+          "local_size": [
+            1.5654,
+            1.112,
+            0.4421
+          ],
+          "max": [
+            0.7892,
+            1.1092,
+            0.1881
+          ],
+          "min": [
+            -0.7762,
+            -0.0028,
+            -0.254
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "concrete_road_barrier_02",
+          "size": [
+            1.5654,
+            1.112,
+            0.4421
+          ]
+        }
+      },
+      "submeshes": [
+        "concrete_road_barrier_02"
+      ]
+    },
+    "covered_car": {
+      "max": [
+        0.9423,
+        1.4111,
+        2.2139
+      ],
+      "min": [
+        -0.8467,
+        0.0,
+        -2.1663
+      ],
+      "res_path": "res://assets/cc0_models/covered_car/covered_car_1k.gltf",
+      "size": [
+        1.789,
+        1.4111,
+        4.3803
+      ],
+      "submesh_bounds": {
+        "covered_car": {
+          "local_max": [
+            0.9047,
+            1.4111,
+            2.1763
+          ],
+          "local_min": [
+            -0.8843,
+            0.1258,
+            -2.2039
+          ],
+          "local_size": [
+            1.789,
+            1.2854,
+            4.3803
+          ],
+          "max": [
+            0.9423,
+            1.4111,
+            2.2139
+          ],
+          "min": [
+            -0.8467,
+            0.1258,
+            -2.1663
+          ],
+          "origin": [
+            0.0376,
+            0.0,
+            0.0376
+          ],
+          "path": "covered_car",
+          "size": [
+            1.789,
+            1.2854,
+            4.3803
+          ]
+        },
+        "covered_car_01": {
+          "local_max": [
+            0.0806,
+            0.2991,
+            0.2991
+          ],
+          "local_min": [
+            -0.0805,
+            -0.2991,
+            -0.2991
+          ],
+          "local_size": [
+            0.161,
+            0.5982,
+            0.5982
+          ],
+          "max": [
+            0.8382,
+            0.5991,
+            1.5797
+          ],
+          "min": [
+            0.6771,
+            0.0009,
+            0.9815
+          ],
+          "origin": [
+            0.7576,
+            0.3,
+            1.2806
+          ],
+          "path": "covered_car_01/covered_car_01",
+          "size": [
+            0.161,
+            0.5982,
+            0.5982
+          ]
+        },
+        "covered_car_02": {
+          "local_max": [
+            0.0805,
+            0.3,
+            0.3
+          ],
+          "local_min": [
+            -0.0806,
+            -0.3,
+            -0.3
+          ],
+          "local_size": [
+            0.161,
+            0.6,
+            0.6
+          ],
+          "max": [
+            -0.6019,
+            0.6,
+            1.5806
+          ],
+          "min": [
+            -0.763,
+            0.0,
+            0.9806
+          ],
+          "origin": [
+            -0.6824,
+            0.3,
+            1.2806
+          ],
+          "path": "covered_car_02/covered_car_02",
+          "size": [
+            0.161,
+            0.6,
+            0.6
+          ]
+        },
+        "covered_car_03": {
+          "local_max": [
+            0.0805,
+            0.3,
+            0.3
+          ],
+          "local_min": [
+            -0.0806,
+            -0.3,
+            -0.3
+          ],
+          "local_size": [
+            0.161,
+            0.5999,
+            0.5999
+          ],
+          "max": [
+            -0.5919,
+            0.6,
+            -0.9994
+          ],
+          "min": [
+            -0.753,
+            0.0,
+            -1.5994
+          ],
+          "origin": [
+            -0.6724,
+            0.3,
+            -1.2994
+          ],
+          "path": "covered_car_03/covered_car_03",
+          "size": [
+            0.161,
+            0.5999,
+            0.5999
+          ]
+        },
+        "covered_car_04": {
+          "local_max": [
+            0.0806,
+            0.3,
+            0.3
+          ],
+          "local_min": [
+            -0.0805,
+            -0.3,
+            -0.3
+          ],
+          "local_size": [
+            0.161,
+            0.6,
+            0.6
+          ],
+          "max": [
+            0.8282,
+            0.6,
+            -0.9994
+          ],
+          "min": [
+            0.6671,
+            0.0,
+            -1.5994
+          ],
+          "origin": [
+            0.7476,
+            0.3,
+            -1.2994
+          ],
+          "path": "covered_car_04/covered_car_04",
+          "size": [
+            0.161,
+            0.6,
+            0.6
+          ]
+        }
+      },
+      "submeshes": [
+        "covered_car_01",
+        "covered_car_02",
+        "covered_car_03",
+        "covered_car_04",
+        "covered_car"
+      ]
+    },
+    "crowbar_01": {
+      "max": [
+        0.0249,
+        0.2595,
+        0.0947
+      ],
+      "min": [
+        -0.0155,
+        -0.2959,
+        -0.0329
+      ],
+      "res_path": "res://assets/cc0_models/crowbar_01/crowbar_01_1k.gltf",
+      "size": [
+        0.0404,
+        0.5554,
+        0.1276
+      ],
+      "submesh_bounds": {
+        "crowbar_01": {
+          "local_max": [
+            0.0249,
+            0.2595,
+            0.0947
+          ],
+          "local_min": [
+            -0.0155,
+            -0.2959,
+            -0.0329
+          ],
+          "local_size": [
+            0.0404,
+            0.5554,
+            0.1276
+          ],
+          "max": [
+            0.0249,
+            0.2595,
+            0.0947
+          ],
+          "min": [
+            -0.0155,
+            -0.2959,
+            -0.0329
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "crowbar_01",
+          "size": [
+            0.0404,
+            0.5554,
+            0.1276
+          ]
+        }
+      },
+      "submeshes": [
+        "crowbar_01"
+      ]
+    },
+    "exterior_aircon_unit": {
+      "max": [
+        0.9073,
+        0.6078,
+        0.1582
+      ],
+      "min": [
+        -0.8927,
+        -0.3201,
+        -0.216
+      ],
+      "res_path": "res://assets/cc0_models/exterior_aircon_unit/exterior_aircon_unit_1k.gltf",
+      "size": [
+        1.8,
+        0.9279,
+        0.3742
+      ],
+      "submesh_bounds": {
+        "exterior_aircon_unit": {
+          "local_max": [
+            0.4073,
+            0.6078,
+            0.1582
+          ],
+          "local_min": [
+            -0.3927,
+            -0.3201,
+            -0.216
+          ],
+          "local_size": [
+            0.8,
+            0.9279,
+            0.3742
+          ],
+          "max": [
+            -0.0927,
+            0.6078,
+            0.1582
+          ],
+          "min": [
+            -0.8927,
+            -0.3201,
+            -0.216
+          ],
+          "origin": [
+            -0.5,
+            0.0,
+            0.0
+          ],
+          "path": "exterior_aircon_unit",
+          "size": [
+            0.8,
+            0.9279,
+            0.3742
+          ]
+        },
+        "exterior_aircon_unit_rusted": {
+          "local_max": [
+            0.4073,
+            0.6078,
+            0.1582
+          ],
+          "local_min": [
+            -0.3927,
+            -0.3201,
+            -0.216
+          ],
+          "local_size": [
+            0.8,
+            0.9279,
+            0.3742
+          ],
+          "max": [
+            0.9073,
+            0.6078,
+            0.1582
+          ],
+          "min": [
+            0.1073,
+            -0.3201,
+            -0.216
+          ],
+          "origin": [
+            0.5,
+            0.0,
+            0.0
+          ],
+          "path": "exterior_aircon_unit_rusted",
+          "size": [
+            0.8,
+            0.9279,
+            0.3742
+          ]
+        }
+      },
+      "submeshes": [
+        "exterior_aircon_unit",
+        "exterior_aircon_unit_rusted"
+      ]
+    },
+    "fern_02": {
+      "max": [
+        1.4444,
+        0.3972,
+        1.3022
+      ],
+      "min": [
+        -0.5281,
+        -0.0305,
+        -0.4219
+      ],
+      "res_path": "res://assets/cc0_models/fern_02/fern_02_1k.gltf",
+      "size": [
+        1.9725,
+        0.4277,
+        1.724
+      ],
+      "submesh_bounds": {
+        "fern_02_a": {
+          "local_max": [
+            0.2543,
+            0.258,
+            0.3022
+          ],
+          "local_min": [
+            -0.2977,
+            -0.0288,
+            -0.3113
+          ],
+          "local_size": [
+            0.5519,
+            0.2868,
+            0.6134
+          ],
+          "max": [
+            0.2543,
+            0.258,
+            1.3022
+          ],
+          "min": [
+            -0.2977,
+            -0.0288,
+            0.6887
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "path": "fern_02_a",
+          "size": [
+            0.5519,
+            0.2868,
+            0.6134
+          ]
+        },
+        "fern_02_b": {
+          "local_max": [
+            0.4616,
+            0.3972,
+            0.4718
+          ],
+          "local_min": [
+            -0.5281,
+            -0.0305,
+            -0.4219
+          ],
+          "local_size": [
+            0.9897,
+            0.4277,
+            0.8937
+          ],
+          "max": [
+            0.4616,
+            0.3972,
+            0.4718
+          ],
+          "min": [
+            -0.5281,
+            -0.0305,
+            -0.4219
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "fern_02_b",
+          "size": [
+            0.9897,
+            0.4277,
+            0.8937
+          ]
+        },
+        "fern_02_c": {
+          "local_max": [
+            0.4444,
+            0.3202,
+            0.3479
+          ],
+          "local_min": [
+            -0.4299,
+            -0.0288,
+            -0.4173
+          ],
+          "local_size": [
+            0.8743,
+            0.349,
+            0.7652
+          ],
+          "max": [
+            1.4444,
+            0.3202,
+            0.3479
+          ],
+          "min": [
+            0.5701,
+            -0.0288,
+            -0.4173
+          ],
+          "origin": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "path": "fern_02_c",
+          "size": [
+            0.8743,
+            0.349,
+            0.7652
+          ]
+        },
+        "fern_02_d": {
+          "local_max": [
+            0.282,
+            0.1995,
+            0.2411
+          ],
+          "local_min": [
+            -0.2908,
+            -0.0136,
+            -0.3521
+          ],
+          "local_size": [
+            0.5728,
+            0.2131,
+            0.5933
+          ],
+          "max": [
+            1.282,
+            0.1995,
+            1.2411
+          ],
+          "min": [
+            0.7092,
+            -0.0136,
+            0.6479
+          ],
+          "origin": [
+            1.0,
+            0.0,
+            1.0
+          ],
+          "path": "fern_02_d",
+          "size": [
+            0.5728,
+            0.2131,
+            0.5933
+          ]
+        }
+      },
+      "submeshes": [
+        "fern_02_b",
+        "fern_02_c",
+        "fern_02_a",
+        "fern_02_d"
+      ]
+    },
     "fire_alarm": {
       "max": [
         0.0497,
@@ -634,6 +1561,518 @@
         "fire_alarm_lever"
       ]
     },
+    "hand_truck": {
+      "max": [
+        0.2966,
+        1.4025,
+        0.5969
+      ],
+      "min": [
+        -0.2966,
+        0.0,
+        -0.0956
+      ],
+      "res_path": "res://assets/cc0_models/hand_truck/hand_truck_1k.gltf",
+      "size": [
+        0.5933,
+        1.4025,
+        0.6925
+      ],
+      "submesh_bounds": {
+        "hand_truck": {
+          "local_max": [
+            0.2966,
+            1.4025,
+            0.5969
+          ],
+          "local_min": [
+            -0.2966,
+            0.0,
+            -0.0956
+          ],
+          "local_size": [
+            0.5933,
+            1.4025,
+            0.6925
+          ],
+          "max": [
+            0.2966,
+            1.4025,
+            0.5969
+          ],
+          "min": [
+            -0.2966,
+            0.0,
+            -0.0956
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "hand_truck",
+          "size": [
+            0.5933,
+            1.4025,
+            0.6925
+          ]
+        }
+      },
+      "submeshes": [
+        "hand_truck"
+      ]
+    },
+    "industrial_caged_sconce": {
+      "max": [
+        0.6051,
+        0.8078,
+        0.3269
+      ],
+      "min": [
+        -0.6051,
+        -0.1051,
+        -0.0625
+      ],
+      "res_path": "res://assets/cc0_models/industrial_caged_sconce/industrial_caged_sconce_1k.gltf",
+      "size": [
+        1.2102,
+        0.9128,
+        0.3894
+      ],
+      "submesh_bounds": {
+        "industrial_caged_sconce_a": {
+          "local_max": [
+            0.1051,
+            0.2769,
+            0.2059
+          ],
+          "local_min": [
+            -0.1051,
+            -0.1051,
+            0.0
+          ],
+          "local_size": [
+            0.2102,
+            0.3819,
+            0.2059
+          ],
+          "max": [
+            0.6051,
+            0.2769,
+            0.2059
+          ],
+          "min": [
+            0.3949,
+            -0.1051,
+            0.0
+          ],
+          "origin": [
+            0.5,
+            0.0,
+            0.0
+          ],
+          "path": "industrial_caged_sconce_a",
+          "size": [
+            0.2102,
+            0.3819,
+            0.2059
+          ]
+        },
+        "industrial_caged_sconce_b": {
+          "local_max": [
+            0.1051,
+            0.2769,
+            0.209
+          ],
+          "local_min": [
+            -0.1051,
+            -0.1051,
+            0.0
+          ],
+          "local_size": [
+            0.2102,
+            0.3819,
+            0.209
+          ],
+          "max": [
+            -0.3949,
+            0.2769,
+            0.209
+          ],
+          "min": [
+            -0.6051,
+            -0.1051,
+            0.0
+          ],
+          "origin": [
+            -0.5,
+            0.0,
+            0.0
+          ],
+          "path": "industrial_caged_sconce_b",
+          "size": [
+            0.2102,
+            0.3819,
+            0.209
+          ]
+        },
+        "industrial_caged_sconce_base_a": {
+          "local_max": [
+            0.051,
+            0.0689,
+            0.1089
+          ],
+          "local_min": [
+            -0.051,
+            -0.0207,
+            0.0
+          ],
+          "local_size": [
+            0.1021,
+            0.0895,
+            0.1089
+          ],
+          "max": [
+            -0.249,
+            0.4689,
+            0.1089
+          ],
+          "min": [
+            -0.351,
+            0.3793,
+            0.0
+          ],
+          "origin": [
+            -0.3,
+            0.4,
+            0.0
+          ],
+          "path": "industrial_caged_sconce_base_a",
+          "size": [
+            0.1021,
+            0.0895,
+            0.1089
+          ]
+        },
+        "industrial_caged_sconce_base_b": {
+          "local_max": [
+            0.062,
+            0.069,
+            0.0929
+          ],
+          "local_min": [
+            -0.062,
+            -0.018,
+            -0.0311
+          ],
+          "local_size": [
+            0.124,
+            0.087,
+            0.124
+          ],
+          "max": [
+            0.462,
+            0.469,
+            0.0929
+          ],
+          "min": [
+            0.338,
+            0.382,
+            -0.0311
+          ],
+          "origin": [
+            0.4,
+            0.4,
+            0.0
+          ],
+          "path": "industrial_caged_sconce_base_b",
+          "size": [
+            0.124,
+            0.087,
+            0.124
+          ]
+        },
+        "industrial_caged_sconce_c": {
+          "local_max": [
+            0.2788,
+            0.2769,
+            0.3269
+          ],
+          "local_min": [
+            -0.2772,
+            -0.1051,
+            0.0
+          ],
+          "local_size": [
+            0.556,
+            0.3819,
+            0.3269
+          ],
+          "max": [
+            0.2788,
+            0.2769,
+            0.3269
+          ],
+          "min": [
+            -0.2772,
+            -0.1051,
+            0.0
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "industrial_caged_sconce_c",
+          "size": [
+            0.556,
+            0.3819,
+            0.3269
+          ]
+        },
+        "industrial_caged_sconce_elbow": {
+          "local_max": [
+            0.0177,
+            0.031,
+            0.0566
+          ],
+          "local_min": [
+            -0.0177,
+            -0.018,
+            0.0
+          ],
+          "local_size": [
+            0.0355,
+            0.049,
+            0.0566
+          ],
+          "max": [
+            0.4177,
+            0.731,
+            0.0566
+          ],
+          "min": [
+            0.3823,
+            0.682,
+            0.0
+          ],
+          "origin": [
+            0.4,
+            0.7,
+            0.0
+          ],
+          "path": "industrial_caged_sconce_elbow",
+          "size": [
+            0.0355,
+            0.049,
+            0.0566
+          ]
+        },
+        "industrial_caged_sconce_light": {
+          "local_max": [
+            0.0627,
+            0.2078,
+            0.0628
+          ],
+          "local_min": [
+            -0.0627,
+            0.0,
+            -0.0625
+          ],
+          "local_size": [
+            0.1254,
+            0.2078,
+            0.1253
+          ],
+          "max": [
+            -0.2373,
+            0.8078,
+            0.0628
+          ],
+          "min": [
+            -0.3627,
+            0.6,
+            -0.0625
+          ],
+          "origin": [
+            -0.3,
+            0.6,
+            0.0
+          ],
+          "path": "industrial_caged_sconce_light",
+          "size": [
+            0.1254,
+            0.2078,
+            0.1253
+          ]
+        },
+        "industrial_caged_sconce_mount": {
+          "local_max": [
+            0.1051,
+            0.1051,
+            0.1132
+          ],
+          "local_min": [
+            -0.1051,
+            -0.1051,
+            0.0
+          ],
+          "local_size": [
+            0.2102,
+            0.2102,
+            0.1132
+          ],
+          "max": [
+            0.1051,
+            0.7051,
+            0.1132
+          ],
+          "min": [
+            -0.1051,
+            0.4949,
+            0.0
+          ],
+          "origin": [
+            0.0,
+            0.6,
+            0.0
+          ],
+          "path": "industrial_caged_sconce_mount",
+          "size": [
+            0.2102,
+            0.2102,
+            0.1132
+          ]
+        },
+        "industrial_caged_sconce_pipe_long": {
+          "local_max": [
+            0.0128,
+            0.0931,
+            0.0127
+          ],
+          "local_min": [
+            -0.0128,
+            -0.0931,
+            -0.0124
+          ],
+          "local_size": [
+            0.0256,
+            0.1862,
+            0.0252
+          ],
+          "max": [
+            0.2628,
+            0.5931,
+            0.0127
+          ],
+          "min": [
+            0.2372,
+            0.4069,
+            -0.0124
+          ],
+          "origin": [
+            0.25,
+            0.5,
+            0.0
+          ],
+          "path": "industrial_caged_sconce_pipe_long",
+          "size": [
+            0.0256,
+            0.1862,
+            0.0252
+          ]
+        },
+        "industrial_caged_sconce_pipe_short": {
+          "local_max": [
+            0.0129,
+            0.0496,
+            0.0129
+          ],
+          "local_min": [
+            -0.0129,
+            -0.0496,
+            -0.0129
+          ],
+          "local_size": [
+            0.0258,
+            0.0992,
+            0.0259
+          ],
+          "max": [
+            0.2629,
+            0.7996,
+            0.0129
+          ],
+          "min": [
+            0.2371,
+            0.7004,
+            -0.0129
+          ],
+          "origin": [
+            0.25,
+            0.75,
+            0.0
+          ],
+          "path": "industrial_caged_sconce_pipe_short",
+          "size": [
+            0.0258,
+            0.0992,
+            0.0259
+          ]
+        },
+        "industrial_caged_sconce_pipe_t": {
+          "local_max": [
+            0.036,
+            0.0184,
+            0.0541
+          ],
+          "local_min": [
+            -0.0359,
+            -0.0184,
+            0.0
+          ],
+          "local_size": [
+            0.0719,
+            0.0368,
+            0.0541
+          ],
+          "max": [
+            0.436,
+            0.6184,
+            0.0541
+          ],
+          "min": [
+            0.3641,
+            0.5816,
+            0.0
+          ],
+          "origin": [
+            0.4,
+            0.6,
+            0.0
+          ],
+          "path": "industrial_caged_sconce_pipe_t",
+          "size": [
+            0.0719,
+            0.0368,
+            0.0541
+          ]
+        }
+      },
+      "submeshes": [
+        "industrial_caged_sconce_b",
+        "industrial_caged_sconce_a",
+        "industrial_caged_sconce_c",
+        "industrial_caged_sconce_mount",
+        "industrial_caged_sconce_elbow",
+        "industrial_caged_sconce_light",
+        "industrial_caged_sconce_pipe_long",
+        "industrial_caged_sconce_pipe_short",
+        "industrial_caged_sconce_base_b",
+        "industrial_caged_sconce_base_a",
+        "industrial_caged_sconce_pipe_t"
+      ]
+    },
     "korean_fire_extinguisher_01": {
       "max": [
         0.14,
@@ -693,6 +2132,184 @@
       },
       "submeshes": [
         "korean_fire_extinguisher_01"
+      ]
+    },
+    "large_iron_gate": {
+      "max": [
+        1.475,
+        2.9208,
+        0.0615
+      ],
+      "min": [
+        -1.475,
+        -0.0079,
+        -0.0358
+      ],
+      "res_path": "res://assets/cc0_models/large_iron_gate/large_iron_gate_1k.gltf",
+      "size": [
+        2.9501,
+        2.9287,
+        0.0973
+      ],
+      "submesh_bounds": {
+        "large_iron_gate": {
+          "local_max": [
+            1.475,
+            2.2114,
+            0.0358
+          ],
+          "local_min": [
+            -1.475,
+            2.179,
+            -0.0358
+          ],
+          "local_size": [
+            2.9501,
+            0.0323,
+            0.0717
+          ],
+          "max": [
+            1.475,
+            2.2114,
+            0.0358
+          ],
+          "min": [
+            -1.475,
+            2.179,
+            -0.0358
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "large_iron_gate",
+          "size": [
+            2.9501,
+            0.0323,
+            0.0717
+          ]
+        },
+        "large_iron_gate_bolt": {
+          "local_max": [
+            0.1747,
+            1.0337,
+            0.0361
+          ],
+          "local_min": [
+            -0.0651,
+            0.9212,
+            0.0234
+          ],
+          "local_size": [
+            0.2398,
+            0.1125,
+            0.0127
+          ],
+          "max": [
+            0.1747,
+            1.0337,
+            0.0361
+          ],
+          "min": [
+            -0.0651,
+            0.9212,
+            0.0234
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "large_iron_gate_bolt",
+          "size": [
+            0.2398,
+            0.1125,
+            0.0127
+          ]
+        },
+        "large_iron_gate_left_door": {
+          "local_max": [
+            -0.0015,
+            2.9208,
+            0.037
+          ],
+          "local_min": [
+            -1.4336,
+            -0.0079,
+            -0.0239
+          ],
+          "local_size": [
+            1.4321,
+            2.9287,
+            0.0609
+          ],
+          "max": [
+            -0.0015,
+            2.9208,
+            0.037
+          ],
+          "min": [
+            -1.4336,
+            -0.0079,
+            -0.0239
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "large_iron_gate_left_door",
+          "size": [
+            1.4321,
+            2.9287,
+            0.0609
+          ]
+        },
+        "large_iron_gate_right_door": {
+          "local_max": [
+            1.4336,
+            2.9208,
+            0.0615
+          ],
+          "local_min": [
+            -0.0363,
+            -0.0079,
+            -0.0239
+          ],
+          "local_size": [
+            1.4699,
+            2.9287,
+            0.0854
+          ],
+          "max": [
+            1.4336,
+            2.9208,
+            0.0615
+          ],
+          "min": [
+            -0.0363,
+            -0.0079,
+            -0.0239
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "large_iron_gate_right_door",
+          "size": [
+            1.4699,
+            2.9287,
+            0.0854
+          ]
+        }
+      },
+      "submeshes": [
+        "large_iron_gate_right_door",
+        "large_iron_gate_bolt",
+        "large_iron_gate_left_door",
+        "large_iron_gate"
       ]
     },
     "metal_trash_can": {
@@ -1027,6 +2644,808 @@
         "metal_trash_can_rust_handle_left",
         "metal_trash_can_rust_handle_right",
         "metal_trash_can_rust_lid"
+      ]
+    },
+    "modular_chainlink_fence": {
+      "max": [
+        2.075,
+        2.5229,
+        0.0742
+      ],
+      "min": [
+        -6.04,
+        0.0,
+        -2.075
+      ],
+      "res_path": "res://assets/cc0_models/modular_chainlink_fence/modular_chainlink_fence_1k.gltf",
+      "size": [
+        8.115,
+        2.5229,
+        2.1492
+      ],
+      "submesh_bounds": {
+        "modular_chainlink_fence": {
+          "local_max": [
+            -0.028,
+            2.43,
+            0.0249
+          ],
+          "local_min": [
+            -0.962,
+            0.06,
+            -0.0237
+          ],
+          "local_size": [
+            0.9341,
+            2.37,
+            0.0486
+          ],
+          "max": [
+            -2.028,
+            2.43,
+            0.0249
+          ],
+          "min": [
+            -2.962,
+            0.06,
+            -0.0237
+          ],
+          "origin": [
+            -2.0,
+            0.0,
+            0.0
+          ],
+          "path": "modular_chainlink_fence",
+          "size": [
+            0.9341,
+            2.37,
+            0.0486
+          ]
+        },
+        "modular_chainlink_fence_bar_bracket_01": {
+          "local_max": [
+            0.04,
+            0.01,
+            0.0401
+          ],
+          "local_min": [
+            -0.075,
+            -0.01,
+            -0.0401
+          ],
+          "local_size": [
+            0.115,
+            0.02,
+            0.0801
+          ],
+          "max": [
+            -1.96,
+            1.41,
+            -1.9599
+          ],
+          "min": [
+            -2.075,
+            1.39,
+            -2.0401
+          ],
+          "origin": [
+            -2.0,
+            1.4,
+            -2.0
+          ],
+          "path": "modular_chainlink_fence_bar_bracket_01",
+          "size": [
+            0.115,
+            0.02,
+            0.0801
+          ]
+        },
+        "modular_chainlink_fence_bar_bracket_02": {
+          "local_max": [
+            0.075,
+            0.01,
+            0.0401
+          ],
+          "local_min": [
+            -0.075,
+            -0.01,
+            -0.0401
+          ],
+          "local_size": [
+            0.15,
+            0.02,
+            0.0801
+          ],
+          "max": [
+            -1.925,
+            1.21,
+            -1.9599
+          ],
+          "min": [
+            -2.075,
+            1.19,
+            -2.0401
+          ],
+          "origin": [
+            -2.0,
+            1.2,
+            -2.0
+          ],
+          "path": "modular_chainlink_fence_bar_bracket_02",
+          "size": [
+            0.15,
+            0.02,
+            0.0801
+          ]
+        },
+        "modular_chainlink_fence_bar_bracket_03": {
+          "local_max": [
+            0.075,
+            0.01,
+            0.0401
+          ],
+          "local_min": [
+            -0.04,
+            -0.01,
+            -0.075
+          ],
+          "local_size": [
+            0.115,
+            0.02,
+            0.1151
+          ],
+          "max": [
+            -1.925,
+            1.61,
+            -1.9599
+          ],
+          "min": [
+            -2.04,
+            1.59,
+            -2.075
+          ],
+          "origin": [
+            -2.0,
+            1.6,
+            -2.0
+          ],
+          "path": "modular_chainlink_fence_bar_bracket_03",
+          "size": [
+            0.115,
+            0.02,
+            0.1151
+          ]
+        },
+        "modular_chainlink_fence_corner_inner": {
+          "local_max": [
+            0.0742,
+            2.5229,
+            0.0741
+          ],
+          "local_min": [
+            -1.04,
+            0.0,
+            -1.04
+          ],
+          "local_size": [
+            1.1142,
+            2.5229,
+            1.1141
+          ],
+          "max": [
+            -4.9259,
+            2.5229,
+            0.0741
+          ],
+          "min": [
+            -6.04,
+            0.0,
+            -1.04
+          ],
+          "origin": [
+            -5.0,
+            0.0,
+            0.0
+          ],
+          "path": "modular_chainlink_fence_corner_inner",
+          "size": [
+            1.1142,
+            2.5229,
+            1.1141
+          ]
+        },
+        "modular_chainlink_fence_corner_outer": {
+          "local_max": [
+            1.04,
+            2.5229,
+            0.0742
+          ],
+          "local_min": [
+            -0.0741,
+            0.0,
+            -1.04
+          ],
+          "local_size": [
+            1.1141,
+            2.5229,
+            1.1141
+          ],
+          "max": [
+            -2.96,
+            2.5229,
+            0.0742
+          ],
+          "min": [
+            -4.0741,
+            0.0,
+            -1.04
+          ],
+          "origin": [
+            -4.0,
+            0.0,
+            0.0
+          ],
+          "path": "modular_chainlink_fence_corner_outer",
+          "size": [
+            1.1141,
+            2.5229,
+            1.1141
+          ]
+        },
+        "modular_chainlink_fence_corner_support": {
+          "local_max": [
+            1.04,
+            0.0118,
+            0.0401
+          ],
+          "local_min": [
+            -0.04,
+            -0.8878,
+            -0.0401
+          ],
+          "local_size": [
+            1.08,
+            0.8996,
+            0.0801
+          ],
+          "max": [
+            -0.96,
+            1.0348,
+            -1.9599
+          ],
+          "min": [
+            -2.04,
+            0.1352,
+            -2.0401
+          ],
+          "origin": [
+            -2.0,
+            1.023,
+            -2.0
+          ],
+          "path": "modular_chainlink_fence_corner_support",
+          "size": [
+            1.08,
+            0.8996,
+            0.0801
+          ]
+        },
+        "modular_chainlink_fence_door_frame": {
+          "local_max": [
+            1.9535,
+            2.5229,
+            0.0742
+          ],
+          "local_min": [
+            0.043,
+            0.0,
+            -0.0741
+          ],
+          "local_size": [
+            1.9105,
+            2.5229,
+            0.1483
+          ],
+          "max": [
+            1.9535,
+            2.5229,
+            0.0742
+          ],
+          "min": [
+            0.043,
+            0.0,
+            -0.0741
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "modular_chainlink_fence_door_frame",
+          "size": [
+            1.9105,
+            2.5229,
+            0.1483
+          ]
+        },
+        "modular_chainlink_fence_door_gate": {
+          "local_max": [
+            0.9265,
+            0.8723,
+            0.0252
+          ],
+          "local_min": [
+            -0.0248,
+            -0.945,
+            -0.0252
+          ],
+          "local_size": [
+            0.9513,
+            1.8173,
+            0.0504
+          ],
+          "max": [
+            1.4758,
+            1.9473,
+            0.0252
+          ],
+          "min": [
+            0.5245,
+            0.13,
+            -0.0252
+          ],
+          "origin": [
+            0.5493,
+            1.075,
+            0.0
+          ],
+          "path": "modular_chainlink_fence_door_gate",
+          "size": [
+            0.9513,
+            1.8173,
+            0.0504
+          ]
+        },
+        "modular_chainlink_fence_door_latch": {
+          "local_max": [
+            0.2132,
+            0.0147,
+            0.035
+          ],
+          "local_min": [
+            -0.0444,
+            -0.0147,
+            -0.035
+          ],
+          "local_size": [
+            0.2576,
+            0.0295,
+            0.0701
+          ],
+          "max": [
+            1.4937,
+            1.1547,
+            0.035
+          ],
+          "min": [
+            1.2361,
+            1.1253,
+            -0.035
+          ],
+          "origin": [
+            1.2805,
+            1.14,
+            0.0
+          ],
+          "path": "modular_chainlink_fence_door_latch",
+          "size": [
+            0.2576,
+            0.0295,
+            0.0701
+          ]
+        },
+        "modular_chainlink_fence_double": {
+          "local_max": [
+            -0.038,
+            2.43,
+            0.0249
+          ],
+          "local_min": [
+            -1.952,
+            0.06,
+            -0.0237
+          ],
+          "local_size": [
+            1.9141,
+            2.37,
+            0.0486
+          ],
+          "max": [
+            -0.038,
+            2.43,
+            0.0249
+          ],
+          "min": [
+            -1.952,
+            0.06,
+            -0.0237
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "modular_chainlink_fence_double",
+          "size": [
+            1.9141,
+            2.37,
+            0.0486
+          ]
+        },
+        "modular_chainlink_fence_end_01": {
+          "local_max": [
+            0.0742,
+            2.5229,
+            0.0742
+          ],
+          "local_min": [
+            -0.075,
+            0.0,
+            -0.0741
+          ],
+          "local_size": [
+            0.1492,
+            2.5229,
+            0.1483
+          ],
+          "max": [
+            0.0741,
+            2.5229,
+            -0.9258
+          ],
+          "min": [
+            -0.075,
+            0.0,
+            -1.0741
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            -1.0
+          ],
+          "path": "modular_chainlink_fence_end_01",
+          "size": [
+            0.1492,
+            2.5229,
+            0.1483
+          ]
+        },
+        "modular_chainlink_fence_end_02": {
+          "local_max": [
+            0.075,
+            2.5229,
+            0.0742
+          ],
+          "local_min": [
+            -0.0742,
+            0.0,
+            -0.0741
+          ],
+          "local_size": [
+            0.1492,
+            2.5229,
+            0.1483
+          ],
+          "max": [
+            0.075,
+            2.5229,
+            -1.9258
+          ],
+          "min": [
+            -0.0742,
+            0.0,
+            -2.0741
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            -2.0
+          ],
+          "path": "modular_chainlink_fence_end_02",
+          "size": [
+            0.1492,
+            2.5229,
+            0.1483
+          ]
+        },
+        "modular_chainlink_fence_post": {
+          "local_max": [
+            0.0747,
+            2.5229,
+            0.0747
+          ],
+          "local_min": [
+            -0.0747,
+            0.0,
+            -0.0747
+          ],
+          "local_size": [
+            0.1494,
+            2.5229,
+            0.1494
+          ],
+          "max": [
+            -0.9253,
+            2.5229,
+            -0.9253
+          ],
+          "min": [
+            -1.0747,
+            0.0,
+            -1.0747
+          ],
+          "origin": [
+            -1.0,
+            0.0,
+            -1.0
+          ],
+          "path": "modular_chainlink_fence_post",
+          "size": [
+            0.1494,
+            2.5229,
+            0.1494
+          ]
+        },
+        "modular_chainlink_fence_post_bracket_01": {
+          "local_max": [
+            0.04,
+            0.012,
+            0.0401
+          ],
+          "local_min": [
+            -0.073,
+            -0.012,
+            -0.0401
+          ],
+          "local_size": [
+            0.113,
+            0.0241,
+            0.0801
+          ],
+          "max": [
+            -1.96,
+            0.312,
+            -1.9599
+          ],
+          "min": [
+            -2.073,
+            0.288,
+            -2.0401
+          ],
+          "origin": [
+            -2.0,
+            0.3,
+            -2.0
+          ],
+          "path": "modular_chainlink_fence_post_bracket_01",
+          "size": [
+            0.113,
+            0.0241,
+            0.0801
+          ]
+        },
+        "modular_chainlink_fence_post_bracket_02": {
+          "local_max": [
+            0.073,
+            0.012,
+            0.0401
+          ],
+          "local_min": [
+            -0.073,
+            -0.012,
+            -0.0401
+          ],
+          "local_size": [
+            0.146,
+            0.0241,
+            0.0801
+          ],
+          "max": [
+            -1.927,
+            0.112,
+            -1.9599
+          ],
+          "min": [
+            -2.073,
+            0.088,
+            -2.0401
+          ],
+          "origin": [
+            -2.0,
+            0.1,
+            -2.0
+          ],
+          "path": "modular_chainlink_fence_post_bracket_02",
+          "size": [
+            0.146,
+            0.0241,
+            0.0801
+          ]
+        },
+        "modular_chainlink_fence_post_bracket_03": {
+          "local_max": [
+            0.073,
+            0.012,
+            0.0401
+          ],
+          "local_min": [
+            -0.04,
+            -0.012,
+            -0.073
+          ],
+          "local_size": [
+            0.113,
+            0.0241,
+            0.1131
+          ],
+          "max": [
+            -1.927,
+            0.512,
+            -1.9599
+          ],
+          "min": [
+            -2.04,
+            0.488,
+            -2.073
+          ],
+          "origin": [
+            -2.0,
+            0.5,
+            -2.0
+          ],
+          "path": "modular_chainlink_fence_post_bracket_03",
+          "size": [
+            0.113,
+            0.0241,
+            0.1131
+          ]
+        },
+        "modular_chainlink_fence_start_01_corner_01": {
+          "local_max": [
+            0.075,
+            2.5229,
+            0.0742
+          ],
+          "local_min": [
+            -0.0741,
+            0.0,
+            -0.075
+          ],
+          "local_size": [
+            0.1491,
+            2.5229,
+            0.1492
+          ],
+          "max": [
+            2.075,
+            2.5229,
+            -0.9258
+          ],
+          "min": [
+            1.9259,
+            0.0,
+            -1.075
+          ],
+          "origin": [
+            2.0,
+            0.0,
+            -1.0
+          ],
+          "path": "modular_chainlink_fence_start_01_corner_01",
+          "size": [
+            0.1491,
+            2.5229,
+            0.1492
+          ]
+        },
+        "modular_chainlink_fence_start_01_corner_02": {
+          "local_max": [
+            0.0742,
+            2.5229,
+            0.0741
+          ],
+          "local_min": [
+            -0.075,
+            0.0,
+            -0.075
+          ],
+          "local_size": [
+            0.1492,
+            2.5229,
+            0.1491
+          ],
+          "max": [
+            2.0741,
+            2.5229,
+            -1.9259
+          ],
+          "min": [
+            1.925,
+            0.0,
+            -2.075
+          ],
+          "origin": [
+            2.0,
+            0.0,
+            -2.0
+          ],
+          "path": "modular_chainlink_fence_start_01_corner_02",
+          "size": [
+            0.1492,
+            2.5229,
+            0.1491
+          ]
+        },
+        "modular_chainlink_post_middle": {
+          "local_max": [
+            0.075,
+            2.5229,
+            0.0742
+          ],
+          "local_min": [
+            -0.075,
+            0.0,
+            -0.0741
+          ],
+          "local_size": [
+            0.15,
+            2.5229,
+            0.1483
+          ],
+          "max": [
+            1.075,
+            2.5229,
+            -0.9258
+          ],
+          "min": [
+            0.925,
+            0.0,
+            -1.0741
+          ],
+          "origin": [
+            1.0,
+            0.0,
+            -1.0
+          ],
+          "path": "modular_chainlink_post_middle",
+          "size": [
+            0.15,
+            2.5229,
+            0.1483
+          ]
+        }
+      },
+      "submeshes": [
+        "modular_chainlink_fence_door_latch",
+        "modular_chainlink_fence_door_gate",
+        "modular_chainlink_fence_corner_outer",
+        "modular_chainlink_fence_start_01_corner_01",
+        "modular_chainlink_post_middle",
+        "modular_chainlink_fence_end_01",
+        "modular_chainlink_fence_end_02",
+        "modular_chainlink_fence_door_frame",
+        "modular_chainlink_fence_bar_bracket_01",
+        "modular_chainlink_fence_post_bracket_02",
+        "modular_chainlink_fence_bar_bracket_02",
+        "modular_chainlink_fence_post_bracket_01",
+        "modular_chainlink_fence_double",
+        "modular_chainlink_fence",
+        "modular_chainlink_fence_post_bracket_03",
+        "modular_chainlink_fence_bar_bracket_03",
+        "modular_chainlink_fence_post",
+        "modular_chainlink_fence_corner_support",
+        "modular_chainlink_fence_corner_inner",
+        "modular_chainlink_fence_start_01_corner_02"
       ]
     },
     "modular_electric_cables": {
@@ -2960,6 +5379,830 @@
         "cable_plug_covered",
         "cable_plug_covered_2",
         "cable_switch"
+      ]
+    },
+    "modular_industrial_pipes_01": {
+      "max": [
+        0.6992,
+        0.9523,
+        0.1794
+      ],
+      "min": [
+        -0.7036,
+        -1.0023,
+        -0.1282
+      ],
+      "res_path": "res://assets/cc0_models/modular_industrial_pipes_01/modular_industrial_pipes_01_1k.gltf",
+      "size": [
+        1.4028,
+        1.9546,
+        0.3076
+      ],
+      "submesh_bounds": {
+        "modular_industrial_pipes_01_pipe01": {
+          "local_max": [
+            0.1036,
+            0.4295,
+            0.1032
+          ],
+          "local_min": [
+            -0.1036,
+            -0.4295,
+            -0.1032
+          ],
+          "local_size": [
+            0.2071,
+            0.8591,
+            0.2063
+          ],
+          "max": [
+            0.5036,
+            -0.0955,
+            0.0782
+          ],
+          "min": [
+            0.2964,
+            -0.9545,
+            -0.1282
+          ],
+          "origin": [
+            0.4,
+            -0.525,
+            -0.025
+          ],
+          "path": "modular_industrial_pipes_01_pipe01",
+          "size": [
+            0.2071,
+            0.8591,
+            0.2063
+          ]
+        },
+        "modular_industrial_pipes_01_pipe02": {
+          "local_max": [
+            0.1036,
+            0.9773,
+            0.1032
+          ],
+          "local_min": [
+            -0.1036,
+            -0.9773,
+            -0.1032
+          ],
+          "local_size": [
+            0.2071,
+            1.9546,
+            0.2063
+          ],
+          "max": [
+            -0.4964,
+            0.9523,
+            0.0782
+          ],
+          "min": [
+            -0.7036,
+            -1.0023,
+            -0.1282
+          ],
+          "origin": [
+            -0.6,
+            -0.025,
+            -0.025
+          ],
+          "path": "modular_industrial_pipes_01_pipe02",
+          "size": [
+            0.2071,
+            1.9546,
+            0.2063
+          ]
+        },
+        "modular_industrial_pipes_01_pipe03": {
+          "local_max": [
+            0.2912,
+            0.6441,
+            0.1035
+          ],
+          "local_min": [
+            -0.3074,
+            -0.6703,
+            -0.1029
+          ],
+          "local_size": [
+            0.5986,
+            1.3144,
+            0.2064
+          ],
+          "max": [
+            0.0912,
+            0.3191,
+            0.0785
+          ],
+          "min": [
+            -0.5074,
+            -0.9953,
+            -0.1279
+          ],
+          "origin": [
+            -0.2,
+            -0.325,
+            -0.025
+          ],
+          "path": "modular_industrial_pipes_01_pipe03",
+          "size": [
+            0.5986,
+            1.3144,
+            0.2064
+          ]
+        },
+        "modular_industrial_pipes_01_pipe04": {
+          "local_max": [
+            0.1274,
+            0.2542,
+            0.1032
+          ],
+          "local_min": [
+            -0.2967,
+            -0.1904,
+            -0.1032
+          ],
+          "local_size": [
+            0.4241,
+            0.4446,
+            0.2063
+          ],
+          "max": [
+            0.0274,
+            0.9292,
+            0.0782
+          ],
+          "min": [
+            -0.3967,
+            0.4846,
+            -0.1282
+          ],
+          "origin": [
+            -0.1,
+            0.675,
+            -0.025
+          ],
+          "path": "modular_industrial_pipes_01_pipe04",
+          "size": [
+            0.4241,
+            0.4446,
+            0.2063
+          ]
+        },
+        "modular_industrial_pipes_01_pipe05": {
+          "local_max": [
+            0.2992,
+            0.2164,
+            0.1032
+          ],
+          "local_min": [
+            -0.2988,
+            -0.2164,
+            -0.1032
+          ],
+          "local_size": [
+            0.5981,
+            0.4329,
+            0.2063
+          ],
+          "max": [
+            0.6992,
+            0.8914,
+            0.0782
+          ],
+          "min": [
+            0.1012,
+            0.4586,
+            -0.1282
+          ],
+          "origin": [
+            0.4,
+            0.675,
+            -0.025
+          ],
+          "path": "modular_industrial_pipes_01_pipe05",
+          "size": [
+            0.5981,
+            0.4329,
+            0.2063
+          ]
+        },
+        "modular_industrial_pipes_01_pipe06": {
+          "local_max": [
+            0.2052,
+            0.1787,
+            0.1032
+          ],
+          "local_min": [
+            -0.1036,
+            -0.1789,
+            -0.1032
+          ],
+          "local_size": [
+            0.3087,
+            0.3576,
+            0.2064
+          ],
+          "max": [
+            0.6052,
+            0.3537,
+            0.0782
+          ],
+          "min": [
+            0.2964,
+            -0.0039,
+            -0.1282
+          ],
+          "origin": [
+            0.4,
+            0.175,
+            -0.025
+          ],
+          "path": "modular_industrial_pipes_01_pipe06",
+          "size": [
+            0.3087,
+            0.3576,
+            0.2064
+          ]
+        },
+        "modular_industrial_pipes_01_pipe07": {
+          "local_max": [
+            0.1784,
+            0.2052,
+            0.1032
+          ],
+          "local_min": [
+            -0.1784,
+            -0.2059,
+            -0.1032
+          ],
+          "local_size": [
+            0.3568,
+            0.4111,
+            0.2064
+          ],
+          "max": [
+            0.1784,
+            0.2802,
+            0.0782
+          ],
+          "min": [
+            -0.1784,
+            -0.1309,
+            -0.1282
+          ],
+          "origin": [
+            0.0,
+            0.075,
+            -0.025
+          ],
+          "path": "modular_industrial_pipes_01_pipe07",
+          "size": [
+            0.3568,
+            0.4111,
+            0.2064
+          ]
+        },
+        "modular_industrial_pipes_01_pipe08": {
+          "local_max": [
+            0.1627,
+            0.1901,
+            0.2044
+          ],
+          "local_min": [
+            -0.1036,
+            -0.1887,
+            -0.1032
+          ],
+          "local_size": [
+            0.2663,
+            0.3788,
+            0.3076
+          ],
+          "max": [
+            -0.1373,
+            -0.5349,
+            0.1794
+          ],
+          "min": [
+            -0.4036,
+            -0.9137,
+            -0.1282
+          ],
+          "origin": [
+            -0.3,
+            -0.725,
+            -0.025
+          ],
+          "path": "modular_industrial_pipes_01_pipe08",
+          "size": [
+            0.2663,
+            0.3788,
+            0.3076
+          ]
+        }
+      },
+      "submeshes": [
+        "modular_industrial_pipes_01_pipe01",
+        "modular_industrial_pipes_01_pipe02",
+        "modular_industrial_pipes_01_pipe03",
+        "modular_industrial_pipes_01_pipe05",
+        "modular_industrial_pipes_01_pipe06",
+        "modular_industrial_pipes_01_pipe07",
+        "modular_industrial_pipes_01_pipe08",
+        "modular_industrial_pipes_01_pipe04"
+      ]
+    },
+    "modular_metal_gutter": {
+      "max": [
+        1.7529,
+        1.8364,
+        0.0831
+      ],
+      "min": [
+        -0.5155,
+        -0.0062,
+        -1.4316
+      ],
+      "res_path": "res://assets/cc0_models/modular_metal_gutter/modular_metal_gutter_1k.gltf",
+      "size": [
+        2.2685,
+        1.8426,
+        1.5147
+      ],
+      "submesh_bounds": {
+        "modular_metal_gutter": {
+          "local_max": [
+            1.5099,
+            0.0773,
+            0.1946
+          ],
+          "local_min": [
+            -0.001,
+            -0.0601,
+            -0.1946
+          ],
+          "local_size": [
+            1.5109,
+            0.1374,
+            0.3891
+          ],
+          "max": [
+            1.7529,
+            0.6627,
+            0.0831
+          ],
+          "min": [
+            0.242,
+            0.5253,
+            -0.3061
+          ],
+          "origin": [
+            0.243,
+            0.5854,
+            -0.1115
+          ],
+          "path": "modular_metal_gutter",
+          "size": [
+            1.5109,
+            0.1374,
+            0.3891
+          ]
+        },
+        "modular_metal_gutter_bend": {
+          "local_max": [
+            0.0778,
+            0.0815,
+            0.3463
+          ],
+          "local_min": [
+            -0.0803,
+            -0.2592,
+            0.0
+          ],
+          "local_size": [
+            0.1582,
+            0.3407,
+            0.3463
+          ],
+          "max": [
+            0.0746,
+            0.9656,
+            -0.0882
+          ],
+          "min": [
+            -0.0836,
+            0.6249,
+            -0.4345
+          ],
+          "origin": [
+            -0.0033,
+            0.8841,
+            -0.4344
+          ],
+          "path": "modular_metal_gutter_bend",
+          "size": [
+            0.1582,
+            0.3407,
+            0.3463
+          ]
+        },
+        "modular_metal_gutter_bracing": {
+          "local_max": [
+            0.0993,
+            0.0501,
+            0.2826
+          ],
+          "local_min": [
+            -0.099,
+            -0.0504,
+            0.0001
+          ],
+          "local_size": [
+            0.1983,
+            0.1005,
+            0.2825
+          ],
+          "max": [
+            0.7838,
+            1.4518,
+            -0.1208
+          ],
+          "min": [
+            0.5855,
+            1.3513,
+            -0.4033
+          ],
+          "origin": [
+            0.6845,
+            1.4017,
+            -0.4034
+          ],
+          "path": "modular_metal_gutter_bracing",
+          "size": [
+            0.1983,
+            0.1005,
+            0.2825
+          ]
+        },
+        "modular_metal_gutter_corner": {
+          "local_max": [
+            1.5088,
+            0.0762,
+            0.1946
+          ],
+          "local_min": [
+            0.0004,
+            -0.0612,
+            -1.3201
+          ],
+          "local_size": [
+            1.5084,
+            0.1374,
+            1.5147
+          ],
+          "max": [
+            1.7511,
+            0.1406,
+            0.0831
+          ],
+          "min": [
+            0.2427,
+            0.0032,
+            -1.4316
+          ],
+          "origin": [
+            0.2423,
+            0.0644,
+            -0.1115
+          ],
+          "path": "modular_metal_gutter_corner",
+          "size": [
+            1.5084,
+            0.1374,
+            1.5147
+          ]
+        },
+        "modular_metal_gutter_coupler": {
+          "local_max": [
+            0.0787,
+            0.1547,
+            0.0786
+          ],
+          "local_min": [
+            -0.0787,
+            0.0004,
+            -0.0799
+          ],
+          "local_size": [
+            0.1575,
+            0.1543,
+            0.1585
+          ],
+          "max": [
+            -0.2712,
+            1.3113,
+            -0.1103
+          ],
+          "min": [
+            -0.4287,
+            1.1569,
+            -0.2688
+          ],
+          "origin": [
+            -0.3499,
+            1.1566,
+            -0.1889
+          ],
+          "path": "modular_metal_gutter_coupler",
+          "size": [
+            0.1575,
+            0.1543,
+            0.1585
+          ]
+        },
+        "modular_metal_gutter_funnel": {
+          "local_max": [
+            0.1719,
+            0.3631,
+            0.1719
+          ],
+          "local_min": [
+            -0.1711,
+            -0.0001,
+            -0.1719
+          ],
+          "local_size": [
+            0.343,
+            0.3632,
+            0.3438
+          ],
+          "max": [
+            -0.1726,
+            1.8364,
+            -0.0174
+          ],
+          "min": [
+            -0.5155,
+            1.4732,
+            -0.3612
+          ],
+          "origin": [
+            -0.3445,
+            1.4733,
+            -0.1893
+          ],
+          "path": "modular_metal_gutter_funnel",
+          "size": [
+            0.343,
+            0.3632,
+            0.3438
+          ]
+        },
+        "modular_metal_gutter_gutter_bracing": {
+          "local_max": [
+            0.0179,
+            0.3921,
+            0.1969
+          ],
+          "local_min": [
+            -0.0179,
+            -0.0877,
+            -0.2061
+          ],
+          "local_size": [
+            0.0357,
+            0.4797,
+            0.403
+          ],
+          "max": [
+            1.2153,
+            1.3258,
+            -0.0264
+          ],
+          "min": [
+            1.1796,
+            0.8461,
+            -0.4294
+          ],
+          "origin": [
+            1.1975,
+            0.9338,
+            -0.2233
+          ],
+          "path": "modular_metal_gutter_gutter_bracing",
+          "size": [
+            0.0357,
+            0.4797,
+            0.403
+          ]
+        },
+        "modular_metal_gutter_gutter_coupler": {
+          "local_max": [
+            0.0149,
+            0.0545,
+            0.1967
+          ],
+          "local_min": [
+            -0.0149,
+            -0.092,
+            -0.197
+          ],
+          "local_size": [
+            0.0298,
+            0.1465,
+            0.3937
+          ],
+          "max": [
+            1.6044,
+            0.9903,
+            -0.0265
+          ],
+          "min": [
+            1.5746,
+            0.8438,
+            -0.4203
+          ],
+          "origin": [
+            1.5895,
+            0.9359,
+            -0.2233
+          ],
+          "path": "modular_metal_gutter_gutter_coupler",
+          "size": [
+            0.0298,
+            0.1465,
+            0.3937
+          ]
+        },
+        "modular_metal_gutter_gutter_plug": {
+          "local_max": [
+            0.0001,
+            0.0801,
+            0.1972
+          ],
+          "local_min": [
+            -0.0122,
+            -0.0644,
+            -0.1972
+          ],
+          "local_size": [
+            0.0123,
+            0.1445,
+            0.3943
+          ],
+          "max": [
+            0.2671,
+            1.1456,
+            -0.0034
+          ],
+          "min": [
+            0.2548,
+            1.001,
+            -0.3977
+          ],
+          "origin": [
+            0.267,
+            1.0654,
+            -0.2005
+          ],
+          "path": "modular_metal_gutter_gutter_plug",
+          "size": [
+            0.0123,
+            0.1445,
+            0.3943
+          ]
+        },
+        "modular_metal_gutter_outlet": {
+          "local_max": [
+            0.0766,
+            0.1316,
+            0.094
+          ],
+          "local_min": [
+            -0.0767,
+            -0.2722,
+            -0.1674
+          ],
+          "local_size": [
+            0.1533,
+            0.4038,
+            0.2613
+          ],
+          "max": [
+            0.0769,
+            0.3976,
+            -0.003
+          ],
+          "min": [
+            -0.0764,
+            -0.0062,
+            -0.2644
+          ],
+          "origin": [
+            0.0003,
+            0.266,
+            -0.097
+          ],
+          "path": "modular_metal_gutter_outlet",
+          "size": [
+            0.1533,
+            0.4038,
+            0.2613
+          ]
+        },
+        "modular_metal_gutter_section": {
+          "local_max": [
+            0.0787,
+            1.0006,
+            0.0787
+          ],
+          "local_min": [
+            -0.0787,
+            0.0006,
+            -0.0824
+          ],
+          "local_size": [
+            0.1573,
+            0.9999,
+            0.161
+          ],
+          "max": [
+            -0.2723,
+            1.0037,
+            -0.1079
+          ],
+          "min": [
+            -0.4297,
+            0.0038,
+            -0.2689
+          ],
+          "origin": [
+            -0.351,
+            0.0031,
+            -0.1866
+          ],
+          "path": "modular_metal_gutter_section",
+          "size": [
+            0.1573,
+            0.9999,
+            0.161
+          ]
+        },
+        "modular_metal_gutter_shower_receiver": {
+          "local_max": [
+            0.2083,
+            0.3103,
+            0.1947
+          ],
+          "local_min": [
+            -0.216,
+            -0.0001,
+            -0.1945
+          ],
+          "local_size": [
+            0.4243,
+            0.3104,
+            0.3891
+          ],
+          "max": [
+            0.8944,
+            1.1405,
+            -0.0054
+          ],
+          "min": [
+            0.4702,
+            0.8301,
+            -0.3946
+          ],
+          "origin": [
+            0.6862,
+            0.8303,
+            -0.2001
+          ],
+          "path": "modular_metal_gutter_shower_receiver",
+          "size": [
+            0.4243,
+            0.3104,
+            0.3891
+          ]
+        }
+      },
+      "submeshes": [
+        "modular_metal_gutter_outlet",
+        "modular_metal_gutter_coupler",
+        "modular_metal_gutter_funnel",
+        "modular_metal_gutter_bend",
+        "modular_metal_gutter_bracing",
+        "modular_metal_gutter_gutter_plug",
+        "modular_metal_gutter",
+        "modular_metal_gutter_gutter_bracing",
+        "modular_metal_gutter_corner",
+        "modular_metal_gutter_shower_receiver",
+        "modular_metal_gutter_gutter_coupler",
+        "modular_metal_gutter_section"
       ]
     },
     "modular_pipes": {
@@ -7413,6 +10656,250 @@
         "mounted_fluorescent_lights_c"
       ]
     },
+    "old_bed_frame": {
+      "max": [
+        0.4571,
+        1.2015,
+        1.0033
+      ],
+      "min": [
+        -0.4476,
+        0.0,
+        -0.9985
+      ],
+      "res_path": "res://assets/cc0_models/old_bed_frame/old_bed_frame_1k.gltf",
+      "size": [
+        0.9047,
+        1.2015,
+        2.0017
+      ],
+      "submesh_bounds": {
+        "old_bed_frame": {
+          "local_max": [
+            0.4571,
+            1.2015,
+            1.0033
+          ],
+          "local_min": [
+            -0.4476,
+            0.0,
+            -0.9985
+          ],
+          "local_size": [
+            0.9047,
+            1.2015,
+            2.0017
+          ],
+          "max": [
+            0.4571,
+            1.2015,
+            1.0033
+          ],
+          "min": [
+            -0.4476,
+            0.0,
+            -0.9985
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "old_bed_frame",
+          "size": [
+            0.9047,
+            1.2015,
+            2.0017
+          ]
+        }
+      },
+      "submeshes": [
+        "old_bed_frame"
+      ]
+    },
+    "old_tyre": {
+      "max": [
+        0.3,
+        0.3,
+        0.0822
+      ],
+      "min": [
+        -0.3,
+        -0.3,
+        -0.0828
+      ],
+      "res_path": "res://assets/cc0_models/old_tyre/old_tyre_1k.gltf",
+      "size": [
+        0.6,
+        0.6,
+        0.165
+      ],
+      "submesh_bounds": {
+        "old_tyre": {
+          "local_max": [
+            0.3,
+            0.3,
+            0.0822
+          ],
+          "local_min": [
+            -0.3,
+            -0.3,
+            -0.0828
+          ],
+          "local_size": [
+            0.6,
+            0.6,
+            0.165
+          ],
+          "max": [
+            0.3,
+            0.3,
+            0.0822
+          ],
+          "min": [
+            -0.3,
+            -0.3,
+            -0.0828
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "old_tyre",
+          "size": [
+            0.6,
+            0.6,
+            0.165
+          ]
+        }
+      },
+      "submeshes": [
+        "old_tyre"
+      ]
+    },
+    "painted_wooden_bench": {
+      "max": [
+        0.5889,
+        0.8888,
+        0.2428
+      ],
+      "min": [
+        -0.5761,
+        -0.0005,
+        -0.2537
+      ],
+      "res_path": "res://assets/cc0_models/painted_wooden_bench/painted_wooden_bench_1k.gltf",
+      "size": [
+        1.1649,
+        0.8893,
+        0.4965
+      ],
+      "submesh_bounds": {
+        "painted_wooden_bench": {
+          "local_max": [
+            0.5889,
+            0.8888,
+            0.2428
+          ],
+          "local_min": [
+            -0.5761,
+            -0.0005,
+            -0.2537
+          ],
+          "local_size": [
+            1.1649,
+            0.8893,
+            0.4965
+          ],
+          "max": [
+            0.5889,
+            0.8888,
+            0.2428
+          ],
+          "min": [
+            -0.5761,
+            -0.0005,
+            -0.2537
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "painted_wooden_bench",
+          "size": [
+            1.1649,
+            0.8893,
+            0.4965
+          ]
+        }
+      },
+      "submeshes": [
+        "painted_wooden_bench"
+      ]
+    },
+    "planter_box_01": {
+      "max": [
+        0.4559,
+        0.425,
+        0.2065
+      ],
+      "min": [
+        -0.4567,
+        0.0,
+        -0.2071
+      ],
+      "res_path": "res://assets/cc0_models/planter_box_01/planter_box_01_1k.gltf",
+      "size": [
+        0.9126,
+        0.425,
+        0.4137
+      ],
+      "submesh_bounds": {
+        "planter_box_01": {
+          "local_max": [
+            0.4559,
+            0.425,
+            0.2065
+          ],
+          "local_min": [
+            -0.4567,
+            0.0,
+            -0.2071
+          ],
+          "local_size": [
+            0.9126,
+            0.425,
+            0.4137
+          ],
+          "max": [
+            0.4559,
+            0.425,
+            0.2065
+          ],
+          "min": [
+            -0.4567,
+            0.0,
+            -0.2071
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "planter_box_01",
+          "size": [
+            0.9126,
+            0.425,
+            0.4137
+          ]
+        }
+      },
+      "submeshes": [
+        "planter_box_01"
+      ]
+    },
     "plastic_crate_01": {
       "max": [
         0.149,
@@ -7472,6 +10959,67 @@
       },
       "submeshes": [
         "plastic_crate_01"
+      ]
+    },
+    "plastic_crate_02": {
+      "max": [
+        0.2528,
+        0.2541,
+        0.2028
+      ],
+      "min": [
+        -0.2528,
+        0.0,
+        -0.2028
+      ],
+      "res_path": "res://assets/cc0_models/plastic_crate_02/plastic_crate_02_1k.gltf",
+      "size": [
+        0.5055,
+        0.2541,
+        0.4055
+      ],
+      "submesh_bounds": {
+        "plastic_crate_02": {
+          "local_max": [
+            0.2528,
+            0.2541,
+            0.2028
+          ],
+          "local_min": [
+            -0.2528,
+            0.0,
+            -0.2028
+          ],
+          "local_size": [
+            0.5055,
+            0.2541,
+            0.4055
+          ],
+          "max": [
+            0.2528,
+            0.2541,
+            0.2028
+          ],
+          "min": [
+            -0.2528,
+            0.0,
+            -0.2028
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "plastic_crate_02",
+          "size": [
+            0.5055,
+            0.2541,
+            0.4055
+          ]
+        }
+      },
+      "submeshes": [
+        "plastic_crate_02"
       ]
     },
     "plastic_thermos": {
@@ -7930,6 +11478,901 @@
         "retro_multimeter_needle_LOD0"
       ]
     },
+    "rollershutter_door": {
+      "max": [
+        2.54,
+        2.4,
+        0.2991
+      ],
+      "min": [
+        -0.54,
+        0.0,
+        -0.001
+      ],
+      "res_path": "res://assets/cc0_models/rollershutter_door/rollershutter_door_1k.gltf",
+      "size": [
+        3.08,
+        2.4,
+        0.3001
+      ],
+      "submesh_bounds": {
+        "rollershutter_door": {
+          "local_max": [
+            0.54,
+            2.4,
+            0.2991
+          ],
+          "local_min": [
+            -0.54,
+            0.0,
+            -0.001
+          ],
+          "local_size": [
+            1.08,
+            2.4,
+            0.3001
+          ],
+          "max": [
+            0.54,
+            2.4,
+            0.2991
+          ],
+          "min": [
+            -0.54,
+            0.0,
+            -0.001
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "rollershutter_door",
+          "size": [
+            1.08,
+            2.4,
+            0.3001
+          ]
+        },
+        "rollershutter_door_graffiti": {
+          "local_max": [
+            0.54,
+            2.4,
+            0.2991
+          ],
+          "local_min": [
+            -0.54,
+            0.0,
+            -0.001
+          ],
+          "local_size": [
+            1.08,
+            2.4,
+            0.3001
+          ],
+          "max": [
+            2.54,
+            2.4,
+            0.2991
+          ],
+          "min": [
+            1.46,
+            0.0,
+            -0.001
+          ],
+          "origin": [
+            2.0,
+            0.0,
+            0.0
+          ],
+          "path": "rollershutter_door_graffiti",
+          "size": [
+            1.08,
+            2.4,
+            0.3001
+          ]
+        }
+      },
+      "submeshes": [
+        "rollershutter_door",
+        "rollershutter_door_graffiti"
+      ]
+    },
+    "rollershutter_window_01": {
+      "max": [
+        4.05,
+        1.8507,
+        0.2991
+      ],
+      "min": [
+        -1.05,
+        0.0,
+        -0.001
+      ],
+      "res_path": "res://assets/cc0_models/rollershutter_window_01/rollershutter_window_01_1k.gltf",
+      "size": [
+        5.1,
+        1.8507,
+        0.3001
+      ],
+      "submesh_bounds": {
+        "rollershutter_window_01": {
+          "local_max": [
+            1.05,
+            1.8507,
+            0.2991
+          ],
+          "local_min": [
+            -1.05,
+            0.0,
+            -0.001
+          ],
+          "local_size": [
+            2.1,
+            1.8507,
+            0.3001
+          ],
+          "max": [
+            1.05,
+            1.8507,
+            0.2991
+          ],
+          "min": [
+            -1.05,
+            0.0,
+            -0.001
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "rollershutter_window_01",
+          "size": [
+            2.1,
+            1.8507,
+            0.3001
+          ]
+        },
+        "rollershutter_window_01_graffiti": {
+          "local_max": [
+            1.05,
+            1.8507,
+            0.2991
+          ],
+          "local_min": [
+            -1.05,
+            0.0,
+            -0.001
+          ],
+          "local_size": [
+            2.1,
+            1.8507,
+            0.3001
+          ],
+          "max": [
+            4.05,
+            1.8507,
+            0.2991
+          ],
+          "min": [
+            1.95,
+            0.0,
+            -0.001
+          ],
+          "origin": [
+            3.0,
+            0.0,
+            0.0
+          ],
+          "path": "rollershutter_window_01_graffiti",
+          "size": [
+            2.1,
+            1.8507,
+            0.3001
+          ]
+        }
+      },
+      "submeshes": [
+        "rollershutter_window_01",
+        "rollershutter_window_01_graffiti"
+      ]
+    },
+    "rubber_boots": {
+      "max": [
+        0.4453,
+        0.3728,
+        0.1323
+      ],
+      "min": [
+        -0.4453,
+        0.0,
+        -0.1339
+      ],
+      "res_path": "res://assets/cc0_models/rubber_boots/rubber_boots_1k.gltf",
+      "size": [
+        0.8907,
+        0.3728,
+        0.2662
+      ],
+      "submesh_bounds": {
+        "rubber_boots_dirt_r": {
+          "local_max": [
+            0.046,
+            0.3728,
+            0.1323
+          ],
+          "local_min": [
+            -0.0453,
+            0.0,
+            -0.1339
+          ],
+          "local_size": [
+            0.0913,
+            0.3728,
+            0.2662
+          ],
+          "max": [
+            0.246,
+            0.3728,
+            0.1323
+          ],
+          "min": [
+            0.1547,
+            0.0,
+            -0.1339
+          ],
+          "origin": [
+            0.2,
+            0.0,
+            0.0
+          ],
+          "path": "rubber_boots_dirt_r",
+          "size": [
+            0.0913,
+            0.3728,
+            0.2662
+          ]
+        },
+        "rubber_boots_dirty_l": {
+          "local_max": [
+            0.0453,
+            0.3728,
+            0.1323
+          ],
+          "local_min": [
+            -0.046,
+            0.0,
+            -0.1339
+          ],
+          "local_size": [
+            0.0913,
+            0.3728,
+            0.2662
+          ],
+          "max": [
+            0.4453,
+            0.3728,
+            0.1323
+          ],
+          "min": [
+            0.354,
+            0.0,
+            -0.1339
+          ],
+          "origin": [
+            0.4,
+            0.0,
+            0.0
+          ],
+          "path": "rubber_boots_dirty_l",
+          "size": [
+            0.0913,
+            0.3728,
+            0.2662
+          ]
+        },
+        "rubber_boots_l": {
+          "local_max": [
+            0.0453,
+            0.3728,
+            0.1323
+          ],
+          "local_min": [
+            -0.046,
+            0.0,
+            -0.1339
+          ],
+          "local_size": [
+            0.0913,
+            0.3728,
+            0.2662
+          ],
+          "max": [
+            -0.1547,
+            0.3728,
+            0.1323
+          ],
+          "min": [
+            -0.246,
+            0.0,
+            -0.1339
+          ],
+          "origin": [
+            -0.2,
+            0.0,
+            0.0
+          ],
+          "path": "rubber_boots_l",
+          "size": [
+            0.0913,
+            0.3728,
+            0.2662
+          ]
+        },
+        "rubber_boots_r": {
+          "local_max": [
+            0.046,
+            0.3728,
+            0.1323
+          ],
+          "local_min": [
+            -0.0453,
+            0.0,
+            -0.1339
+          ],
+          "local_size": [
+            0.0913,
+            0.3728,
+            0.2662
+          ],
+          "max": [
+            -0.354,
+            0.3728,
+            0.1323
+          ],
+          "min": [
+            -0.4453,
+            0.0,
+            -0.1339
+          ],
+          "origin": [
+            -0.4,
+            0.0,
+            0.0
+          ],
+          "path": "rubber_boots_r",
+          "size": [
+            0.0913,
+            0.3728,
+            0.2662
+          ]
+        }
+      },
+      "submeshes": [
+        "rubber_boots_l",
+        "rubber_boots_r",
+        "rubber_boots_dirty_l",
+        "rubber_boots_dirt_r"
+      ]
+    },
+    "security_light": {
+      "max": [
+        0.1612,
+        0.1716,
+        0.386
+      ],
+      "min": [
+        -0.162,
+        -0.3593,
+        -0.0312
+      ],
+      "res_path": "res://assets/cc0_models/security_light/security_light_1k.gltf",
+      "size": [
+        0.3231,
+        0.531,
+        0.4172
+      ],
+      "submesh_bounds": {
+        "security_light": {
+          "local_max": [
+            0.1612,
+            0.1716,
+            0.386
+          ],
+          "local_min": [
+            -0.162,
+            -0.2397,
+            -0.0312
+          ],
+          "local_size": [
+            0.3231,
+            0.4113,
+            0.4172
+          ],
+          "max": [
+            0.1612,
+            0.1716,
+            0.386
+          ],
+          "min": [
+            -0.162,
+            -0.2397,
+            -0.0312
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "security_light",
+          "size": [
+            0.3231,
+            0.4113,
+            0.4172
+          ]
+        },
+        "security_light_glass": {
+          "local_max": [
+            0.1518,
+            -0.1665,
+            0.3739
+          ],
+          "local_min": [
+            -0.1502,
+            -0.3593,
+            0.0719
+          ],
+          "local_size": [
+            0.302,
+            0.1929,
+            0.302
+          ],
+          "max": [
+            0.1518,
+            -0.1665,
+            0.3739
+          ],
+          "min": [
+            -0.1502,
+            -0.3593,
+            0.0719
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "security_light_glass",
+          "size": [
+            0.302,
+            0.1929,
+            0.302
+          ]
+        }
+      },
+      "submeshes": [
+        "security_light",
+        "security_light_glass"
+      ]
+    },
+    "shrub_02": {
+      "max": [
+        4.2642,
+        1.9417,
+        1.3448
+      ],
+      "min": [
+        -2.3085,
+        -0.6064,
+        -1.1912
+      ],
+      "res_path": "res://assets/cc0_models/shrub_02/shrub_02_1k.gltf",
+      "size": [
+        6.5727,
+        2.5481,
+        2.536
+      ],
+      "submesh_bounds": {
+        "shrub_02_a": {
+          "local_max": [
+            0.6157,
+            1.6822,
+            0.4268
+          ],
+          "local_min": [
+            -0.944,
+            -0.0301,
+            -0.8632
+          ],
+          "local_size": [
+            1.5597,
+            1.7123,
+            1.2901
+          ],
+          "max": [
+            -0.673,
+            1.9417,
+            0.8729
+          ],
+          "min": [
+            -2.3085,
+            -0.2165,
+            -0.9586
+          ],
+          "origin": [
+            -1.5478,
+            -0.0052,
+            -0.0207
+          ],
+          "path": "shrub_02_a",
+          "size": [
+            1.6356,
+            2.1582,
+            1.8315
+          ]
+        },
+        "shrub_02_b": {
+          "local_max": [
+            0.9648,
+            1.0845,
+            0.3085
+          ],
+          "local_min": [
+            -0.4038,
+            -0.1023,
+            -1.0774
+          ],
+          "local_size": [
+            1.3686,
+            1.1867,
+            1.3859
+          ],
+          "max": [
+            1.075,
+            1.6309,
+            1.0665
+          ],
+          "min": [
+            -0.9882,
+            -0.323,
+            -0.7544
+          ],
+          "origin": [
+            0.0007,
+            -0.0063,
+            -0.0168
+          ],
+          "path": "shrub_02_b",
+          "size": [
+            2.0632,
+            1.9539,
+            1.8209
+          ]
+        },
+        "shrub_02_c": {
+          "local_max": [
+            1.288,
+            0.872,
+            0.2414
+          ],
+          "local_min": [
+            -0.891,
+            -0.2947,
+            -1.2265
+          ],
+          "local_size": [
+            2.179,
+            1.1667,
+            1.4679
+          ],
+          "max": [
+            2.8998,
+            1.7752,
+            1.3448
+          ],
+          "min": [
+            0.4167,
+            -0.6064,
+            -1.1912
+          ],
+          "origin": [
+            1.5559,
+            -0.0055,
+            -0.0061
+          ],
+          "path": "shrub_02_c",
+          "size": [
+            2.4832,
+            2.3815,
+            2.536
+          ]
+        },
+        "shrub_02_d": {
+          "local_max": [
+            0.2288,
+            1.1531,
+            0.566
+          ],
+          "local_min": [
+            -1.0515,
+            -0.0902,
+            -0.4191
+          ],
+          "local_size": [
+            1.2803,
+            1.2432,
+            0.9851
+          ],
+          "max": [
+            4.2642,
+            1.6077,
+            0.8084
+          ],
+          "min": [
+            2.6512,
+            -0.339,
+            -1.009
+          ],
+          "origin": [
+            3.2587,
+            -0.0048,
+            -0.0054
+          ],
+          "path": "shrub_02_d",
+          "size": [
+            1.613,
+            1.9467,
+            1.8173
+          ]
+        }
+      },
+      "submeshes": [
+        "shrub_02_a",
+        "shrub_02_b",
+        "shrub_02_c",
+        "shrub_02_d"
+      ]
+    },
+    "shrub_03": {
+      "max": [
+        1.2934,
+        0.401,
+        0.0785
+      ],
+      "min": [
+        -0.0735,
+        -0.0018,
+        -0.0727
+      ],
+      "res_path": "res://assets/cc0_models/shrub_03/shrub_03_1k.gltf",
+      "size": [
+        1.3669,
+        0.4028,
+        0.1512
+      ],
+      "submesh_bounds": {
+        "shrub_03_a": {
+          "local_max": [
+            0.1271,
+            0.401,
+            0.0785
+          ],
+          "local_min": [
+            -0.0735,
+            -0.0018,
+            -0.0727
+          ],
+          "local_size": [
+            0.2006,
+            0.4028,
+            0.1512
+          ],
+          "max": [
+            0.1271,
+            0.401,
+            0.0785
+          ],
+          "min": [
+            -0.0735,
+            -0.0018,
+            -0.0727
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "shrub_03_a",
+          "size": [
+            0.2006,
+            0.4028,
+            0.1512
+          ]
+        },
+        "shrub_03_b": {
+          "local_max": [
+            0.0916,
+            0.3517,
+            0.0605
+          ],
+          "local_min": [
+            -0.0927,
+            -0.0008,
+            -0.0621
+          ],
+          "local_size": [
+            0.1843,
+            0.3525,
+            0.1226
+          ],
+          "max": [
+            0.5493,
+            0.3517,
+            0.0605
+          ],
+          "min": [
+            0.365,
+            -0.0008,
+            -0.0621
+          ],
+          "origin": [
+            0.4577,
+            0.0,
+            0.0
+          ],
+          "path": "shrub_03_b",
+          "size": [
+            0.1843,
+            0.3525,
+            0.1226
+          ]
+        },
+        "shrub_03_c": {
+          "local_max": [
+            0.0604,
+            0.3036,
+            0.0604
+          ],
+          "local_min": [
+            -0.0354,
+            -0.0008,
+            -0.0527
+          ],
+          "local_size": [
+            0.0958,
+            0.3044,
+            0.1132
+          ],
+          "max": [
+            0.9119,
+            0.3036,
+            0.0604
+          ],
+          "min": [
+            0.8161,
+            -0.0008,
+            -0.0527
+          ],
+          "origin": [
+            0.8515,
+            0.0,
+            0.0
+          ],
+          "path": "shrub_03_c",
+          "size": [
+            0.0958,
+            0.3044,
+            0.1132
+          ]
+        },
+        "shrub_03_d": {
+          "local_max": [
+            0.065,
+            0.2546,
+            0.0542
+          ],
+          "local_min": [
+            -0.0477,
+            -0.001,
+            -0.0351
+          ],
+          "local_size": [
+            0.1128,
+            0.2556,
+            0.0893
+          ],
+          "max": [
+            1.2934,
+            0.2546,
+            0.0542
+          ],
+          "min": [
+            1.1806,
+            -0.001,
+            -0.0351
+          ],
+          "origin": [
+            1.2284,
+            0.0,
+            0.0
+          ],
+          "path": "shrub_03_d",
+          "size": [
+            0.1128,
+            0.2556,
+            0.0893
+          ]
+        }
+      },
+      "submeshes": [
+        "shrub_03_a",
+        "shrub_03_b",
+        "shrub_03_c",
+        "shrub_03_d"
+      ]
+    },
+    "shrub_04": {
+      "max": [
+        0.5592,
+        0.2133,
+        0.0711
+      ],
+      "min": [
+        -0.0244,
+        -0.0059,
+        -0.075
+      ],
+      "res_path": "res://assets/cc0_models/shrub_04/shrub_04_1k.gltf",
+      "size": [
+        0.5837,
+        0.2192,
+        0.1461
+      ],
+      "submesh_bounds": {
+        "shrub_04": {
+          "local_max": [
+            0.0489,
+            0.2133,
+            0.0711
+          ],
+          "local_min": [
+            -0.5348,
+            -0.0059,
+            -0.075
+          ],
+          "local_size": [
+            0.5837,
+            0.2192,
+            0.1461
+          ],
+          "max": [
+            0.5592,
+            0.2133,
+            0.0711
+          ],
+          "min": [
+            -0.0244,
+            -0.0059,
+            -0.075
+          ],
+          "origin": [
+            0.5103,
+            0.0,
+            0.0
+          ],
+          "path": "shrub_04",
+          "size": [
+            0.5837,
+            0.2192,
+            0.1461
+          ]
+        }
+      },
+      "submeshes": [
+        "shrub_04"
+      ]
+    },
     "small_lpg_tank": {
       "max": [
         0.2053,
@@ -7991,6 +12434,128 @@
         "small_lpg_tank"
       ]
     },
+    "street_lamp_01": {
+      "max": [
+        0.3522,
+        3.8706,
+        0.1932
+      ],
+      "min": [
+        -0.3522,
+        0.0,
+        -0.1932
+      ],
+      "res_path": "res://assets/cc0_models/street_lamp_01/street_lamp_01_1k.gltf",
+      "size": [
+        0.7043,
+        3.8706,
+        0.3865
+      ],
+      "submesh_bounds": {
+        "street_lamp_01": {
+          "local_max": [
+            0.3522,
+            3.8706,
+            0.1932
+          ],
+          "local_min": [
+            -0.3522,
+            0.0,
+            -0.1932
+          ],
+          "local_size": [
+            0.7043,
+            3.8706,
+            0.3865
+          ],
+          "max": [
+            0.3522,
+            3.8706,
+            0.1932
+          ],
+          "min": [
+            -0.3522,
+            0.0,
+            -0.1932
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "street_lamp_01",
+          "size": [
+            0.7043,
+            3.8706,
+            0.3865
+          ]
+        }
+      },
+      "submeshes": [
+        "street_lamp_01"
+      ]
+    },
+    "street_lamp_02": {
+      "max": [
+        0.1932,
+        1.2801,
+        0.8068
+      ],
+      "min": [
+        -0.1932,
+        -0.3949,
+        0.0
+      ],
+      "res_path": "res://assets/cc0_models/street_lamp_02/street_lamp_02_1k.gltf",
+      "size": [
+        0.3865,
+        1.675,
+        0.8068
+      ],
+      "submesh_bounds": {
+        "street_lamp_02": {
+          "local_max": [
+            0.1932,
+            1.2801,
+            0.8068
+          ],
+          "local_min": [
+            -0.1932,
+            -0.3949,
+            0.0
+          ],
+          "local_size": [
+            0.3865,
+            1.675,
+            0.8068
+          ],
+          "max": [
+            0.1932,
+            1.2801,
+            0.8068
+          ],
+          "min": [
+            -0.1932,
+            -0.3949,
+            0.0
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "street_lamp_02",
+          "size": [
+            0.3865,
+            1.675,
+            0.8068
+          ]
+        }
+      },
+      "submeshes": [
+        "street_lamp_02"
+      ]
+    },
     "trashbag": {
       "max": [
         0.2676,
@@ -8050,6 +12615,189 @@
       },
       "submeshes": [
         "trashbag"
+      ]
+    },
+    "utility_box_01": {
+      "max": [
+        0.26,
+        1.1203,
+        0.222
+      ],
+      "min": [
+        -0.26,
+        0.0,
+        -0.21
+      ],
+      "res_path": "res://assets/cc0_models/utility_box_01/utility_box_01_1k.gltf",
+      "size": [
+        0.52,
+        1.1203,
+        0.432
+      ],
+      "submesh_bounds": {
+        "utility_box_01_box": {
+          "local_max": [
+            0.26,
+            1.1203,
+            0.222
+          ],
+          "local_min": [
+            -0.26,
+            0.0,
+            -0.21
+          ],
+          "local_size": [
+            0.52,
+            1.1203,
+            0.432
+          ],
+          "max": [
+            0.26,
+            1.1203,
+            0.222
+          ],
+          "min": [
+            -0.26,
+            0.0,
+            -0.21
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "utility_box_01_box",
+          "size": [
+            0.52,
+            1.1203,
+            0.432
+          ]
+        }
+      },
+      "submeshes": [
+        "utility_box_01_box"
+      ]
+    },
+    "utility_box_02": {
+      "max": [
+        0.46,
+        1.1203,
+        0.222
+      ],
+      "min": [
+        -0.46,
+        0.0,
+        -0.21
+      ],
+      "res_path": "res://assets/cc0_models/utility_box_02/utility_box_02_1k.gltf",
+      "size": [
+        0.92,
+        1.1203,
+        0.432
+      ],
+      "submesh_bounds": {
+        "utility_box_02": {
+          "local_max": [
+            0.46,
+            1.1203,
+            0.222
+          ],
+          "local_min": [
+            -0.46,
+            0.0,
+            -0.21
+          ],
+          "local_size": [
+            0.92,
+            1.1203,
+            0.432
+          ],
+          "max": [
+            0.46,
+            1.1203,
+            0.222
+          ],
+          "min": [
+            -0.46,
+            0.0,
+            -0.21
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "utility_box_02",
+          "size": [
+            0.92,
+            1.1203,
+            0.432
+          ]
+        }
+      },
+      "submeshes": [
+        "utility_box_02"
+      ]
+    },
+    "vintage_flashlight": {
+      "max": [
+        0.0479,
+        0.1443,
+        0.1527
+      ],
+      "min": [
+        -0.0479,
+        0.0,
+        -0.1527
+      ],
+      "res_path": "res://assets/cc0_models/vintage_flashlight/vintage_flashlight_2k.gltf",
+      "size": [
+        0.0959,
+        0.1443,
+        0.3055
+      ],
+      "submesh_bounds": {
+        "vintage_flashlight": {
+          "local_max": [
+            0.0479,
+            0.1443,
+            0.1527
+          ],
+          "local_min": [
+            -0.0479,
+            0.0,
+            -0.1527
+          ],
+          "local_size": [
+            0.0959,
+            0.1443,
+            0.3055
+          ],
+          "max": [
+            0.0479,
+            0.1443,
+            0.1527
+          ],
+          "min": [
+            -0.0479,
+            0.0,
+            -0.1527
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "vintage_flashlight",
+          "size": [
+            0.0959,
+            0.1443,
+            0.3055
+          ]
+        }
+      },
+      "submeshes": [
+        "vintage_flashlight"
       ]
     },
     "vintage_radio_transceiver": {
@@ -9132,6 +13880,223 @@
         "wall_clock"
       ]
     },
+    "weed_plant_02": {
+      "max": [
+        2.0396,
+        0.0665,
+        0.1798
+      ],
+      "min": [
+        -0.0856,
+        -0.0086,
+        -0.1111
+      ],
+      "res_path": "res://assets/cc0_models/weed_plant_02/weed_plant_02_1k.gltf",
+      "size": [
+        2.1253,
+        0.0751,
+        0.2909
+      ],
+      "submesh_bounds": {
+        "weed_plant_02_a_LOD0": {
+          "local_max": [
+            0.1338,
+            0.0639,
+            0.1798
+          ],
+          "local_min": [
+            -0.0856,
+            -0.0086,
+            -0.1111
+          ],
+          "local_size": [
+            0.2194,
+            0.0725,
+            0.2909
+          ],
+          "max": [
+            0.1338,
+            0.0639,
+            0.1798
+          ],
+          "min": [
+            -0.0856,
+            -0.0086,
+            -0.1111
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "weed_plant_02_a_LOD0",
+          "size": [
+            0.2194,
+            0.0725,
+            0.2909
+          ]
+        },
+        "weed_plant_02_b_LOD0": {
+          "local_max": [
+            0.1123,
+            0.0665,
+            0.0874
+          ],
+          "local_min": [
+            -0.0753,
+            -0.0012,
+            -0.1111
+          ],
+          "local_size": [
+            0.1875,
+            0.0677,
+            0.1985
+          ],
+          "max": [
+            0.6123,
+            0.0665,
+            0.0874
+          ],
+          "min": [
+            0.4247,
+            -0.0012,
+            -0.1111
+          ],
+          "origin": [
+            0.5,
+            0.0,
+            0.0
+          ],
+          "path": "weed_plant_02_b_LOD0",
+          "size": [
+            0.1875,
+            0.0677,
+            0.1985
+          ]
+        },
+        "weed_plant_02_c_LOD0": {
+          "local_max": [
+            0.0803,
+            0.0534,
+            0.0756
+          ],
+          "local_min": [
+            -0.0621,
+            -0.0016,
+            -0.0678
+          ],
+          "local_size": [
+            0.1424,
+            0.0549,
+            0.1435
+          ],
+          "max": [
+            1.0803,
+            0.0534,
+            0.0756
+          ],
+          "min": [
+            0.9379,
+            -0.0016,
+            -0.0678
+          ],
+          "origin": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "path": "weed_plant_02_c_LOD0",
+          "size": [
+            0.1424,
+            0.0549,
+            0.1435
+          ]
+        },
+        "weed_plant_02_d_LOD0": {
+          "local_max": [
+            0.0774,
+            0.0385,
+            0.0463
+          ],
+          "local_min": [
+            -0.0766,
+            -0.0004,
+            -0.0618
+          ],
+          "local_size": [
+            0.1541,
+            0.0389,
+            0.1081
+          ],
+          "max": [
+            1.5774,
+            0.0385,
+            0.0463
+          ],
+          "min": [
+            1.4234,
+            -0.0004,
+            -0.0618
+          ],
+          "origin": [
+            1.5,
+            0.0,
+            0.0
+          ],
+          "path": "weed_plant_02_d_LOD0",
+          "size": [
+            0.1541,
+            0.0389,
+            0.1081
+          ]
+        },
+        "weed_plant_02_e_LOD0": {
+          "local_max": [
+            0.0396,
+            0.0366,
+            0.0276
+          ],
+          "local_min": [
+            -0.0796,
+            -0.0035,
+            -0.0334
+          ],
+          "local_size": [
+            0.1192,
+            0.0401,
+            0.061
+          ],
+          "max": [
+            2.0396,
+            0.0366,
+            0.0276
+          ],
+          "min": [
+            1.9204,
+            -0.0035,
+            -0.0334
+          ],
+          "origin": [
+            2.0,
+            0.0,
+            0.0
+          ],
+          "path": "weed_plant_02_e_LOD0",
+          "size": [
+            0.1192,
+            0.0401,
+            0.061
+          ]
+        }
+      },
+      "submeshes": [
+        "weed_plant_02_a_LOD0",
+        "weed_plant_02_b_LOD0",
+        "weed_plant_02_c_LOD0",
+        "weed_plant_02_d_LOD0",
+        "weed_plant_02_e_LOD0"
+      ]
+    },
     "wheelchair_01": {
       "max": [
         0.4104,
@@ -9393,6 +14358,106 @@
         "wooden_broom"
       ]
     },
+    "wooden_crate_02": {
+      "max": [
+        0.2646,
+        0.4541,
+        0.583
+      ],
+      "min": [
+        -0.2646,
+        -0.0098,
+        -0.5833
+      ],
+      "res_path": "res://assets/cc0_models/wooden_crate_02/wooden_crate_02_1k.gltf",
+      "size": [
+        0.5291,
+        0.464,
+        1.1663
+      ],
+      "submesh_bounds": {
+        "wooden_crate_02_crate": {
+          "local_max": [
+            0.2646,
+            0.4355,
+            0.583
+          ],
+          "local_min": [
+            -0.2646,
+            -0.0098,
+            -0.5833
+          ],
+          "local_size": [
+            0.5291,
+            0.4453,
+            1.1663
+          ],
+          "max": [
+            0.2646,
+            0.4355,
+            0.583
+          ],
+          "min": [
+            -0.2646,
+            -0.0098,
+            -0.5833
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "wooden_crate_02_crate",
+          "size": [
+            0.5291,
+            0.4453,
+            1.1663
+          ]
+        },
+        "wooden_crate_02_lid": {
+          "local_max": [
+            0.2393,
+            0.0336,
+            0.52
+          ],
+          "local_min": [
+            -0.2393,
+            -0.0336,
+            -0.52
+          ],
+          "local_size": [
+            0.4786,
+            0.0673,
+            1.04
+          ],
+          "max": [
+            0.2395,
+            0.4541,
+            0.5198
+          ],
+          "min": [
+            -0.2391,
+            0.3869,
+            -0.5202
+          ],
+          "origin": [
+            0.0002,
+            0.4205,
+            -0.0002
+          ],
+          "path": "wooden_crate_02_lid",
+          "size": [
+            0.4786,
+            0.0673,
+            1.04
+          ]
+        }
+      },
+      "submeshes": [
+        "wooden_crate_02_crate",
+        "wooden_crate_02_lid"
+      ]
+    },
     "wooden_ladder": {
       "max": [
         0.4743,
@@ -9492,6 +14557,101 @@
         "wooden_ladder_supports",
         "wooden_ladder_steps"
       ]
+    },
+    "worn_metal_rack": {
+      "max": [
+        0.4554,
+        1.9,
+        0.3
+      ],
+      "min": [
+        -0.46,
+        0.0,
+        -0.3
+      ],
+      "res_path": "res://assets/cc0_models/worn_metal_rack/worn_metal_rack_1k.gltf",
+      "size": [
+        0.9154,
+        1.9,
+        0.6
+      ],
+      "submesh_bounds": {
+        "worn_metal_rack": {
+          "local_max": [
+            0.4554,
+            1.9,
+            0.3
+          ],
+          "local_min": [
+            -0.46,
+            0.0,
+            -0.3
+          ],
+          "local_size": [
+            0.9154,
+            1.9,
+            0.6
+          ],
+          "max": [
+            0.4554,
+            1.9,
+            0.3
+          ],
+          "min": [
+            -0.46,
+            0.0,
+            -0.3
+          ],
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "path": "worn_metal_rack",
+          "size": [
+            0.9154,
+            1.9,
+            0.6
+          ]
+        }
+      },
+      "submeshes": [
+        "worn_metal_rack"
+      ]
+    }
+  },
+  "textures": {
+    "concrete_pavement": {
+      "albedo": "res://assets/textures/cc0_exterior/concrete_pavement/concrete_pavement_albedo.jpg",
+      "arm": "res://assets/textures/cc0_exterior/concrete_pavement/concrete_pavement_arm.jpg",
+      "height": 1024,
+      "normal": "res://assets/textures/cc0_exterior/concrete_pavement/concrete_pavement_normal.jpg",
+      "roughness": "res://assets/textures/cc0_exterior/concrete_pavement/concrete_pavement_roughness.jpg",
+      "width": 1024
+    },
+    "red_brick_plaster_patch_02": {
+      "albedo": "res://assets/textures/cc0_exterior/red_brick_plaster_patch_02/red_brick_plaster_patch_02_albedo.jpg",
+      "arm": "res://assets/textures/cc0_exterior/red_brick_plaster_patch_02/red_brick_plaster_patch_02_arm.jpg",
+      "height": 1024,
+      "normal": "res://assets/textures/cc0_exterior/red_brick_plaster_patch_02/red_brick_plaster_patch_02_normal.jpg",
+      "roughness": "res://assets/textures/cc0_exterior/red_brick_plaster_patch_02/red_brick_plaster_patch_02_roughness.jpg",
+      "width": 1024
+    },
+    "rusty_corrugated_iron": {
+      "albedo": "res://assets/textures/cc0_exterior/rusty_corrugated_iron/rusty_corrugated_iron_albedo.jpg",
+      "arm": "res://assets/textures/cc0_exterior/rusty_corrugated_iron/rusty_corrugated_iron_arm.jpg",
+      "height": 1024,
+      "normal": "res://assets/textures/cc0_exterior/rusty_corrugated_iron/rusty_corrugated_iron_normal.jpg",
+      "roughness": "res://assets/textures/cc0_exterior/rusty_corrugated_iron/rusty_corrugated_iron_roughness.jpg",
+      "width": 1024
+    },
+    "worn_asphalt": {
+      "albedo": "res://assets/textures/cc0_exterior/worn_asphalt/worn_asphalt_albedo.jpg",
+      "arm": "res://assets/textures/cc0_exterior/worn_asphalt/worn_asphalt_arm.jpg",
+      "height": 1024,
+      "normal": "res://assets/textures/cc0_exterior/worn_asphalt/worn_asphalt_normal.jpg",
+      "roughness": "res://assets/textures/cc0_exterior/worn_asphalt/worn_asphalt_roughness.jpg",
+      "width": 1024
     }
   }
 }

@@ -32,6 +32,12 @@ coverage/
 .aistudio/
 godot-client/.godot/
 godot-client/assets/
+ue5-demo/RawAssets/
+ue5-demo/Content/
+ue5-demo/Intermediate/
+ue5-demo/Saved/
+ue5-demo/DerivedDataCache/
+ue5-demo/Binaries/
 .DS_Store
 *.log
 *.tmp

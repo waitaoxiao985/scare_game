@@ -28,11 +28,17 @@ var _lin_tpl: PackedScene = null
 var _chenmo_tpl: PackedScene = null
 var _chenmo_skins: Array = []
 
-# 标题界面雨夜电影运镜状态
+# 标题界面雨夜电影运镜状态 & 标题页原版暗黑 BGM（零手写合成，真实 title_bgm_404.ogg）
 var _lobby_cam_time: float = 0.0
 const TITLE_CAM_BASE_POS := Vector3(3.2, 0.05, 10.6)
 const TITLE_CAM_BASE_YAW := 0.36
 const TITLE_CAM_BASE_PITCH := 0.16
+const TITLE_BGM_PATH := "res://assets/audio/title_bgm_404.ogg"
+const TITLE_BGM_TARGET_DB := -6.5
+var _title_bgm_player: AudioStreamPlayer = null
+var _title_bgm_tween: Tween = null
+var _opening_cinema_open: bool = false
+var _ambient_enabled: bool = true
 
 # 单机后处理动态状态缓存（由 SingleplayerController.shader_state_changed 实时驱动）
 var _sp_red_panic: float = 0.0
@@ -54,13 +60,16 @@ var _input_seq: int = 0
 var _input_timer: float = 0.0
 var _latest_snapshot: Dictionary = {}
 
-# 自动多机位真 GPU 截图验收（--capture-dir / --capture-sp-dir）
+# 自动多机位真 GPU 截图验收（--capture-dir / --capture-sp-dir / --capture-menu-dir）
 var _capture_dir: String = ""
 var _capture_sp_dir: String = ""
+var _capture_menu_dir: String = ""
 var _capture_step: int = -1
 var _capture_wait: float = 0.0
 
 func _ready() -> void:
+	ArchiveStore.load_all()
+
 	world_builder = DistrictWorldBuilder.new()
 	world_builder.name = "DistrictWorld"
 	add_child(world_builder)
@@ -72,6 +81,7 @@ func _ready() -> void:
 	add_child(sp_builder)
 
 	_preload_character_glbs()
+	_init_title_bgm()
 
 	player = PlayerController.new()
 	player.name = "LocalPlayer"
@@ -93,8 +103,55 @@ func _ready() -> void:
 	sp_controller.bind_systems(sp_builder, player)
 
 	_wire_signals()
-	_apply_lobby_presentation()
+	ArchiveStore.subscribe_settings(Callable(self, "_apply_user_settings"))
 	_parse_cli_args()
+	_apply_user_settings(ArchiveStore.get_settings())
+	if mode == "lobby":
+		_apply_lobby_presentation()
+
+func _exit_tree() -> void:
+	ArchiveStore.unsubscribe_settings(Callable(self, "_apply_user_settings"))
+
+func _init_title_bgm() -> void:
+	_title_bgm_player = AudioStreamPlayer.new()
+	_title_bgm_player.name = "TitleBgmPlayer"
+	_title_bgm_player.volume_db = -48.0
+	add_child(_title_bgm_player)
+	if ResourceLoader.exists(TITLE_BGM_PATH):
+		var res: Resource = load(TITLE_BGM_PATH)
+		if res is AudioStreamOggVorbis:
+			var ogg: AudioStreamOggVorbis = (res as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
+			ogg.loop = true
+			_title_bgm_player.stream = ogg
+		elif res is AudioStream:
+			_title_bgm_player.stream = res as AudioStream
+
+func _update_title_bgm_state(fade_sec: float = 0.65) -> void:
+	if _title_bgm_player == null or _title_bgm_player.stream == null:
+		return
+	var s: Dictionary = ArchiveStore.get_settings()
+	var is_muted: bool = bool(s.get("muted", false))
+	var amb_on: bool = bool(s.get("ambient_enabled", true))
+	var should_play: bool = (mode == "lobby") and (not _opening_cinema_open) and amb_on and (not is_muted)
+
+	if _title_bgm_tween != null and is_instance_valid(_title_bgm_tween):
+		_title_bgm_tween.kill()
+		_title_bgm_tween = null
+
+	if should_play:
+		if not _title_bgm_player.playing:
+			_title_bgm_player.volume_db = -42.0
+			_title_bgm_player.play()
+		_title_bgm_tween = create_tween()
+		_title_bgm_tween.tween_property(_title_bgm_player, "volume_db", TITLE_BGM_TARGET_DB, maxf(0.1, fade_sec))
+	else:
+		if _title_bgm_player.playing:
+			_title_bgm_tween = create_tween()
+			_title_bgm_tween.tween_property(_title_bgm_player, "volume_db", -48.0, maxf(0.1, fade_sec))
+			_title_bgm_tween.tween_callback(func() -> void:
+				if _title_bgm_player != null:
+					_title_bgm_player.stop()
+			)
 
 func _preload_character_glbs() -> void:
 	if ResourceLoader.exists("res://assets/models/lin_suqiu.glb"):
@@ -115,7 +172,7 @@ func _preload_character_glbs() -> void:
 
 func _set_player_outdoor_rain(enabled: bool) -> void:
 	if player != null and player.has_method("set_outdoor_rain_enabled"):
-		player.call("set_outdoor_rain_enabled", enabled)
+		player.call("set_outdoor_rain_enabled", enabled and _ambient_enabled)
 
 func _apply_sp_outdoor_rain() -> void:
 	var outdoor_rain: bool = false
@@ -132,12 +189,35 @@ func _set_district_seals_visible(visible_flag: bool) -> void:
 	if sn is Node3D:
 		(sn as Node3D).visible = visible_flag
 
+func _set_tree_collision_enabled(root_node: Node, enabled: bool) -> void:
+	if root_node == null:
+		return
+	if root_node is CollisionShape3D:
+		(root_node as CollisionShape3D).disabled = not enabled
+	elif root_node is CollisionPolygon3D:
+		(root_node as CollisionPolygon3D).disabled = not enabled
+	elif root_node is CollisionObject3D:
+		var co := root_node as CollisionObject3D
+		if not enabled:
+			if not co.has_meta("_orig_col_layer"):
+				co.set_meta("_orig_col_layer", co.collision_layer)
+				co.set_meta("_orig_col_mask", co.collision_mask)
+			co.collision_layer = 0
+			co.collision_mask = 0
+		elif co.has_meta("_orig_col_layer"):
+			co.collision_layer = int(co.get_meta("_orig_col_layer"))
+			co.collision_mask = int(co.get_meta("_orig_col_mask"))
+	for child in root_node.get_children():
+		_set_tree_collision_enabled(child, enabled)
+
 func _apply_lobby_presentation() -> void:
 	mode = "lobby"
 	_lobby_cam_time = 0.0
 	_sp_red_panic = 0.0
 	_sp_darkness_vignette = 0.0
 	_sp_flash_white = 0.0
+	_set_tree_collision_enabled(world_builder, true)
+	_set_tree_collision_enabled(sp_builder, false)
 	player.input_enabled = false
 	player.global_position = TITLE_CAM_BASE_POS
 	player.set_look_angles(TITLE_CAM_BASE_YAW, TITLE_CAM_BASE_PITCH)
@@ -152,15 +232,31 @@ func _apply_lobby_presentation() -> void:
 	_set_player_outdoor_rain(true)
 	hud.show_lobby(true)
 	hud.set_shader_state(player.pixel_mode, 0.0, 0.0, 0.0, 0.0)
+	_update_title_bgm_state(0.85)
 
 func _wire_signals() -> void:
-	hud.start_singleplayer_requested.connect(_start_singleplayer_floor)
+	hud.start_singleplayer_requested.connect(_on_hud_start_tape_floor)
+	if hud.has_signal("start_tutorial_requested"):
+		hud.connect("start_tutorial_requested", Callable(self, "_start_singleplayer_tutorial"))
+	if hud.has_signal("continue_checkpoint_requested"):
+		hud.connect("continue_checkpoint_requested", Callable(self, "_start_singleplayer_checkpoint"))
+	if hud.has_signal("start_patrol_requested"):
+		hud.connect("start_patrol_requested", Callable(self, "_start_singleplayer_patrol"))
+	if hud.has_signal("user_settings_updated"):
+		hud.connect("user_settings_updated", Callable(self, "_apply_user_settings"))
+	if hud.has_signal("opening_cinema_state_changed"):
+		hud.connect("opening_cinema_state_changed", Callable(self, "_on_opening_cinema_state_changed"))
+
 	sp_controller.return_to_title_requested.connect(_return_to_lobby)
 
 	if sp_controller.has_signal("shader_state_changed"):
 		sp_controller.connect("shader_state_changed", Callable(self, "_on_sp_shader_state_changed"))
 	if sp_controller.has_signal("floor_changed"):
 		sp_controller.connect("floor_changed", Callable(self, "_on_sp_floor_changed"))
+	if sp_controller.has_signal("open_archive_requested"):
+		sp_controller.connect("open_archive_requested", Callable(self, "_on_sp_open_archive_requested"))
+	if sp_controller.has_signal("open_settings_requested"):
+		sp_controller.connect("open_settings_requested", Callable(self, "_on_sp_open_settings_requested"))
 
 	if hud.has_signal("settings_changed"):
 		hud.connect("settings_changed", Callable(self, "_on_hud_settings_changed"))
@@ -195,6 +291,7 @@ func _wire_signals() -> void:
 	player.interact_pressed.connect(_on_local_interact)
 	player.skill_pressed.connect(_on_local_skill)
 	player.pixel_mode_toggled.connect(func(en: bool) -> void:
+		ArchiveStore.save_settings({"pixel_mode": en})
 		if hud.has_method("sync_pixel_mode_toggle"):
 			hud.sync_pixel_mode_toggle(en)
 		if mode == "singleplayer":
@@ -236,9 +333,28 @@ func _on_sp_shader_state_changed(red_panic: float, darkness_vignette: float, fla
 		hud.set_shader_state(player.pixel_mode, red_panic, 0.0, darkness_vignette, flash_white)
 
 func _on_sp_floor_changed(floor_num: int) -> void:
+	ArchiveStore.record_floor_reached(floor_num)
+	if floor_num > 1:
+		ArchiveStore.set_checkpoint_floor(floor_num)
 	if hud.has_method("set_continue_floor"):
-		hud.set_continue_floor(floor_num)
+		hud.set_continue_floor(ArchiveStore.get_checkpoint_floor())
 	_apply_sp_outdoor_rain()
+
+func _on_opening_cinema_state_changed(is_open: bool) -> void:
+	_opening_cinema_open = is_open
+	_update_title_bgm_state(0.35)
+
+func _on_sp_open_archive_requested() -> void:
+	hud.open_archive_modal(func() -> void:
+		if sp_controller != null and sp_controller.has_method("on_external_modal_closed"):
+			sp_controller.call("on_external_modal_closed")
+	)
+
+func _on_sp_open_settings_requested() -> void:
+	hud.open_settings_modal(func() -> void:
+		if sp_controller != null and sp_controller.has_method("on_external_modal_closed"):
+			sp_controller.call("on_external_modal_closed")
+	)
 
 func _on_hud_settings_changed(pixel_mode_val: bool, sens_mult: float, vol_linear: float) -> void:
 	player.pixel_mode = pixel_mode_val
@@ -255,6 +371,92 @@ func _on_hud_settings_changed(pixel_mode_val: bool, sens_mult: float, vol_linear
 		hud.set_shader_state(player.pixel_mode, _sp_red_panic, 0.0, _sp_darkness_vignette, _sp_flash_white)
 	else:
 		hud.set_shader_state(player.pixel_mode, 0.0, 0.0, 0.0, 0.0)
+
+func _apply_user_settings(s: Dictionary) -> void:
+	if s.is_empty():
+		return
+	var is_capturing: bool = (_capture_dir != "" or _capture_sp_dir != "" or _capture_menu_dir != "")
+	var is_headless: bool = DisplayServer.get_name() == "headless"
+
+	# 1. 显示模式（全屏 / 窗口，无头与自动截图下保持 1280x720 窗口）
+	if not is_headless and not is_capturing:
+		var want_fs: bool = bool(s.get("fullscreen", false))
+		var cur_mode: DisplayServer.WindowMode = DisplayServer.window_get_mode()
+		if want_fs and cur_mode != DisplayServer.WINDOW_MODE_FULLSCREEN:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		elif not want_fs and cur_mode == DisplayServer.WINDOW_MODE_FULLSCREEN:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+
+	# 2. 垂直同步与帧率上限
+	if not is_headless:
+		var want_vsync: bool = bool(s.get("vsync", true))
+		DisplayServer.window_set_vsync_mode(
+			DisplayServer.VSYNC_ENABLED if want_vsync else DisplayServer.VSYNC_DISABLED
+		)
+	Engine.max_fps = int(s.get("max_fps", 0))
+
+	# 3. 渲染画质档位
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		var qual: String = String(s.get("graphics_quality", "high"))
+		if qual == "low":
+			vp.scaling_3d_scale = 0.75
+			vp.msaa_3d = Viewport.MSAA_DISABLED
+		elif qual == "medium":
+			vp.scaling_3d_scale = 0.90
+			vp.msaa_3d = Viewport.MSAA_2X
+		else:
+			vp.scaling_3d_scale = 1.0
+			vp.msaa_3d = Viewport.MSAA_4X
+
+	# 4. 画面风格 / FOV / 鼠标灵敏度 / 反转 Y / 准星
+	var px: bool = bool(s.get("pixel_mode", false))
+	player.pixel_mode = px
+	if player.camera != null:
+		player.camera.fov = clampf(float(s.get("fov", 72.0)), 60.0, 95.0)
+	var sens_mult: float = clampf(float(s.get("mouse_sensitivity", 1.0)), 0.3, 2.5)
+	var raw_sens: float = 0.0022 * sens_mult
+	if player.has_method("set_mouse_sensitivity"):
+		player.call("set_mouse_sensitivity", raw_sens)
+	else:
+		player.mouse_sensitivity = raw_sens
+	if player.has_method("apply_settings"):
+		player.call("apply_settings", s)
+	elif player.has_method("apply_user_settings"):
+		player.call("apply_user_settings", s)
+
+	if sp_controller != null and sp_controller.has_method("apply_settings"):
+		sp_controller.call("apply_settings", s)
+
+	# 5. 声音：主音量 / 静音 / 环境音开关
+	var muted: bool = bool(s.get("muted", false))
+	var vol_lin: float = clampf(float(s.get("master_volume", 0.75)), 0.0, 1.0)
+	_ambient_enabled = bool(s.get("ambient_enabled", true))
+	AudioServer.set_bus_mute(0, muted)
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0008, vol_lin)))
+	if player.has_method("set_master_volume_linear"):
+		player.call("set_master_volume_linear", 0.0 if muted else vol_lin)
+
+	if mode == "lobby":
+		_set_player_outdoor_rain(true)
+	elif mode == "singleplayer":
+		_apply_sp_outdoor_rain()
+	else:
+		_set_player_outdoor_rain(true)
+	_update_title_bgm_state(0.35)
+
+	if mode == "singleplayer":
+		hud.set_shader_state(player.pixel_mode, _sp_red_panic, 0.0, _sp_darkness_vignette, _sp_flash_white)
+	else:
+		hud.set_shader_state(player.pixel_mode, 0.0, 0.0, 0.0, 0.0)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var ke: InputEventKey = event as InputEventKey
+		if ke.pressed and not ke.echo and ke.keycode == KEY_F11:
+			var cur_fs: bool = bool(ArchiveStore.get_settings().get("fullscreen", false))
+			ArchiveStore.save_settings({"fullscreen": not cur_fs})
+			get_viewport().set_input_as_handled()
 
 func _on_quit_game_requested() -> void:
 	get_tree().quit(0)
@@ -279,8 +481,17 @@ func _parse_cli_args() -> void:
 			wants_explore = true
 		elif a.begins_with("--capture-sp-dir="):
 			_capture_sp_dir = a.substr("--capture-sp-dir=".length())
+		elif a.begins_with("--capture-menu-dir="):
+			_capture_menu_dir = a.substr("--capture-menu-dir=".length())
 
-	if _capture_sp_dir != "":
+	if _capture_menu_dir != "":
+		DirAccess.make_dir_recursive_absolute(_capture_menu_dir)
+		ArchiveStore.set_storage_path("user://_menu_capture_tmp.cfg")
+		ArchiveStore.reload_from_disk()
+		ArchiveStore.reset_archive(true)
+		_capture_step = 0
+		_capture_wait = 0.75
+	elif _capture_sp_dir != "":
 		DirAccess.make_dir_recursive_absolute(_capture_sp_dir)
 		_capture_step = 0
 		_capture_wait = 0.85
@@ -293,30 +504,70 @@ func _parse_cli_args() -> void:
 			_capture_step = 0
 			_capture_wait = 1.2
 
-func _start_singleplayer_floor(floor_num: int) -> void:
+func _prepare_singleplayer_world() -> void:
 	mode = "singleplayer"
 	_sp_red_panic = 0.0
 	_sp_darkness_vignette = 0.0
 	_sp_flash_white = 0.0
+	_update_title_bgm_state(0.55)
 	net.disconnect_room()
 	world_builder.visible = false
+	_set_tree_collision_enabled(world_builder, false)
 	if world_builder.world_env != null:
 		world_builder.world_env.environment = null
 	if solo_ghost_node != null:
 		solo_ghost_node.visible = false
 	hud.show_lobby(false)
 	hud.hud_root.visible = false
-	sp_controller.start_floor(floor_num, true)
+
+func _start_singleplayer_tutorial() -> void:
+	_prepare_singleplayer_world()
+	if sp_controller.has_method("start_tutorial"):
+		sp_controller.call("start_tutorial")
+	else:
+		sp_controller.start_floor(1, false, false)
+		sp_controller.tutorial_active = true
+		sp_controller.tutorial_step = 0
+	_apply_sp_outdoor_rain()
+	hud.set_shader_state(player.pixel_mode, 0.0, 0.0, 0.0, 0.0)
+
+func _start_singleplayer_checkpoint(floor_num: int) -> void:
+	var target_fl: int = clampi(floor_num, 1, 7)
+	_prepare_singleplayer_world()
+	if sp_controller.has_method("resume_checkpoint"):
+		sp_controller.call("resume_checkpoint", target_fl)
+	else:
+		sp_controller.start_floor(target_fl, true, true)
 	if hud.has_method("set_continue_floor"):
-		hud.set_continue_floor(floor_num)
+		hud.set_continue_floor(ArchiveStore.get_checkpoint_floor())
+	_apply_sp_outdoor_rain()
+	hud.set_shader_state(player.pixel_mode, 0.0, 0.0, 0.0, 0.0)
+
+func _start_singleplayer_patrol() -> void:
+	_prepare_singleplayer_world()
+	sp_controller.start_floor(1, false, true)
+	_apply_sp_outdoor_rain()
+	hud.set_shader_state(player.pixel_mode, 0.0, 0.0, 0.0, 0.0)
+
+func _on_hud_start_tape_floor(floor_num: int) -> void:
+	_start_singleplayer_floor(floor_num, true, (floor_num != 1) or ArchiveStore.is_tutorial_completed())
+
+func _start_singleplayer_floor(floor_num: int, keep_notes: bool = true, skip_tutorial: bool = false) -> void:
+	_prepare_singleplayer_world()
+	sp_controller.start_floor(floor_num, keep_notes, skip_tutorial)
+	if hud.has_method("set_continue_floor"):
+		hud.set_continue_floor(ArchiveStore.get_checkpoint_floor())
 	_apply_sp_outdoor_rain()
 	hud.set_shader_state(player.pixel_mode, 0.0, 0.0, 0.0, 0.0)
 
 func _start_solo_explore(class_id: String) -> void:
 	sp_controller.set_active(false)
+	_update_title_bgm_state(0.50)
+	_set_tree_collision_enabled(sp_builder, false)
 	if sp_builder.world_env != null:
 		sp_builder.world_env.environment = null
 	world_builder.visible = true
+	_set_tree_collision_enabled(world_builder, true)
 	if world_builder.world_env != null and world_builder.env_res != null:
 		world_builder.world_env.environment = world_builder.env_res
 	_set_district_seals_visible(true)
@@ -356,9 +607,11 @@ func _start_solo_explore(class_id: String) -> void:
 func _return_to_lobby() -> void:
 	net.disconnect_room()
 	sp_controller.set_active(false)
+	_set_tree_collision_enabled(sp_builder, false)
 	if sp_builder.world_env != null:
 		sp_builder.world_env.environment = null
 	world_builder.visible = true
+	_set_tree_collision_enabled(world_builder, true)
 	if world_builder.world_env != null and world_builder.env_res != null:
 		world_builder.world_env.environment = world_builder.env_res
 	hud.hud_result_panel.visible = false
@@ -434,12 +687,17 @@ func _on_local_skill(tx: float, tz: float) -> void:
 
 func _on_net_welcome(msg: Dictionary) -> void:
 	mode = "online"
+	_update_title_bgm_state(0.50)
+	sp_controller.set_active(false)
+	_set_tree_collision_enabled(sp_builder, false)
+	world_builder.visible = true
 	_set_player_outdoor_rain(true)
 	self_id = String(msg.get("playerId", ""))
 	is_host = bool(msg.get("isHost", false))
 	var map_sz := int(msg.get("mapSize", 80))
 	if int(map_data.get("map_size", 80)) != map_sz:
 		map_data = world_builder.build_world(maxi(8, int(msg.get("totalPlayers", 1))))
+	_set_tree_collision_enabled(world_builder, true)
 	hud.status_label.text = "已连入房间：%s" % String(msg.get("roomCode", ""))
 	hud.update_lobby_waiting(
 		String(msg.get("roomCode", "")),
@@ -540,7 +798,9 @@ func _process(delta: float) -> void:
 		player.set_look_angles(sway_yaw, sway_pitch)
 
 	if _capture_step >= 0:
-		if _capture_sp_dir != "":
+		if _capture_menu_dir != "":
+			_step_menu_auto_capture(delta)
+		elif _capture_sp_dir != "":
 			_step_sp_auto_capture(delta)
 		else:
 			_step_auto_capture(delta)
@@ -901,4 +1161,84 @@ func _step_sp_auto_capture(delta: float) -> void:
 		hud.set_shader_state(player.pixel_mode, _sp_red_panic, 0.0, _sp_darkness_vignette, _sp_flash_white)
 
 	_capture_wait = 0.80
+	_capture_step += 100
+
+func _step_menu_auto_capture(delta: float) -> void:
+	_capture_wait -= delta
+	if _capture_wait > 0.0:
+		return
+
+	var shots: Array = [
+		{"file": "01_title_new_player.png", "kind": "new_player"},
+		{"file": "02_title_veteran_player.png", "kind": "veteran_player"},
+		{"file": "03_modal_archive_anomalies.png", "kind": "archive_anomalies"},
+		{"file": "04_modal_archive_notes.png", "kind": "archive_notes"},
+		{"file": "05_modal_archive_endings.png", "kind": "archive_endings"},
+		{"file": "06_modal_settings.png", "kind": "settings"},
+		{"file": "07_opening_cinema.png", "kind": "opening_cinema"},
+		{"file": "08_multiplayer_panel.png", "kind": "multiplayer"},
+		{"file": "09_tape_drawer.png", "kind": "tape_drawer"},
+	]
+
+	if _capture_step >= 100:
+		var real_idx: int = _capture_step - 100
+		var info: Dictionary = shots[real_idx]
+		var img := get_viewport().get_texture().get_image()
+		var out_path := _capture_menu_dir.path_join(String(info["file"]))
+		img.save_png(out_path)
+		print("[godot-menu-capture] Saved ", out_path)
+		_capture_step = real_idx + 1
+		_capture_wait = 0.15
+		return
+
+	if _capture_step >= shots.size():
+		if FileAccess.file_exists("user://_menu_capture_tmp.cfg"):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://_menu_capture_tmp.cfg"))
+		print("[godot-menu-capture] All %d menu screenshots saved to %s" % [shots.size(), _capture_menu_dir])
+		get_tree().quit(0)
+		return
+
+	var s: Dictionary = shots[_capture_step]
+	var kind: String = String(s["kind"])
+	_apply_lobby_presentation()
+	hud.close_archive_modal()
+	hud.close_settings_modal()
+	hud.close_opening_cinema(false)
+	hud.set_multiplayer_open_for_preview(false)
+	hud.set_tape_popover_open_for_preview(false)
+
+	match kind:
+		"new_player":
+			ArchiveStore.reset_archive(true)
+			hud.refresh_from_store()
+		"veteran_player":
+			ArchiveStore.set_tutorial_completed(true)
+			ArchiveStore.set_checkpoint_floor(3)
+			ArchiveStore.unlock_anomaly("white_couplet")
+			ArchiveStore.unlock_anomaly("meter_arc")
+			ArchiveStore.unlock_anomaly("red_light")
+			ArchiveStore.collect_note(1)
+			ArchiveStore.collect_note(2)
+			ArchiveStore.unlock_ending("normal", 7)
+			hud.refresh_from_store()
+		"archive_anomalies":
+			hud.open_archive_modal()
+			hud.set_archive_tab_for_preview("anomalies")
+		"archive_notes":
+			hud.open_archive_modal()
+			hud.set_archive_tab_for_preview("notes")
+		"archive_endings":
+			hud.open_archive_modal()
+			hud.set_archive_tab_for_preview("endings")
+		"settings":
+			hud.open_settings_modal()
+			hud.set_settings_advanced_open_for_preview(false)
+		"opening_cinema":
+			hud.open_opening_cinema()
+		"multiplayer":
+			hud.set_multiplayer_open_for_preview(true)
+		"tape_drawer":
+			hud.set_tape_popover_open_for_preview(true)
+
+	_capture_wait = 0.50
 	_capture_step += 100

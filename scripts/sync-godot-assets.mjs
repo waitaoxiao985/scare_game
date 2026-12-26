@@ -335,6 +335,115 @@ async function syncWallPlasterTextures(sharp) {
   return { syncedRaw, bakedSeamless };
 }
 
+function findFfmpegExecutable() {
+  const candidates = [];
+  if (process.env.FFMPEG_EXE) {
+    candidates.push(process.env.FFMPEG_EXE);
+  }
+  candidates.push('ffmpeg');
+
+  // Scan Windows WinGet Gyan.FFmpeg package directory if present
+  const localAppData = process.env.LOCALAPPDATA;
+  if (localAppData) {
+    const wingetPkgs = path.join(localAppData, 'Microsoft', 'WinGet', 'Packages');
+    if (fs.existsSync(wingetPkgs)) {
+      for (const pkg of fs.readdirSync(wingetPkgs)) {
+        if (!pkg.toLowerCase().includes('ffmpeg')) continue;
+        const pkgDir = path.join(wingetPkgs, pkg);
+        try {
+          for (const sub of fs.readdirSync(pkgDir, { withFileTypes: true })) {
+            if (!sub.isDirectory()) continue;
+            const exe = path.join(pkgDir, sub.name, 'bin', 'ffmpeg.exe');
+            if (fs.existsSync(exe)) candidates.push(exe);
+          }
+          const directExe = path.join(pkgDir, 'bin', 'ffmpeg.exe');
+          if (fs.existsSync(directExe)) candidates.push(directExe);
+        } catch {
+          // Ignore unreadable entries
+        }
+      }
+    }
+  }
+
+  candidates.push('C:/ffmpeg/bin/ffmpeg.exe');
+
+  for (const bin of candidates) {
+    try {
+      execFileSync(bin, ['-version'], { stdio: 'ignore' });
+      return bin;
+    } catch {
+      // Try next candidate
+    }
+  }
+  return null;
+}
+
+/**
+ * Incrementally syncs the original dark title BGM (`src/assets/audio/title_bgm_404.mp3`)
+ * into `godot-client/assets/audio/title_bgm_404.ogg` via local ffmpeg post-processing
+ * (Vorbis transcode only, zero synthesis). Falls back to copying `.mp3` if ffmpeg is absent.
+ */
+function syncTitleBgmAudio() {
+  const srcMp3 = path.join(ROOT, 'src', 'assets', 'audio', 'title_bgm_404.mp3');
+  if (!fs.existsSync(srcMp3)) {
+    console.warn(`[sync-godot-assets] Missing original title BGM: ${srcMp3}`);
+    return { mode: 'missing', file: '' };
+  }
+
+  const dstAudioDir = path.join(GODOT_ASSETS, 'audio');
+  fs.mkdirSync(dstAudioDir, { recursive: true });
+  const dstOgg = path.join(dstAudioDir, 'title_bgm_404.ogg');
+  const srcStat = fs.statSync(srcMp3);
+
+  const ffmpeg = findFfmpegExecutable();
+  if (ffmpeg) {
+    const needTranscode =
+      !fs.existsSync(dstOgg) ||
+      fs.statSync(dstOgg).size === 0 ||
+      srcStat.mtimeMs > fs.statSync(dstOgg).mtimeMs;
+    if (needTranscode) {
+      execFileSync(
+        ffmpeg,
+        ['-y', '-loglevel', 'error', '-i', srcMp3, '-vn', '-c:a', 'libvorbis', '-q:a', '5', dstOgg],
+        { stdio: 'inherit' }
+      );
+    }
+    clearStaleImport(dstOgg);
+    return { mode: needTranscode ? 'transcoded_ogg' : 'cached_ogg', file: 'title_bgm_404.ogg' };
+  }
+
+  // Fallback when ffmpeg is unavailable: copy original MP3 without touching existing OGG
+  const dstMp3 = path.join(dstAudioDir, 'title_bgm_404.mp3');
+  const needCopy =
+    !fs.existsSync(dstMp3) ||
+    fs.statSync(dstMp3).size !== srcStat.size ||
+    srcStat.mtimeMs > fs.statSync(dstMp3).mtimeMs;
+  if (needCopy) {
+    fs.copyFileSync(srcMp3, dstMp3);
+  }
+  clearStaleImport(dstMp3);
+  console.warn('[sync-godot-assets] ffmpeg not found; synced fallback title_bgm_404.mp3');
+  return { mode: 'fallback_mp3', file: 'title_bgm_404.mp3' };
+}
+
+/**
+ * Incrementally syncs original cover / opening-act key art (`src/assets/images/cover_*.jpg`)
+ * into `godot-client/assets/images/` without removing any existing Godot assets.
+ */
+function syncOriginalImages() {
+  const srcImgDir = path.join(ROOT, 'src', 'assets', 'images');
+  const dstImgDir = path.join(GODOT_ASSETS, 'images');
+  const count = copyDir(srcImgDir, dstImgDir);
+  if (fs.existsSync(dstImgDir)) {
+    for (const entry of fs.readdirSync(dstImgDir, { withFileTypes: true })) {
+      if (entry.isFile() && !entry.name.endsWith('.import')) {
+        clearStaleImport(path.join(dstImgDir, entry.name));
+      }
+    }
+  }
+  return count;
+}
+
 async function main() {
   const modelStats = await syncAndDecodeModels();
   const wallShellPath = path.join(GODOT_ASSETS, 'models', 'wall_plaster_shell.glb');
@@ -346,13 +455,15 @@ async function main() {
     path.join(ROOT, 'public', 'audio'),
     path.join(GODOT_ASSETS, 'audio')
   );
+  const titleBgmStats = syncTitleBgmAudio();
   const decalsCount = copyDir(
     path.join(ROOT, 'src', 'assets', 'textures', 'decals'),
     path.join(GODOT_ASSETS, 'decals')
   );
+  const imagesCount = syncOriginalImages();
 
   console.log(
-    `[sync-godot-assets] GLB=${modelStats.totalGlb} (decoded=${modelStats.decodedCount}, raw=${modelStats.copiedCount}), textures=${modelStats.nonGlbCount}, wallPlaster=(raw=${plasterStats.syncedRaw}, seamless=${plasterStats.bakedSeamless}), audio=${audioCount}, decals=${decalsCount}`
+    `[sync-godot-assets] GLB=${modelStats.totalGlb} (decoded=${modelStats.decodedCount}, raw=${modelStats.copiedCount}), textures=${modelStats.nonGlbCount}, wallPlaster=(raw=${plasterStats.syncedRaw}, seamless=${plasterStats.bakedSeamless}), audio=${audioCount}, titleBgm=${titleBgmStats.file}(${titleBgmStats.mode}), decals=${decalsCount}, images=${imagesCount}`
   );
 }
 

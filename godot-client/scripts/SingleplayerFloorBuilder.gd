@@ -62,6 +62,7 @@ var keys_by_id: Dictionary = {}           # id -> {root, data, collected}
 var batteries_by_id: Dictionary = {}      # id -> {root, data, collected}
 var wardrobes_by_id: Dictionary = {}      # id -> {root, data}
 var furniture_by_id: Dictionary = {}      # id -> {root, data, kind, base_rot_y, lights, emissive_mats}
+var inspect_barriers_by_id: Dictionary = {} # id -> {id, root, pos, los_pos, prompt, toast, sfx, max_dist, shake, col_rid}
 var note_pickup: Dictionary = {}          # {root, pos, data, collected}
 var flicker_lamps: Array = []             # [{light, base_energy, phase, speed, unstable, is_corridor}]
 var reactive_props: Array = []            # [{node, id, kind, watch_mode, lights, emissive_mats, cooldown, base_rot_y}]
@@ -87,6 +88,8 @@ var _loaded_cc0_scenes: Dictionary = {}
 var _cc0_decal_tex_cache: Dictionary = {}
 var _cc0_decal_orm_cache: Dictionary = {}
 var _cc0_submesh_cache: Dictionary = {}
+var _cc0_ext_tex_cache: Dictionary = {}
+var _hdri_cache: Dictionary = {}
 
 var _red_taboo_intensity: float = 0.0
 var _red_taboo_target: float = 0.0
@@ -140,6 +143,7 @@ func build_floor(floor_number: int) -> Dictionary:
 	batteries_by_id.clear()
 	wardrobes_by_id.clear()
 	furniture_by_id.clear()
+	inspect_barriers_by_id.clear()
 	note_pickup.clear()
 	flicker_lamps.clear()
 	reactive_props.clear()
@@ -183,6 +187,8 @@ func build_floor(floor_number: int) -> Dictionary:
 	_build_overhead_pipes_and_cables()
 	if int(floor_data.get("floorNumber", 1)) == 1:
 		_build_1f_aaa_corridor_dressing()
+		_build_1f_diegetic_barriers()
+		_build_1f_exterior_world()
 	_build_cc0_grime_decals()
 	_build_reactive_props_index()
 	_build_spatial_audio()
@@ -253,10 +259,35 @@ func _setup_environment(theme: Dictionary) -> void:
 		env_res.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 		env_res.ambient_light_energy = 0.44
 	else:
-		env_res.background_mode = Environment.BG_COLOR
-		env_res.background_color = fog_col.darkened(0.45)
-		env_res.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		var fnum: int = int(floor_data.get("floorNumber", 1))
+		if fnum == 1:
+			# 1F 真透空外窗：启用雨夜阴云 HDRI 天空供窗外仰视，但严格隔离室内环境光与 IBL 反射以 100% 保住港诡深暗氛围
+			var sky_1f := Sky.new()
+			var hdr_tex: Texture2D = _load_hdri_tex("res://assets/cc0_hdris/kloppenheim_07_puresky_1k.hdr")
+			if hdr_tex == null:
+				hdr_tex = _load_hdri_tex("res://assets/cc0_hdris/qwantani_night_puresky_1k.hdr")
+			if hdr_tex != null:
+				var psm := PanoramaSkyMaterial.new()
+				psm.panorama = hdr_tex
+				psm.energy_multiplier = 1.0
+				sky_1f.sky_material = psm
+			else:
+				var sm1 := ProceduralSkyMaterial.new()
+				sm1.sky_top_color = Color(0.016, 0.032, 0.064)
+				sm1.sky_horizon_color = Color(0.056, 0.088, 0.138)
+				sm1.ground_bottom_color = Color(0.014, 0.020, 0.030)
+				sm1.ground_horizon_color = Color(0.036, 0.052, 0.082)
+				sky_1f.sky_material = sm1
+			env_res.background_mode = Environment.BG_SKY
+			env_res.sky = sky_1f
+			env_res.background_energy_multiplier = 0.76
+			env_res.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			env_res.ambient_light_sky_contribution = 0.0
+			env_res.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+		else:
+			env_res.background_mode = Environment.BG_COLOR
+			env_res.background_color = fog_col.darkened(0.45)
+			env_res.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		# 《港诡实录 / 甜蜜家园》压黑冷青碧环境底光，让未照亮的角落充满真实压迫感
 		var eerie_cyan := Color(0.08, 0.16, 0.15)
 		if fnum == 6:
@@ -310,6 +341,10 @@ func _setup_environment(theme: Dictionary) -> void:
 	env_res.fog_enabled = true
 	env_res.fog_light_color = fog_col.lightened(0.025)
 	env_res.fog_density = _base_fog_density
+	if not open_sky and int(floor_data.get("floorNumber", 1)) == 1:
+		# 保留室内厚重体积雾光柱，但防止距离雾与体积雾把窗外夜空云层吞成死黑
+		env_res.fog_sky_affect = 0.15
+		env_res.volumetric_fog_sky_affect = 0.14
 
 	world_env.environment = env_res
 	add_child(world_env)
@@ -968,6 +1003,34 @@ func _hash_wall_variant(x: float, z: float, sub_index: int) -> int:
 func _wall_vertex_key(vx: float, vz: float) -> String:
 	return "%d|%d" % [int(round(vx * 20.0)), int(round(vz * 20.0))]
 
+func _get_1f_wall_cutouts() -> Array:
+	if int(floor_data.get("floorNumber", 1)) != 1:
+		return []
+	return [
+		# 4 处落地门洞（sill_h = 0.0）
+		{"id": "foyer_unit_gate", "cx": 0.0, "cz": 8.0, "open_w": 2.18, "open_h": 2.54, "sill_h": 0.0},
+		{"id": "east_stair_barricade", "cx": 14.4, "cz": -3.2, "open_w": 2.00, "open_h": 2.54, "sill_h": 0.0},
+		{"id": "west_wing_sealed", "cx": -14.4, "cz": 0.0, "open_w": 2.00, "open_h": 2.50, "sill_h": 0.0},
+		{"id": "north_backyard_gate", "cx": 0.0, "cz": -11.2, "open_w": 2.08, "open_h": 2.50, "sill_h": 0.0},
+		# 10 处 1F 外墙真透空钢窗洞（W=1.48, H=1.34, sill_h=0.90 -> 洞底0.90m 洞顶2.24m 窗心1.57m）
+		{"id": "win_n1", "cx": -9.60, "cz": -11.20, "open_w": 1.48, "open_h": 1.34, "sill_h": 0.90},
+		{"id": "win_n2", "cx": -6.40, "cz": -11.20, "open_w": 1.48, "open_h": 1.34, "sill_h": 0.90},
+		{"id": "win_n3", "cx": 3.20, "cz": -11.20, "open_w": 1.48, "open_h": 1.34, "sill_h": 0.90},
+		{"id": "win_n4", "cx": 9.60, "cz": -11.20, "open_w": 1.48, "open_h": 1.34, "sill_h": 0.90},
+		{"id": "win_s1", "cx": -12.80, "cz": 8.00, "open_w": 1.48, "open_h": 1.34, "sill_h": 0.90},
+		{"id": "win_s2", "cx": -3.20, "cz": 8.00, "open_w": 1.48, "open_h": 1.34, "sill_h": 0.90},
+		{"id": "win_w1", "cx": -14.40, "cz": -6.40, "open_w": 1.48, "open_h": 1.34, "sill_h": 0.90},
+		{"id": "win_w2", "cx": -14.40, "cz": 6.40, "open_w": 1.48, "open_h": 1.34, "sill_h": 0.90},
+		{"id": "win_e1", "cx": 14.40, "cz": -6.40, "open_w": 1.48, "open_h": 1.34, "sill_h": 0.90},
+		{"id": "win_e2", "cx": 14.40, "cz": 0.00, "open_w": 1.48, "open_h": 1.34, "sill_h": 0.90},
+	]
+
+func _find_1f_wall_cutout(cx: float, cz: float) -> Dictionary:
+	for c in _get_1f_wall_cutouts():
+		if Vector2(cx - float(c["cx"]), cz - float(c["cz"])).length() < 0.16:
+			return c as Dictionary
+	return {}
+
 func _build_walls() -> void:
 	var root := Node3D.new()
 	root.name = "Walls"
@@ -1045,8 +1108,42 @@ func _build_walls() -> void:
 		var k2: String = _wall_vertex_key(x2, z2)
 		var start_is_corner: bool = corner_vtx.has(k1)
 		var end_is_corner: bool = corner_vtx.has(k2)
+		var cutout: Dictionary = {}
+		if not is_parapet and not is_lintel and h >= 2.5 and length >= 2.4:
+			cutout = _find_1f_wall_cutout(cx, cz)
 
-		if has_shell and _should_use_3d_wall_shell(is_parapet, is_lintel, h, length):
+		if not cutout.is_empty():
+			# 1F 英雄门洞与真透空外窗洞：仅做视觉切洞（左右垛 + 窗下墙裙 + 顶过梁，原整段满宽隐形 StaticBody3D 碰撞墙 100% 保留防穿出！）
+			var sill_h: float = clampf(float(cutout.get("sill_h", 0.0)), 0.0, h - 0.60)
+			var open_w: float = clampf(float(cutout.get("open_w", 2.04)), 0.80, length - 0.36)
+			var open_h: float = clampf(float(cutout.get("open_h", 2.52)), 0.60, h - sill_h - 0.20)
+			var dir_x0: float = dx / length
+			var dir_z0: float = dz / length
+			var s_min: float = -length * 0.5 + (0.075 if start_is_corner else 0.0)
+			var s_max: float = length * 0.5 - (0.075 if end_is_corner else 0.0)
+			var mat_c: Material = _get_wall_material(theme_key)
+
+			var left_w: float = (-open_w * 0.5) - s_min
+			if left_w > 0.04:
+				var left_s: float = (s_min - open_w * 0.5) * 0.5
+				var lpos := Vector3(cx + dir_x0 * left_s, y_off + h * 0.5, cz + dir_z0 * left_s)
+				_add_box(root, lpos, Vector3(left_w, h, thick), mat_c, false, rot_y, true)
+
+			var right_w: float = s_max - (open_w * 0.5)
+			if right_w > 0.04:
+				var right_s: float = (open_w * 0.5 + s_max) * 0.5
+				var rpos := Vector3(cx + dir_x0 * right_s, y_off + h * 0.5, cz + dir_z0 * right_s)
+				_add_box(root, rpos, Vector3(right_w, h, thick), mat_c, false, rot_y, true)
+
+			if sill_h > 0.04:
+				var bpos := Vector3(cx, y_off + sill_h * 0.5, cz)
+				_add_box(root, bpos, Vector3(open_w, sill_h, thick), mat_c, false, rot_y, true)
+
+			var lintel_h: float = h - (sill_h + open_h)
+			if lintel_h > 0.04:
+				var tpos := Vector3(cx, y_off + sill_h + open_h + lintel_h * 0.5, cz)
+				_add_box(root, tpos, Vector3(open_w, lintel_h, thick), mat_c, false, rot_y, true)
+		elif has_shell and _should_use_3d_wall_shell(is_parapet, is_lintel, h, length):
 			# 还原 3D 浮雕剥落墙皮壳（垂直拐角端缩退至立柱内侧，绝不重叠穿插 Z-fighting）
 			var sub_count: int = maxi(1, int(round(length / 3.2)))
 			var sub_len: float = length / float(sub_count)
@@ -1242,9 +1339,20 @@ func _build_architectural_trim() -> void:
 		var cx: float = (x1 + x2) * 0.5
 		var cz: float = (z1 + z2) * 0.5
 		var rot_y: float = -atan2(dz, dx)
-		var span_len: float = length + (0.05 if length >= 1.25 else 0.0)
-		var b_sk := Basis(Vector3.UP, rot_y) * Basis.from_scale(Vector3(span_len, 0.11, thick + 0.068))
-		base_xforms.append(Transform3D(b_sk, Vector3(cx, 0.055, cz)))
+		var cutout_b: Dictionary = _find_1f_wall_cutout(cx, cz)
+		if not cutout_b.is_empty() and float(cutout_b.get("sill_h", 0.0)) < 0.15:
+			var open_wb: float = clampf(float(cutout_b.get("open_w", 2.04)), 1.4, length - 0.36)
+			var side_w: float = maxf(0.06, (length - open_wb) * 0.5)
+			var dir_xb: float = dx / length
+			var dir_zb: float = dz / length
+			var shift_b: float = (open_wb + side_w) * 0.5
+			var b_sk_side := Basis(Vector3.UP, rot_y) * Basis.from_scale(Vector3(side_w, 0.11, thick + 0.068))
+			base_xforms.append(Transform3D(b_sk_side, Vector3(cx - dir_xb * shift_b, 0.055, cz - dir_zb * shift_b)))
+			base_xforms.append(Transform3D(b_sk_side, Vector3(cx + dir_xb * shift_b, 0.055, cz + dir_zb * shift_b)))
+		else:
+			var span_len: float = length + (0.05 if length >= 1.25 else 0.0)
+			var b_sk := Basis(Vector3.UP, rot_y) * Basis.from_scale(Vector3(span_len, 0.11, thick + 0.068))
+			base_xforms.append(Transform3D(b_sk, Vector3(cx, 0.055, cz)))
 
 	if not base_xforms.is_empty():
 		var sm := BoxMesh.new()
@@ -3023,21 +3131,33 @@ func _build_signs_and_decals() -> void:
 	var ochre_backing := _make_stencil_smudge_mat(false)
 
 	# 1999 氧化暗红/土黄手刷墙面标语（带淡旧墙漆底晕，告别惨白悬浮字）
+	var fnum_signs: int = int(floor_data.get("floorNumber", 1))
 	for s in floor_data.get("signs", []):
 		var is_stencil: bool = String(s.get("kind", "")) == "floor_stencil"
 		var main_t: String = String(s.get("text", ""))
 		var sub_t: String = String(s.get("subtext", ""))
 		var full_t: String = main_t if sub_t == "" else "%s\n%s" % [main_t, sub_t]
+		var sx: float = float(s["x"])
+		var sy: float = float(s.get("y", 1.9))
+		var sz: float = float(s["z"])
+		var pix_sz: float = 0.0038
+		var bg_scale: float = 1.0
+		# 1F 南门厅西墙红漆标语错开传达室传物窗（窗位 z=4.58 -> [4.12, 5.04]），向南微上移至 z=6.72, y=2.12 彻底零叠字
+		if fnum_signs == 1 and String(s.get("id", "")) == "sign-1f-entry":
+			sy = 2.12
+			sz = 6.72
+			pix_sz = 0.0031
+			bg_scale = 0.82
 
 		var holder := Node3D.new()
-		holder.position = Vector3(float(s["x"]), float(s.get("y", 1.9)), float(s["z"]))
+		holder.position = Vector3(sx, sy, sz)
 		holder.rotation.y = float(s.get("rotY", 0.0))
 		root.add_child(holder)
 
 		# 斑驳底漆晕斑板
 		var max_chars: int = maxi(main_t.length(), sub_t.length())
-		var bw: float = clampf(float(max_chars) * 0.095 + 0.32, 0.72, 1.85)
-		var bh: float = 0.48 if sub_t != "" else 0.30
+		var bw: float = clampf(float(max_chars) * 0.095 + 0.32, 0.72, 1.85) * bg_scale
+		var bh: float = (0.48 if sub_t != "" else 0.30) * bg_scale
 		var bg_quad := MeshInstance3D.new()
 		var qm := QuadMesh.new()
 		qm.size = Vector2(bw, bh)
@@ -3051,7 +3171,7 @@ func _build_signs_and_decals() -> void:
 		lbl.text = full_t
 		lbl.font = _ui_font
 		lbl.font_size = 48 if is_stencil else 42
-		lbl.pixel_size = 0.0038
+		lbl.pixel_size = pix_sz
 		lbl.modulate = Color(0.72, 0.17, 0.13) if is_stencil else Color(0.80, 0.62, 0.32)
 		lbl.outline_size = 6
 		lbl.outline_modulate = Color(0.09, 0.05, 0.04, 0.85)
@@ -3070,9 +3190,20 @@ func _build_signs_and_decals() -> void:
 			var rot_y: float = float(dc.get("rotY", 0.0))
 			var w: float = float(dc.get("width", 0.54))
 			var h: float = float(dc.get("height", 0.72))
+			var dcx: float = float(dc["x"])
+			var dcy: float = float(dc.get("y", 1.55))
+			var dcz: float = float(dc["z"])
+			# 1F 南门厅南墙已切洞改装锁死单元铁栅大门，原「通知」公告移至东墙信报箱南侧防悬空穿模
+			if int(floor_data.get("floorNumber", 1)) == 1 and String(dc.get("id", "")) == "decal-f1-notice-main":
+				dcx = 1.51
+				dcy = 1.56
+				dcz = 7.50
+				rot_y = -PI * 0.5
+				w = 0.56
+				h = 0.76
 			# 外偏 0.022m 保证紧贴 3D 浮雕剥落墙皮外沿且绝不被墙皮凸起吞没或 Z-fighting
 			var nrm := Vector3(sin(rot_y), 0.0, cos(rot_y))
-			var pos := Vector3(float(dc["x"]), float(dc.get("y", 1.55)), float(dc["z"])) + nrm * 0.022
+			var pos := Vector3(dcx, dcy, dcz) + nrm * 0.022
 			var kind: String = String(dc.get("kind", ""))
 			var glow_e: float = 0.08 if (kind == "notice" or kind == "poster") else 0.0
 			_make_quad_decal(root, tex_name, pos, Vector2(w, h), rot_y, glow_e)
@@ -3528,6 +3659,1788 @@ func _add_wall_grime_decal(
 	dec.transform = Transform3D(Basis(bx, by, bz), wall_pos)
 	parent.add_child(dec)
 
+func _add_floor_grime_decal(
+	parent: Node3D,
+	decal_id: String,
+	floor_pos: Vector3,
+	width_m: float,
+	depth_m: float,
+	rot_y: float = 0.0,
+	alpha_val: float = 0.86,
+	tint: Color = Color(0.78, 0.76, 0.72)
+) -> void:
+	var alb: Texture2D = _load_cc0_decal_tex("%s_albedo.png" % decal_id)
+	if alb == null:
+		return
+	var nrm: Texture2D = _load_cc0_decal_tex("%s_normal.png" % decal_id)
+	var orm: Texture2D = _get_cc0_decal_orm(decal_id)
+
+	var dec := Decal.new()
+	dec.name = "FloorGrime_%s" % decal_id
+	dec.texture_albedo = alb
+	if nrm != null:
+		dec.texture_normal = nrm
+	if orm != null:
+		dec.texture_orm = orm
+	dec.size = Vector3(width_m, 0.24, depth_m)
+	dec.cull_mask = 1
+	dec.albedo_mix = 0.88
+	dec.modulate = Color(tint.r, tint.g, tint.b, alpha_val)
+	dec.upper_fade = 0.20
+	dec.lower_fade = 0.20
+	dec.normal_fade = 0.45
+	dec.position = floor_pos
+	dec.rotation.y = rot_y
+	parent.add_child(dec)
+
+# ==================== 1F 叙事化物理阻挡与 1999 筒子楼真实建筑改造 ====================
+
+func _register_barrier_inspect(
+	bid: String,
+	root_node: Node3D,
+	focus_pos: Vector3,
+	los_pos: Vector3,
+	prompt_txt: String,
+	toast_txt: String,
+	sfx_key: String = "locked_iron",
+	max_dist: float = 2.75,
+	shake_amp: float = 0.025,
+	col_rid: RID = RID(),
+	silent_look: bool = false
+) -> void:
+	inspect_barriers_by_id[bid] = {
+		"id": bid,
+		"root": root_node,
+		"pos": focus_pos,
+		"los_pos": los_pos,
+		"prompt": prompt_txt,
+		"toast": toast_txt,
+		"sfx": sfx_key,
+		"max_dist": max_dist,
+		"shake": shake_amp,
+		"col_rid": col_rid,
+		"silent_look": silent_look,
+	}
+
+func _place_barrier_glb(
+	parent: Node3D,
+	glb_name: String,
+	pos: Vector3,
+	rot_y: float = 0.0,
+	scale_vec: Vector3 = Vector3.ONE,
+	cast_sh: bool = true,
+	col_size: Vector3 = Vector3.ZERO,
+	col_local_offset: Vector3 = Vector3.ZERO
+) -> Dictionary:
+	var tpl: PackedScene = _load_glb(glb_name)
+	if tpl == null:
+		return {}
+	var inst: Node = tpl.instantiate()
+	if not (inst is Node3D):
+		if inst != null:
+			inst.free()
+		return {}
+	var holder := Node3D.new()
+	holder.name = glb_name.get_basename()
+	holder.position = pos
+	holder.rotation.y = rot_y
+	parent.add_child(holder, true)
+
+	var n3 := inst as Node3D
+	n3.scale = scale_vec
+	if not cast_sh:
+		_disable_shadows_recursive(n3)
+	if glb_name.begins_with("window_"):
+		# 压低 Godot glTF 默认 0.50 metallic_specular，防止近距 31.0 能量手电直射产生刺眼镜面泛白
+		var w_meshes: Array = []
+		_collect_mesh_instances_recursive(n3, w_meshes)
+		for wm in w_meshes:
+			var wmi := wm as MeshInstance3D
+			if wmi.mesh == null:
+				continue
+			for si in range(wmi.mesh.get_surface_count()):
+				var rm: Material = wmi.get_active_material(si)
+				if rm is StandardMaterial3D:
+					var sm := rm as StandardMaterial3D
+					if sm.resource_name.to_lower().contains("glass") or sm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA:
+						var dup_w: StandardMaterial3D = sm.duplicate() as StandardMaterial3D
+						dup_w.metallic_specular = 0.18
+						wmi.set_surface_override_material(si, dup_w)
+	holder.add_child(n3)
+
+	var col_rid := RID()
+	if col_size != Vector3.ZERO:
+		var sb := StaticBody3D.new()
+		sb.position = col_local_offset
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = col_size
+		cs.shape = sh
+		sb.add_child(cs)
+		holder.add_child(sb)
+		col_rid = sb.get_rid()
+
+	return {"root": holder, "col_rid": col_rid}
+
+func _make_alcove_rain_strip(parent: Node3D, pos: Vector3, extents: Vector3) -> void:
+	var gp := GPUParticles3D.new()
+	gp.name = "ExteriorRainCurtain"
+	gp.amount = 64
+	gp.lifetime = 0.55
+	gp.preprocess = 0.5
+	gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gp.visibility_aabb = AABB(Vector3(-extents.x - 0.4, -3.2, -extents.z - 0.4), Vector3(extents.x * 2.0 + 0.8, 4.0, extents.z * 2.0 + 0.8))
+
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = extents
+	pm.direction = Vector3(0.0, -1.0, 0.0)
+	pm.spread = 2.5
+	pm.initial_velocity_min = 6.5
+	pm.initial_velocity_max = 9.5
+	pm.gravity = Vector3(0.0, -9.8, 0.0)
+	gp.process_material = pm
+
+	var drop := BoxMesh.new()
+	drop.size = Vector3(0.004, 0.24, 0.004)
+	var dmat := StandardMaterial3D.new()
+	dmat.albedo_color = Color(0.62, 0.80, 0.98, 0.30)
+	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	drop.material = dmat
+	gp.draw_pass_1 = drop
+	gp.position = pos
+	parent.add_child(gp)
+
+func _make_alcove_mats() -> Dictionary:
+	var dark_brick := StandardMaterial3D.new()
+	dark_brick.albedo_texture = _make_concrete_tex(Color(0.16, 0.18, 0.19), 911)
+	dark_brick.roughness = 0.86
+	dark_brick.normal_enabled = true
+	dark_brick.normal_texture = _make_noise_tex(912, 0.09, true, 2.4)
+	dark_brick.normal_scale = 0.72
+	_apply_triplanar(dark_brick, 0.45)
+
+	var wet_conc := StandardMaterial3D.new()
+	wet_conc.albedo_texture = _make_concrete_tex(Color(0.14, 0.16, 0.18), 923)
+	wet_conc.roughness = 0.32
+	wet_conc.metallic_specular = 0.60
+	_apply_triplanar(wet_conc, 0.42)
+
+	var night_back := StandardMaterial3D.new()
+	night_back.albedo_color = Color(0.04, 0.07, 0.11)
+	night_back.roughness = 0.95
+	night_back.emission_enabled = true
+	night_back.emission = Color(0.08, 0.14, 0.22)
+	night_back.emission_energy_multiplier = 0.85
+
+	var threshold_stone := StandardMaterial3D.new()
+	threshold_stone.albedo_texture = _make_concrete_tex(Color(0.26, 0.27, 0.26), 937)
+	threshold_stone.roughness = 0.52
+	_apply_triplanar(threshold_stone, 0.65)
+
+	var iron_dark := StandardMaterial3D.new()
+	iron_dark.albedo_color = Color(0.11, 0.14, 0.13)
+	iron_dark.metallic = 0.72
+	iron_dark.roughness = 0.58
+
+	return {
+		"brick": dark_brick,
+		"wet_conc": wet_conc,
+		"night_back": night_back,
+		"threshold": threshold_stone,
+		"iron": iron_dark,
+	}
+
+func _build_1f_hero_foyer_unit_gate(root: Node3D, mats: Dictionary) -> void:
+	var sec := Node3D.new()
+	sec.name = "HeroBarrier_FoyerUnitGate"
+	root.add_child(sec)
+
+	# 1. 单元双扇绿漆铁栅夹丝玻璃大门 + 铁链挂锁 + 拆迁封条 + 花岗岩门槛石（墙心 z=8.0, 朝北 rotY=PI）
+	var gate_res: Dictionary = _place_barrier_glb(sec, "barrier_unit_gate_sealed.glb", Vector3(0.0, 0.0, 8.0), PI, Vector3.ONE, true)
+	var gate_node: Node3D = gate_res.get("root", sec) as Node3D
+	# 运行时提透压暗单元大门夹丝玻璃（防 31.0 能量手电直射打成乳白毛玻璃，清晰透视南院门头、路灯、罩车与 3 号楼）
+	var gate_meshes: Array = []
+	_collect_mesh_instances_recursive(gate_node, gate_meshes)
+	for gm in gate_meshes:
+		var gmi := gm as MeshInstance3D
+		if gmi.mesh == null:
+			continue
+		for si in range(gmi.mesh.get_surface_count()):
+			var raw_m: Material = gmi.get_active_material(si)
+			if raw_m is StandardMaterial3D:
+				var sm := raw_m as StandardMaterial3D
+				var mname: String = sm.resource_name.to_lower()
+				if mname.contains("glass") or gmi.name.to_lower().contains("glass") or sm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA:
+					if mname.contains("seal") or mname.contains("paper") or mname.contains("sign"):
+						continue
+					var dup_g: StandardMaterial3D = sm.duplicate() as StandardMaterial3D
+					dup_g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+					dup_g.cull_mode = BaseMaterial3D.CULL_DISABLED
+					dup_g.albedo_color = Color(0.06, 0.09, 0.11, 0.14)
+					dup_g.roughness = 0.07
+					dup_g.metallic = 0.05
+					dup_g.metallic_specular = 0.24
+					gmi.set_surface_override_material(si, dup_g)
+
+	# 门槛内沿微潮石条，严密承接切洞下方跳过踢脚线的区域
+	_add_box(sec, Vector3(0.0, 0.014, 7.91), Vector3(2.26, 0.028, 0.26), mats["threshold"], false, 0.0, false)
+
+	# 2. 已拆除旧封闭暗匣侧墙/背板，直接打通连通南院门头雨棚与 1999 幸福里小区雨夜主世界！
+	# 门外两级湿水泥入户台阶，平滑由门槛石 (+0.028) 过渡至南院大院地坪 (-0.04)
+	_add_box(sec, Vector3(0.0, -0.055, 8.72), Vector3(3.15, 0.08, 1.35), mats["wet_conc"], false, 0.0, false)
+	_add_box(sec, Vector3(0.0, -0.060, 9.68), Vector3(3.25, 0.06, 0.72), mats["wet_conc"], false, 0.0, false)
+
+	# 门外斜射进铁栅的英雄冷蓝路灯 SpotLight3D（跨层 Layer 1+3，把铁栅与铁链投影拉到门厅潮湿水磨石地面）
+	var street_spot := SpotLight3D.new()
+	street_spot.name = "FoyerGateRainStreetlight"
+	street_spot.light_color = Color(0.46, 0.72, 0.98)
+	street_spot.light_energy = 5.4
+	street_spot.spot_angle = 48.0
+	street_spot.spot_angle_attenuation = 1.15
+	street_spot.spot_range = 7.4
+	street_spot.spot_attenuation = 1.28
+	street_spot.light_volumetric_fog_energy = 2.4
+	street_spot.light_cull_mask = 5
+	street_spot.shadow_enabled = true
+	street_spot.shadow_bias = 0.03
+	sec.add_child(street_spot)
+	street_spot.look_at_from_position(Vector3(0.75, 2.52, 9.85), Vector3(-0.22, 0.25, 6.45), Vector3.UP)
+
+	_register_barrier_inspect(
+		"barrier-1f-unit-gate",
+		gate_node,
+		Vector3(0.0, 1.32, 7.82),
+		Vector3(0.0, 1.32, 7.56),
+		"[E] 试推 · 锁死单元大门",
+		"单元铁门从外头缠了两道粗铁链，透过夹丝玻璃能看见南院雨幕和对面三号楼……天亮前是出不去了。",
+		"locked_iron",
+		2.85,
+		0.032
+	)
+
+func _build_1f_hero_east_stairwell(root: Node3D, mats: Dictionary) -> void:
+	var sec := Node3D.new()
+	sec.name = "HeroBarrier_EastStairwell"
+	root.add_child(sec)
+
+	# 1. 焊死防盗铁栅 + X形木板 + 「危梯塌方 禁止通行」红牌（墙心 x=14.4, z=-3.2, 朝西 rotY=-PI/2）
+	var bar_res: Dictionary = _place_barrier_glb(sec, "barrier_stair_barricade.glb", Vector3(14.4, 0.0, -3.20), -PI * 0.5, Vector3.ONE, true)
+	var bar_node: Node3D = bar_res.get("root", sec) as Node3D
+
+	# 2. 洞后 2.3m 断裂水泥步梯与塌落楼板景深暗匣（原点底前中 Z∈[-2.30, 0] -> 旋转 -PI/2 后向 +X 延伸，对齐外墙面 14.49）
+	_place_barrier_glb(sec, "barrier_stair_rubble_backdrop.glb", Vector3(14.49, 0.0, -3.20), -PI * 0.5, Vector3.ONE, true)
+
+	# 暗匣外围全封闭护壳，绝不漏出世界虚空
+	_add_box(sec, Vector3(15.70, -0.06, -3.20), Vector3(2.60, 0.12, 3.20), mats["wet_conc"], false, 0.0, false)
+	_add_box(sec, Vector3(15.70, 3.22, -3.20), Vector3(2.60, 0.16, 3.20), mats["brick"], false, 0.0, false)
+	_add_box(sec, Vector3(15.70, 1.60, -4.65), Vector3(2.60, 3.30, 0.18), mats["brick"], false, 0.0, false)
+	_add_box(sec, Vector3(15.70, 1.60, -1.75), Vector3(2.60, 3.30, 0.18), mats["brick"], false, 0.0, false)
+	_add_box(sec, Vector3(16.92, 1.60, -3.20), Vector3(0.18, 3.30, 3.10), mats["brick"], false, 0.0, false)
+	_add_box(sec, Vector3(14.31, 0.014, -3.20), Vector3(0.24, 0.028, 2.08), mats["threshold"], false, 0.0, false)
+
+	# 危梯内部斜射冷青绿灯光（把铁栅与木板缝隙光斑打到东廊水磨石地面）
+	var stair_spot := SpotLight3D.new()
+	stair_spot.name = "EastStairCollapseSpot"
+	stair_spot.light_color = Color(0.46, 0.88, 0.68)
+	stair_spot.light_energy = 5.0
+	stair_spot.spot_angle = 52.0
+	stair_spot.spot_angle_attenuation = 1.15
+	stair_spot.spot_range = 6.6
+	stair_spot.spot_attenuation = 1.32
+	stair_spot.light_volumetric_fog_energy = 2.4
+	stair_spot.shadow_enabled = true
+	stair_spot.shadow_bias = 0.03
+	sec.add_child(stair_spot)
+	stair_spot.look_at_from_position(Vector3(15.65, 2.68, -3.20), Vector3(12.95, 0.25, -3.20), Vector3.UP)
+
+	var stair_fill := OmniLight3D.new()
+	stair_fill.light_color = Color(0.42, 0.78, 0.62)
+	stair_fill.light_energy = 0.80
+	stair_fill.omni_range = 4.0
+	stair_fill.shadow_enabled = false
+	stair_fill.position = Vector3(15.30, 1.48, -3.20)
+	sec.add_child(stair_fill)
+
+	_register_barrier_inspect(
+		"barrier-1f-east-stair",
+		bar_node,
+		Vector3(14.20, 1.32, -3.20),
+		Vector3(13.94, 1.32, -3.20),
+		"[E] 查看 · 封死危梯口",
+		"旧楼梯口被角钢焊死又交叉钉了粗木板，缝里看进去二楼平台塌了半边，堆满水泥袋和碎砖。",
+		"locked_iron",
+		2.85,
+		0.028
+	)
+
+func _build_1f_hero_west_wing_gate(root: Node3D, mats: Dictionary) -> void:
+	var sec := Node3D.new()
+	sec.name = "HeroBarrier_WestWingGate"
+	root.add_child(sec)
+
+	# 1. 下半砌红砖 + 上半锈铁栅木板 + 「西翼危房 拆迁封闭」红牌（墙心 x=-14.4, z=0.0, 朝东 rotY=+PI/2）
+	var west_res: Dictionary = _place_barrier_glb(sec, "barrier_west_wing_sealed_gate.glb", Vector3(-14.4, 0.0, 0.0), PI * 0.5, Vector3.ONE, true)
+	var west_node: Node3D = west_res.get("root", sec) as Node3D
+
+	# 2. 洞后 2.1m 废弃西翼走廊暗匣（x = -16.6 .. -14.4）
+	_add_box(sec, Vector3(-15.55, -0.06, 0.0), Vector3(2.30, 0.12, 3.20), mats["wet_conc"], false, 0.0, false)
+	_add_box(sec, Vector3(-15.55, 3.22, 0.0), Vector3(2.30, 0.16, 3.20), mats["brick"], false, 0.0, false)
+	_add_box(sec, Vector3(-15.55, 1.60, -1.55), Vector3(2.30, 3.30, 0.18), mats["brick"], false, 0.0, false)
+	_add_box(sec, Vector3(-15.55, 1.60, 1.55), Vector3(2.30, 3.30, 0.18), mats["brick"], false, 0.0, false)
+	_add_box(sec, Vector3(-16.65, 1.60, 0.0), Vector3(0.18, 3.30, 3.10), mats["night_back"], false, 0.0, false)
+	_add_box(sec, Vector3(-14.31, 0.014, 0.0), Vector3(0.24, 0.028, 2.08), mats["threshold"], false, 0.0, false)
+
+	var west_spot := SpotLight3D.new()
+	west_spot.name = "WestWingSealedSpot"
+	west_spot.light_color = Color(0.38, 0.62, 0.92)
+	west_spot.light_energy = 4.6
+	west_spot.spot_angle = 50.0
+	west_spot.spot_angle_attenuation = 1.15
+	west_spot.spot_range = 6.4
+	west_spot.spot_attenuation = 1.32
+	west_spot.light_volumetric_fog_energy = 2.2
+	west_spot.shadow_enabled = true
+	west_spot.shadow_bias = 0.03
+	sec.add_child(west_spot)
+	west_spot.look_at_from_position(Vector3(-15.72, 2.52, 0.24), Vector3(-12.85, 0.45, -0.15), Vector3.UP)
+
+	var west_fill := OmniLight3D.new()
+	west_fill.light_color = Color(0.34, 0.54, 0.84)
+	west_fill.light_energy = 0.65
+	west_fill.omni_range = 3.5
+	west_fill.shadow_enabled = false
+	west_fill.position = Vector3(-15.28, 1.62, 0.0)
+	sec.add_child(west_fill)
+
+	_register_barrier_inspect(
+		"barrier-1f-west-wing",
+		west_node,
+		Vector3(-14.20, 1.32, 0.0),
+		Vector3(-13.94, 1.32, 0.0),
+		"[E] 查看 · 封堵西翼连廊",
+		"通往西翼三号楼的连廊砌了半堵红砖又焊死铁栅，砖缝里直往里灌湿冷夜风。",
+		"locked_iron",
+		2.85,
+		0.026
+	)
+
+func _build_1f_hero_north_backyard_gate(root: Node3D, mats: Dictionary) -> void:
+	var sec := Node3D.new()
+	sec.name = "HeroBarrier_NorthBackyardGate"
+	root.add_child(sec)
+
+	# 1. 通透双扇绿漆铁栅后院门 + 铁链挂锁 + 残缺封条（墙心 z=-11.2, 朝南 rotY=0.0）
+	var yard_res: Dictionary = _place_barrier_glb(sec, "barrier_backyard_gate_sealed.glb", Vector3(0.0, 0.0, -11.20), 0.0, Vector3.ONE, true)
+	var yard_node: Node3D = yard_res.get("root", sec) as Node3D
+
+	_add_box(sec, Vector3(0.0, 0.014, -11.11), Vector3(2.16, 0.028, 0.24), mats["threshold"], false, 0.0, false)
+
+	# 2. 已拆除旧封闭暗匣侧墙/背板，直接打通连通北后院开放式单车棚、乔木与五号楼雨夜大世界！
+	_add_box(sec, Vector3(0.0, -0.028, -11.86), Vector3(2.85, 0.08, 1.25), mats["wet_conc"], false, 0.0, false)
+
+	# 门外冷月/后院路灯斜射入穿廊的英雄阴影光（Layer 1+3，清晰勾勒铁栅与铁链地面投影）
+	var yard_spot := SpotLight3D.new()
+	yard_spot.name = "BackyardGateMoonSpot"
+	yard_spot.light_color = Color(0.42, 0.70, 0.98)
+	yard_spot.light_energy = 4.6
+	yard_spot.spot_angle = 52.0
+	yard_spot.spot_angle_attenuation = 1.15
+	yard_spot.spot_range = 7.0
+	yard_spot.spot_attenuation = 1.28
+	yard_spot.light_volumetric_fog_energy = 2.2
+	yard_spot.light_cull_mask = 5
+	yard_spot.shadow_enabled = true
+	yard_spot.shadow_bias = 0.03
+	sec.add_child(yard_spot)
+	yard_spot.look_at_from_position(Vector3(-0.62, 2.52, -13.15), Vector3(0.18, 0.25, -9.45), Vector3.UP)
+
+	_register_barrier_inspect(
+		"barrier-1f-backyard-gate",
+		yard_node,
+		Vector3(0.0, 1.32, -11.02),
+		Vector3(0.0, 1.32, -10.76),
+		"[E] 试推 · 后院锁死铁栅门",
+		"通往北后院单车棚的铁栅门锁死了，外面下着冷雨，棚顶滴水声和对面五号楼的黑影一清二楚。",
+		"locked_iron",
+		2.85,
+		0.030
+	)
+
+func _collect_mesh_entries_with_xform(node: Node, parent_xform: Transform3D, out: Array) -> void:
+	var cur_xform: Transform3D = parent_xform
+	if node is Node3D:
+		cur_xform = parent_xform * (node as Node3D).transform
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var mats: Array = []
+			for si in range(mi.mesh.get_surface_count()):
+				mats.append(mi.get_active_material(si))
+			out.append({"mesh": mi.mesh, "xform": cur_xform, "mats": mats})
+	for c in node.get_children():
+		_collect_mesh_entries_with_xform(c, cur_xform, out)
+
+func _build_1f_porcelain_wire_runs(root: Node3D) -> void:
+	var tpl: PackedScene = _load_glb("barrier_porcelain_wire_run.glb")
+	if tpl == null:
+		return
+	var inst: Node = tpl.instantiate()
+	if inst == null:
+		return
+	var entries: Array = []
+	_collect_mesh_entries_with_xform(inst, Transform3D.IDENTITY, entries)
+	inst.free()
+	if entries.is_empty():
+		return
+
+	# 沿 1F 主廊、北侧后院穿廊、西连廊、东连廊与南门厅高位 y=2.74m 批量铺设瓷瓶明装电线（高于气窗 2.64m，低于 PVC 管 2.83m）
+	var xforms: Array = []
+	var wy: float = 2.74
+	# 1. 主廊北墙 z=-1.51 (rotY=0) & 南墙 z=1.51 (rotY=PI)
+	for wx in [-12.8, -9.6, -6.4, -3.2, 0.0, 3.2, 6.4, 9.6, 12.8]:
+		xforms.append(Transform3D(Basis(Vector3.UP, 0.0), Vector3(float(wx), wy, -1.51)))
+		if absf(float(wx)) > 0.5:
+			xforms.append(Transform3D(Basis(Vector3.UP, PI), Vector3(float(wx), wy, 1.51)))
+	# 2. 北侧后院穿廊北墙 z=-11.11 (rotY=0) & 南墙 z=-8.09 (rotY=PI)
+	for wx in [-12.8, -9.6, -6.4, -3.2, 0.0, 3.2, 6.4, 9.6, 12.8]:
+		xforms.append(Transform3D(Basis(Vector3.UP, 0.0), Vector3(float(wx), wy, -11.11)))
+		if absf(float(wx)) < 11.5:
+			xforms.append(Transform3D(Basis(Vector3.UP, PI), Vector3(float(wx), wy, -8.09)))
+	# 3. 东连廊 & 西连廊 & 南门厅纵墙
+	for wz in [-6.4, -3.2]:
+		xforms.append(Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(14.31, wy, float(wz))))
+		xforms.append(Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(11.29, wy, float(wz))))
+		xforms.append(Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-14.31, wy, float(wz))))
+		xforms.append(Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(-11.29, wy, float(wz))))
+	for wz in [3.2, 6.4]:
+		xforms.append(Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(1.51, wy, float(wz))))
+		xforms.append(Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-1.51, wy, float(wz))))
+
+	for ei in range(entries.size()):
+		var ent: Dictionary = entries[ei]
+		var mesh_e: Mesh = ent["mesh"] as Mesh
+		var local_xf: Transform3D = ent["xform"] as Transform3D
+		var mats_e: Array = ent["mats"] as Array
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh_e
+		mm.instance_count = xforms.size()
+		for i in range(xforms.size()):
+			mm.set_instance_transform(i, (xforms[i] as Transform3D) * local_xf)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "PorcelainWireRuns1F_%d" % ei
+		mmi.multimesh = mm
+		if mats_e.size() == 1 and mats_e[0] != null:
+			mmi.material_override = mats_e[0] as Material
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mmi)
+
+func _build_1f_diegetic_barriers() -> void:
+	var root := Node3D.new()
+	root.name = "Floor1DiegeticBarriers"
+	add_child(root)
+
+	var mats: Dictionary = _make_alcove_mats()
+
+	# A. 4 处英雄切洞封堵口 + 真 3D 景深暗匣与冷光层次
+	_build_1f_hero_foyer_unit_gate(root, mats)
+	_build_1f_hero_east_stairwell(root, mats)
+	_build_1f_hero_west_wing_gate(root, mats)
+	_build_1f_hero_north_backyard_gate(root, mats)
+
+	# B. 东段实心核水暖管道井 & 水泥抹死垃圾道（(9,4)W 与 (9,3)W）
+	var shaft_res: Dictionary = _place_barrier_glb(
+		root, "barrier_shaft_iron_door.glb", Vector3(11.29, 0.0, -3.20), PI * 0.5,
+		Vector3.ONE, true, Vector3(1.20, 2.15, 0.14), Vector3(0.0, 1.075, 0.07)
+	)
+	if not shaft_res.is_empty():
+		_register_barrier_inspect(
+			"barrier-1f-pipe-shaft",
+			shaft_res["root"] as Node3D,
+			Vector3(11.42, 1.25, -3.20),
+			Vector3(11.66, 1.25, -3.20),
+			"[E] 试推 · 焊死水暖管道井",
+			"水暖管道井的铁门锈死焊住了，贴近能听见空井里呼呼灌穿堂风。",
+			"locked_iron",
+			2.65,
+			0.022,
+			shaft_res["col_rid"] as RID
+		)
+
+	var chute_res: Dictionary = _place_barrier_glb(
+		root, "barrier_garbage_chute_sealed.glb", Vector3(11.29, 1.18, -6.40), PI * 0.5,
+		Vector3.ONE, true, Vector3(0.86, 1.15, 0.16), Vector3(0.0, 0.0, 0.08)
+	)
+	if not chute_res.is_empty():
+		_register_barrier_inspect(
+			"barrier-1f-garbage-chute",
+			chute_res["root"] as Node3D,
+			Vector3(11.44, 1.20, -6.40),
+			Vector3(11.68, 1.20, -6.40),
+			"[E] 查看 · 封死垃圾道",
+			"老式混凝土垃圾道拿水泥抹死了，焊条缝里还渗出陈年煤灰味。",
+			"thud",
+			2.65,
+			0.015,
+			chute_res["col_rid"] as RID
+		)
+
+	# C. 南门厅西墙传达室传物窗（z=4.58 -> [4.12, 5.04]，距门框 3.85 与红漆标语 z≥6.01 均彻底零重叠）
+	_place_barrier_glb(root, "barrier_duty_window.glb", Vector3(-1.51, 1.48, 4.58), PI * 0.5, Vector3.ONE, true)
+
+	# D. 10 扇 1999 真透空透明脏玻璃钢窗（精对齐 1.48x1.34m 墙心切洞，零旧假窗重叠）+ 窗下铸铁暖气片 + 低调 [E] 望向窗外
+	# 1. WIN-E2 主廊东尽头（轮椅背后英雄钉板透缝窗 + 窗外斜射冷蓝光栅）
+	var win_e2_res: Dictionary = _place_barrier_glb(root, "window_steel_boarded_through.glb", Vector3(14.40, 1.57, 0.0), -PI * 0.5, Vector3.ONE, true)
+	_place_barrier_glb(root, "barrier_cast_iron_radiator.glb", Vector3(14.31, 0.0, 0.0), -PI * 0.5, Vector3.ONE, true, Vector3(0.96, 0.62, 0.18), Vector3(0.0, 0.31, 0.09))
+	var east_win_spot := SpotLight3D.new()
+	east_win_spot.name = "EastEndWindowColdSlats"
+	east_win_spot.light_color = Color(0.42, 0.68, 0.98)
+	east_win_spot.light_energy = 4.6
+	east_win_spot.spot_angle = 44.0
+	east_win_spot.spot_angle_attenuation = 1.15
+	east_win_spot.spot_range = 7.6
+	east_win_spot.spot_attenuation = 1.25
+	east_win_spot.light_volumetric_fog_energy = 2.2
+	east_win_spot.light_cull_mask = 5
+	east_win_spot.shadow_enabled = true
+	east_win_spot.shadow_bias = 0.03
+	root.add_child(east_win_spot)
+	east_win_spot.look_at_from_position(Vector3(16.65, 2.48, -0.24), Vector3(12.40, 0.32, 0.18), Vector3.UP)
+	_register_barrier_inspect(
+		"window-1f-east-end",
+		win_e2_res.get("root", root) as Node3D,
+		Vector3(14.22, 1.54, 0.0),
+		Vector3(13.86, 1.54, 0.0),
+		"[E] 透过木板缝望向东院",
+		"木板缝外头一棵老槐树的湿枝条垂在路灯边，冷雨夹着夜风直往走廊里灌。",
+		"", 2.75, 0.0, RID(), true
+	)
+
+	# 2. WIN-E1 东连廊东墙 (9,3) E（新增透空钢窗 + 窗下暖气片，距危梯暗匣北壁 1.01m 净空）
+	var win_e1_res: Dictionary = _place_barrier_glb(root, "window_steel_grille_through.glb", Vector3(14.40, 1.57, -6.40), -PI * 0.5, Vector3.ONE, true)
+	_place_barrier_glb(root, "barrier_cast_iron_radiator.glb", Vector3(14.31, 0.0, -6.40), -PI * 0.5, Vector3.ONE, true, Vector3(0.96, 0.62, 0.18), Vector3(0.0, 0.31, 0.09))
+	_register_barrier_inspect(
+		"window-1f-east-corr",
+		win_e1_res.get("root", root) as Node3D,
+		Vector3(14.22, 1.54, -6.40),
+		Vector3(13.86, 1.54, -6.40),
+		"[E] 望向窗外 · 东侧院落",
+		"东院湿润的灌木丛后面立着红砖围墙，远处六号楼黑沉沉的，只有一扇高窗透着冷光。",
+		"", 2.75, 0.0, RID(), true
+	)
+
+	# 3. WIN-W1 西连廊西墙 (1,3) W（距 meter-1f-west 3.2m、距 bat-1f-3 1.76m 净空）
+	var win_w1_res: Dictionary = _place_barrier_glb(root, "window_steel_grille_through.glb", Vector3(-14.40, 1.57, -6.40), PI * 0.5, Vector3.ONE, true)
+	_place_barrier_glb(root, "barrier_cast_iron_radiator.glb", Vector3(-14.31, 0.0, -6.40), PI * 0.5, Vector3.ONE, true, Vector3(0.96, 0.62, 0.18), Vector3(0.0, 0.31, 0.09))
+	_register_barrier_inspect(
+		"window-1f-west-corr",
+		win_w1_res.get("root", root) as Node3D,
+		Vector3(-14.22, 1.54, -6.40),
+		Vector3(-13.86, 1.54, -6.40),
+		"[E] 望向窗外 · 西侧窄巷",
+		"窗外是雨夜窄巷，电线杆上的黑线垂在雨里，隔壁二号楼的空调外机锈成了一坨暗影。",
+		"", 2.75, 0.0, RID(), true
+	)
+
+	# 4. WIN-W2 102 杂物间西墙 (1,7) W（新增透空钢窗，距 storage-shelf 净空 1.75m）
+	var win_w2_res: Dictionary = _place_barrier_glb(root, "window_steel_grille_through.glb", Vector3(-14.40, 1.57, 6.40), PI * 0.5, Vector3.ONE, true)
+	_register_barrier_inspect(
+		"window-1f-102-west",
+		win_w2_res.get("root", root) as Node3D,
+		Vector3(-14.22, 1.54, 6.40),
+		Vector3(-13.86, 1.54, 6.40),
+		"[E] 望向窗外 · 102 西窗",
+		"西巷口的水泥隔离墩被冷雨冲得发亮，老树影在墙根下来回摇晃。",
+		"", 2.75, 0.0, RID(), true
+	)
+
+	# 5. WIN-N1~N4 北侧后院单车穿廊北墙（防盗透空窗与钉板透缝窗错落，跳过 x=-3.2 标语与 x=6.4 铁衣柜）
+	var win_n1_res: Dictionary = _place_barrier_glb(root, "window_steel_grille_through.glb", Vector3(-9.60, 1.57, -11.20), 0.0, Vector3.ONE, true)
+	_place_barrier_glb(root, "barrier_cast_iron_radiator.glb", Vector3(-9.60, 0.0, -11.11), 0.0, Vector3.ONE, true, Vector3(0.96, 0.62, 0.18), Vector3(0.0, 0.31, 0.09))
+	_register_barrier_inspect(
+		"window-1f-north-w",
+		win_n1_res.get("root", root) as Node3D,
+		Vector3(-9.60, 1.54, -11.02),
+		Vector3(-9.60, 1.54, -10.68),
+		"[E] 望向窗外 · 北后院",
+		"北后院的老铁皮单车棚底下停着几辆锈透的破车，高树和院墙后面就是五号楼。",
+		"", 2.75, 0.0, RID(), true
+	)
+
+	_place_barrier_glb(root, "window_steel_boarded_through.glb", Vector3(-6.40, 1.57, -11.20), 0.0, Vector3.ONE, true)
+	_place_barrier_glb(root, "barrier_cast_iron_radiator.glb", Vector3(-6.40, 0.0, -11.11), 0.0, Vector3.ONE, true, Vector3(0.96, 0.62, 0.18), Vector3(0.0, 0.31, 0.09))
+
+	var win_n3_res: Dictionary = _place_barrier_glb(root, "window_steel_grille_through.glb", Vector3(3.20, 1.57, -11.20), 0.0, Vector3.ONE, true)
+	_place_barrier_glb(root, "barrier_cast_iron_radiator.glb", Vector3(3.20, 0.0, -11.11), 0.0, Vector3.ONE, true, Vector3(0.96, 0.62, 0.18), Vector3(0.0, 0.31, 0.09))
+	_register_barrier_inspect(
+		"window-1f-north-e",
+		win_n3_res.get("root", root) as Node3D,
+		Vector3(3.20, 1.54, -11.02),
+		Vector3(3.20, 1.54, -10.68),
+		"[E] 望向窗外 · 北后院",
+		"冷雨打在单车棚铁皮顶上哗啦啦直响，后院红砖墙外的槐树在风里黑压压一片。",
+		"", 2.75, 0.0, RID(), true
+	)
+
+	_place_barrier_glb(root, "window_steel_boarded_through.glb", Vector3(9.60, 1.57, -11.20), 0.0, Vector3.ONE, true)
+	_place_barrier_glb(root, "barrier_cast_iron_radiator.glb", Vector3(9.60, 0.0, -11.11), 0.0, Vector3.ONE, true, Vector3(0.96, 0.62, 0.18), Vector3(0.0, 0.31, 0.09))
+
+	# 6. WIN-S2 老周传达室英雄南窗（右扇微开 22° + 左侧蓝布帘）& WIN-S1 102 室西南钉板透缝窗
+	var win_s2_res: Dictionary = _place_barrier_glb(root, "window_duty_street_through.glb", Vector3(-3.20, 1.57, 8.00), PI, Vector3.ONE, true)
+	_place_barrier_glb(root, "barrier_cast_iron_radiator.glb", Vector3(-3.20, 0.0, 7.91), PI, Vector3.ONE, true, Vector3(0.96, 0.62, 0.18), Vector3(0.0, 0.31, 0.09))
+	var duty_win_spill := SpotLight3D.new()
+	duty_win_spill.name = "DutySouthWindowMoonRim"
+	duty_win_spill.light_color = Color(0.52, 0.72, 0.96)
+	duty_win_spill.light_energy = 1.65
+	duty_win_spill.spot_angle = 36.0
+	duty_win_spill.spot_angle_attenuation = 1.30
+	duty_win_spill.spot_range = 4.5
+	duty_win_spill.spot_attenuation = 1.50
+	duty_win_spill.light_volumetric_fog_energy = 0.75
+	duty_win_spill.light_cull_mask = 5
+	duty_win_spill.shadow_enabled = false
+	root.add_child(duty_win_spill)
+	duty_win_spill.look_at_from_position(Vector3(-3.20, 2.38, 9.55), Vector3(-3.20, 0.65, 6.45), Vector3.UP)
+	_register_barrier_inspect(
+		"window-1f-duty-south",
+		win_s2_res.get("root", root) as Node3D,
+		Vector3(-3.20, 1.54, 7.82),
+		Vector3(-3.20, 1.54, 7.46),
+		"[E] 望向窗外 · 传达室南窗",
+		"外头雨越下越大，院里路灯在湿柏油地上拉出昏黄水光，对面三号楼只有两三户还亮着灯。",
+		"", 2.75, 0.0, RID(), true
+	)
+
+	_place_barrier_glb(root, "window_steel_boarded_through.glb", Vector3(-12.80, 1.57, 8.00), PI, Vector3.ONE, true)
+
+	# E. 筒子楼高位「亮子 / 气窗」（y=2.40m，介于 2.14m 标语与 2.68m 瓷瓶电线之间，零重叠）
+	for t_cfg in [
+		[Vector3(-9.60, 2.40, -1.51), 0.0],
+		[Vector3(0.00, 2.40, -1.51), 0.0],
+		[Vector3(6.40, 2.40, -1.51), 0.0],
+		[Vector3(-12.80, 2.40, -11.11), 0.0],
+		[Vector3(12.80, 2.40, -11.11), 0.0],
+		[Vector3(-11.29, 2.40, -6.40), -PI * 0.5],
+		[Vector3(-11.29, 2.40, -3.20), -PI * 0.5],
+		[Vector3(-12.80, 2.40, 1.51), PI],
+	]:
+		_place_barrier_glb(root, "barrier_corridor_transom.glb", t_cfg[0] as Vector3, float(t_cfg[1]), Vector3.ONE, false)
+
+	# F. 北侧后院单车穿廊点题组件：既有蜂窝煤垛 + 90s 二八大杠锈蚀单车（贴南墙，外探 ≤0.45m，净宽 ≥2.1m）
+	_place_barrier_glb(
+		root, "prop_coal_heap_90s.glb", Vector3(-9.60, 0.0, -8.38), PI,
+		Vector3(0.88, 0.88, 0.88), true, Vector3(0.92, 0.68, 0.44), Vector3(0.0, 0.34, 0.0)
+	)
+	_place_barrier_glb(
+		root, "barrier_rusted_bicycle.glb", Vector3(-6.40, 0.0, -8.30), PI + 0.02,
+		Vector3.ONE, true, Vector3(1.80, 1.04, 0.38), Vector3(0.0, 0.52, 0.0)
+	)
+
+	# G. 公共水房南门外水磨石门槛石条
+	_add_box(root, Vector3(-3.20, 0.012, -1.58), Vector3(1.26, 0.024, 0.24), mats["threshold"], false, 0.0, false)
+
+	# H. 1F 陶瓷瓷瓶双股明线批量敷设
+	_build_1f_porcelain_wire_runs(root)
+
+	# I. 1F 新增 18 套 CC0 实拍封堵/搬迁堆物与管件（全部按 cc0_asset_manifest.json 精确 submesh 落位）
+	_build_1f_cc0_barrier_clutter(root, mats)
+
+func _build_1f_cc0_barrier_clutter(root: Node3D, mats: Dictionary) -> void:
+	var man: Dictionary = _load_cc0_manifest()
+	if man.is_empty():
+		return
+	var cl := Node3D.new()
+	cl.name = "Floor1CC0BarrierClutter"
+	root.add_child(cl)
+
+	# 1. 英雄暗匣内部景深道具（零侵占主廊空间）
+	# 1a. 东危梯暗匣内：塌落水泥袋 + 工业笼灯壁灯 + 走廊侧撬棍（曾有人试图撬开木板）
+	_place_cc0_prop(cl, "cement_bag", Vector2(15.22, -2.56), 0.0, 0.45, 1.0, true, false)
+	_place_cc0_prop(cl, "cement_bag", Vector2(15.24, -2.58), 0.172, 0.82, 0.98, true, false)
+	_place_cc0_prop(cl, "cement_bag", Vector2(15.56, -3.78), 0.0, -0.58, 1.0, true, false)
+	_place_cc0_submesh(cl, "industrial_caged_sconce", "industrial_caged_sconce_a", Vector2(15.32, -4.54), 2.38, 0.0, 1.08, false, false)
+	_place_cc0_prop(cl, "crowbar_01", Vector2(14.16, -2.02), 0.0, -PI * 0.5 + 0.32, 1.25, true, false, Vector3(-14.0, 0.0, 0.0))
+
+	# 1b. 西翼封堵暗匣内：废弃老铁床架 + 木条箱剪影
+	_place_cc0_prop(cl, "old_bed_frame", Vector2(-15.62, 0.46), 0.0, 0.22, 0.92, true, false)
+	_place_cc0_prop(cl, "wooden_crate_02", Vector2(-15.52, -0.82), 0.0, 0.34, 0.90, true, false)
+	# （原 1c 北暗匣铁丝网已迁至开放式 _build_1f_exterior_world() 北后院中景围栏）
+
+	# 2. 东北 / 西北转角锈死铁卷帘门（移出至 x=±14.23 完整露出全部金属门帘与双侧导轨，宽度 1.22x 增强封门体量 + 深铁背框零斜角漏缝）
+	var e_shut: Node3D = _place_cc0_submesh(cl, "rollershutter_door", "rollershutter_door", Vector2(14.23, -9.60), 0.0, -PI * 0.5, 1.0, true, false)
+	if e_shut != null:
+		e_shut.scale = Vector3(1.22, 1.0, 1.0)
+		_add_box(cl, Vector3(14.29, 1.20, -9.60), Vector3(0.11, 2.40, 1.36), mats["iron"], false, 0.0, false)
+		_register_barrier_inspect(
+			"barrier-1f-east-shutter",
+			e_shut,
+			Vector3(14.08, 1.25, -9.60),
+			Vector3(13.80, 1.25, -9.60),
+			"[E] 试推 · 锈死煤房卷帘门",
+			"东头后巷煤房的铁卷帘门早就锈死在导轨里了，拉手一碰直掉锈渣。",
+			"locked_iron",
+			2.65,
+			0.024
+		)
+
+	var w_shut: Node3D = _place_cc0_submesh(cl, "rollershutter_door", "rollershutter_door", Vector2(-14.23, -9.60), 0.0, PI * 0.5, 1.0, true, false)
+	if w_shut != null:
+		w_shut.scale = Vector3(1.22, 1.0, 1.0)
+		_add_box(cl, Vector3(-14.29, 1.20, -9.60), Vector3(0.11, 2.40, 1.36), mats["iron"], false, 0.0, false)
+		_register_barrier_inspect(
+			"barrier-1f-west-shutter",
+			w_shut,
+			Vector3(-14.08, 1.25, -9.60),
+			Vector3(-13.80, 1.25, -9.60),
+			"[E] 试推 · 封死西棚卷帘门",
+			"西头单车煤棚的卷帘门从里头焊死了，门缝底下全是积水味。",
+			"locked_iron",
+			2.65,
+			0.024
+		)
+
+	# 3. 东北 / 西北墙角老式锈蚀金属落水管（3 段 section + 底部弯头 outlet，紧贴内角 ≤0.20m）
+	for gutter_cfg in [
+		[Vector2(14.18, -10.98), -PI * 0.25],
+		[Vector2(-14.18, -10.98), PI * 0.25],
+	]:
+		var gp: Vector2 = gutter_cfg[0] as Vector2
+		var gy: float = float(gutter_cfg[1])
+		_place_cc0_submesh(cl, "modular_metal_gutter", "modular_metal_gutter_outlet", gp, 0.0, gy, 0.90, false, false)
+		_place_cc0_submesh(cl, "modular_metal_gutter", "modular_metal_gutter_section", gp, 0.34, gy, 0.90, false, false)
+		_place_cc0_submesh(cl, "modular_metal_gutter", "modular_metal_gutter_section", gp, 1.24, gy, 0.90, false, false)
+		_place_cc0_submesh(cl, "modular_metal_gutter", "modular_metal_gutter_section", gp, 2.14, gy, 0.90, false, false)
+
+	# 4. 东段管道井外粗铸铁水暖立管与红阀 + 东端南墙拉货手推车
+	_place_cc0_submesh(cl, "modular_industrial_pipes_01", "modular_industrial_pipes_01_pipe02", Vector2(11.42, -2.35), 0.0, PI * 0.5, 1.0, true, false)
+	_place_cc0_submesh(cl, "modular_industrial_pipes_01", "modular_industrial_pipes_01_pipe02", Vector2(11.42, -2.35), 1.85, PI * 0.5, 0.68, false, false)
+	_place_cc0_submesh(cl, "modular_industrial_pipes_01", "modular_industrial_pipes_01_pipe08", Vector2(11.42, -2.35), 1.24, PI * 0.5, 0.95, false, false)
+	_place_cc0_prop(cl, "hand_truck", Vector2(12.42, 1.38), 0.0, PI - 0.14, 0.88, true, true)
+
+	# 5. 西连廊西南角麻袋与水泥袋（远离木梯 -12.25 与鬼锚点 -12.22,-0.58）
+	_place_cc0_prop(cl, "compost_bag_02", Vector2(-13.92, 1.24), 0.0, 0.42, 0.94, true, true)
+	_place_cc0_prop(cl, "cement_bag", Vector2(-13.36, 1.28), 0.0, 1.54, 0.96, true, false)
+	_place_cc0_prop(cl, "cement_bag", Vector2(-13.38, 1.28), 0.168, 1.66, 0.94, true, false)
+
+	# 6. 墙面老式钢制配电/接线控制箱（比例 0.56 贴墙高位挂载，避开表箱与门扇）
+	_place_cc0_prop(cl, "utility_box_01", Vector2(1.39, 4.78), 1.32, -PI * 0.5, 0.56, true, false)
+	_place_cc0_prop(cl, "utility_box_01", Vector2(-11.40, -4.85), 1.32, -PI * 0.5, 0.56, true, false)
+	_place_cc0_prop(cl, "utility_box_01", Vector2(-13.68, 1.39), 1.32, PI, 0.56, true, false)
+
+	# 7. 北侧后院单车穿廊南墙（z=-8.09，严避水房后门 x∈[-1.2,+1.2]，所有堆物外探 ≤0.48m，通道净宽 ≥2.1m）
+	# (2,2) S 蜂窝煤垛两侧：废木箱 + 斜靠旧轮胎
+	_place_cc0_prop(cl, "wooden_crate_02", Vector2(-10.58, -8.34), 0.0, PI * 0.5 + 0.04, 0.82, true, true)
+	_place_cc0_prop(cl, "old_tyre", Vector2(-8.76, -8.25), 0.0, PI + 0.12, 0.96, true, false, Vector3(-11.0, 0.0, 0.0))
+
+	# (3,2) S 锈单车旁：旧塑料周转筐
+	_place_cc0_prop(cl, "plastic_crate_02", Vector2(-5.16, -8.32), 0.0, 0.14, 1.0, true, false)
+
+	# (4,2) S 公共水房背墙：双根铸铁上下水立管 + 泥泞胶鞋
+	_place_cc0_submesh(cl, "modular_industrial_pipes_01", "modular_industrial_pipes_01_pipe02", Vector2(-3.36, -8.22), 0.0, PI, 1.0, true, false)
+	_place_cc0_submesh(cl, "modular_industrial_pipes_01", "modular_industrial_pipes_01_pipe02", Vector2(-3.36, -8.22), 1.85, PI, 0.68, false, false)
+	_place_cc0_submesh(cl, "modular_industrial_pipes_01", "modular_industrial_pipes_01_pipe08", Vector2(-3.36, -8.22), 1.22, PI, 0.95, false, false)
+	_place_cc0_submesh(cl, "modular_industrial_pipes_01", "modular_industrial_pipes_01_pipe02", Vector2(-3.02, -8.22), 0.0, PI, 0.92, true, false)
+	_place_cc0_submesh(cl, "modular_industrial_pipes_01", "modular_industrial_pipes_01_pipe02", Vector2(-3.02, -8.22), 1.72, PI, 0.72, false, false)
+	_place_cc0_submesh(cl, "rubber_boots", "rubber_boots_dirty_l", Vector2(-2.68, -8.34), 0.0, PI + 0.22, 1.0, false, false)
+	_place_cc0_submesh(cl, "rubber_boots", "rubber_boots_dirt_r", Vector2(-2.50, -8.38), 0.0, PI - 0.18, 1.0, false, false)
+
+	# (6,2) S 搬迁堆物段：锈铁货架 + 旧铁桶 + 水泥袋 + 木条箱
+	_place_cc0_prop(cl, "cement_bag", Vector2(2.42, -8.32), 0.0, 1.50, 0.98, true, false)
+	_place_cc0_prop(cl, "cement_bag", Vector2(2.45, -8.34), 0.172, 1.64, 0.95, true, false)
+	_place_cc0_prop(cl, "worn_metal_rack", Vector2(3.32, -8.36), 0.0, PI, 0.84, true, true)
+	_place_cc0_prop(cl, "Barrel_02", Vector2(4.06, -8.36), 0.0, 0.65, 0.94, true, true)
+	_place_cc0_prop(cl, "wooden_crate_02", Vector2(5.12, -8.34), 0.0, PI * 0.5 - 0.05, 0.78, true, true)
+
+	# (7,2) S 对面是储物铁柜 (6.4,-10.74)，紧贴南墙放手推车与叠放塑料筐留足 2.1m 逃生通道
+	_place_cc0_prop(cl, "hand_truck", Vector2(6.36, -8.22), 0.0, PI + 0.16, 0.88, true, true)
+	_place_cc0_prop(cl, "plastic_crate_02", Vector2(7.06, -8.32), 0.0, -0.14, 1.0, true, false)
+	_place_cc0_prop(cl, "plastic_crate_02", Vector2(7.04, -8.32), 0.252, 0.08, 0.98, true, false)
+
+	# (8,2) S 管井北背墙：锈死卷帘小窗（移出至 z=-8.17 完整露出窗帘片与导轨 + 深铁背框防漏缝）+ 窗侧工业铁笼壁灯 + 窗下轮胎与周转箱
+	_place_cc0_submesh(cl, "rollershutter_window_01", "rollershutter_window_01", Vector2(9.60, -8.17), 0.92, PI, 0.74, true, false)
+	_add_box(cl, Vector3(9.60, 1.60, -8.11), Vector3(1.58, 1.38, 0.11), mats["iron"], false, 0.0, false)
+	_place_cc0_submesh(cl, "industrial_caged_sconce", "industrial_caged_sconce_a", Vector2(8.56, -8.09), 2.18, PI, 1.05, false, false)
+	_place_cc0_prop(cl, "plastic_crate_02", Vector2(9.12, -8.32), 0.0, 0.16, 1.0, true, false)
+	_place_cc0_prop(cl, "old_tyre", Vector2(10.04, -8.25), 0.0, PI - 0.15, 0.92, true, false, Vector3(-10.0, 0.0, 0.0))
+	var rear_sconce_lt := OmniLight3D.new()
+	rear_sconce_lt.name = "RearCorridorSconceGlow"
+	rear_sconce_lt.light_color = Color(0.92, 0.62, 0.30)
+	rear_sconce_lt.light_energy = 0.55
+	rear_sconce_lt.omni_range = 3.8
+	rear_sconce_lt.omni_attenuation = 1.65
+	rear_sconce_lt.shadow_enabled = false
+	rear_sconce_lt.position = Vector3(8.56, 2.34, -8.38)
+	cl.add_child(rear_sconce_lt)
+
+# ==================== 1F 窗外 1999 幸福里雨夜小区完整 3D 外景世界（零碰撞、Layer 1+3 防室内串光） ====================
+
+func _load_hdri_tex(res_path: String) -> Texture2D:
+	if res_path == "":
+		return null
+	if _hdri_cache.has(res_path):
+		return _hdri_cache[res_path] as Texture2D
+	if ResourceLoader.exists(res_path):
+		var res: Resource = load(res_path)
+		if res is Texture2D:
+			_hdri_cache[res_path] = res
+			return res as Texture2D
+	return null
+
+func _load_cc0_ext_tex(tex_id: String, map_kind: String) -> Texture2D:
+	var ckey: String = "%s|%s" % [tex_id, map_kind]
+	if _cc0_ext_tex_cache.has(ckey):
+		return _cc0_ext_tex_cache[ckey] as Texture2D
+	var man: Dictionary = _load_cc0_manifest()
+	var tex_dict: Variant = man.get("textures", null)
+	if typeof(tex_dict) != TYPE_DICTIONARY or not (tex_dict as Dictionary).has(tex_id):
+		return null
+	var entry: Dictionary = (tex_dict as Dictionary)[tex_id] as Dictionary
+	var res_path: String = String(entry.get(map_kind, ""))
+	if res_path == "" or not ResourceLoader.exists(res_path):
+		return null
+	var res: Resource = load(res_path)
+	if res is Texture2D:
+		_cc0_ext_tex_cache[ckey] = res
+		return res as Texture2D
+	return null
+
+func _set_visual_layers_recursive(node: Node, layer_mask: int) -> void:
+	if node is VisualInstance3D:
+		(node as VisualInstance3D).layers = layer_mask
+	for c in node.get_children():
+		_set_visual_layers_recursive(c, layer_mask)
+
+func _make_1f_exterior_mats() -> Dictionary:
+	var fallback_norm: Texture2D = _make_noise_tex(1404, 0.08, true, 2.2)
+	var puddle_rough: Texture2D = _make_puddle_roughness_tex(1499, 0.55)
+
+	# 1. 湿润龟裂柏油小区主路（低粗糙度反射路灯琥珀水光）
+	var asphalt := StandardMaterial3D.new()
+	var asp_alb: Texture2D = _load_cc0_ext_tex("worn_asphalt", "albedo")
+	var asp_nrm: Texture2D = _load_cc0_ext_tex("worn_asphalt", "normal")
+	if asp_alb != null:
+		asphalt.albedo_texture = asp_alb
+		asphalt.albedo_color = Color(0.56, 0.59, 0.64)
+	else:
+		asphalt.albedo_color = Color(0.14, 0.16, 0.18)
+	asphalt.roughness = 0.42
+	asphalt.roughness_texture = puddle_rough
+	asphalt.metallic = 0.06
+	asphalt.metallic_specular = 0.65
+	asphalt.normal_enabled = true
+	asphalt.normal_texture = asp_nrm if asp_nrm != null else fallback_norm
+	asphalt.normal_scale = 0.65
+	_apply_triplanar(asphalt, 0.24)
+
+	# 2. 院落湿水泥地面与步道
+	var pavement := StandardMaterial3D.new()
+	var pav_alb: Texture2D = _load_cc0_ext_tex("concrete_pavement", "albedo")
+	var pav_nrm: Texture2D = _load_cc0_ext_tex("concrete_pavement", "normal")
+	if pav_alb != null:
+		pavement.albedo_texture = pav_alb
+		pavement.albedo_color = Color(0.60, 0.62, 0.60)
+	else:
+		pavement.albedo_color = Color(0.24, 0.26, 0.26)
+	pavement.roughness = 0.52
+	pavement.roughness_texture = puddle_rough
+	pavement.metallic_specular = 0.58
+	pavement.normal_enabled = true
+	pavement.normal_texture = pav_nrm if pav_nrm != null else fallback_norm
+	pavement.normal_scale = 0.60
+	_apply_triplanar(pavement, 0.28)
+
+	# 3. 1999 斑驳红砖墙（四号楼外立面、院墙、对面 3/5/2/6 号居民楼）
+	var brick := StandardMaterial3D.new()
+	var brk_alb: Texture2D = _load_cc0_ext_tex("red_brick_plaster_patch_02", "albedo")
+	var brk_nrm: Texture2D = _load_cc0_ext_tex("red_brick_plaster_patch_02", "normal")
+	var brk_rgh: Texture2D = _load_cc0_ext_tex("red_brick_plaster_patch_02", "roughness")
+	if brk_alb != null:
+		brick.albedo_texture = brk_alb
+		brick.albedo_color = Color(0.76, 0.67, 0.62)
+	else:
+		brick.albedo_color = Color(0.42, 0.24, 0.20)
+	brick.roughness = 0.90
+	if brk_rgh != null:
+		brick.roughness_texture = brk_rgh
+	brick.normal_enabled = true
+	brick.normal_texture = brk_nrm if brk_nrm != null else fallback_norm
+	brick.normal_scale = 0.85
+	_apply_triplanar(brick, 0.34)
+
+	# 4. 斑驳青灰红砖（隔壁楼色差区分，打破单调重复）
+	var brick_cool := brick.duplicate() as StandardMaterial3D
+	brick_cool.albedo_color = Color(0.62, 0.62, 0.60)
+
+	# 5. 生锈波纹铁皮
+	var corrugated := StandardMaterial3D.new()
+	var cor_alb: Texture2D = _load_cc0_ext_tex("rusty_corrugated_iron", "albedo")
+	var cor_nrm: Texture2D = _load_cc0_ext_tex("rusty_corrugated_iron", "normal")
+	if cor_alb != null:
+		corrugated.albedo_texture = cor_alb
+		corrugated.albedo_color = Color(0.72, 0.68, 0.65)
+	else:
+		corrugated.albedo_color = Color(0.28, 0.22, 0.19)
+	corrugated.metallic = 0.45
+	corrugated.roughness = 0.72
+	corrugated.normal_enabled = true
+	corrugated.normal_texture = cor_nrm if cor_nrm != null else fallback_norm
+	corrugated.normal_scale = 0.75
+	_apply_triplanar(corrugated, 0.42)
+
+	# 6. 深灰水泥勒脚 / 楼层腰线 / 压顶 / 马路牙子
+	var plinth := StandardMaterial3D.new()
+	plinth.albedo_texture = _make_concrete_tex(Color(0.28, 0.30, 0.29), 1421)
+	plinth.roughness = 0.84
+	plinth.normal_enabled = true
+	plinth.normal_texture = fallback_norm
+	plinth.normal_scale = 0.55
+	_apply_triplanar(plinth, 0.38)
+
+	var conc_trim := StandardMaterial3D.new()
+	conc_trim.albedo_texture = _make_concrete_tex(Color(0.42, 0.43, 0.40), 1433)
+	conc_trim.roughness = 0.88
+	_apply_triplanar(conc_trim, 0.42)
+
+	var roof_dark := StandardMaterial3D.new()
+	roof_dark.albedo_color = Color(0.12, 0.13, 0.15)
+	roof_dark.roughness = 0.88
+
+	var soil := StandardMaterial3D.new()
+	soil.albedo_texture = _make_concrete_tex(Color(0.14, 0.11, 0.08), 1447)
+	soil.roughness = 0.94
+	_apply_triplanar(soil, 0.55)
+
+	var green_frame := StandardMaterial3D.new()
+	green_frame.albedo_color = Color(0.13, 0.25, 0.20)
+	green_frame.roughness = 0.66
+	green_frame.metallic = 0.32
+
+	var rust_iron := StandardMaterial3D.new()
+	rust_iron.albedo_color = Color(0.22, 0.18, 0.15)
+	rust_iron.roughness = 0.74
+	rust_iron.metallic = 0.56
+
+	var wire_mat := StandardMaterial3D.new()
+	wire_mat.albedo_color = Color(0.04, 0.04, 0.05)
+	wire_mat.roughness = 0.92
+
+	var yellow_line := StandardMaterial3D.new()
+	yellow_line.albedo_color = Color(0.68, 0.54, 0.20)
+	yellow_line.roughness = 0.68
+
+	# 7. 对面居民楼窗玻璃材质（黑窗 / 居家暖黄 / 老式惨青日光灯 / 极稀诡暗红）
+	var win_dark := StandardMaterial3D.new()
+	win_dark.albedo_color = Color(0.03, 0.045, 0.065)
+	win_dark.roughness = 0.16
+	win_dark.metallic = 0.28
+
+	var win_warm := StandardMaterial3D.new()
+	win_warm.albedo_color = Color(0.96, 0.76, 0.42)
+	win_warm.emission_enabled = true
+	win_warm.emission = Color(1.0, 0.66, 0.26)
+	win_warm.emission_energy_multiplier = 2.35
+
+	var win_cold := StandardMaterial3D.new()
+	win_cold.albedo_color = Color(0.68, 0.86, 0.88)
+	win_cold.emission_enabled = true
+	win_cold.emission = Color(0.42, 0.76, 0.82)
+	win_cold.emission_energy_multiplier = 1.65
+
+	var win_red := StandardMaterial3D.new()
+	win_red.albedo_color = Color(0.86, 0.18, 0.14)
+	win_red.emission_enabled = true
+	win_red.emission = Color(0.88, 0.12, 0.10)
+	win_red.emission_energy_multiplier = 1.85
+
+	var bulb_amber := StandardMaterial3D.new()
+	bulb_amber.albedo_color = Color(1.0, 0.88, 0.64)
+	bulb_amber.emission_enabled = true
+	bulb_amber.emission = Color(1.0, 0.72, 0.30)
+	bulb_amber.emission_energy_multiplier = 4.6
+
+	var bulb_cool := StandardMaterial3D.new()
+	bulb_cool.albedo_color = Color(0.76, 0.90, 0.98)
+	bulb_cool.emission_enabled = true
+	bulb_cool.emission = Color(0.54, 0.78, 0.96)
+	bulb_cool.emission_energy_multiplier = 3.6
+
+	return {
+		"asphalt": asphalt,
+		"pavement": pavement,
+		"brick": brick,
+		"brick_cool": brick_cool,
+		"corrugated": corrugated,
+		"plinth": plinth,
+		"conc_trim": conc_trim,
+		"roof_dark": roof_dark,
+		"soil": soil,
+		"green_frame": green_frame,
+		"rust_iron": rust_iron,
+		"wire": wire_mat,
+		"yellow_line": yellow_line,
+		"win_dark": win_dark,
+		"win_warm": win_warm,
+		"win_cold": win_cold,
+		"win_red": win_red,
+		"bulb_amber": bulb_amber,
+		"bulb_cool": bulb_cool,
+	}
+
+func _add_ext_facade_strip(
+	parent: Node3D,
+	axis: String,
+	fixed_coord: float,
+	start_v: float,
+	end_v: float,
+	openings: Array,
+	brick_mat: Material,
+	plinth_mat: Material
+) -> void:
+	# 沿 1F 四面外墙生成斑驳红砖+0.86m深灰水泥勒脚薄包层，精准避让所有门窗切洞，消除窗边斜看白色内墙穿帮
+	var sorted_ops: Array = openings.duplicate()
+	sorted_ops.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["c"]) < float(b["c"]))
+	var thk: float = 0.04
+	var wall_h: float = 3.28
+	var plinth_h: float = 0.86
+	var cur: float = start_v
+
+	var place_seg := func(s0: float, s1: float, y0: float, y1: float, use_plinth: bool) -> void:
+		var seg_l: float = s1 - s0
+		var seg_h: float = y1 - y0
+		if seg_l <= 0.04 or seg_h <= 0.04:
+			return
+		var mid_s: float = (s0 + s1) * 0.5
+		var mid_y: float = (y0 + y1) * 0.5
+		var m_use: Material = plinth_mat if use_plinth else brick_mat
+		if axis == "x":
+			_add_box(parent, Vector3(mid_s, mid_y, fixed_coord), Vector3(seg_l, seg_h, thk), m_use, false, 0.0, false)
+		else:
+			_add_box(parent, Vector3(fixed_coord, mid_y, mid_s), Vector3(thk, seg_h, seg_l), m_use, false, 0.0, false)
+
+	for op in sorted_ops:
+		var oc: float = float(op["c"])
+		var ow: float = float(op["w"])
+		var osill: float = float(op["sill"])
+		var oh: float = float(op["h"])
+		var o0: float = oc - ow * 0.5
+		var o1: float = oc + ow * 0.5
+		if o0 > cur + 0.03:
+			place_seg.call(cur, o0, 0.0, plinth_h, true)
+			place_seg.call(cur, o0, plinth_h, wall_h, false)
+		if osill > 0.04:
+			place_seg.call(o0, o1, 0.0, minf(osill, plinth_h), true)
+			if osill > plinth_h + 0.02:
+				place_seg.call(o0, o1, plinth_h, osill, false)
+		var top_y0: float = osill + oh
+		if wall_h > top_y0 + 0.04:
+			place_seg.call(o0, o1, top_y0, wall_h, false)
+		cur = maxf(cur, o1)
+
+	if end_v > cur + 0.03:
+		place_seg.call(cur, end_v, 0.0, plinth_h, true)
+		place_seg.call(cur, end_v, plinth_h, wall_h, false)
+
+func _push_ext_box(buckets: Dictionary, mat_key: String, pos: Vector3, sz: Vector3, rot_y: float = 0.0) -> void:
+	if not buckets.has(mat_key):
+		buckets[mat_key] = []
+	var basis: Basis = Basis(Vector3.UP, rot_y) * Basis.from_scale(sz)
+	(buckets[mat_key] as Array).append(Transform3D(basis, pos))
+
+func _push_ext_box_xform(buckets: Dictionary, mat_key: String, xform: Transform3D) -> void:
+	if not buckets.has(mat_key):
+		buckets[mat_key] = []
+	(buckets[mat_key] as Array).append(xform)
+
+func _flush_ext_box_buckets(parent: Node3D, buckets: Dictionary, mats: Dictionary) -> void:
+	var unit_box := BoxMesh.new()
+	unit_box.size = Vector3.ONE
+	for mat_key in buckets.keys():
+		var xforms: Array = buckets[mat_key]
+		if xforms.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = unit_box
+		mm.instance_count = xforms.size()
+		for i in range(xforms.size()):
+			mm.set_instance_transform(i, xforms[i] as Transform3D)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "ExtBatch_%s" % String(mat_key)
+		mmi.multimesh = mm
+		mmi.material_override = mats[mat_key] as Material
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(mmi)
+
+func _build_1f_building4_outer_shell(root: Node3D, mats: Dictionary, buckets: Dictionary) -> void:
+	var b4 := Node3D.new()
+	b4.name = "Building4OuterShell"
+	root.add_child(b4)
+
+	# 1. 四号楼 2F–5F 上层完整主楼体（y=3.30..16.20，彻底防止从窗边抬头穿帮并绝对封顶防漏光）
+	_add_box(b4, Vector3(0.0, 9.75, -1.60), Vector3(29.06, 12.90, 19.46), mats["brick"], false, 0.0, false)
+	_push_ext_box(buckets, "roof_dark", Vector3(0.0, 16.28, -1.60), Vector3(29.26, 0.16, 19.66))
+	for ly in [3.34, 6.50, 9.65, 12.80, 16.10]:
+		_push_ext_box(buckets, "conc_trim", Vector3(0.0, float(ly), -1.60), Vector3(29.30, 0.20, 19.70))
+
+	# 四号楼 2F–4F 外立面窗框装饰（窗边抬头斜视可见上层真实住户窗台与绿漆铁框）
+	for fl_y in [4.95, 8.10, 11.25]:
+		for wx in [-12.8, -9.6, -6.4, -3.2, 3.2, 6.4, 9.6, 12.8]:
+			for sz_dir in [-1.0, 1.0]:
+				var wz: float = -11.35 if sz_dir < 0.0 else 8.15
+				_push_ext_box(buckets, "green_frame", Vector3(float(wx), float(fl_y), wz), Vector3(1.48, 1.38, 0.10))
+				_push_ext_box(buckets, "win_dark", Vector3(float(wx), float(fl_y), wz + sz_dir * 0.04), Vector3(1.28, 1.18, 0.04))
+				_push_ext_box(buckets, "conc_trim", Vector3(float(wx), float(fl_y) - 0.74, wz + sz_dir * 0.08), Vector3(1.62, 0.10, 0.22))
+		for wz_s in [-6.4, 0.0, 6.4]:
+			for sx_dir in [-1.0, 1.0]:
+				var wx_s: float = -14.55 if sx_dir < 0.0 else 14.55
+				_push_ext_box(buckets, "green_frame", Vector3(wx_s, float(fl_y), float(wz_s)), Vector3(0.10, 1.38, 1.48))
+				_push_ext_box(buckets, "win_dark", Vector3(wx_s + sx_dir * 0.04, float(fl_y), float(wz_s)), Vector3(0.04, 1.18, 1.28))
+				_push_ext_box(buckets, "conc_trim", Vector3(wx_s + sx_dir * 0.08, float(fl_y) - 0.74, float(wz_s)), Vector3(0.22, 0.10, 1.62))
+
+	# 2. 1F 东南翼（103~105 不可进入住户房区域）补齐为完整四号楼红砖体量（严格退距至 x>=1.72, z>=1.72 彻底零干涉室内墙壳）
+	_add_box(b4, Vector3(8.125, 1.65, 4.925), Vector3(12.81, 3.30, 6.41), mats["brick"], false, 0.0, false)
+	_add_box(b4, Vector3(8.125, 0.43, 4.925), Vector3(12.83, 0.86, 6.43), mats["plinth"], false, 0.0, false)
+	for wx_se in [4.2, 8.2, 12.0]:
+		_push_ext_box(buckets, "green_frame", Vector3(float(wx_se), 1.57, 8.15), Vector3(1.48, 1.36, 0.10))
+		_push_ext_box(buckets, "win_dark", Vector3(float(wx_se), 1.57, 8.19), Vector3(1.28, 1.16, 0.04))
+		_push_ext_box(buckets, "conc_trim", Vector3(float(wx_se), 0.84, 8.22), Vector3(1.62, 0.10, 0.22))
+	_push_ext_box(buckets, "green_frame", Vector3(14.55, 1.57, 4.8), Vector3(0.10, 1.36, 1.48))
+	_push_ext_box(buckets, "win_dark", Vector3(14.59, 1.57, 4.8), Vector3(0.04, 1.16, 1.28))
+	_place_cc0_submesh(b4, "exterior_aircon_unit", "exterior_aircon_unit_rusted", Vector2(6.2, 8.32), 2.15, 0.0, 0.88, false, false)
+	_place_cc0_submesh(b4, "exterior_aircon_unit", "exterior_aircon_unit", Vector2(10.2, 8.32), 5.30, 0.0, 0.88, false, false)
+
+	# 3. 1F 四面外墙精准避洞红砖外皮（消除窗边斜看露白色内墙）
+	_add_ext_facade_strip(b4, "x", -11.31, -14.53, 14.53, [
+		{"c": -9.60, "w": 1.48, "sill": 0.90, "h": 1.34},
+		{"c": -6.40, "w": 1.48, "sill": 0.90, "h": 1.34},
+		{"c": 0.00, "w": 2.08, "sill": 0.00, "h": 2.50},
+		{"c": 3.20, "w": 1.48, "sill": 0.90, "h": 1.34},
+		{"c": 9.60, "w": 1.48, "sill": 0.90, "h": 1.34},
+	], mats["brick"], mats["plinth"])
+	_add_ext_facade_strip(b4, "x", 8.11, -14.53, 1.74, [
+		{"c": -12.80, "w": 1.48, "sill": 0.90, "h": 1.34},
+		{"c": -3.20, "w": 1.48, "sill": 0.90, "h": 1.34},
+		{"c": 0.00, "w": 2.18, "sill": 0.00, "h": 2.54},
+	], mats["brick"], mats["plinth"])
+	_add_ext_facade_strip(b4, "z", -14.51, -11.33, 8.13, [
+		{"c": -6.40, "w": 1.48, "sill": 0.90, "h": 1.34},
+		{"c": 0.00, "w": 2.00, "sill": 0.00, "h": 2.50},
+		{"c": 6.40, "w": 1.48, "sill": 0.90, "h": 1.34},
+	], mats["brick"], mats["plinth"])
+	_add_ext_facade_strip(b4, "z", 14.51, -11.33, 1.74, [
+		{"c": -6.40, "w": 1.48, "sill": 0.90, "h": 1.34},
+		{"c": -3.20, "w": 2.00, "sill": 0.00, "h": 2.54},
+		{"c": 0.00, "w": 1.48, "sill": 0.90, "h": 1.34},
+	], mats["brick"], mats["plinth"])
+
+	# 4. 保留的东危梯暗匣（x∈[14.53,17.08], z∈[-4.78,-1.62]）外包红砖楼梯间附楼（不遮室内暗匣空腔）
+	_add_box(b4, Vector3(15.80, 1.65, -4.78), Vector3(2.58, 3.30, 0.08), mats["brick"], false, 0.0, false)
+	_add_box(b4, Vector3(15.80, 1.65, -1.62), Vector3(2.58, 3.30, 0.08), mats["brick"], false, 0.0, false)
+	_add_box(b4, Vector3(17.06, 1.65, -3.20), Vector3(0.08, 3.30, 3.24), mats["brick"], false, 0.0, false)
+	_add_box(b4, Vector3(15.80, 9.75, -3.20), Vector3(2.58, 12.90, 3.24), mats["brick"], false, 0.0, false)
+	for ly_st in [3.34, 6.50, 9.65, 12.80]:
+		_push_ext_box(buckets, "conc_trim", Vector3(15.80, float(ly_st), -3.20), Vector3(2.74, 0.18, 3.40))
+
+	# 5. 保留的西翼封闭连廊暗匣（x∈[-16.70,-14.53], z∈[-1.68,1.68]）外包红砖 + 延续为跨越西窄巷通往 2 号楼的封闭过街砖廊
+	_add_box(b4, Vector3(-15.62, 1.68, -1.68), Vector3(2.26, 3.36, 0.10), mats["brick"], false, 0.0, false)
+	_add_box(b4, Vector3(-15.62, 1.68, 1.68), Vector3(2.26, 3.36, 0.10), mats["brick"], false, 0.0, false)
+	_push_ext_box(buckets, "conc_trim", Vector3(-15.62, 3.34, 0.0), Vector3(2.26, 0.12, 3.46))
+	_add_box(b4, Vector3(-18.55, 1.68, 0.0), Vector3(3.65, 3.36, 3.42), mats["brick"], false, 0.0, false)
+	_push_ext_box(buckets, "conc_trim", Vector3(-18.55, 3.40, 0.0), Vector3(3.75, 0.14, 3.56))
+	for bz_side in [-1.74, 1.74]:
+		_push_ext_box(buckets, "green_frame", Vector3(-17.8, 1.72, float(bz_side)), Vector3(1.10, 0.92, 0.08))
+		_push_ext_box(buckets, "win_dark", Vector3(-17.8, 1.72, float(bz_side) * 1.015), Vector3(0.92, 0.74, 0.04))
+
+func _build_exterior_tenement_block(
+	parent: Node3D,
+	block_name: String,
+	center_pos: Vector3,
+	bw: float,
+	bd: float,
+	num_floors: int,
+	face_axis: String, # "N" (-Z), "S" (+Z), "E" (+X), "W" (-X)
+	brick_mat: Material,
+	mats: Dictionary,
+	buckets: Dictionary,
+	lit_windows: Dictionary, # "fl_col" -> "warm" | "cold" | "red"
+	with_balconies: bool = true
+) -> void:
+	var floor_h: float = 3.15
+	var bh: float = float(num_floors) * floor_h + 0.45
+	var unit := Node3D.new()
+	unit.name = block_name
+	unit.position = center_pos
+	parent.add_child(unit)
+
+	# 主体红砖楼身 + 深灰水泥勒脚 + 楼层腰线 + 屋顶女儿墙 & 水箱楼梯间剪影（重复构件全走 MultiMesh 合批）
+	_add_box(unit, Vector3(0.0, bh * 0.5, 0.0), Vector3(bw, bh, bd), brick_mat, false, 0.0, false)
+	_add_box(unit, Vector3(0.0, 0.55, 0.0), Vector3(bw + 0.16, 1.10, bd + 0.16), mats["plinth"], false, 0.0, false)
+	for fl in range(1, num_floors + 1):
+		var ly: float = float(fl) * floor_h + 0.18
+		if ly < bh:
+			_push_ext_box(buckets, "conc_trim", center_pos + Vector3(0.0, ly, 0.0), Vector3(bw + 0.24, 0.20, bd + 0.24))
+
+	_push_ext_box(buckets, "roof_dark", center_pos + Vector3(0.0, bh + 0.06, 0.0), Vector3(bw + 0.12, 0.12, bd + 0.12))
+	var para_h: float = 0.72
+	_push_ext_box(buckets, "conc_trim", center_pos + Vector3(0.0, bh + para_h * 0.5, bd * 0.5), Vector3(bw + 0.22, para_h, 0.26))
+	_push_ext_box(buckets, "conc_trim", center_pos + Vector3(0.0, bh + para_h * 0.5, -bd * 0.5), Vector3(bw + 0.22, para_h, 0.26))
+	_push_ext_box(buckets, "conc_trim", center_pos + Vector3(bw * 0.5, bh + para_h * 0.5, 0.0), Vector3(0.26, para_h, bd + 0.22))
+	_push_ext_box(buckets, "conc_trim", center_pos + Vector3(-bw * 0.5, bh + para_h * 0.5, 0.0), Vector3(0.26, para_h, bd + 0.22))
+
+	# 屋顶楼梯间小房子 + 水箱塔 + 鱼骨天线剪影（透过 1F 窗抬头可清晰看见居民楼天际线）
+	_push_ext_box(buckets, "conc_trim", center_pos + Vector3(-bw * 0.22, bh + 1.25, 0.0), Vector3(2.8, 2.3, 2.4))
+	_push_ext_box(buckets, "conc_trim", center_pos + Vector3(-bw * 0.22, bh + 2.46, 0.0), Vector3(3.05, 0.16, 2.65))
+	var tank := MeshInstance3D.new()
+	var tm := CylinderMesh.new()
+	tm.top_radius = 0.85
+	tm.bottom_radius = 0.85
+	tm.height = 1.9
+	tank.mesh = tm
+	tank.material_override = mats["rust_iron"]
+	tank.position = Vector3(bw * 0.18, bh + 1.15, 0.0)
+	tank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	unit.add_child(tank)
+	_place_barrier_glb(unit, "prop_7f_roof_antenna_junk_90s.glb", Vector3(bw * 0.04, bh + 0.12, 0.0), 0.3, Vector3(1.15, 1.15, 1.15), false)
+
+	# 朝向四号楼的主立面窗列、凸阳台、单元门洞与外挂空调机
+	var span_len: float = bw if (face_axis == "N" or face_axis == "S") else bd
+	var face_dist: float = (bd * 0.5 + 0.05) if (face_axis == "N" or face_axis == "S") else (bw * 0.5 + 0.05)
+	var win_cols: int = clampi(int(floor(span_len / 3.8)), 3, 9)
+
+	var make_face_pos := func(along: float, y: float, out_off: float) -> Vector3:
+		match face_axis:
+			"N":
+				return Vector3(along, y, -(face_dist + out_off))
+			"S":
+				return Vector3(along, y, face_dist + out_off)
+			"E":
+				return Vector3(face_dist + out_off, y, along)
+			_:
+				return Vector3(-(face_dist + out_off), y, along)
+
+	var face_rot_y: float = 0.0
+	match face_axis:
+		"N": face_rot_y = PI
+		"S": face_rot_y = 0.0
+		"E": face_rot_y = PI * 0.5
+		_: face_rot_y = -PI * 0.5
+
+	# 一楼雨棚与暗门洞（宽正面居民楼设两个单元口）
+	if span_len >= 22.0 and with_balconies:
+		for u_off in [-span_len * 0.24, span_len * 0.24]:
+			_push_ext_box(buckets, "conc_trim", center_pos + make_face_pos.call(float(u_off), 2.86, 0.58), Vector3(3.1, 0.16, 1.15), face_rot_y)
+			_push_ext_box(buckets, "rust_iron", center_pos + make_face_pos.call(float(u_off), 1.32, 0.04), Vector3(1.9, 2.50, 0.08), face_rot_y)
+
+	for fl in range(0, num_floors):
+		var wy: float = float(fl) * floor_h + 1.65
+		if wy + 0.8 > bh:
+			continue
+		for ci in range(win_cols):
+			var frac: float = (float(ci) + 0.5) / float(win_cols) - 0.5
+			var along: float = frac * (span_len - 2.4)
+			if fl == 0 and with_balconies and span_len >= 22.0:
+				if absf(along + span_len * 0.24) < 1.9 or absf(along - span_len * 0.24) < 1.9:
+					continue
+			var lkey: String = "%d_%d" % [fl, ci]
+			var lit_kind: String = String(lit_windows.get(lkey, ""))
+			var gkey: String = "win_dark"
+			if lit_kind == "warm":
+				gkey = "win_warm"
+			elif lit_kind == "cold":
+				gkey = "win_cold"
+			elif lit_kind == "red":
+				gkey = "win_red"
+
+			_push_ext_box(buckets, "green_frame", center_pos + make_face_pos.call(along, wy, 0.02), Vector3(1.56, 1.44, 0.12), face_rot_y)
+			_push_ext_box(buckets, gkey, center_pos + make_face_pos.call(along, wy, 0.06), Vector3(1.36, 1.24, 0.05), face_rot_y)
+			_push_ext_box(buckets, "green_frame", center_pos + make_face_pos.call(along, wy, 0.095), Vector3(0.05, 1.28, 0.04), face_rot_y)
+			_push_ext_box(buckets, "green_frame", center_pos + make_face_pos.call(along, wy + 0.16, 0.095), Vector3(1.38, 0.05, 0.04), face_rot_y)
+			_push_ext_box(buckets, "conc_trim", center_pos + make_face_pos.call(along, wy - 0.78, 0.10), Vector3(1.70, 0.10, 0.24), face_rot_y)
+
+			# 每隔两列加 1999 突出混凝土小阳台
+			if with_balconies and fl >= 1 and (ci % 3 == 1):
+				_push_ext_box(buckets, "conc_trim", center_pos + make_face_pos.call(along, wy - 0.88, 0.46), Vector3(2.30, 0.14, 0.92), face_rot_y)
+				_push_ext_box(buckets, "conc_trim", center_pos + make_face_pos.call(along, wy - 0.36, 0.88), Vector3(2.30, 0.90, 0.10), face_rot_y)
+				_push_ext_box(buckets, "rust_iron", center_pos + make_face_pos.call(along, wy + 0.12, 0.88), Vector3(2.34, 0.06, 0.12), face_rot_y)
+
+			# 在 2~3 层窗侧稀疏挂载 Poly Haven 锈蚀/正常空调外机（按子网拆分单挂！）
+			if (fl == 1 or fl == 2) and ((ci + fl) % 3 == 0):
+				var ac_pos: Vector3 = make_face_pos.call(along + 1.18, wy - 0.42, 0.22)
+				var ac_sub: String = "exterior_aircon_unit_rusted" if ((ci + fl) % 2 == 0) else "exterior_aircon_unit"
+				_place_cc0_submesh(unit, "exterior_aircon_unit", ac_sub, Vector2(ac_pos.x, ac_pos.z), ac_pos.y, face_rot_y, 0.86, false, false)
+
+func _add_ext_brick_wall_run(parent: Node3D, a: Vector3, b: Vector3, height: float, mats: Dictionary, buckets: Dictionary) -> void:
+	var dx: float = b.x - a.x
+	var dz: float = b.z - a.z
+	var length: float = sqrt(dx * dx + dz * dz)
+	if length < 0.2:
+		return
+	var rot_y: float = -atan2(dz, dx)
+	var mid := (a + b) * 0.5
+	_add_box(parent, Vector3(mid.x, a.y + height * 0.5, mid.z), Vector3(length, height, 0.26), mats["brick"], false, rot_y, false)
+	_push_ext_box(buckets, "conc_trim", Vector3(mid.x, a.y + height + 0.06, mid.z), Vector3(length + 0.08, 0.12, 0.34), rot_y)
+	var pillars: int = maxi(2, int(round(length / 4.2)) + 1)
+	for i in range(pillars):
+		var t: float = float(i) / float(pillars - 1)
+		var pp: Vector3 = a.lerp(b, t)
+		_push_ext_box(buckets, "conc_trim", Vector3(pp.x, a.y + height * 0.5 + 0.06, pp.z), Vector3(0.38, height + 0.14, 0.38), rot_y)
+
+func _add_ext_street_lamp(parent: Node3D, pos: Vector3, rot_y: float, is_warm: bool, mats: Dictionary) -> Vector3:
+	_place_cc0_prop(parent, "street_lamp_01", Vector2(pos.x, pos.z), pos.y, rot_y, 1.08, false, false)
+	var bulb_pos := pos + Vector3(0.0, 3.92, 0.0)
+	var bulb := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.13
+	bulb.mesh = sm
+	bulb.material_override = mats["bulb_amber"] if is_warm else mats["bulb_cool"]
+	bulb.position = bulb_pos
+	bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(bulb)
+
+	var spot := SpotLight3D.new()
+	spot.light_color = Color(1.0, 0.72, 0.32) if is_warm else Color(0.58, 0.80, 0.98)
+	spot.light_energy = 16.5 if is_warm else 12.5
+	spot.spot_range = 20.5
+	spot.spot_attenuation = 1.24
+	spot.spot_angle = 66.0
+	spot.spot_angle_attenuation = 0.70
+	spot.light_volumetric_fog_energy = 1.55
+	spot.light_cull_mask = 4 # 仅照亮 Layer 3 室外世界，绝对零泄漏进 1F 室内！
+	spot.shadow_enabled = false
+	spot.position = bulb_pos - Vector3(0.0, 0.10, 0.0)
+	spot.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	parent.add_child(spot)
+	return bulb_pos
+
+func _add_ext_wall_lamp(parent: Node3D, pos: Vector3, rot_y: float, is_warm: bool, mats: Dictionary) -> Vector3:
+	_place_cc0_prop(parent, "street_lamp_02", Vector2(pos.x, pos.z), pos.y, rot_y, 1.0, false, false)
+	var fwd := Vector3(sin(rot_y), 0.0, cos(rot_y))
+	var bulb_pos := pos + fwd * 0.68 + Vector3(0.0, 1.48, 0.0)
+	var bulb := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.10
+	bulb.mesh = sm
+	bulb.material_override = mats["bulb_amber"] if is_warm else mats["bulb_cool"]
+	bulb.position = bulb_pos
+	bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(bulb)
+
+	var spot := SpotLight3D.new()
+	spot.light_color = Color(1.0, 0.74, 0.36) if is_warm else Color(0.58, 0.80, 0.98)
+	spot.light_energy = 14.5
+	spot.spot_range = 16.5
+	spot.spot_attenuation = 1.28
+	spot.spot_angle = 68.0
+	spot.spot_angle_attenuation = 0.74
+	spot.light_volumetric_fog_energy = 1.35
+	spot.light_cull_mask = 4
+	spot.shadow_enabled = false
+	spot.position = bulb_pos - Vector3(0.0, 0.12, 0.0)
+	spot.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	parent.add_child(spot)
+	return bulb_pos
+
+func _add_ext_catenary_wire(buckets: Dictionary, a: Vector3, b: Vector3, sag: float) -> void:
+	var segs: int = 10
+	var prev: Vector3 = a
+	for i in range(1, segs + 1):
+		var t: float = float(i) / float(segs)
+		var p: Vector3 = a.lerp(b, t)
+		p.y -= sin(t * PI) * sag
+		var diff: Vector3 = p - prev
+		var d: float = diff.length()
+		if d > 0.01:
+			var mid: Vector3 = (prev + p) * 0.5
+			var basis: Basis = Basis.looking_at(diff / d, Vector3.UP) * Basis.from_scale(Vector3(0.024, 0.024, d))
+			_push_ext_box_xform(buckets, "wire", Transform3D(basis, mid))
+		prev = p
+
+func _add_ext_utility_pole(parent: Node3D, pos: Vector3, height: float, mats: Dictionary) -> Vector3:
+	var pole := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.09
+	pm.bottom_radius = 0.14
+	pm.height = height
+	pole.mesh = pm
+	pole.material_override = mats["conc_trim"]
+	pole.position = pos + Vector3(0.0, height * 0.5, 0.0)
+	pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(pole)
+	_add_box(parent, pos + Vector3(0.0, height - 0.35, 0.0), Vector3(1.15, 0.09, 0.10), mats["rust_iron"], false, 0.0, false)
+	return pos + Vector3(0.0, height - 0.30, 0.0)
+
+func _add_ext_rain_zone(parent: Node3D, zone_name: String, pos: Vector3, extents: Vector3, amount: int = 180) -> void:
+	var gp := GPUParticles3D.new()
+	gp.name = zone_name
+	gp.amount = amount
+	gp.lifetime = 0.72
+	gp.preprocess = 0.72
+	gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gp.visibility_aabb = AABB(
+		Vector3(-extents.x - 1.5, -12.0, -extents.z - 1.5),
+		Vector3(extents.x * 2.0 + 3.0, 14.0, extents.z * 2.0 + 3.0)
+	)
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = extents
+	pm.direction = Vector3(0.03, -1.0, 0.02)
+	pm.spread = 1.8
+	pm.initial_velocity_min = 14.0
+	pm.initial_velocity_max = 18.0
+	pm.gravity = Vector3(0.0, -6.0, 0.0)
+	gp.process_material = pm
+
+	var drop := BoxMesh.new()
+	drop.size = Vector3(0.0065, 0.44, 0.0065)
+	var dmat := StandardMaterial3D.new()
+	dmat.albedo_color = Color(0.76, 0.88, 1.0, 0.42)
+	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	drop.material = dmat
+	gp.draw_pass_1 = drop
+	gp.position = pos
+	parent.add_child(gp)
+
+func _build_1f_exterior_world() -> void:
+	var ext_root := Node3D.new()
+	ext_root.name = "Floor1ExteriorWorld"
+	add_child(ext_root)
+
+	var mats: Dictionary = _make_1f_exterior_mats()
+	var buckets: Dictionary = {}
+	var g_y: float = -0.04
+
+	# ==================== 1. 室外雨夜主月光 + 反向天光辅光（严格仅照亮 Layer 3，0% 穿透室内） ====================
+	var ext_moon := DirectionalLight3D.new()
+	ext_moon.name = "ExteriorMoonLight1F"
+	ext_moon.light_color = Color(0.46, 0.68, 0.96)
+	ext_moon.light_energy = 1.30
+	ext_moon.light_volumetric_fog_energy = 0.0
+	ext_moon.light_cull_mask = 4
+	ext_moon.shadow_enabled = false
+	ext_moon.rotation_degrees = Vector3(-38.0, -32.0, 0.0)
+	ext_root.add_child(ext_moon)
+
+	# 反向低仰角雨夜天光辅光（照亮 2/3/5/6 号楼背光砖墙与湿树叶轮廓，根除“亮灯窗悬空黑空”观感，0 室内泄漏）
+	var ext_sky_fill := DirectionalLight3D.new()
+	ext_sky_fill.name = "ExteriorSkyFill1F"
+	ext_sky_fill.light_color = Color(0.30, 0.48, 0.72)
+	ext_sky_fill.light_energy = 0.46
+	ext_sky_fill.light_volumetric_fog_energy = 0.0
+	ext_sky_fill.light_cull_mask = 4
+	ext_sky_fill.shadow_enabled = false
+	ext_sky_fill.rotation_degrees = Vector3(-28.0, 148.0, 0.0)
+	ext_root.add_child(ext_sky_fill)
+
+	# ==================== 2. 室外湿润反光地面、小区柏油主路、西窄巷与花坛 ====================
+	var gnd := Node3D.new()
+	gnd.name = "ExteriorGroundAndRoads"
+	ext_root.add_child(gnd)
+
+	# 大院水泥基底（顶面 y=-0.04，低于 1F 室内水磨石 0.0 零穿插）
+	_add_box(gnd, Vector3(2.0, g_y - 0.10, 0.0), Vector3(96.0, 0.20, 94.0), mats["pavement"], false, 0.0, false)
+	# 南院东西向湿润柏油小区主路（z ∈ [13.9, 21.1]）
+	_add_box(gnd, Vector3(2.0, g_y + 0.01, 17.5), Vector3(92.0, 0.04, 7.2), mats["asphalt"], false, 0.0, false)
+	_add_box(gnd, Vector3(2.0, g_y + 0.06, 13.78), Vector3(92.0, 0.12, 0.28), mats["conc_trim"], false, 0.0, false)
+	_add_box(gnd, Vector3(2.0, g_y + 0.06, 21.22), Vector3(92.0, 0.12, 0.28), mats["conc_trim"], false, 0.0, false)
+	for rx in [-24.0, -17.5, -11.0, -4.5, 2.0, 8.5, 15.0, 21.5]:
+		_push_ext_box(buckets, "yellow_line", Vector3(float(rx), g_y + 0.032, 17.5), Vector3(2.8, 0.01, 0.15))
+	# 西侧雨夜窄巷柏油面（x ∈ [-19.9, -14.7], z ∈ [-20.5, 14.2]）
+	_add_box(gnd, Vector3(-17.3, g_y + 0.01, -3.2), Vector3(5.2, 0.04, 34.8), mats["asphalt"], false, 0.0, false)
+	# 南门厅门外步道与东西两座水泥红砖花坛
+	_add_box(gnd, Vector3(0.0, g_y + 0.02, 11.1), Vector3(3.4, 0.04, 5.6), mats["conc_trim"], false, 0.0, false)
+	for bed_cfg in [
+		[Vector3(-5.65, g_y + 0.16, 11.90), Vector3(7.1, 0.32, 2.8)],
+		[Vector3(6.35, g_y + 0.16, 11.90), Vector3(8.5, 0.32, 2.8)],
+	]:
+		var bpos: Vector3 = bed_cfg[0] as Vector3
+		var bsz: Vector3 = bed_cfg[1] as Vector3
+		_add_box(gnd, bpos, bsz, mats["brick"], false, 0.0, false)
+		_add_box(gnd, bpos + Vector3(0.0, 0.14, 0.0), Vector3(bsz.x - 0.28, 0.08, bsz.z - 0.28), mats["soil"], false, 0.0, false)
+
+	# ==================== 3. 四号楼自身完整红砖外立面 + 2F–5F 主楼壳（零穿帮） ====================
+	_build_1f_building4_outer_shell(ext_root, mats, buckets)
+
+	# ==================== 4. 南院主景区（门头雨棚 / 罩车 / 长椅 / 乔灌木 / 钠灯 / 小区铁门 / 对面 3 号楼） ====================
+	var south := Node3D.new()
+	south.name = "SouthCourtyard"
+	ext_root.add_child(south)
+
+	# 单元门头混凝土雨棚（精确贴南墙 z=8.09，正面朝 +Z，与传达室南窗 x=-2.46 留足 1.00m 净距）
+	_place_barrier_glb(south, "exterior_unit_canopy.glb", Vector3(0.0, -0.02, 8.09), 0.0, Vector3.ONE, false)
+	var canopy_lt := OmniLight3D.new()
+	canopy_lt.name = "UnitCanopyCeilingGlow"
+	canopy_lt.light_color = Color(1.0, 0.72, 0.36)
+	canopy_lt.light_energy = 2.4
+	canopy_lt.omni_range = 8.0
+	canopy_lt.omni_attenuation = 1.40
+	canopy_lt.light_volumetric_fog_energy = 1.0
+	canopy_lt.light_cull_mask = 4
+	canopy_lt.shadow_enabled = false
+	canopy_lt.position = Vector3(0.0, 2.38, 9.05)
+	south.add_child(canopy_lt)
+	_place_cc0_prop(south, "security_light", Vector2(-1.68, 8.13), 2.58, 0.0, 0.92, false, false)
+	_place_cc0_prop(south, "security_light", Vector2(1.68, 8.13), 2.58, 0.0, 0.92, false, false)
+
+	# 门头两侧水泥花盆 + 灌木 & 垃圾桶
+	_place_cc0_prop(south, "planter_box_01", Vector2(-1.95, 9.85), g_y, 0.0, 1.0, false, false)
+	_place_cc0_submesh(south, "shrub_03", "shrub_03_a", Vector2(-1.95, 9.85), g_y + 0.36, 0.3, 1.25, false, false)
+	_place_cc0_prop(south, "planter_box_01", Vector2(1.95, 9.85), g_y, 0.0, 1.0, false, false)
+	_place_cc0_submesh(south, "shrub_03", "shrub_03_b", Vector2(1.95, 9.85), g_y + 0.36, -0.4, 1.25, false, false)
+	_place_cc0_variant_group(south, "metal_trash_can", "rust", Vector3(-0.5, 0.0, 0.0), Vector2(2.65, 9.55), g_y, 0.25, 0.86, false, false)
+	_place_cc0_prop(south, "trashbag", Vector2(3.15, 9.52), g_y, 0.7, 0.88, false, false)
+
+	# 南院东西花坛乔木与灌木（西花坛留出传达室南窗 x=-3.2 清晰望向主路与 3 号楼的通透视廊）
+	_place_barrier_glb(south, "exterior_courtyard_tree_a.glb", Vector3(-7.8, g_y + 0.18, 11.9), 0.55, Vector3(0.95, 0.95, 0.95), false)
+	_place_barrier_glb(south, "exterior_courtyard_tree_b.glb", Vector3(7.4, g_y + 0.18, 11.7), 1.45, Vector3(0.96, 0.96, 0.96), false)
+	_place_barrier_glb(south, "exterior_courtyard_tree_b.glb", Vector3(-13.6, g_y, 22.8), 2.2, Vector3(1.02, 1.02, 1.02), false)
+	_place_barrier_glb(south, "exterior_courtyard_tree_a.glb", Vector3(12.6, g_y, 22.4), -0.9, Vector3(1.0, 1.0, 1.0), false)
+	_place_barrier_glb(south, "exterior_courtyard_tree_a.glb", Vector3(-1.4, g_y, 23.0), 1.8, Vector3(0.88, 0.88, 0.88), false)
+
+	var bed_y: float = g_y + 0.26
+	_place_cc0_submesh(south, "shrub_02", "shrub_02_b", Vector2(-5.5, 11.9), bed_y - 0.04, 0.4, 0.85, false, false)
+	_place_cc0_submesh(south, "shrub_02", "shrub_02_d", Vector2(-8.6, 11.4), bed_y - 0.04, 1.2, 0.88, false, false)
+	_place_cc0_submesh(south, "shrub_04", "shrub_04", Vector2(-3.2, 12.1), bed_y, 0.2, 1.65, false, false)
+	_place_cc0_submesh(south, "shrub_03", "shrub_03_a", Vector2(-2.7, 11.5), bed_y, 0.8, 1.45, false, false)
+	_place_cc0_submesh(south, "shrub_02", "shrub_02_d", Vector2(3.4, 11.8), bed_y - 0.04, -0.5, 0.90, false, false)
+	_place_cc0_submesh(south, "shrub_04", "shrub_04", Vector2(5.4, 12.1), bed_y, 1.1, 1.75, false, false)
+	_place_cc0_submesh(south, "shrub_02", "shrub_02_a", Vector2(9.4, 11.7), bed_y - 0.04, 0.7, 0.88, false, false)
+	_place_cc0_submesh(south, "weed_plant_02", "weed_plant_02_a_LOD0", Vector2(-4.4, 8.35), g_y, 0.2, 1.6, false, false)
+	_place_cc0_submesh(south, "weed_plant_02", "weed_plant_02_b_LOD0", Vector2(-11.4, 8.35), g_y, 1.1, 1.6, false, false)
+
+	# 院落街景道具（木长椅 / 1999 雨布罩车 / 隔离墩 / 路边电箱 / 琥珀钠灯 / 东口铸铁院门）
+	_place_cc0_prop(south, "painted_wooden_bench", Vector2(-3.9, 13.52), g_y + 0.01, 0.0, 1.0, false, false)
+	_place_cc0_prop(south, "painted_wooden_bench", Vector2(4.6, 13.52), g_y + 0.01, 0.0, 1.0, false, false)
+	_place_cc0_prop(south, "covered_car", Vector2(-6.3, 15.85), g_y + 0.02, PI * 0.5 + 0.05, 1.0, false, false)
+	_place_cc0_prop(south, "concrete_road_barrier_02", Vector2(11.4, 15.10), g_y + 0.02, 0.12, 0.95, false, false)
+	_place_cc0_prop(south, "concrete_road_barrier_02", Vector2(-13.6, 15.20), g_y + 0.02, -0.18, 0.95, false, false)
+	_place_cc0_prop(south, "utility_box_02", Vector2(11.8, 10.7), g_y, 0.0, 1.0, false, false)
+
+	var s_lamp_w: Vector3 = _add_ext_street_lamp(south, Vector3(-10.4, g_y + 0.02, 13.45), 0.0, true, mats)
+	var s_lamp_mid: Vector3 = _add_ext_street_lamp(south, Vector3(-0.9, g_y + 0.02, 21.48), PI, true, mats)
+	var s_lamp_e: Vector3 = _add_ext_street_lamp(south, Vector3(9.8, g_y + 0.02, 13.45), 0.0, true, mats)
+
+	# 东口小区铸铁院门 + 红砖院墙（从南单元大门向东斜看清晰可见）
+	_place_cc0_prop(south, "large_iron_gate", Vector2(17.8, 17.5), g_y + 0.02, PI * 0.5, 1.12, false, false)
+	_add_box(south, Vector3(17.8, g_y + 1.65, 15.72), Vector3(0.65, 3.30, 0.65), mats["brick"], false, 0.0, false)
+	_add_box(south, Vector3(17.8, g_y + 1.65, 19.28), Vector3(0.65, 3.30, 0.65), mats["brick"], false, 0.0, false)
+	_add_ext_brick_wall_run(south, Vector3(17.8, g_y, 19.55), Vector3(17.8, g_y, 26.8), 2.45, mats, buckets)
+	_add_ext_brick_wall_run(south, Vector3(-19.8, g_y, 21.5), Vector3(-19.8, g_y, 27.0), 2.45, mats, buckets)
+
+	# 对面 3 号居民楼（5 层红砖+阳台+空调外机+4 扇零星亮灯住户窗+屋顶水箱）
+	_build_exterior_tenement_block(
+		south, "Building3OppositeSouth",
+		Vector3(0.0, g_y, 31.2), 36.0, 9.0, 5, "N",
+		mats["brick"], mats, buckets,
+		{"1_2": "warm", "2_5": "warm", "3_3": "cold", "4_4": "red", "1_7": "cold"},
+		true
+	)
+	# 南院远景冷暖环境溢光（仅 Layer 3，让花坛老槐树、罩车与对面 3 号楼红砖立面在雨夜清晰可读）
+	var south_yard_wash := OmniLight3D.new()
+	south_yard_wash.name = "SouthCourtyardMoonWash"
+	south_yard_wash.light_color = Color(0.56, 0.72, 0.94)
+	south_yard_wash.light_energy = 3.2
+	south_yard_wash.omni_range = 24.0
+	south_yard_wash.omni_attenuation = 1.25
+	south_yard_wash.light_volumetric_fog_energy = 0.0
+	south_yard_wash.light_cull_mask = 4
+	south_yard_wash.shadow_enabled = false
+	south_yard_wash.position = Vector3(-3.5, 5.2, 22.8)
+	south.add_child(south_yard_wash)
+
+	# ==================== 5. 北后院景区（开放式单车棚 / 锈单车 / 晾衣架 / 铁丝网 / 乔木 / 5 号楼） ====================
+	var north := Node3D.new()
+	north.name = "NorthBackyard"
+	ext_root.add_child(north)
+
+	# 两座错落开放式波纹铁皮单车棚（z=-15.6，离北外墙 3m 净距，完全敞开不挡 5 号楼与夜空）
+	_place_barrier_glb(north, "exterior_bike_shed.glb", Vector3(0.2, g_y, -15.6), 0.0, Vector3.ONE, false)
+	_place_barrier_glb(north, "exterior_bike_shed.glb", Vector3(-9.8, g_y, -15.6), 0.0, Vector3(0.62, 1.0, 1.0), false)
+	# 棚下锈单车、废铁桶炉、蜂窝煤垛与木箱（全部内收至 z∈[-15.4,-14.9]，彻底远离 z=-16.85 低檐侧横杆零穿模！）
+	_place_barrier_glb(north, "barrier_rusted_bicycle.glb", Vector3(-10.1, g_y, -15.2), 0.22, Vector3.ONE, false)
+	_place_barrier_glb(north, "barrier_rusted_bicycle.glb", Vector3(-2.1, g_y, -15.2), -0.18, Vector3.ONE, false)
+	_place_barrier_glb(north, "barrier_rusted_bicycle.glb", Vector3(1.5, g_y, -15.2), 0.28, Vector3.ONE, false)
+	_place_barrier_glb(north, "barrier_rusted_bicycle.glb", Vector3(3.7, g_y, -15.1), -0.35, Vector3.ONE, false)
+	_place_cc0_prop(north, "barrel_stove", Vector2(-0.5, -15.1), g_y, 0.4, 1.0, false, false)
+	_place_barrier_glb(north, "prop_coal_heap_90s.glb", Vector3(-8.0, g_y, -15.0), 0.2, Vector3(0.95, 0.95, 0.95), false)
+	_place_cc0_prop(north, "old_tyre", Vector2(4.4, -15.2), g_y, 0.3, 1.0, false, false)
+	_place_cc0_prop(north, "wooden_crate_02", Vector2(-3.4, -15.0), g_y, 0.12, 0.95, false, false)
+
+	# 东段后院晾衣区（WIN-N4 视野）
+	_place_barrier_glb(north, "prop_7f_drying_rack_90s.glb", Vector3(8.6, g_y, -15.2), 0.18, Vector3.ONE, false)
+	_place_barrier_glb(north, "prop_7f_drying_rack_90s.glb", Vector3(11.4, g_y, -15.6), -0.25, Vector3.ONE, false)
+	_place_cc0_prop(north, "Barrel_02", Vector2(6.2, -15.8), g_y, 0.5, 0.96, false, false)
+
+	# 单车棚防雨外灯（稳挂于高檐底面下方 y=2.08，零穿铁皮顶；仅照亮 Layer 3 棚内单车与湿地面）
+	for sx_sl in [-2.4, 2.8]:
+		_place_cc0_prop(north, "security_light", Vector2(float(sx_sl), -14.18), 2.08, PI, 0.90, false, false)
+		var slt := OmniLight3D.new()
+		slt.light_color = Color(0.96, 0.72, 0.36) if sx_sl < 0.0 else Color(0.64, 0.84, 0.96)
+		slt.light_energy = 3.2
+		slt.omni_range = 9.0
+		slt.omni_attenuation = 1.38
+		slt.light_volumetric_fog_energy = 1.0
+		slt.light_cull_mask = 4
+		slt.shadow_enabled = false
+		slt.position = Vector3(float(sx_sl), 2.04, -14.65)
+		north.add_child(slt)
+
+	# 后院中景分段铁丝网围栏 + 4 棵高矮老树 + 灌木蕨类 + 2 盏路灯 + 红砖院墙
+	for fx_cl in [-11.4, -7.6, 5.4, 9.2]:
+		_place_cc0_submesh(north, "modular_chainlink_fence", "modular_chainlink_fence_double", Vector2(float(fx_cl), -18.5), g_y, 0.0, 1.0, false, false)
+		_place_cc0_submesh(north, "modular_chainlink_fence", "modular_chainlink_fence_post", Vector2(float(fx_cl), -18.5), g_y, 0.0, 1.0, false, false)
+
+	_place_barrier_glb(north, "exterior_courtyard_tree_a.glb", Vector3(-12.4, g_y, -19.2), 1.1, Vector3(0.98, 0.98, 0.98), false)
+	_place_barrier_glb(north, "exterior_courtyard_tree_b.glb", Vector3(-4.0, g_y, -20.5), 0.3, Vector3(1.04, 1.04, 1.04), false)
+	_place_barrier_glb(north, "exterior_courtyard_tree_a.glb", Vector3(6.4, g_y, -19.1), -1.3, Vector3(0.96, 0.96, 0.96), false)
+	_place_barrier_glb(north, "exterior_courtyard_tree_b.glb", Vector3(12.6, g_y, -20.2), 2.4, Vector3(1.0, 1.0, 1.0), false)
+
+	_place_cc0_submesh(north, "shrub_02", "shrub_02_a", Vector2(-10.5, -18.8), g_y - 0.03, 0.6, 0.92, false, false)
+	_place_cc0_submesh(north, "shrub_02", "shrub_02_c", Vector2(3.2, -19.2), g_y - 0.03, -0.8, 0.90, false, false)
+	_place_cc0_submesh(north, "shrub_02", "shrub_02_b", Vector2(9.8, -19.0), g_y - 0.03, 1.4, 0.92, false, false)
+	_place_cc0_submesh(north, "fern_02", "fern_02_b", Vector2(-6.4, -11.95), g_y, 0.3, 1.15, false, false)
+	_place_cc0_submesh(north, "fern_02", "fern_02_c", Vector2(5.2, -11.95), g_y, 1.2, 1.15, false, false)
+	_place_cc0_submesh(north, "weed_plant_02", "weed_plant_02_a_LOD0", Vector2(-9.2, -11.65), g_y, 0.5, 1.65, false, false)
+
+	var n_lamp_w: Vector3 = _add_ext_street_lamp(north, Vector3(-6.8, g_y, -18.0), 0.0, true, mats)
+	var n_lamp_e: Vector3 = _add_ext_street_lamp(north, Vector3(7.4, g_y, -18.0), 0.0, false, mats)
+	_add_ext_brick_wall_run(north, Vector3(-19.8, g_y, -21.8), Vector3(24.8, g_y, -21.8), 2.32, mats, buckets)
+
+	# 北侧对面 5 号居民楼（5 层斑驳砖混+阳台+外机+3 扇零星暗灯+屋顶水箱）
+	_build_exterior_tenement_block(
+		north, "Building5OppositeNorth",
+		Vector3(0.0, g_y, -31.8), 36.0, 9.0, 5, "S",
+		mats["brick_cool"], mats, buckets,
+		{"1_3": "warm", "2_6": "cold", "3_1": "warm", "4_5": "cold"},
+		true
+	)
+	var north_yard_wash := OmniLight3D.new()
+	north_yard_wash.name = "NorthCourtyardMoonWash"
+	north_yard_wash.light_color = Color(0.52, 0.70, 0.94)
+	north_yard_wash.light_energy = 2.9
+	north_yard_wash.omni_range = 24.0
+	north_yard_wash.omni_attenuation = 1.25
+	north_yard_wash.light_volumetric_fog_energy = 0.0
+	north_yard_wash.light_cull_mask = 4
+	north_yard_wash.shadow_enabled = false
+	north_yard_wash.position = Vector3(0.0, 5.2, -23.8)
+	north.add_child(north_yard_wash)
+
+	# ==================== 6. 西侧雨夜窄巷（相邻 2 号楼 / 壁挂路灯 / 隔离墩 / 电箱 / 蕨类野草） ====================
+	var west := Node3D.new()
+	west.name = "WestRainAlley"
+	ext_root.add_child(west)
+
+	_build_exterior_tenement_block(
+		west, "Building2WestNeighbor",
+		Vector3(-24.8, g_y, -2.0), 9.0, 36.0, 5, "E",
+		mats["brick_cool"], mats, buckets,
+		{"1_2": "warm", "2_5": "cold", "3_6": "warm"},
+		false
+	)
+	var w_lamp_n: Vector3 = _add_ext_wall_lamp(west, Vector3(-20.22, 3.32, -6.2), PI * 0.5, true, mats)
+	var w_lamp_s: Vector3 = _add_ext_wall_lamp(west, Vector3(-20.22, 3.32, 6.2), PI * 0.5, false, mats)
+
+	_place_cc0_prop(west, "concrete_road_barrier_02", Vector2(-17.4, 7.6), g_y + 0.02, 0.22, 0.95, false, false)
+	_place_cc0_prop(west, "concrete_road_barrier_02", Vector2(-17.2, -8.4), g_y + 0.02, -0.15, 0.95, false, false)
+	_place_cc0_prop(west, "utility_box_02", Vector2(-19.55, -4.4), g_y + 0.02, PI * 0.5, 1.0, false, false)
+	_place_cc0_variant_group(west, "metal_trash_can", "rust", Vector3(-0.5, 0.0, 0.0), Vector2(-19.4, 4.4), g_y + 0.02, 0.4, 0.85, false, false)
+	_place_cc0_prop(west, "trashbag", Vector2(-19.2, 5.1), g_y + 0.02, 1.1, 0.88, false, false)
+	_place_cc0_submesh(west, "fern_02", "fern_02_a", Vector2(-15.05, -7.8), g_y + 0.02, 0.6, 1.1, false, false)
+	_place_cc0_submesh(west, "fern_02", "fern_02_d", Vector2(-19.55, -7.2), g_y + 0.02, -0.4, 1.1, false, false)
+	_place_cc0_submesh(west, "weed_plant_02", "weed_plant_02_c_LOD0", Vector2(-15.05, 5.1), g_y + 0.02, 0.2, 1.65, false, false)
+	_place_barrier_glb(west, "exterior_courtyard_tree_b.glb", Vector3(-17.6, g_y, -15.6), 0.7, Vector3(0.95, 0.95, 0.95), false)
+	_place_barrier_glb(west, "exterior_courtyard_tree_a.glb", Vector3(-17.8, g_y, 11.4), -0.5, Vector3(0.92, 0.92, 0.92), false)
+
+	var w_pole_n: Vector3 = _add_ext_utility_pole(west, Vector3(-15.7, g_y, -10.0), 6.2, mats)
+	var w_pole_s: Vector3 = _add_ext_utility_pole(west, Vector3(-15.7, g_y, 10.2), 6.2, mats)
+
+	# ==================== 7. 东侧院落（老槐树影正对 WIN-E2 钉板窗 / 灌木 / 钠灯 / 东邻 6 号楼） ====================
+	var east := Node3D.new()
+	east.name = "EastCourtyard"
+	ext_root.add_child(east)
+
+	_place_barrier_glb(east, "exterior_courtyard_tree_a.glb", Vector3(20.2, g_y, 0.85), 0.85, Vector3(1.0, 1.0, 1.0), false)
+	_place_barrier_glb(east, "exterior_courtyard_tree_b.glb", Vector3(21.6, g_y, -8.4), 2.15, Vector3(1.02, 1.02, 1.02), false)
+	_place_barrier_glb(east, "exterior_courtyard_tree_a.glb", Vector3(22.2, g_y, 9.6), -0.6, Vector3(0.96, 0.96, 0.96), false)
+
+	_place_cc0_submesh(east, "shrub_02", "shrub_02_a", Vector2(18.6, 2.2), g_y - 0.03, 0.4, 0.92, false, false)
+	_place_cc0_submesh(east, "shrub_02", "shrub_02_d", Vector2(19.2, -5.6), g_y - 0.03, 1.5, 0.90, false, false)
+	_place_cc0_submesh(east, "shrub_03", "shrub_03_b", Vector2(16.6, -7.2), g_y, 0.3, 1.4, false, false)
+	_place_cc0_submesh(east, "fern_02", "fern_02_b", Vector2(15.2, -0.8), g_y, -0.7, 1.15, false, false)
+	_place_cc0_prop(east, "painted_wooden_bench", Vector2(18.5, -6.2), g_y, -PI * 0.5, 1.0, false, false)
+	_place_cc0_prop(east, "planter_box_01", Vector2(17.1, -8.2), g_y, PI * 0.5, 1.0, false, false)
+
+	var e_lamp_mid: Vector3 = _add_ext_street_lamp(east, Vector3(19.2, g_y, -1.8), -PI * 0.5, true, mats)
+	var e_lamp_n: Vector3 = _add_ext_street_lamp(east, Vector3(20.0, g_y, -11.4), -PI * 0.5, false, mats)
+	# 东端钉板窗 WIN-E2 正对老槐树湿枝暖琥珀侧照（仅 Layer 3，让木板缝外老树枝叶与 6 号楼轮廓清晰可见）
+	var east_tree_rim := OmniLight3D.new()
+	east_tree_rim.name = "EastTreeSodiumSideRim"
+	east_tree_rim.light_color = Color(1.0, 0.74, 0.36)
+	east_tree_rim.light_energy = 4.2
+	east_tree_rim.omni_range = 14.5
+	east_tree_rim.omni_attenuation = 1.28
+	east_tree_rim.light_volumetric_fog_energy = 0.85
+	east_tree_rim.light_cull_mask = 4
+	east_tree_rim.shadow_enabled = false
+	east_tree_rim.position = Vector3(18.0, 2.8, 2.4)
+	east.add_child(east_tree_rim)
+	_add_ext_brick_wall_run(east, Vector3(24.8, g_y, -21.8), Vector3(24.8, g_y, 14.2), 2.38, mats, buckets)
+
+	_build_exterior_tenement_block(
+		east, "Building6EastNeighbor",
+		Vector3(32.5, g_y, -3.5), 9.0, 32.0, 5, "W",
+		mats["brick"], mats, buckets,
+		{"1_3": "warm", "2_1": "cold", "3_4": "warm"},
+		false
+	)
+
+	# ==================== 8. 架空悬垂黑电线网（贯穿四面院落与楼顶上空，MultiMesh 1 Draw Call 合批） ====================
+	var wires := Node3D.new()
+	wires.name = "ExteriorOverheadWires"
+	ext_root.add_child(wires)
+	var s_pole_w: Vector3 = _add_ext_utility_pole(wires, Vector3(-13.8, g_y, 13.4), 6.2, mats)
+	var s_pole_e: Vector3 = _add_ext_utility_pole(wires, Vector3(15.2, g_y, 13.4), 6.2, mats)
+	var n_pole_w: Vector3 = _add_ext_utility_pole(wires, Vector3(-14.2, g_y, -18.2), 6.0, mats)
+	var n_pole_e: Vector3 = _add_ext_utility_pole(wires, Vector3(15.2, g_y, -18.2), 6.0, mats)
+
+	for pair in [
+		[s_pole_w, s_pole_e, 0.85],
+		[s_pole_w + Vector3(0.0, -0.30, 0.25), s_pole_e + Vector3(0.0, -0.30, 0.25), 1.05],
+		[s_pole_w, Vector3(-8.0, 6.2, 26.7), 0.78],
+		[s_pole_e, Vector3(10.0, 6.2, 26.7), 0.78],
+		[s_lamp_w + Vector3(0.0, 0.2, 0.0), s_lamp_mid + Vector3(0.0, 0.2, 0.0), 0.65],
+		[s_lamp_mid + Vector3(0.0, 0.2, 0.0), s_lamp_e + Vector3(0.0, 0.2, 0.0), 0.65],
+		[n_pole_w, n_pole_e, 0.85],
+		[n_pole_w + Vector3(0.0, -0.28, -0.22), n_pole_e + Vector3(0.0, -0.28, -0.22), 1.02],
+		[n_pole_w, Vector3(-9.0, 6.0, -27.2), 0.70],
+		[n_pole_e, Vector3(9.5, 6.0, -27.2), 0.70],
+		[n_lamp_w + Vector3(0.0, 0.2, 0.0), n_lamp_e + Vector3(0.0, 0.2, 0.0), 0.65],
+		[w_pole_n, w_pole_s, 0.75],
+		[w_pole_n, w_lamp_n + Vector3(0.0, 0.4, 0.0), 0.42],
+		[w_pole_s, w_lamp_s + Vector3(0.0, 0.4, 0.0), 0.42],
+		[e_lamp_mid + Vector3(0.0, 0.2, 0.0), e_lamp_n + Vector3(0.0, 0.2, 0.0), 0.62],
+		[e_lamp_mid + Vector3(0.0, 0.2, 0.0), s_pole_e, 0.72],
+	]:
+		_add_ext_catenary_wire(buckets, pair[0] as Vector3, pair[1] as Vector3, float(pair[2]))
+
+	# 批量提交全部室外重复建筑构件与电线（~1400 实例合并为 <=11 个 MultiMeshInstance3D Draw Call）
+	_flush_ext_box_buckets(ext_root, buckets, mats)
+
+	# ==================== 9. 四面界外 3D 夜雨丝（严守建筑外 >=1.0m，零室内飘雨） ====================
+	var rain_root := Node3D.new()
+	rain_root.name = "ExteriorNightRain1F"
+	ext_root.add_child(rain_root)
+	_add_ext_rain_zone(rain_root, "RainSouthYard", Vector3(0.0, 9.2, 15.6), Vector3(17.0, 0.4, 6.2), 240)
+	_add_ext_rain_zone(rain_root, "RainNorthYard", Vector3(0.0, 9.2, -18.2), Vector3(17.0, 0.4, 5.8), 220)
+	_add_ext_rain_zone(rain_root, "RainWestAlley", Vector3(-17.4, 8.8, -1.5), Vector3(2.0, 0.4, 12.2), 180)
+	_add_ext_rain_zone(rain_root, "RainEastYard", Vector3(19.6, 9.2, -2.5), Vector3(4.0, 0.4, 11.2), 200)
+
+	# 统一将室外世界全部网格纳入 Layer 1 + Layer 3（mask = 5），接受室外月光/远景钠灯且绝对隔离室内渲染层！
+	_set_visual_layers_recursive(ext_root, 5)
+
 func _build_cc0_grime_decals() -> void:
 	if bool(floor_data.get("openSky", false)):
 		return
@@ -3574,15 +5487,32 @@ func _build_cc0_grime_decals() -> void:
 		_add_wall_grime_decal(root, "Leaking006", Vector3(4.85, 1.72, 1.51), s_wall, 0.44, 1.65, 0.78)
 		_add_wall_grime_decal(root, "Leaking018A", Vector3(8.05, 1.56, 1.51), s_wall, 1.05, 1.05, 0.74)
 		_add_wall_grime_decal(root, "Leaking003", Vector3(12.60, 2.58, 1.51), s_wall, 2.05, 1.02, 0.82)
-		_add_wall_grime_decal(root, "Leaking001", Vector3(14.31, 2.22, 0.40), e_wall, 2.00, 1.10, 0.82)
-		_add_wall_grime_decal(root, "Leaking009", Vector3(14.31, 0.40, 0.35), e_wall, 2.20, 0.58, 0.80)
+		_add_wall_grime_decal(root, "Leaking001", Vector3(14.31, 2.68, 0.55), e_wall, 1.85, 0.82, 0.82)
+		_add_wall_grime_decal(root, "Leaking009", Vector3(14.31, 0.40, 0.82), e_wall, 1.65, 0.54, 0.80)
+
+		# 新增 1F 阻挡点位墙面渗水与地面井盖/地坪裂损贴花（若对应 AmbientCG 贴花已落盘则自动生效）
+		_add_wall_grime_decal(root, "Leaking008", Vector3(1.51, 1.38, 4.90), e_wall, 1.25, 1.15, 0.78)
+		_add_wall_grime_decal(root, "Leaking008", Vector3(-12.90, 1.42, 1.51), s_wall, 1.30, 1.15, 0.76)
+		_add_wall_grime_decal(root, "Leaking005", Vector3(11.29, 1.35, -2.55), w_wall, 1.20, 1.35, 0.80)
+		_add_wall_grime_decal(root, "Leaking005", Vector3(-3.20, 1.25, -8.09), s_wall, 1.45, 1.35, 0.82)
+		_add_wall_grime_decal(root, "Leaking004", Vector3(-14.31, 0.86, -3.20), w_wall, 1.15, 1.20, 0.76)
+		_add_wall_grime_decal(root, "Leaking004", Vector3(-14.31, 0.44, -6.40), w_wall, 1.35, 0.76, 0.76)
+		_add_wall_grime_decal(root, "Leaking004", Vector3(-9.60, 0.44, -11.11), n_wall, 1.40, 0.76, 0.78)
+		_add_wall_grime_decal(root, "Leaking004", Vector3(3.20, 0.44, -11.11), n_wall, 1.40, 0.76, 0.78)
+
+		_add_floor_grime_decal(root, "ManholeCover006", Vector3(-3.20, 0.02, -1.16), 0.72, 0.72, 0.0, 0.88)
+		_add_floor_grime_decal(root, "ManholeCover006", Vector3(-3.20, 0.02, -8.72), 0.76, 0.76, 0.4, 0.88)
+		_add_floor_grime_decal(root, "ManholeCover008", Vector3(12.65, 0.02, -2.20), 0.74, 0.74, 0.25, 0.88)
+		_add_floor_grime_decal(root, "AsphaltDamage001", Vector3(13.45, 0.02, -3.20), 1.45, 1.35, 0.15, 0.80)
+		_add_floor_grime_decal(root, "AsphaltDamage001", Vector3(0.0, 0.02, 7.36), 1.50, 1.15, 0.0, 0.72)
+		_add_floor_grime_decal(root, "AsphaltDamage001", Vector3(0.0, 0.02, -10.52), 1.45, 1.15, 0.3, 0.76)
 
 		# 西段主走廊 + 101 堂屋门侧 + 传达室内墙角潮渍
 		_add_wall_grime_decal(root, "Leaking019A", Vector3(-4.82, 1.58, -1.51), n_wall, 0.96, 1.05, 0.74)
 		_add_wall_grime_decal(root, "Leaking003", Vector3(-8.80, 2.60, -1.51), n_wall, 2.15, 1.06, 0.80)
 		_add_wall_grime_decal(root, "Leaking009", Vector3(-6.20, 0.40, 1.51), s_wall, 2.35, 0.60, 0.76)
 		_add_wall_grime_decal(root, "Leaking012A", Vector3(-5.15, 1.65, 1.51), s_wall, 1.10, 1.10, 0.72)
-		_add_wall_grime_decal(root, "Leaking003", Vector3(-3.20, 2.62, 7.91), s_wall, 1.95, 0.96, 0.68)
+		_add_wall_grime_decal(root, "Leaking003", Vector3(-3.20, 2.74, 7.91), s_wall, 1.85, 0.84, 0.68)
 		_add_wall_grime_decal(root, "Leaking009", Vector3(-1.69, 0.38, 6.20), e_wall, 2.10, 0.56, 0.68)
 	else:
 		# 2F-6F 自动在电表箱下方与长走廊墙段叠加适量 AmbientCG 渗水污渍（提升全楼统一 3A 质感）

@@ -28,6 +28,14 @@ var pitch: float = 0.0
 var move_speed: float = 4.6
 var sprint_mult: float = 1.48
 var mouse_sensitivity: float = 0.0022
+var invert_y: bool = false
+var mouse_deadzone: float = 0.0
+var mouse_smoothing: float = 0.0
+var mouse_acceleration: float = 0.0
+var ambient_enabled: bool = true
+var _smooth_dx: float = 0.0
+var _smooth_dy: float = 0.0
+var _settings_cb: Callable = Callable()
 
 var flashlight_on: bool = true
 var input_enabled: bool = false
@@ -167,6 +175,13 @@ func _ready() -> void:
 	_load_fp_arms()
 
 	_setup_real_audio()
+	_settings_cb = Callable(self, "apply_user_settings")
+	apply_user_settings(ArchiveStore.get_settings())
+	ArchiveStore.subscribe_settings(_settings_cb)
+
+func _exit_tree() -> void:
+	if _settings_cb.is_valid():
+		ArchiveStore.unsubscribe_settings(_settings_cb)
 
 func _load_flashlight_projector() -> Texture2D:
 	if ResourceLoader.exists(FLASHLIGHT_PROJECTOR_PATH):
@@ -371,12 +386,52 @@ func set_outdoor_rain_enabled(enabled: bool) -> void:
 	_outdoor_rain_enabled = enabled
 	if _amb_rain == null:
 		return
-	if enabled:
+	if enabled and ambient_enabled:
 		if _amb_rain.stream != null and not _amb_rain.playing:
 			_amb_rain.play()
 	else:
 		if _amb_rain.playing:
 			_amb_rain.stop()
+
+func set_ambient_enabled(enabled: bool) -> void:
+	ambient_enabled = enabled
+	set_outdoor_rain_enabled(_outdoor_rain_enabled)
+
+func set_fov(deg: float) -> void:
+	if camera != null:
+		camera.fov = clampf(deg, 60.0, 95.0)
+
+func set_invert_y(val: bool) -> void:
+	invert_y = val
+
+func apply_settings(s: Dictionary) -> void:
+	apply_user_settings(s)
+
+func apply_user_settings(s: Dictionary) -> void:
+	if s.is_empty():
+		return
+	if s.has("fov"):
+		set_fov(float(s["fov"]))
+	if s.has("mouse_sensitivity"):
+		set_mouse_sensitivity(float(s["mouse_sensitivity"]))
+	if s.has("invert_y"):
+		set_invert_y(bool(s["invert_y"]))
+	if s.has("mouse_deadzone"):
+		mouse_deadzone = clampf(float(s["mouse_deadzone"]), 0.0, 4.0)
+	if s.has("mouse_smoothing"):
+		mouse_smoothing = clampf(float(s["mouse_smoothing"]), 0.0, 0.9)
+	if s.has("mouse_acceleration"):
+		mouse_acceleration = clampf(float(s["mouse_acceleration"]), 0.0, 1.0)
+	if s.has("pixel_mode"):
+		pixel_mode = bool(s["pixel_mode"])
+	if s.has("ambient_enabled"):
+		set_ambient_enabled(bool(s["ambient_enabled"]))
+	var is_muted: bool = bool(s.get("muted", false))
+	var vol_lin: float = float(s.get("master_volume", 0.75))
+	if is_muted or vol_lin <= 0.001:
+		AudioServer.set_bus_mute(0, true)
+	else:
+		set_master_volume_linear(vol_lin)
 
 func set_flashlight_battery_ratio(ratio: float) -> void:
 	_battery_ratio = clampf(ratio, 0.0, 1.0)
@@ -562,13 +617,31 @@ func _unhandled_input(event: InputEvent) -> void:
 			_dragging_look = false
 	elif event is InputEventMouseMotion:
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or _dragging_look:
-			yaw -= event.relative.x * mouse_sensitivity
-			pitch = clampf(pitch - event.relative.y * mouse_sensitivity, -1.36, 1.36)
+			var rel: Vector2 = event.relative
+			var rel_len: float = rel.length()
+			if mouse_deadzone > 0.01 and rel_len <= mouse_deadzone:
+				return
+			if mouse_deadzone > 0.01 and rel_len > mouse_deadzone:
+				rel = rel.normalized() * (rel_len - mouse_deadzone)
+			var accel_gain: float = 1.0
+			if mouse_acceleration > 0.001:
+				accel_gain = 1.0 + clampf(rel.length() / 42.0, 0.0, 1.8) * mouse_acceleration
+			var dx: float = rel.x * accel_gain
+			var dy: float = rel.y * accel_gain
+			if mouse_smoothing > 0.001:
+				var keep: float = clampf(mouse_smoothing, 0.0, 0.9)
+				_smooth_dx = lerpf(dx, _smooth_dx, keep)
+				_smooth_dy = lerpf(dy, _smooth_dy, keep)
+				dx = _smooth_dx
+				dy = _smooth_dy
+			var pitch_sign: float = 1.0 if invert_y else -1.0
+			yaw -= dx * mouse_sensitivity
+			pitch = clampf(pitch + dy * mouse_sensitivity * pitch_sign, -1.36, 1.36)
 			rotation.y = yaw
 			eye_pivot.rotation.x = pitch
 			# 惯性手部与手电随动滞后（营造厚重真实的写实第一人称手感）
-			_sway_target_x = clampf(_sway_target_x - event.relative.x * 0.00055, -0.038, 0.038)
-			_sway_target_y = clampf(_sway_target_y + event.relative.y * 0.00045, -0.028, 0.028)
+			_sway_target_x = clampf(_sway_target_x - dx * 0.00055, -0.038, 0.038)
+			_sway_target_y = clampf(_sway_target_y + dy * 0.00045 * (-pitch_sign), -0.028, 0.028)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ESCAPE:

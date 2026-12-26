@@ -2,6 +2,19 @@
   "version": 2,
   "masterMeterId": "meter-7f-master",
   "trueEndingRequiredNotes": 6,
+  "meta": {
+    "title": "幸福里 404",
+    "subtitle": "夜间抄表守则",
+    "englishSub": "XINGFU LI 404",
+    "edition": "城南供电所 · 一九九九年十一月铅印本",
+    "docNo": "供南字第 044 号",
+    "stampDate": "1999-11-27 00:00",
+    "logline": "照着木夹板上写的做，别自己拿主意。",
+    "warning": "本楼于一九九九年中元节后封闭待拆，住户已迁空。夜间作业务必遵守铅印守则。天亮前，于销户单上签字。",
+    "repoUrl": "https://github.com/waitaoxiao985/scare_game",
+    "version": "v3.0.0",
+    "rawVersion": "3.0.0"
+  },
   "rules": [
     {
       "id": 1,
@@ -70,10 +83,264 @@
       }
     }
   ],
+  "anomalies": [
+    {
+      "id": 1,
+      "key": "normal",
+      "name": "正常层",
+      "klass": "N",
+      "danger": false,
+      "desc": "春联鲜红，猫眼暗淡，公告栏是本所的白纸通知，四块电表缓慢正转。一切如常。",
+      "note": "越是如常，越要开箱核对。不看表就签字，等于替别人应名。",
+      "hint": "开箱 → 签字 → 走上行楼梯"
+    },
+    {
+      "id": 2,
+      "key": "white_couplet",
+      "name": "白事挽联",
+      "klass": "A",
+      "danger": true,
+      "desc": "四〇四户的红春联变成惨白纸黑字挽联，门心「福」字化作「奠」字轮廓并渗出血痕。",
+      "note": "红事换白事。住户八月就搬空了，这纸是新的。",
+      "hint": "严禁签字，按 Q 标记异常"
+    },
+    {
+      "id": 3,
+      "key": "peephole",
+      "name": "猫眼反窥",
+      "klass": "A",
+      "danger": true,
+      "desc": "黄铜猫眼变成惨白眼白与黑瞳孔，随你的步伐死死转动，门内传来指甲抓门声。",
+      "note": "每一层的〇一都在看。那晚隔猫眼看她的到底是哪一层，已经说不清了。",
+      "hint": "严禁签字，按 Q 标记异常"
+    },
+    {
+      "id": 4,
+      "key": "ghost_hands",
+      "name": "404 门缝鬼手",
+      "klass": "A",
+      "danger": true,
+      "desc": "焊死的四〇四双层门虚掩十二厘米黑缝，八根青灰色手指从门内死死扣住铁门框。",
+      "note": "门是从里面扶住的。她拍了一夜的门，现在都归她了。",
+      "hint": "别靠近门缝（一米内她会砸门），切勿签字"
+    },
+    {
+      "id": 5,
+      "key": "burned_poster",
+      "name": "宣传画烧焦人脸",
+      "klass": "A",
+      "danger": true,
+      "desc": "电表箱旁「安全用电模范家庭」宣传画上，一家三口五官烧成焦黑空洞斜视着你。",
+      "note": "画上那家人早搬走了。盯着你的不是画。",
+      "hint": "严禁签字，按 Q 标记异常"
+    },
+    {
+      "id": 6,
+      "key": "bloody_handprints",
+      "name": "鬼打墙血手印",
+      "klass": "A",
+      "danger": true,
+      "desc": "墨绿墙裙上多出一排排焦黑手印，墙面红色楼层喷漆异变为扭曲的「444F」。",
+      "note": "都是往上扒的。那晚烟往上走，人也只能往上走。",
+      "hint": "严禁签字，按 Q 标记异常"
+    },
+    {
+      "id": 7,
+      "key": "meter_arc",
+      "name": "偷电狂转电弧",
+      "klass": "B",
+      "danger": true,
+      "desc": "拉开电表箱瞬间，〇三户铝盘疯转，读数跳成 0404.4，迸溅蓝白像素电火花。",
+      "note": "豆腐坊的电打这儿走，不打表上走。线在墙里烧了两个月。",
+      "hint": "开箱可见，按 Q 标记异常，切勿签字"
+    },
+    {
+      "id": 8,
+      "key": "meter_reverse",
+      "name": "阴间倒转渗灰",
+      "klass": "B",
+      "danger": true,
+      "desc": "玻璃罩内布满烧焦纸灰，铝盘逆时针倒转。箱门内侧留字：「老周已经签过名了」。",
+      "note": "老周是左手写字，这行字是右手写的。楼是认纸的：纸上说谁签了，它就留谁。",
+      "hint": "切勿签字，按 Q 标记异常"
+    },
+    {
+      "id": 9,
+      "key": "fake_notice",
+      "name": "黑印假通知",
+      "klass": "C",
+      "danger": true,
+      "desc": "公告栏贴出崭新红纸《补充通知》，落款盖着一枚黑色方印，要求你违背铅印守则。",
+      "note": "本所公章是红的，黑章是回执——收讫，不退。它说的和所长说的一样，所以更不能签。",
+      "hint": "识破不照办，按 Q 标记异常"
+    },
+    {
+      "id": 10,
+      "key": "red_light",
+      "name": "血色声控灯",
+      "klass": "C",
+      "danger": true,
+      "desc": "头顶白炽灯骤然爆成暗红血光，墙面浮现模糊长影。",
+      "note": "红光之下，光即是眼，动即是名。",
+      "hint": "F 关手电屏息 5 秒 → 灯灭后 Space 跺脚"
+    },
+    {
+      "id": 11,
+      "key": "opera_radio",
+      "name": "夜半旦角戏腔",
+      "klass": "C",
+      "danger": true,
+      "desc": "走廊响起失真收音机京剧青衣唱腔，身后传来碎步声，地砖掠过暗红戏服裙摆。",
+      "note": "她在找一张脸。你低头，她就认不出你。",
+      "hint": "低头盯地不回头，或按 E 进衣柜避险（自动熄灭手电；柜门外窥探时按住 Space 屏息）"
+    },
+    {
+      "id": 12,
+      "key": "blackout_knock",
+      "name": "拉闸停电敲门",
+      "klass": "C",
+      "danger": true,
+      "desc": "整层死寂全黑，声控灯彻底熄灭，唯有电表箱内一户仍亮着红灯。",
+      "note": "门里咳的不是住户。那是那晚没人应的那一声。听完就走，别开门。",
+      "hint": "E 查户号 → R 敲门三下 → 走下行楼梯"
+    },
+    {
+      "id": 13,
+      "key": "red_shoes",
+      "name": "回煞绣花鞋",
+      "klass": "A",
+      "danger": true,
+      "desc": "四〇四门垫上凭空出现一双红缎彩鞋；回头再看时，鞋尖已悄无声息朝向了你。",
+      "note": "红彩鞋，唱青衣的脚上才穿。鞋尖冲门内是回屋，鞋尖冲你是留客。",
+      "hint": "别等它走过来，切勿签字"
+    }
+  ],
+  "storyNotes": [
+    {
+      "id": "note-1f",
+      "floor": 1,
+      "title": "老周的台账页 · 其一",
+      "dateStamp": "1999-11-24 00:40",
+      "author": "前任抄表员 · 老周",
+      "zone": "foyer",
+      "x": 1.72,
+      "z": 3.15,
+      "shortLabel": "值班室桌上的泛黄台账页",
+      "paragraphs": [
+        "小陈，你迟早会摸到这间屋。所里租的，放台账，我一九八二年进所就在这张桌上喝茶。左边抽屉里有半条红塔山，你拿去抽，别让何所长看见。",
+        "那烟是三〇三的男人六月三十号塞给我的。他家铝盘转得发飘，我一眼就看出线有问题。他把我拉进厨房，两条烟往我怀里一塞，说周师傅，豆腐坊不容易。我说行。回到这张桌子前，我在台账上给他打了个勾。",
+        "说实话，那会儿我没觉得这是什么事。这栋楼我抄了十七年，哪家偷电哪家不偷，我心里一本账，从来只当是人情。四〇四那个老太婆倒是不偷电，就是烦，回回追着我问这个月用了几度，收音机开得震天响，一句一句往楼道里钻。我连她家的表都懒得细看。",
+        "现在每点着一根烟，手都在抖。上楼以后记住：表盘比人诚实。铝盘慢转才是活电；疯转、倒转、落满纸灰的，一个字都别签。签了，就是替六月那个勾再画一回押。",
+        "还有件事我到今天也没想通：楼封了三个月，电一直没断。问何所长，他说拆的时候一块儿停。"
+      ],
+      "marginNote": "红笔批注：只签正常的表。",
+      "relatedAnomalyId": null
+    },
+    {
+      "id": "note-2f",
+      "floor": 2,
+      "title": "老周的皱纸便条 · 其二",
+      "dateStamp": "1999-11-24 01:10",
+      "author": "前任抄表员 · 老周",
+      "zone": "west_wing",
+      "x": -7.9,
+      "z": -3.25,
+      "shortLabel": "二〇三灶台边压着的皱纸",
+      "paragraphs": [
+        "你脚下这间是二〇三的厨房。灶台上那口大锅，磨了一夏天豆子。墙上那根烧黑的铜线看见没有？从表前头接的，电打这儿走，不打表上走。二〇三和三〇三是兄弟俩，一家接一根，豆腐坊的电费一年到头比一户人家还少。",
+        "中元节那晚下大雨。烟是从这条竖井里的旧表箱先冒出来的——线在墙里烧了两个月，那晚烧穿了，火顺着竖井往上跑，到六楼才炸开。火调报告写\"线路老化\"。老化个屁。那根线六月三十号就在我眼皮底下。",
+        "开箱听见蓝白电弧响，按 Q 标记异常，拒签。这一步我六月没做。我做了，四〇四的老太太现在还在听她的戏。",
+        "对了，夹板上的蓝字不是我写的。我拿到它的时候那些字就在上头，笔画很年轻，一看就是刚出校门的孩子。十一月五号进去过一个姓蒋的，所里说他辞职回老家了。我问他老家在哪儿，没人答得上来。"
+      ],
+      "marginNote": "红笔批注：见疯转 0404.4，按 Q 拒签。线是热的，别碰。",
+      "relatedAnomalyId": 7
+    },
+    {
+      "id": "note-3f",
+      "floor": 3,
+      "title": "断电巡查记录残片 · 其三",
+      "dateStamp": "1999-11-24 01:55",
+      "author": "前任抄表员 · 老周",
+      "zone": "east_stairwell",
+      "x": 5.2,
+      "z": -1.65,
+      "shortLabel": "三〇三方桌上的残页",
+      "paragraphs": [
+        "我就坐在三〇三的方桌边上写这个。这家人的电早停了，表上却还剩一点红灯，红得像香头。整层拉闸的时候别慌，打手电开箱，找那盏红灯，记下户号。",
+        "红灯亮的那户，是那晚关着门没应声的人家。去敲三下。门里会咳两声，很苍老，像是憋了很久才敢咳出来。那不是住户，住户八月就搬空了。那是这栋楼让你听一遍——那晚她在每一扇门外，就是这么咳的。她拍了多少扇门，我现在一扇一扇都数得出来。",
+        "听完就走。别应声，别开门，别问她是谁。十月那回我在这层应了一声\"有人吗\"，门里的咳嗽就停了，换成拍门，拍到天亮。",
+        "敲错门，等于替她点了别人的名。"
+      ],
+      "marginNote": "红笔批注：红灯户号 → [R] 敲门三下 → 听见咳嗽就走。别开。",
+      "relatedAnomalyId": 12
+    },
+    {
+      "id": "note-4f",
+      "floor": 4,
+      "title": "中元节火情调查底稿 · 其四",
+      "dateStamp": "1999-11-24 02:40",
+      "author": "前任抄表员 · 老周",
+      "zone": "nw_laundry_wing",
+      "x": -8.25,
+      "z": -13.6,
+      "shortLabel": "煤堆旁压着的牛皮纸",
+      "paragraphs": [
+        "四〇四只有一间屋子，可它的门每层都有。你从一楼走到这儿，门牌一直是四〇四——门跟着她走。",
+        "那晚她跑出来的时候没穿鞋。红彩鞋整整齐齐摆在门垫上，鞋尖朝外。烟从三楼往上灌，四〇二堆在拐角的煤和纸箱把下楼的道堵死了；她拍四〇一的门，里头在烧纸，门没开。她只能往上跑。",
+        "走廊灯转暗红的时候，那不是电的毛病，是那晚火光映在楼道顶上的颜色。关手电，站死，等红光自己灭。红光里别跑——你在红光里跑，她就当你也是那晚跑掉的邻居。",
+        "火调报告我想办法抄了一份。起火部位：六〇三室外竖井。起火原因：线路老化。再加一句\"四〇四住户使用老旧电器，加重线路负荷\"。一句结论，把死人写成了帮凶。她那台红灯牌，是剧团退下来的时候送的，她擦得比脸还干净。",
+        "前年腊月她追到楼下值班室，问我能不能帮她把楼道的灯换个亮些的，说她眼神不好，晚上看不清台阶。我说不归我管，就把门带上了。"
+      ],
+      "marginNote": "红笔批注：红灯——关灯、站定，灭灯后跺脚。她跑过四层，你别陪她跑。",
+      "relatedAnomalyId": 10
+    },
+    {
+      "id": "note-5f",
+      "floor": 5,
+      "title": "戏班旧节目单背面 · 其五",
+      "dateStamp": "1999-11-24 03:30",
+      "author": "前任抄表员 · 老周",
+      "zone": "ne_meter_wing",
+      "x": 8.15,
+      "z": -10.8,
+      "shortLabel": "灵堂香案上的节目单",
+      "paragraphs": [
+        "林素秋，市京剧团唱青衣的，楼里人都叫她林老板。老头子走得早，儿子在南方，起先一年回来一趟，后来几年没回来，信也没有。她一个人守着四〇四，那台红灯牌从早开到晚，唱得最多的是《锁麟囊》——春秋亭外风雨暴。楼里的孩子都跟她学过身段，她教一遍，自己先笑场。",
+        "这间灵堂是五楼两个老太太偷偷回来布置的，第二天就叫拆迁办清了。可你看香炉，香灰是新的。别去数纸钱。",
+        "走廊里响起戏腔，别抬头，别回头，盯死脚下的地砖。她不是冲你来的。她在找一张脸，一张隔着猫眼看她的脸。你低着头，她就认不出你。上一回我在这层回了头，门垫上那双红彩鞋的鞋尖正对着我。",
+        "她给过我一把炒瓜子，用旧节目单包着，说周师傅，抄表辛苦。我嫌她手上有烟味——她不抽烟，那是别人家的烟往她屋里钻。我把瓜子搁在值班室窗台上，没吃。",
+        "她跑到了六楼。再往上是天台。天台的门锁着，钥匙在七楼总配电室里。差一道门。"
+      ],
+      "marginNote": "红笔批注：戏腔——低头盯地砖，绝不回头。来不及上楼，就按 [E] 进衣柜。",
+      "relatedAnomalyId": 11
+    },
+    {
+      "id": "note-6f",
+      "floor": 6,
+      "title": "老周最后的自白书 · 终章",
+      "dateStamp": "1999-11-24 05:12",
+      "author": "前任抄表员 · 老周",
+      "zone": "main_corridor",
+      "x": 0.95,
+      "z": -16.9,
+      "shortLabel": "留宿间床头压着的染灰信纸",
+      "paragraphs": [
+        "我走不出六楼了。不是腿的事。表箱门里侧写着「老周已经签过名了」，右手字，我是左手。我想起来了：二十三号下午，何所长桌上那张销户单的存根，户号 0404，抄表员老周，签好了，日期二十三。他让我签，我没签。他替我签了。",
+        "楼是认纸的。纸上写了谁签过，它就留谁，不管字是谁的手写出来的。八月二十七进去断电的齐师傅、五号进去的小蒋，纸上都\"签过\"。你口袋里那张销户单，抄表员一栏填的是谁，你自己看。",
+        "我欠她的，都在这几页里了：二〇三、三〇三的铜线，四〇二的煤，四〇一没开的门，六〇一那只猫眼，窗台上那把没吃的瓜子，还有我这个勾。害死她的没有鬼。",
+        "别签。七楼总配电室里有一块倒着走字的总表，读数 0404.0。标记它，别签。何所长会在对讲机里让你签，他怎么说你都别签。然后带着这几页下楼，天亮了交到派出所。替我把六月三十号那个勾划掉。",
+        "有人敲门。三下。我没开。"
+      ],
+      "marginNote": "红笔批注：七楼总表——标记，别签字。",
+      "relatedAnomalyId": 8
+    }
+  ],
   "endings": {
     "true": {
       "badge": "TRUE ENDING · CASE 404 CLOSED",
       "title": "404 结案",
+      "tone": "gold",
+      "toast": "总表标了异常，六页纸都在口袋里。你走出了幸福里 4 号楼——404，结案。",
       "paragraphs": [
         "你把那块倒着走了三个月的总表标成异常，一个字没签，揣着六页纸走出单元门。天刚好亮。",
         "派出所的人是上午到的。火调重新立了案：不是线路老化，是二〇三、三〇三绕过电表的那根铜线，在墙里烧了两个月。结论里\"四〇四住户使用老旧电器\"那一句，被划掉了。",
@@ -86,9 +353,25 @@
     "normal": {
       "badge": "NORMAL ENDING · 06:00",
       "title": "侥幸下班",
+      "tone": "blue",
+      "toast": "全楼总表核对完毕。天快亮了——你活着走出了幸福里 4 号楼。",
       "paragraphs": [
         "七层楼的表都核完了。全楼总表你标了异常，一个字没签，天亮前走下了那栋楼。",
-        "你手里只有 3 页纸，拼不出六月三十号那个勾。能替老周说清楚的另外几页，散在楼里，跟着碎砖一起运走了。",
+        "你一页纸都没带出来。能替老周说清楚的那六页，散在楼里，跟着碎砖一起运走了。",
+        "三天后，所里的台账上写着：幸福里四号楼，销户完毕。抄表员一栏，是你的名字。",
+        "你不记得自己签过。",
+        "从那以后，每到午夜你都睡不着。总有人在敲门。三下。"
+      ],
+      "paragraphsZero": [
+        "七层楼的表都核完了。全楼总表你标了异常，一个字没签，天亮前走下了那栋楼。",
+        "你一页纸都没带出来。能替老周说清楚的那六页，散在楼里，跟着碎砖一起运走了。",
+        "三天后，所里的台账上写着：幸福里四号楼，销户完毕。抄表员一栏，是你的名字。",
+        "你不记得自己签过。",
+        "从那以后，每到午夜你都睡不着。总有人在敲门。三下。"
+      ],
+      "paragraphsWithCountTemplate": [
+        "七层楼的表都核完了。全楼总表你标了异常，一个字没签，天亮前走下了那栋楼。",
+        "你手里只有 {n} 页纸，拼不出六月三十号那个勾。能替老周说清楚的另外几页，散在楼里，跟着碎砖一起运走了。",
         "三天后，所里的台账上写着：幸福里四号楼，销户完毕。抄表员一栏，是你的名字。",
         "你不记得自己签过。",
         "从那以后，每到午夜你都睡不着。总有人在敲门。三下。"
@@ -97,6 +380,8 @@
     "hidden": {
       "badge": "HIDDEN ENDING · 轮到你了",
       "title": "顶替",
+      "tone": "dark",
+      "toast": "笔尖落下。整栋楼的表，同时停了一秒。",
       "emphasis": "「别签。不管是谁让你签。」",
       "paragraphs": [
         "笔尖落下去。整栋楼的表同时停了一秒，然后从一楼到七楼，一块一块，倒着转了起来。",
@@ -106,6 +391,1224 @@
         "「照着上面写的做，别自己拿主意。」"
       ]
     }
+  },
+  "normalEndingHint": "线索提示：本周目收齐六页老周笔记，并在天台把「四〇四 · 全楼总表」标记为异常（切勿签字），即可揭开真结局《404 结案》。",
+  "masterConfirmSignLabel": "这是四〇四的销户签字。落笔就收不回了。",
+  "hiddenEndingRule6Annotation": "（你的笔迹）别签。不管是谁让你签。",
+  "walkieConfig": {
+    "charTypeSec": 0.07,
+    "maxTypeSec": 2.2,
+    "holdBaseSec": 2,
+    "holdPerCharSec": 0.05,
+    "replyWindowSec": 7,
+    "gapSec": 1.6,
+    "maxLineChars": 48
+  },
+  "walkieScript": {
+    "start": {
+      "id": "start",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "小陈？能听见吧。何所长。",
+        "抄完七层，在销户单上签字，天亮前下来。别的，不用你管。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": "……小陈？信号不好？算了。",
+      "coughBefore": false,
+      "choices": [
+        {
+          "key": "1",
+          "label": "老周到底怎么失踪的？",
+          "reply": "老周的事所里在处理。你把表抄完就行。",
+          "response": "老周的事所里在处理。你把表抄完就行。",
+          "stance": "probe"
+        },
+        {
+          "key": "2",
+          "label": "收到。",
+          "reply": "嗯。机灵点。",
+          "response": "嗯。机灵点。",
+          "stance": "comply"
+        }
+      ]
+    },
+    "first_meter": {
+      "id": "first_meter",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "一块了。表都慢转吧？慢转就签，别盯着铝盘看个没完。老周教你的那些，别全信。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": null,
+      "coughBefore": false,
+      "choices": []
+    },
+    "first_flag": {
+      "id": "first_flag",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "你标记了什么？",
+        "谁让你按 Q 的？划掉。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": "听见没有？划掉。",
+      "coughBefore": false,
+      "choices": [
+        {
+          "key": "1",
+          "label": "铝盘疯转，读数 0404.4。",
+          "reply": "那是表计自检。我在这行干了三十年。划掉。",
+          "response": "那是表计自检。我在这行干了三十年。划掉。",
+          "stance": "probe"
+        },
+        {
+          "key": "2",
+          "label": "知道了，我划掉。",
+          "reply": "这就对了。",
+          "response": "这就对了。",
+          "stance": "comply"
+        }
+      ]
+    },
+    "blackout_ok": {
+      "id": "blackout_ok",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "走了就好。三楼的表记完就上。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": null,
+      "coughBefore": false,
+      "choices": []
+    },
+    "master_flag": {
+      "id": "master_flag",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "你标记了？",
+        "小陈，你听我说。把笔放下，把夹板放下，空手下来，咱们什么都好商量。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": null,
+      "coughBefore": false,
+      "choices": []
+    },
+    "note_1": {
+      "id": "note_1",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "你进值班室干什么？",
+        "老周桌子上的东西，看可以，别往心里去。他那人，写东西夸张。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": null,
+      "coughBefore": false,
+      "choices": []
+    },
+    "note_2": {
+      "id": "note_2",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "蓝字？……那孩子的事所里不清楚。你少打听。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": null,
+      "coughBefore": false,
+      "choices": []
+    },
+    "note_3": {
+      "id": "note_3",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "方桌上的纸别碰。三〇三家的东西，看了要长记性。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": null,
+      "coughBefore": false,
+      "choices": []
+    },
+    "note_4": {
+      "id": "note_4",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "你手里那页纸是老周瞎写的。火调结论局里盖了章的。你算老几。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": "听见没有？",
+      "coughBefore": false,
+      "choices": [
+        {
+          "key": "1",
+          "label": "结论说火是她的收音机引起的。",
+          "reply": "……结论是结论。你抄你的表。",
+          "response": "……结论是结论。你抄你的表。",
+          "stance": "defy"
+        },
+        {
+          "key": "2",
+          "label": "好，我不看了。",
+          "reply": "乖。",
+          "response": "乖。",
+          "stance": "comply"
+        }
+      ]
+    },
+    "note_5": {
+      "id": "note_5",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "老太婆的收音机吵了十几年，整栋楼都烦她。你少往她身上想。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": null,
+      "coughBefore": false,
+      "choices": []
+    },
+    "note_6": {
+      "id": "note_6",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "……小陈？说话。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": "小陈。你师傅当年，也是这么不听话。",
+      "coughBefore": true,
+      "choices": [
+        {
+          "key": "1",
+          "label": "老周在六楼。",
+          "reply": "……你看见他了？",
+          "response": "……你看见他了？",
+          "stance": "probe"
+        },
+        {
+          "key": "2",
+          "label": "销户单上的名字，是你填的。",
+          "reply": "我填的。你是所里的人，你的名字本来就该在所里的单子上。",
+          "response": "我填的。你是所里的人，你的名字本来就该在所里的单子上。",
+          "stance": "defy"
+        }
+      ]
+    },
+    "floor_2": {
+      "id": "floor_2",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "二楼。二〇三是豆腐坊的，表有点毛毛躁躁，正常的。该签签。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": null,
+      "coughBefore": false,
+      "choices": []
+    },
+    "floor_3": {
+      "id": "floor_3",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "三楼断电是拆迁办拉的闸。找红灯那户，敲三下，听见咳嗽就走。",
+        "别开门。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": null,
+      "coughBefore": false,
+      "choices": [
+        {
+          "key": "1",
+          "label": "门里咳的是谁？",
+          "reply": "是风。老楼漏风。",
+          "response": "是风。老楼漏风。",
+          "stance": "probe"
+        },
+        {
+          "key": "2",
+          "label": "收到。",
+          "reply": "嗯。",
+          "response": "嗯。",
+          "stance": "comply"
+        }
+      ]
+    },
+    "floor_4": {
+      "id": "floor_4",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "小陈……听见吗……四楼……签完就上……"
+      ],
+      "defiantLines": [],
+      "silenceResponse": null,
+      "coughBefore": false,
+      "choices": []
+    },
+    "floor_5": {
+      "id": "floor_5",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "五楼那些白布是搬迁办留下的，别碰。",
+        "也别数纸钱。"
+      ],
+      "defiantLines": [],
+      "silenceResponse": null,
+      "coughBefore": false,
+      "choices": []
+    },
+    "floor_6": {
+      "id": "floor_6",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "……小陈……六楼了……签了……就下来……"
+      ],
+      "defiantLines": [],
+      "silenceResponse": null,
+      "coughBefore": false,
+      "choices": []
+    },
+    "floor_7": {
+      "id": "floor_7",
+      "speaker": "何所长 · CH-04",
+      "lines": [
+        "七楼。总配电室。总表读数 0404.0，照着填上，签字，下来。",
+        "你转正的报告我签好了，就压在我桌上。"
+      ],
+      "defiantLines": [
+        "七楼了。你这脾气，跟你师傅一个样。",
+        "总表读数 0404.0，填上，签字，下来。别让我等。"
+      ],
+      "silenceResponse": "别让我等。",
+      "coughBefore": false,
+      "choices": [
+        {
+          "key": "1",
+          "label": "那块表在倒转。",
+          "reply": "倒转也是数。填。",
+          "response": "倒转也是数。填。",
+          "stance": "probe"
+        },
+        {
+          "key": "2",
+          "label": "好。",
+          "reply": "好孩子。",
+          "response": "好孩子。",
+          "stance": "comply"
+        }
+      ]
+    }
+  },
+  "horrorTriggers": {
+    "interval": {
+      "initialMinMs": 5500,
+      "initialMaxMs": 9500,
+      "minMs": 8500,
+      "maxMs": 16500
+    },
+    "events": [
+      {
+        "id": "red_light_surge",
+        "label": "血红声控灯",
+        "caption": "头顶白炽灯「啪」地爆成暗红血光——屏息，别动。",
+        "durationMs": 2200,
+        "flashColor": "rgba(188, 22, 18, 0.42)",
+        "peakTrauma": 0.85,
+        "fovKick": 7.5
+      },
+      {
+        "id": "door_404_hands",
+        "label": "404 门缝鬼手",
+        "caption": "四〇四铁门骤然震响，苍白手指死死扣住了门框。",
+        "durationMs": 2400,
+        "flashColor": "rgba(145, 18, 16, 0.36)",
+        "peakTrauma": 0.95,
+        "fovKick": 9
+      },
+      {
+        "id": "opera_whisper_flicker",
+        "label": "夜半旦角戏腔",
+        "caption": "走廊尽头掠过一截暗红戏服裙摆——低头，别回头。",
+        "durationMs": 2600,
+        "flashColor": "rgba(120, 12, 16, 0.34)",
+        "peakTrauma": 0.78,
+        "fovKick": 6.5
+      },
+      {
+        "id": "meter_arc_jolt",
+        "label": "电表箱爆弧",
+        "caption": "集中电表箱迸溅蓝白电弧，〇三户铝盘疯转至 0404.4。",
+        "durationMs": 1900,
+        "flashColor": "rgba(140, 210, 255, 0.38)",
+        "peakTrauma": 0.88,
+        "fovKick": 6
+      }
+    ]
+  },
+  "hallucinations": {
+    "config": {
+      "darknessThresholdSec": 5,
+      "maxDarknessSec": 30,
+      "lightRecoveryMultiplier": 2.5,
+      "lightRecoverySec": 2.5,
+      "minDelayMs": 2200,
+      "maxDelayMs": 6200
+    },
+    "effects": [
+      {
+        "id": "sickly_hue_shift",
+        "label": "幽绿色偏",
+        "caption": "黑暗漫过视线，墙面泛起病态幽绿的扭曲重影。",
+        "cssFilter": "hue-rotate(92deg) saturate(1.85) contrast(1.24) brightness(0.92)",
+        "grade": {
+          "hue": 1.605,
+          "saturation": 1.85,
+          "contrast": 1.24,
+          "brightness": 0.92,
+          "invert": 0,
+          "tint": [
+            0.141,
+            0.502,
+            0.322
+          ],
+          "tintAmount": 0.16
+        },
+        "noiseOpacity": 0.28,
+        "tintColor": "rgba(36, 128, 82, 0.16)",
+        "durationMs": 2100
+      },
+      {
+        "id": "crimson_negative",
+        "label": "负片反相",
+        "caption": "眼底一瞬反相——无光走廊的轮廓正在褪色倒错。",
+        "cssFilter": "invert(0.84) hue-rotate(155deg) contrast(1.36) saturate(1.45)",
+        "grade": {
+          "hue": 2.705,
+          "saturation": 1.45,
+          "contrast": 1.36,
+          "brightness": 1,
+          "invert": 0.84,
+          "tint": [
+            0.686,
+            0.11,
+            0.086
+          ],
+          "tintAmount": 0.18
+        },
+        "noiseOpacity": 0.36,
+        "tintColor": "rgba(175, 28, 22, 0.18)",
+        "durationMs": 1450
+      },
+      {
+        "id": "sepia_static_bleed",
+        "label": "雪花噪点",
+        "caption": "久处无光之处，视网膜浮起阵阵雪花般的陈年噪点。",
+        "cssFilter": "sepia(0.88) contrast(1.42) brightness(0.84) saturate(1.6)",
+        "grade": {
+          "hue": 0.28,
+          "saturation": 0.62,
+          "contrast": 1.42,
+          "brightness": 0.84,
+          "invert": 0,
+          "tint": [
+            0.69,
+            0.525,
+            0.227
+          ],
+          "tintAmount": 0.3
+        },
+        "noiseOpacity": 0.46,
+        "tintColor": "rgba(176, 134, 58, 0.14)",
+        "durationMs": 2300
+      },
+      {
+        "id": "bleached_spectral_burn",
+        "label": "过曝视幻",
+        "caption": "失光过久引发视幻，走廊色彩在余光中剧烈偏移。",
+        "cssFilter": "hue-rotate(-58deg) contrast(1.48) saturate(2.05) brightness(1.12)",
+        "grade": {
+          "hue": -1.012,
+          "saturation": 2.05,
+          "contrast": 1.48,
+          "brightness": 1.12,
+          "invert": 0,
+          "tint": [
+            0.455,
+            0.18,
+            0.659
+          ],
+          "tintAmount": 0.16
+        },
+        "noiseOpacity": 0.38,
+        "tintColor": "rgba(116, 46, 168, 0.16)",
+        "durationMs": 1750
+      }
+    ]
+  },
+  "introActs": {
+    "totalDurationMs": 10500,
+    "bootMinDurationMs": 1450,
+    "bootMilestones": [
+      {
+        "threshold": 0,
+        "label": "城南供电所夜间终端启动中"
+      },
+      {
+        "threshold": 26,
+        "label": "正在校准幸福里四号楼影像底片"
+      },
+      {
+        "threshold": 58,
+        "label": "正在校验一九九九年十一月销户台账"
+      },
+      {
+        "threshold": 84,
+        "label": "铁壳手电与楼道声控照明自检通过"
+      },
+      {
+        "threshold": 100,
+        "label": "终端就绪 · 准许进入主界面"
+      }
+    ],
+    "acts": [
+      {
+        "id": "act-sealed",
+        "index": 0,
+        "startMs": 0,
+        "endMs": 2650,
+        "dateCode": "一九九九年 · 中元节后",
+        "chapterTitle": "封楼",
+        "lines": [
+          "中元节夜里，城南幸福里四号楼起了火。四〇四独居的林老太，没能出来。",
+          "火调说是线路老化。楼封了。可每到午夜，四〇四门前的电表还在走字。"
+        ],
+        "accentTone": "amber",
+        "imageFile": "cover_corridor_404_1795850100305.jpg",
+        "imagePath": "res://assets/images/cover_corridor_404_1795850100305.jpg",
+        "cue": "distant_hum"
+      },
+      {
+        "id": "act-missing",
+        "index": 1,
+        "startMs": 2650,
+        "endMs": 5500,
+        "dateCode": "三日前 · 11 月 24 日 00:05",
+        "chapterTitle": "失联",
+        "lines": [
+          "带你入行的老周独自进楼核表，再没出来。第三天清晨，他的夹板出现在供电所台阶上。",
+          "夹板回来了。他撕下来的那几页，一页都没回来。"
+        ],
+        "accentTone": "crimson",
+        "imageFile": "cover_meter_box_1795850104481.jpg",
+        "imagePath": "res://assets/images/cover_meter_box_1795850104481.jpg",
+        "cue": "paper_flip"
+      },
+      {
+        "id": "act-tonight",
+        "index": 2,
+        "startMs": 5500,
+        "endMs": 8300,
+        "dateCode": "1999-11-27 · 00:05",
+        "chapterTitle": "顶班",
+        "lines": [
+          "何所长塞给你夹板和一张销户单——抄表员一栏，已经用钢笔填好了你的名字。",
+          "身后的单元铁栅门，咔哒一声反锁了。"
+        ],
+        "accentTone": "crimson",
+        "imageFile": "cover_poster_stairwell_1795850104296.jpg",
+        "imagePath": "res://assets/images/cover_poster_stairwell_1795850104296.jpg",
+        "cue": "gate_lock"
+      },
+      {
+        "id": "act-rule",
+        "index": 3,
+        "startMs": 8300,
+        "endMs": 10500,
+        "dateCode": "供南字第 044 号 · 铁律",
+        "chapterTitle": "午夜巡楼",
+        "lines": [
+          "「照着木夹板上写的做，别自己拿主意。」",
+          "点亮铁壳手电。天亮之前，只签正常的表，只认看见的账。"
+        ],
+        "accentTone": "phosphor",
+        "imageFile": "cover_corridor_404_1795850100305.jpg",
+        "imagePath": "res://assets/images/cover_corridor_404_1795850100305.jpg",
+        "cue": "flashlight_click"
+      }
+    ],
+    "prologueIntroActs": [
+      {
+        "id": "prologue-identity",
+        "index": 0,
+        "stamp": "序章 · 1999.11.24 深夜",
+        "headline": "幸福里 4 号楼 · 6F",
+        "subline": "你是城南供电所老抄表员——老周",
+        "detail": "即将拆迁的停电旧楼，今晚替班夜巡。",
+        "accentTone": "amber",
+        "imageFile": "cover_corridor_404_1795850100305.jpg",
+        "imagePath": "res://assets/images/cover_corridor_404_1795850100305.jpg",
+        "cue": "paper_flip"
+      },
+      {
+        "id": "prologue-objective",
+        "index": 1,
+        "stamp": "今晚任务 · 6F 抄表",
+        "headline": "查清六楼电表 · 摸进 404 室",
+        "subline": "正常表签字，异常表绝不落笔",
+        "detail": "若听见走廊有动静，立刻躲进衣柜。",
+        "accentTone": "crimson",
+        "imageFile": "cover_meter_box_1795850104481.jpg",
+        "imagePath": "res://assets/images/cover_meter_box_1795850104481.jpg",
+        "cue": "flashlight_click"
+      }
+    ]
+  },
+  "openingCinema": {
+    "durationSec": 102,
+    "skipUnlockSec": 1,
+    "lampClickSec": 96.2,
+    "acts": [
+      {
+        "index": 0,
+        "id": "act-sealed",
+        "startSec": 0,
+        "endSec": 28,
+        "dateCode": "一九九九年 · 中元节夜",
+        "title": "封楼",
+        "accentTone": "amber"
+      },
+      {
+        "index": 1,
+        "id": "act-missing",
+        "startSec": 28,
+        "endSec": 52,
+        "dateCode": "三日前 · 1999-11-24 00:05",
+        "title": "失联",
+        "accentTone": "crimson"
+      },
+      {
+        "index": 2,
+        "id": "act-tonight",
+        "startSec": 52,
+        "endSec": 76,
+        "dateCode": "1999-11-27 · 00:05",
+        "title": "顶班",
+        "accentTone": "crimson"
+      },
+      {
+        "index": 3,
+        "id": "act-darkroom",
+        "startSec": 76,
+        "endSec": 102,
+        "dateCode": "供南字第 044 号 · 铁律",
+        "title": "暗室落座",
+        "accentTone": "phosphor"
+      }
+    ],
+    "subtitles": [
+      {
+        "id": "shot_01",
+        "actIndex": 0,
+        "startSec": 0.6,
+        "endSec": 4.7,
+        "speaker": null,
+        "text": "一九九九年，中元节夜。暴雨倾盆，幸福里四号楼起火。",
+        "tone": "narration"
+      },
+      {
+        "id": "shot_02",
+        "actIndex": 0,
+        "startSec": 5.4,
+        "endSec": 9.6,
+        "speaker": null,
+        "text": "四〇四室独居的林素秋，退休前在市京剧团唱青衣。",
+        "tone": "narration"
+      },
+      {
+        "id": "shot_03",
+        "actIndex": 0,
+        "startSec": 10.4,
+        "endSec": 13.8,
+        "speaker": null,
+        "text": "竖井里的私接铜线暗烧了两个月，那一晚终于炸穿了楼道。",
+        "tone": "urgent"
+      },
+      {
+        "id": "shot_04",
+        "actIndex": 0,
+        "startSec": 14.4,
+        "endSec": 19.2,
+        "speaker": null,
+        "text": "她赤脚逃出四〇四，拍响走廊里每一扇门。猫眼亮了，却没有一扇打开。",
+        "tone": "urgent"
+      },
+      {
+        "id": "shot_05",
+        "actIndex": 0,
+        "startSec": 20,
+        "endSec": 23.2,
+        "speaker": null,
+        "text": "火调报告盖上了四个红字：线路老化。",
+        "tone": "narration"
+      },
+      {
+        "id": "shot_06",
+        "actIndex": 0,
+        "startSec": 23.9,
+        "endSec": 27.6,
+        "speaker": null,
+        "text": "楼封了，人搬空了。可每到午夜，四〇四门前的电表，还在自己走字。",
+        "tone": "narration"
+      },
+      {
+        "id": "shot_07_intro",
+        "actIndex": 1,
+        "startSec": 28.2,
+        "endSec": 29.35,
+        "speaker": null,
+        "text": "三日前，十一月二十四日零点零五分。老周盯着台账上的红勾，彻夜难眠。",
+        "tone": "narration"
+      },
+      {
+        "id": "shot_07_voice",
+        "actIndex": 1,
+        "startSec": 29.4,
+        "endSec": 33.2,
+        "speaker": "老周",
+        "text": "“……六月三十号那个勾，早该划掉了。”",
+        "tone": "dialogue"
+      },
+      {
+        "id": "shot_08",
+        "actIndex": 1,
+        "startSec": 33.9,
+        "endSec": 37.6,
+        "speaker": null,
+        "text": "他独自提着手电与木夹板，推开了封存已久的四号楼。",
+        "tone": "narration"
+      },
+      {
+        "id": "shot_09",
+        "actIndex": 1,
+        "startSec": 38.4,
+        "endSec": 42.1,
+        "speaker": null,
+        "text": "手电光扫过褪色的白事挽联，门上那张「福」字正往下渗水。",
+        "tone": "narration"
+      },
+      {
+        "id": "shot_10",
+        "actIndex": 1,
+        "startSec": 42.9,
+        "endSec": 47.1,
+        "speaker": null,
+        "text": "老周僵在原地。颤抖的光圈里，是一双鞋尖朝他的红绣花鞋。",
+        "tone": "urgent"
+      },
+      {
+        "id": "shot_11",
+        "actIndex": 1,
+        "startSec": 47.9,
+        "endSec": 51.7,
+        "speaker": null,
+        "text": "第三天清晨，老周的木夹板出现在供电所台阶上。撕掉的六页，一页也没回来。",
+        "tone": "narration"
+      },
+      {
+        "id": "shot_12",
+        "actIndex": 2,
+        "startSec": 52.4,
+        "endSec": 55.7,
+        "speaker": null,
+        "text": "一九九九年十一月二十七日，零点零五分。城南供电所夜班办公室。",
+        "tone": "narration"
+      },
+      {
+        "id": "shot_13",
+        "actIndex": 2,
+        "startSec": 56.7,
+        "endSec": 61.1,
+        "speaker": "何所长",
+        "text": "“老周没回来。单子上的名字，所里已经替你填好了。”",
+        "tone": "dialogue"
+      },
+      {
+        "id": "shot_14",
+        "actIndex": 2,
+        "startSec": 61.9,
+        "endSec": 66.1,
+        "speaker": null,
+        "text": "销户单上，「抄表员：陈默」四个字，早已用钢笔填妥。",
+        "tone": "urgent"
+      },
+      {
+        "id": "shot_15",
+        "actIndex": 2,
+        "startSec": 67.2,
+        "endSec": 70.9,
+        "speaker": "何所长",
+        "text": "“照着夹板上写的做，别自己拿主意。”",
+        "tone": "dialogue"
+      },
+      {
+        "id": "shot_16",
+        "actIndex": 2,
+        "startSec": 72.1,
+        "endSec": 75.7,
+        "speaker": null,
+        "text": "身后的单元铁栅门重重合拢，铜锁咔哒一声扣死。",
+        "tone": "urgent"
+      },
+      {
+        "id": "shot_17",
+        "actIndex": 3,
+        "startSec": 76.5,
+        "endSec": 81,
+        "speaker": null,
+        "text": "穿过潮湿的地下长廊，尽头便是封存夜间影像的暗室。",
+        "tone": "narration"
+      },
+      {
+        "id": "shot_18",
+        "actIndex": 3,
+        "startSec": 82,
+        "endSec": 85.6,
+        "speaker": null,
+        "text": "推开封存暗室的门，黑暗里只剩旧电视机一点红灯。",
+        "tone": "narration"
+      },
+      {
+        "id": "shot_19",
+        "actIndex": 3,
+        "startSec": 86.8,
+        "endSec": 89.8,
+        "speaker": null,
+        "text": "放下档案箱，拉开桌前木椅。",
+        "tone": "narration"
+      },
+      {
+        "id": "shot_22",
+        "actIndex": 3,
+        "startSec": 98.3,
+        "endSec": 101.6,
+        "speaker": null,
+        "text": "天亮之前，只签正常的表，只认看见的账。",
+        "tone": "narration"
+      }
+    ]
+  },
+  "prologue": {
+    "spawn": {
+      "x": -6.4,
+      "z": 3.2,
+      "yaw": 3.141592653589793
+    },
+    "initialOpenDoors": [
+      "door-6f-zhou"
+    ],
+    "lockedDistractionDoors": [
+      "door-6f-601"
+    ],
+    "ghostPursuitSpawn": {
+      "x": -6.4,
+      "z": -6.4
+    },
+    "introActs": [
+      {
+        "id": "prologue-identity",
+        "index": 0,
+        "stamp": "序章 · 1999.11.24 深夜",
+        "headline": "幸福里 4 号楼 · 6F",
+        "subline": "你是城南供电所老抄表员——老周",
+        "detail": "即将拆迁的停电旧楼，今晚替班夜巡。",
+        "accentTone": "amber",
+        "imageFile": "cover_corridor_404_1795850100305.jpg",
+        "imagePath": "res://assets/images/cover_corridor_404_1795850100305.jpg",
+        "cue": "paper_flip"
+      },
+      {
+        "id": "prologue-objective",
+        "index": 1,
+        "stamp": "今晚任务 · 6F 抄表",
+        "headline": "查清六楼电表 · 摸进 404 室",
+        "subline": "正常表签字，异常表绝不落笔",
+        "detail": "若听见走廊有动静，立刻躲进衣柜。",
+        "accentTone": "crimson",
+        "imageFile": "cover_meter_box_1795850104481.jpg",
+        "imagePath": "res://assets/images/cover_meter_box_1795850104481.jpg",
+        "cue": "flashlight_click"
+      }
+    ],
+    "meterValidation": {
+      "waterMustSign": "别瞎标——水表室这块铝盘慢悠悠正转着，是规规矩矩的正常表，按守则签字画勾就行。",
+      "fire603MustFlag": "手收回去！表盘转得直冒火星、读数都飙到 0404.4 了——签字就是认账，签了人就回不去了！按守则标记异常拒签！"
+    },
+    "climax": {
+      "stubTag": "404 室表箱内壁夹层 · 泛黄存根",
+      "stubTitle": "幸福里供电所 · 夜间销户存根",
+      "stubStamp": "已归档",
+      "stubUnit": "户号：幸福里 404 室",
+      "stubMeterNo": "表号：DD862-404-1999",
+      "stubDate": "日期：1999 年 11 月 24 日",
+      "stubReason": "事由：户主销户 · 当夜接替核销",
+      "forgedSignLabel": "抄表员签字（代签生效）：",
+      "forgedSigner": "老周",
+      "forgedBadge": "何所长代签",
+      "monologue": "「怪不得走不出去……楼是认纸的，姓何的早就替我把名签了！」",
+      "writeButtonLabel": "[E / 点击] 拔出红笔给徒弟留话",
+      "redNoteHeader": "抄表守则夹板 · 空白页边",
+      "redNoteLines": [
+        "红笔批注：异常表绝不能签！",
+        "听见戏腔躲进衣柜屏息！"
+      ],
+      "redNoteSignoff": "—— 1999.11.24 00:42 · 周",
+      "aftermathDate": "三日后 · 1999.11.27 00:05",
+      "aftermathLine": "夹板出现在了供电所台阶上"
+    }
+  },
+  "fakeDoorReactions": {
+    "poolOrder": [
+      "knock_back",
+      "footsteps_retreat",
+      "radio_cutoff",
+      "door_thud",
+      "scratching",
+      "deadbolt_lock"
+    ],
+    "reactions": [
+      {
+        "kind": "knock_back",
+        "messageTemplate": "你敲了三下 {door}。静了一秒多，门板里侧紧贴着门，缓缓回敲了三下更沉的闷响。",
+        "stressDelta": 0.11,
+        "delayMs": 1180,
+        "doorImpulse": "knock_back",
+        "cameraShake": 0
+      },
+      {
+        "kind": "footsteps_retreat",
+        "messageTemplate": "敲门声刚落，{door} 门后骤然响起一阵仓促的拖鞋摩擦声——刚才有人一直贴着门缝站着，此刻急步退进了里屋。",
+        "stressDelta": 0.08,
+        "delayMs": 440,
+        "doorImpulse": "none",
+        "cameraShake": 0
+      },
+      {
+        "kind": "radio_cutoff",
+        "messageTemplate": "指节刚碰上 {door} 木门，门缝里若有若无的老广播沙沙声「咔哒」一下被掐断，屋里顿时死寂。",
+        "stressDelta": 0.07,
+        "delayMs": 360,
+        "doorImpulse": "none",
+        "cameraShake": 0
+      },
+      {
+        "kind": "door_thud",
+        "messageTemplate": "{door} 门内先漏出一声压抑的冷喘，紧接着整扇木门被从里头狠狠撞震了一下！门板仍在发颤。",
+        "stressDelta": 0.14,
+        "delayMs": 560,
+        "doorImpulse": "door_thud",
+        "cameraShake": 0.38
+      },
+      {
+        "kind": "scratching",
+        "messageTemplate": "{door} 门后无人应声，片刻后只剩指甲一下一下刮过旧木漆的沙哑声响——从里面。",
+        "stressDelta": 0.09,
+        "delayMs": 680,
+        "doorImpulse": "scratch",
+        "cameraShake": 0
+      },
+      {
+        "kind": "deadbolt_lock",
+        "messageTemplate": "你轻叩了三下 {door} 木门，里头没人说话，只冷不丁传来「咔嚓」一声——里面的插销又落了一道。",
+        "stressDelta": 0.06,
+        "delayMs": 760,
+        "doorImpulse": "rattle",
+        "cameraShake": 0
+      }
+    ],
+    "lockedFirstTemplate": "{door} 的红漆木门从里头反锁了，推不动——可以按 [R] 敲门试试。",
+    "lockedRepeatTemplate": "{door} 还是从里头死死反锁着，铜把手拧到底也纹丝不动。可以按 [R] 敲门听听动静。",
+    "specialKnocks": {
+      "slam_404": {
+        "kind": "slam_404",
+        "messageTemplate": "你敲响了 404 铁门——门缝骤然剧烈震响，几根青灰手指死死扣住了铁框！快退开！",
+        "stressDelta": 0.34,
+        "anomalyIdToUnlock": 4,
+        "doorImpulse": "door_thud",
+        "cameraShake": 0.55
+      },
+      "cough_verified": {
+        "kind": "cough_verified",
+        "messageTemplate": "叩门三声。{door} 门里静了很久，才传出两声苍老的干咳——像是憋了一整夜，终于敢咳出来。第五条【断电核验】通过。别应声，走。",
+        "stressDelta": -0.18,
+        "anomalyIdToUnlock": 12,
+        "delayMs": 360
+      },
+      "peephole_stare": {
+        "kind": "peephole_stare",
+        "messageTemplate": "敲门声落，{door} 黄铜猫眼骤然泛白——一只不眨眼的瞳孔正隔着门板盯着你。那晚，也是这么看的。",
+        "stressDelta": 0.22,
+        "anomalyIdToUnlock": 3
+      },
+      "scratching": {
+        "kind": "scratching",
+        "messageTemplate": "{door} 门后无人应声，只有指甲一下一下刮着木门——从里面。",
+        "stressDelta": 0.1,
+        "anomalyIdToUnlock": null,
+        "delayMs": 620
+      },
+      "silence": {
+        "kind": "silence",
+        "messageTemplate": "你轻叩了三下 {door} 木门，门板回响空洞，门内死寂无声。",
+        "stressDelta": 0.02,
+        "anomalyIdToUnlock": null
+      }
+    }
+  },
+  "deathCopy": {
+    "ghost_caught": {
+      "tag": "GAME OVER · CAUGHT IN CORRIDOR",
+      "title": "被她认出了",
+      "descTemplate": "苍白寿衣的身影在「{zone}」的廊道深处追上了你——回头看清那张脸的瞬间，呼吸戛然而止。",
+      "ruleId": 4
+    },
+    "wardrobe_breach": {
+      "tag": "GAME OVER · WARDROBE BREACHED",
+      "title": "柜门被拽开了",
+      "descTemplate": "她在「{zone}」的百叶柜门外听见了你的喘息——木条应声碎裂，冷风直扑面门。",
+      "ruleId": 4
+    },
+    "rule_violation": {
+      "tag": "GAME OVER · RULE 2 VIOLATION",
+      "title": "签字即认账",
+      "descTemplate": "你给「{detail}」落了笔。墨迹未干，认账的回执便已生效——冰凉的手指从背后搭上了你的肩，心跳声停在了这一页。",
+      "ruleId": 2
+    },
+    "cardiac_arrest": {
+      "tag": "GAME OVER · CARDIAC ARREST",
+      "title": "心源性猝死",
+      "descTemplate": "心率持续达到 180 BPM 以上超过 6.5 秒，你在「{zone}」的浓黑长廊中骤然倒下。",
+      "ruleId": 3
+    }
+  },
+  "heartbeatConfig": {
+    "minBpm": 58,
+    "maxBpm": 196,
+    "lethalBpmThreshold": 180,
+    "lethalHoldSeconds": 6.5,
+    "overloadDecayRatePerSec": 1.9,
+    "standstillCalmRatePerSec": 0.26,
+    "movingCalmRatePerSec": 0.055,
+    "hidingCalmMultiplier": 1.35,
+    "batteryCalmDrop": 0.28,
+    "minVolume": 0.04,
+    "maxVolume": 1,
+    "eventWindowMs": 45000,
+    "eventHalfLifeMs": 22000,
+    "dwellTimeConstantSec": 52
+  },
+  "batteryConfig": {
+    "maxPercent": 100,
+    "drainPerSec": 1.85,
+    "pickupRestorePercent": 35,
+    "lowThreshold": 30,
+    "criticalThreshold": 15,
+    "warningMaxIntervalMs": 2550,
+    "warningMinIntervalMs": 1150,
+    "pickupRadius": 1.75,
+    "raycastInteractDistance": 3.4
+  },
+  "batteryReplenishConfig": {
+    "threshold": 30,
+    "cooldownSec": 45,
+    "maxAnchorSamples": 12,
+    "preferredRadius": 14,
+    "jitter": 0.55,
+    "restorePercent": 35
+  },
+  "breakerChainCopy": {
+    "outOfOrderStressDelta": 0.12,
+    "outOfOrderTemplate": "「{target}」刚合上就「啪」地跳回——整层断电，楼梯间门禁纹丝不动。先副后主：得先去拉「{missing}」，再来合这把主闸。",
+    "partialTemplate": "「{target}」已拉合。本层还有「{next}」待拉——先副后主，两把都合上才能解除楼梯间门禁。",
+    "completeTemplate": "「{target}」已拉合！走廊应急绿灯亮起，安全出口铁门电磁锁已解除。"
+  },
+  "ruleTabooConfig": {
+    "operaLookDownPitchRad": -0.24,
+    "redLight": {
+      "graceSec": 1.7,
+      "requiredHoldSec": 3.6,
+      "unlockAnomalyId": 10,
+      "awaitStompMessage": "血红灯光已自行熄灭——现在按 [Space] 用力跺脚震亮黄灯！",
+      "resolvedMessage": "跺脚声震亮昏黄声控灯！第三条【红灯屏息】安然度过，已记入异常档案簿。"
+    },
+    "opera": {
+      "graceSec": 1.8,
+      "requiredHoldSec": 4,
+      "unlockAnomalyId": 11,
+      "resolvedMessage": "戏曲唱腔渐行渐远……第四条【非礼勿视】安然度过，已记入异常档案簿。"
+    }
+  },
+  "coverPresets": [
+    {
+      "id": "corridor",
+      "name": "404 门廊惊魂",
+      "shortLabel": "404 门廊",
+      "aspect": "16:9",
+      "imageFile": "cover_corridor_404_1795850100305.jpg",
+      "imagePath": "res://assets/images/cover_corridor_404_1795850100305.jpg",
+      "alt": "1999年老筒子楼墨绿墙裙走廊，电表箱与404室虚掩铁门前摆放一双红绣花鞋",
+      "tagline": "墨绿墙裙、老式电表箱、虚掩铁门与门前红绣花鞋",
+      "recommendedMood": "amber",
+      "lampOrigin": {
+        "x": 0.745,
+        "y": 0.145
+      }
+    },
+    {
+      "id": "meterbox",
+      "name": "电表箱电弧",
+      "shortLabel": "电表电弧",
+      "aspect": "16:9",
+      "imageFile": "cover_meter_box_1795850104481.jpg",
+      "imagePath": "res://assets/images/cover_meter_box_1795850104481.jpg",
+      "alt": "黑暗楼道中铁壳手电照亮敞开的集中电表箱，红灯与电火花后方门缝伸出苍白鬼手",
+      "tagline": "铁壳手电直照敞开电表箱，门缝后悄然扣框的苍白手指",
+      "recommendedMood": "blackout",
+      "lampOrigin": {
+        "x": 0.76,
+        "y": 0.37
+      }
+    },
+    {
+      "id": "parlor1f",
+      "name": "1F 老式堂屋",
+      "shortLabel": "1F 堂屋",
+      "aspect": "16:9",
+      "imageFile": "cover_1f_parlor_1999.jpg",
+      "imagePath": "res://assets/images/cover_1f_parlor_1999.jpg",
+      "alt": "1999年一楼荒废中式堂屋，红灯笼与供案红烛照亮屏风、太师椅与古旧条案",
+      "tagline": "红灯笼悬垂暗室，屏风后太师椅微斜，旧铜镜映着残烛",
+      "recommendedMood": "crimson",
+      "lampOrigin": {
+        "x": 0.625,
+        "y": 0.175
+      }
+    },
+    {
+      "id": "rooftop7f",
+      "name": "7F 雨夜天台总表",
+      "shortLabel": "7F 天台",
+      "aspect": "16:9",
+      "imageFile": "cover_7f_rooftop_1999.jpg",
+      "imagePath": "res://assets/images/cover_7f_rooftop_1999.jpg",
+      "alt": "午夜暴雨中的七楼天台总电表箱闪烁蓝白电弧，积水倒映高压警示牌与铁栏边的孤影",
+      "tagline": "暴雨天台总电表电弧噼啪，积水映出铁栏边纹丝不动的身影",
+      "recommendedMood": "rainstorm",
+      "lampOrigin": {
+        "x": 0.77,
+        "y": 0.43
+      }
+    }
+  ],
+  "lightingMoods": [
+    {
+      "id": "amber",
+      "label": "昏黄声控灯",
+      "summary": "常规 1999 钨丝灯色温，怀旧压抑",
+      "accentHex": "#e2b857",
+      "tintRgba": "rgba(20, 16, 6, 0.16)",
+      "lampGlowRgba": "rgba(232, 174, 72, 0.26)",
+      "brightness": 1,
+      "contrast": 1.06,
+      "saturate": 0.96,
+      "hueRotate": 0
+    },
+    {
+      "id": "blackout",
+      "label": "拉闸停电",
+      "summary": "第五条停电核验，仅靠铁壳手电探路",
+      "accentHex": "#7ec88b",
+      "tintRgba": "rgba(3, 12, 8, 0.32)",
+      "lampGlowRgba": "rgba(130, 214, 152, 0.22)",
+      "brightness": 0.82,
+      "contrast": 1.2,
+      "saturate": 0.84,
+      "hueRotate": 6
+    },
+    {
+      "id": "crimson",
+      "label": "血红禁忌",
+      "summary": "第三条红灯屏息与一楼堂屋的暗红压迫",
+      "accentHex": "#e05347",
+      "tintRgba": "rgba(82, 10, 8, 0.24)",
+      "lampGlowRgba": "rgba(222, 52, 38, 0.34)",
+      "brightness": 0.94,
+      "contrast": 1.14,
+      "saturate": 1.08,
+      "hueRotate": -6
+    },
+    {
+      "id": "rainstorm",
+      "label": "冷雨天台",
+      "summary": "七楼雨夜总表电弧与暴雨冷青夜色",
+      "accentHex": "#7cc4d9",
+      "tintRgba": "rgba(6, 18, 28, 0.24)",
+      "lampGlowRgba": "rgba(110, 208, 238, 0.28)",
+      "brightness": 0.96,
+      "contrast": 1.12,
+      "saturate": 0.92,
+      "hueRotate": 8
+    }
+  ],
+  "mediaAssets": {
+    "titleBgmFile": "title_bgm_404.ogg",
+    "titleBgmPath": "res://assets/audio/title_bgm_404.ogg",
+    "coverImages": [
+      "res://assets/images/cover_1f_parlor_1999.jpg",
+      "res://assets/images/cover_7f_rooftop_1999.jpg",
+      "res://assets/images/cover_corridor_404_1795850100305.jpg",
+      "res://assets/images/cover_meter_box_1795850104481.jpg",
+      "res://assets/images/cover_poster_stairwell_1795850104296.jpg"
+    ],
+    "sfxDir": "res://assets/audio/sfx",
+    "sfxIds": [
+      "corridor_hum_loop",
+      "door_transition_bed",
+      "flashlight_click",
+      "stomp_heavy",
+      "footstep_concrete",
+      "footstep_damp",
+      "footstep_creak",
+      "stair_ascend",
+      "paper_flip",
+      "sign_check",
+      "red_pen_scratch",
+      "battery_pickup",
+      "low_battery_warn",
+      "battery_depleted",
+      "key_pickup",
+      "unlock_padlock",
+      "breaker_throw",
+      "rule_violation_buzz",
+      "walkie_squelch",
+      "knock_wood",
+      "door_creak",
+      "fire_door_hinge",
+      "door_latch_clunk",
+      "locked_iron_rattle",
+      "locked_wood_rattle",
+      "door_thud_behind",
+      "scratch_behind_door",
+      "deadbolt_click",
+      "wardrobe_toggle",
+      "ghost_whisper",
+      "wardrobe_sniff",
+      "cough_behind_door",
+      "radio_cutoff",
+      "horror_sub_impact",
+      "opera_shriek_stinger",
+      "heartbeat_lub",
+      "heartbeat_dub",
+      "cardiac_flatline",
+      "meter_arc_jolt",
+      "vcr_insert",
+      "vcr_eject",
+      "vcr_wrap_case",
+      "vcr_rewind"
+    ]
   },
   "floors": [
     {
@@ -2164,6 +3667,10 @@
         }
       ],
       "breakers": [],
+      "breakerChain": {
+        "isMultiBreaker": false,
+        "order": []
+      },
       "meters": [
         {
           "id": "meter-1f-foyer",
@@ -3332,16 +4839,23 @@
             "小陈？能听见吧。何所长。",
             "抄完七层，在销户单上签字，天亮前下来。别的，不用你管。"
           ],
+          "defiantLines": [],
+          "silenceResponse": "……小陈？信号不好？算了。",
+          "coughBefore": false,
           "choices": [
             {
               "key": "1",
               "label": "老周到底怎么失踪的？",
-              "reply": "老周的事所里在处理。你把表抄完就行。"
+              "reply": "老周的事所里在处理。你把表抄完就行。",
+              "response": "老周的事所里在处理。你把表抄完就行。",
+              "stance": "probe"
             },
             {
               "key": "2",
               "label": "收到。",
-              "reply": "嗯。机灵点。"
+              "reply": "嗯。机灵点。",
+              "response": "嗯。机灵点。",
+              "stance": "comply"
             }
           ]
         },
@@ -3352,6 +4866,9 @@
           "lines": [
             "一块了。表都慢转吧？慢转就签，别盯着铝盘看个没完。老周教你的那些，别全信。"
           ],
+          "defiantLines": [],
+          "silenceResponse": null,
+          "coughBefore": false,
           "choices": []
         }
       ],
@@ -7516,6 +9033,17 @@
           "requiresBreakerId": null
         }
       ],
+      "breakerChain": {
+        "isMultiBreaker": false,
+        "order": [
+          {
+            "id": "breaker-2f",
+            "label": "2F 配电间总闸刀",
+            "role": "main",
+            "requiresBreakerId": null
+          }
+        ]
+      },
       "meters": [
         {
           "id": "meter-2f-203",
@@ -9329,6 +10857,9 @@
           "lines": [
             "二楼。二〇三是豆腐坊的，表有点毛毛躁躁，正常的。该签签。"
           ],
+          "defiantLines": [],
+          "silenceResponse": null,
+          "coughBefore": false,
           "choices": []
         },
         {
@@ -9339,16 +10870,23 @@
             "你标记了什么？",
             "谁让你按 Q 的？划掉。"
           ],
+          "defiantLines": [],
+          "silenceResponse": "听见没有？划掉。",
+          "coughBefore": false,
           "choices": [
             {
               "key": "1",
               "label": "铝盘疯转，读数 0404.4。",
-              "reply": "那是表计自检。我在这行干了三十年。划掉。"
+              "reply": "那是表计自检。我在这行干了三十年。划掉。",
+              "response": "那是表计自检。我在这行干了三十年。划掉。",
+              "stance": "probe"
             },
             {
               "key": "2",
               "label": "知道了，我划掉。",
-              "reply": "这就对了。"
+              "reply": "这就对了。",
+              "response": "这就对了。",
+              "stance": "comply"
             }
           ]
         },
@@ -9359,6 +10897,9 @@
           "lines": [
             "二楼总闸合上了？电表都记完就赶紧上三楼，别在二〇三厨房多待。"
           ],
+          "defiantLines": [],
+          "silenceResponse": null,
+          "coughBefore": false,
           "choices": []
         }
       ],
@@ -11559,6 +13100,17 @@
           "requiresBreakerId": null
         }
       ],
+      "breakerChain": {
+        "isMultiBreaker": false,
+        "order": [
+          {
+            "id": "breaker-3f",
+            "label": "3F 总配电房高压闸刀",
+            "role": "main",
+            "requiresBreakerId": null
+          }
+        ]
+      },
       "meters": [
         {
           "id": "meter-3f-elec",
@@ -13008,16 +14560,23 @@
             "三楼断电是拆迁办拉的闸。找红灯那户，敲三下，听见咳嗽就走。",
             "别开门。"
           ],
+          "defiantLines": [],
+          "silenceResponse": null,
+          "coughBefore": false,
           "choices": [
             {
               "key": "1",
               "label": "门里咳的是谁？",
-              "reply": "是风。老楼漏风。"
+              "reply": "是风。老楼漏风。",
+              "response": "是风。老楼漏风。",
+              "stance": "probe"
             },
             {
               "key": "2",
               "label": "收到。",
-              "reply": "嗯。"
+              "reply": "嗯。",
+              "response": "嗯。",
+              "stance": "comply"
             }
           ]
         },
@@ -13028,6 +14587,9 @@
           "lines": [
             "走了就好。三楼的表记完就上。"
           ],
+          "defiantLines": [],
+          "silenceResponse": null,
+          "coughBefore": false,
           "choices": []
         }
       ],
@@ -16774,6 +18336,23 @@
           "requiresBreakerId": "breaker-4f-sub"
         }
       ],
+      "breakerChain": {
+        "isMultiBreaker": true,
+        "order": [
+          {
+            "id": "breaker-4f-sub",
+            "label": "4F 403 副闸",
+            "role": "sub",
+            "requiresBreakerId": null
+          },
+          {
+            "id": "breaker-4f-main",
+            "label": "4F 弱电机房主闸",
+            "role": "main",
+            "requiresBreakerId": "breaker-4f-sub"
+          }
+        ]
+      },
       "meters": [
         {
           "id": "meter-4f-401-out",
@@ -18594,6 +20173,9 @@
           "lines": [
             "小陈……听见吗……四楼……签完就上……"
           ],
+          "defiantLines": [],
+          "silenceResponse": null,
+          "coughBefore": false,
           "choices": []
         },
         {
@@ -18603,16 +20185,23 @@
           "lines": [
             "你手里那页纸是老周瞎写的。火调结论局里盖了章的。你算老几。"
           ],
+          "defiantLines": [],
+          "silenceResponse": "听见没有？",
+          "coughBefore": false,
           "choices": [
             {
               "key": "1",
               "label": "结论说火是她的收音机引起的。",
-              "reply": "……结论是结论。你抄你的表。"
+              "reply": "……结论是结论。你抄你的表。",
+              "response": "……结论是结论。你抄你的表。",
+              "stance": "defy"
             },
             {
               "key": "2",
               "label": "好，我不看了。",
-              "reply": "乖。"
+              "reply": "乖。",
+              "response": "乖。",
+              "stance": "comply"
             }
           ]
         },
@@ -18623,6 +20212,9 @@
           "lines": [
             "弱电井主闸通了？行，把观察室那块表签了，赶紧上五楼。"
           ],
+          "defiantLines": [],
+          "silenceResponse": null,
+          "coughBefore": false,
           "choices": []
         }
       ],
@@ -21435,6 +23027,17 @@
           "requiresBreakerId": null
         }
       ],
+      "breakerChain": {
+        "isMultiBreaker": false,
+        "order": [
+          {
+            "id": "breaker-5f",
+            "label": "5F 水泵房总配电闸",
+            "role": "main",
+            "requiresBreakerId": null
+          }
+        ]
+      },
       "meters": [
         {
           "id": "meter-5f-hall",
@@ -22900,6 +24503,9 @@
             "五楼那些白布是搬迁办留下的，别碰。",
             "也别数纸钱。"
           ],
+          "defiantLines": [],
+          "silenceResponse": null,
+          "coughBefore": false,
           "choices": []
         },
         {
@@ -22909,6 +24515,9 @@
           "lines": [
             "老太婆的收音机吵了十几年，整栋楼都烦她。你少往她身上想。"
           ],
+          "defiantLines": [],
+          "silenceResponse": null,
+          "coughBefore": false,
           "choices": []
         },
         {
@@ -22918,6 +24527,9 @@
           "lines": [
             "水泵房闸拉好了？别听楼道里唱戏，抄完表直接上六楼。"
           ],
+          "defiantLines": [],
+          "silenceResponse": null,
+          "coughBefore": false,
           "choices": []
         }
       ],
@@ -25736,6 +27348,17 @@
           "requiresBreakerId": null
         }
       ],
+      "breakerChain": {
+        "isMultiBreaker": false,
+        "order": [
+          {
+            "id": "breaker-6f",
+            "label": "6F 水表控制室总闸",
+            "role": "main",
+            "requiresBreakerId": null
+          }
+        ]
+      },
       "meters": [
         {
           "id": "meter-6f-601",
@@ -27059,6 +28682,9 @@
           "lines": [
             "……小陈……六楼了……签了……就下来……"
           ],
+          "defiantLines": [],
+          "silenceResponse": null,
+          "coughBefore": false,
           "choices": []
         },
         {
@@ -27068,16 +28694,23 @@
           "lines": [
             "……小陈？说话。"
           ],
+          "defiantLines": [],
+          "silenceResponse": "小陈。你师傅当年，也是这么不听话。",
+          "coughBefore": true,
           "choices": [
             {
               "key": "1",
               "label": "老周在六楼。",
-              "reply": "……你看见他了？"
+              "reply": "……你看见他了？",
+              "response": "……你看见他了？",
+              "stance": "probe"
             },
             {
               "key": "2",
               "label": "销户单上的名字，是你填的。",
-              "reply": "我填的。你是所里的人，你的名字本来就该在所里的单子上。"
+              "reply": "我填的。你是所里的人，你的名字本来就该在所里的单子上。",
+              "response": "我填的。你是所里的人，你的名字本来就该在所里的单子上。",
+              "stance": "defy"
             }
           ]
         },
@@ -27088,6 +28721,9 @@
           "lines": [
             "水表室拉完闸就上天台，四〇四那屋里没什么好看的。"
           ],
+          "defiantLines": [],
+          "silenceResponse": null,
+          "coughBefore": false,
           "choices": []
         }
       ],
@@ -29212,6 +30848,17 @@
           "requiresBreakerId": null
         }
       ],
+      "breakerChain": {
+        "isMultiBreaker": false,
+        "order": [
+          {
+            "id": "breaker-7f",
+            "label": "全楼 7F 顶层总配电闸",
+            "role": "main",
+            "requiresBreakerId": null
+          }
+        ]
+      },
       "meters": [
         {
           "id": "meter-7f-tank",
@@ -30203,16 +31850,26 @@
             "七楼。总配电室。总表读数 0404.0，照着填上，签字，下来。",
             "你转正的报告我签好了，就压在我桌上。"
           ],
+          "defiantLines": [
+            "七楼了。你这脾气，跟你师傅一个样。",
+            "总表读数 0404.0，填上，签字，下来。别让我等。"
+          ],
+          "silenceResponse": "别让我等。",
+          "coughBefore": false,
           "choices": [
             {
               "key": "1",
               "label": "那块表在倒转。",
-              "reply": "倒转也是数。填。"
+              "reply": "倒转也是数。填。",
+              "response": "倒转也是数。填。",
+              "stance": "probe"
             },
             {
               "key": "2",
               "label": "好。",
-              "reply": "好孩子。"
+              "reply": "好孩子。",
+              "response": "好孩子。",
+              "stance": "comply"
             }
           ]
         },
@@ -30224,6 +31881,9 @@
             "你标记了？",
             "小陈，你听我说。把笔放下，把夹板放下，空手下来，咱们什么都好商量。"
           ],
+          "defiantLines": [],
+          "silenceResponse": null,
+          "coughBefore": false,
           "choices": []
         }
       ],

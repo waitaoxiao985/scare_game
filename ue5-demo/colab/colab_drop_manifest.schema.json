@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xingfuli404.local/schemas/colab_drop_manifest.schema.json",
+  "title": "Xingfuli 404 UE5 Colab Drop Manifest",
+  "description": "Shared asset handoff manifest emitted by Google Colab notebooks and auto-scanned by d:\\scare_game\\ue5-demo\\Scripts\\build_pt_demo.py under RawAssets\\ColabDrops\\<pack_name>\\colab_drop_manifest.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "pack_name",
+    "source",
+    "scale_convention",
+    "normal_convention",
+    "assets"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Manifest schema version. Must be 1."
+    },
+    "pack_name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "description": "Folder name under RawAssets/ColabDrops/<pack_name>/ and UE5 /Game/ColabDrops/<pack_name>/."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Producer pipeline tag, e.g. colab_ultra_hunyuan3d, colab_pro_hunyuan3d_mini, colab_pro_realesrgan_4k, colab_ultra_blender_optix_bake."
+    },
+    "scale_convention": {
+      "type": "string",
+      "const": "ue5_cm_minus_y_forward_z_up",
+      "description": "Required UE5 coordinate/scale contract: Blender Metric 1.0m exported with apply_unit_scale=True, FBX_SCALE_ALL (1m -> 100cm), axis_forward=-Y, axis_up=Z, grounded at min_z=0.0."
+    },
+    "normal_convention": {
+      "type": "string",
+      "const": "directx_minus_y",
+      "description": "Required UE5 tangent-space normal map convention: DirectX (-Y green channel, flip_green_channel=False, TC_Normalmap)."
+    },
+    "assets": {
+      "type": "array",
+      "minItems": 1,
+      "description": "List of UE5 static mesh assets and associated PBR material slot definitions contained in this pack.",
+      "items": {
+        "$ref": "#/$defs/assetEntry"
+      }
+    }
+  },
+  "$defs": {
+    "relativeFilePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*\\.\\.)[^\\\\]+$",
+      "description": "Forward-slash relative path inside the pack root without leading slash or '..' traversal."
+    },
+    "optionalRelativeFilePath": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/relativeFilePath"
+        },
+        {
+          "type": "string",
+          "const": ""
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional forward-slash relative texture path inside the pack root."
+    },
+    "materialSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slot_name",
+        "albedo_rel",
+        "normal_rel",
+        "roughness_rel",
+        "metallic_rel",
+        "ao_rel",
+        "is_skin_sss",
+        "is_paper_sss"
+      ],
+      "properties": {
+        "slot_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "UE5 material slot name matching the material assigned in the FBX mesh, e.g. MAT_RotaryPhone."
+        },
+        "albedo_rel": {
+          "$ref": "#/$defs/relativeFilePath",
+          "description": "sRGB Albedo/BaseColor PNG relative path, e.g. Textures/T_RotaryPhone_D.png."
+        },
+        "normal_rel": {
+          "$ref": "#/$defs/relativeFilePath",
+          "description": "DirectX (-Y) Normal PNG relative path, e.g. Textures/T_RotaryPhone_N_DX.png."
+        },
+        "roughness_rel": {
+          "$ref": "#/$defs/relativeFilePath",
+          "description": "Linear Roughness PNG relative path (sRGB=False), e.g. Textures/T_RotaryPhone_R.png."
+        },
+        "metallic_rel": {
+          "$ref": "#/$defs/optionalRelativeFilePath",
+          "description": "Linear Metallic PNG relative path (sRGB=False), e.g. Textures/T_RotaryPhone_M.png."
+        },
+        "ao_rel": {
+          "$ref": "#/$defs/optionalRelativeFilePath",
+          "description": "Linear Ambient Occlusion PNG relative path (sRGB=False), e.g. Textures/T_RotaryPhone_AO.png."
+        },
+        "is_skin_sss": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true, build_pt_demo.py routes this slot to the Subsurface Profile / skin-like material parent."
+        },
+        "is_paper_sss": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true, build_pt_demo.py routes this slot to the translucent paper/folk-mask subsurface parent."
+        }
+      }
+    },
+    "placementEntry": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "loc",
+        "rot"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Optional unique actor label in UE5."
+        },
+        "loc": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "number" },
+            { "type": "number" },
+            { "type": "number" }
+          ],
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "World location [X, Y, Z] in UE5 centimeters."
+        },
+        "rot": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "number" },
+            { "type": "number" },
+            { "type": "number" }
+          ],
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Rotation [Pitch, Yaw, Roll] in degrees."
+        },
+        "scale": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "number" },
+            { "type": "number" },
+            { "type": "number" }
+          ],
+          "minItems": 3,
+          "maxItems": 3,
+          "default": [1.0, 1.0, 1.0],
+          "description": "Actor scale [SX, SY, SZ]."
+        },
+        "zone": {
+          "type": "string",
+          "description": "Optional corridor bay/zone label."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional designer placement note."
+        }
+      }
+    },
+    "assetEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "fbx_rel",
+        "nanite",
+        "collision",
+        "materials",
+        "placements"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^SM_[A-Za-z0-9_]+$",
+          "description": "UE5 StaticMesh asset ID, e.g. SM_Colab_RotaryPhone_1999."
+        },
+        "fbx_rel": {
+          "$ref": "#/$defs/relativeFilePath",
+          "description": "Relative path to the UE5-ready FBX mesh, e.g. Meshes/SM_Colab_RotaryPhone_1999.fbx."
+        },
+        "nanite": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether UE5 StaticMesh import enables Nanite."
+        },
+        "collision": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether UE5 StaticMesh generates simple collision."
+        },
+        "materials": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/materialSlot"
+          }
+        },
+        "placements": {
+          "type": "array",
+          "default": [],
+          "description": "Optional world placements in L_1F_PTDemo; leave empty [] to import into Content Browser only.",
+          "items": {
+            "$ref": "#/$defs/placementEntry"
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schema_version": 1,
+      "pack_name": "1999_hero_props_v1",
+      "source": "colab_ultra_hunyuan3d",
+      "scale_convention": "ue5_cm_minus_y_forward_z_up",
+      "normal_convention": "directx_minus_y",
+      "assets": [
+        {
+          "id": "SM_Colab_RotaryPhone_1999",
+          "fbx_rel": "Meshes/SM_Colab_RotaryPhone_1999.fbx",
+          "nanite": true,
+          "collision": true,
+          "materials": [
+            {
+              "slot_name": "MAT_RotaryPhone",
+              "albedo_rel": "Textures/T_RotaryPhone_D.png",
+              "normal_rel": "Textures/T_RotaryPhone_N_DX.png",
+              "roughness_rel": "Textures/T_RotaryPhone_R.png",
+              "metallic_rel": "Textures/T_RotaryPhone_M.png",
+              "ao_rel": "Textures/T_RotaryPhone_AO.png",
+              "is_skin_sss": false,
+              "is_paper_sss": false
+            }
+          ],
+          "placements": []
+        }
+      ]
+    }
+  ]
+}

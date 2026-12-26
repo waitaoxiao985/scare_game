@@ -1,0 +1,27 @@
+{
+    "FileVersion":  3,
+    "EngineAssociation":  "5.9",
+    "Category":  "",
+    "Description":  "Xingfuli 404 (1999) - UE5 Lumen + Nanite P.T.-Style 1F Corridor Tech Demo",
+    "Plugins":  [
+                    {
+                        "Name":  "PythonScriptPlugin",
+                        "Enabled":  true
+                    },
+                    {
+                        "Name":  "EditorScriptingUtilities",
+                        "Enabled":  true
+                    },
+                    {
+                        "Name":  "EnhancedInput",
+                        "Enabled":  true
+                    },
+                    {
+                        "Name":  "HDRIBackdrop",
+                        "Enabled":  true
+                    }
+                ],
+    "TargetPlatforms":  [
+                            "Windows"
+                        ]
+}

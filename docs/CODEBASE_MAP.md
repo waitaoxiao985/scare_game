@@ -186,7 +186,7 @@
 | :--- | :---: | ---: | :---: | :--- |
 | `scripts/build-exe.mjs` | 5-QA发行 | 96 | — | Single-command Windows .exe / macOS .dmg / Linux AppImage packager for 《幸福里... |
 | `scripts/build-mp-server.mjs` | 5-QA发行 | 42 | — | Bundle pure-TS multiplayer server core (`src/multiplayer/serverCore.ts`) |
-| `scripts/fetch-cc0-aaa-assets.mjs` | 5-QA发行 | 948 | — | `ensureDir`, `md5File`, `isFileValid`, `generateFlashlightProjector`, `checkGodotOutputForErrors`, `verifyImportSidecars` |
+| `scripts/fetch-cc0-aaa-assets.mjs` | 5-QA发行 | 1194 | — | `ensureDir`, `md5File`, `isFileValid`, `generateFlashlightProjector`, `checkGodotOutputForErrors`, `verifyImportSidecars` |
 | `scripts/generate-app-icons.mjs` | 5-QA发行 | 390 | — | Zero-dependency generator for 《幸福里 404》 1999 retro electric-meter & 404 red... |
 | `scripts/generate-code-map.mjs` | 5-QA发行 | 234 | — | Auto-generates `docs/CODEBASE_MAP.md` so any AI agent model can jump straight |
 | `scripts/inspect-gpu.mjs` | 5-QA发行 | 122 | — | — |
@@ -198,7 +198,7 @@
 | `scripts/run-tests.mjs` | 5-QA发行 | 103 | — | Cross-platform test & quality-gate runner for 《幸福里 404》. |
 | `scripts/shot-patrol.mjs` | 5-QA发行 | 111 | — | — |
 | `scripts/shot.mjs` | 5-QA发行 | 156 | — | — |
-| `scripts/sync-godot-assets.mjs` | 5-QA发行 | 363 | — | Syncs existing 90s Blender GLB models, real OGG audio, and folklore decals |
+| `scripts/sync-godot-assets.mjs` | 5-QA发行 | 474 | — | Syncs existing 90s Blender GLB models, real OGG audio, and folklore decals |
 | `scripts/trace-intro.mjs` | 5-QA发行 | 123 | — | — |
 | `scripts/verify-char-chenmo-four-players.mjs` | 5-QA发行 | 1349 | — | `loadGLB`, `loadVariantTexture`, `applyVariantTexture`, `makePixelTextureFilter`, `checkNoNaNAndCollectBones`, `computeSkinnedWorldBox` |
 | `scripts/verify-char-chenmo-glb.mjs` | 5-QA发行 | 1244 | — | `parseGlb`, `parseImageDimensions`, `readAccessor`, `mat4Identity`, `mat4FromTRS`, `mat4Mul` |
