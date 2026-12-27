@@ -50,7 +50,9 @@ if _THIS_DIR not in sys.path:
 import build_game_framework  # type: ignore
 import build_1f_original_level  # type: ignore
 import build_1f_mechanics  # type: ignore
-for _mod in (build_game_framework, build_1f_original_level, build_1f_mechanics):
+import build_tape_desk  # type: ignore
+import build_transition  # type: ignore
+for _mod in (build_game_framework, build_1f_original_level, build_1f_mechanics, build_tape_desk, build_transition):
     try:
         importlib.reload(_mod)
     except Exception:
@@ -237,6 +239,14 @@ CAPTURE_CAMERAS: List[Dict[str, Any]] = [
         "aperture": 16.0,
         "focus_distance_cm": 680.0,
         "disable_dof": True,
+    },
+    {
+        # 3D darkroom Tape Desk (own map /Game/Maps/L_TapeDesk; camera is spawned on demand)
+        "name": "Cam_06_TapeDesk",
+        "filename": "06_ue5_tape_desk.png",
+        **build_tape_desk.TAPE_DESK_CAMERA_SPEC,
+        "map": "/Game/Maps/L_TapeDesk",
+        "spawn_camera": True,
     },
 ]
 
@@ -5547,7 +5557,7 @@ def build_playable_pawn_and_gamemode(
         t_gi_m, _f_gi_m, as_gi_m = build_game_framework._wire_cast_gi(
             eg, ed, bel, gi_cls_path, bel.find_then_pin(n_m_br), "MRetGI", _fw_ctx()
         )
-        n_m_ret = ed.add_call_function_node(f"{gi_cls_path}.ReturnToMainMenu")
+        n_m_ret = ed.add_call_function_node(f"{gi_cls_path}.ReturnToTapeDesk")
         _bp_wire(t_gi_m, bel.find_execute_pin(n_m_ret), "M->Menu")
         _bp_wire(as_gi_m, bel.find_self_pin(n_m_ret), "M.GISelf")
 
@@ -8797,8 +8807,26 @@ def start_lumen_capture_sequence(shots_dir: Path) -> None:
     shots_dir.mkdir(parents=True, exist_ok=True)
     level_sub = get_subsystem("LevelEditorSubsystem")
     ell = getattr(unreal, "EditorLevelLibrary", None)
+    # Alternate-map shots (e.g. Cam_06_TapeDesk -> /Game/Maps/L_TapeDesk): load that map instead of L_1F_PTDemo.
+    shot_filter = os.environ.get("PT_DEMO_SHOTS", "1").strip()
+    alt_spec: Optional[Dict[str, Any]] = None
+    _tokens = [t.strip().lower() for t in shot_filter.split(",") if t.strip()]
+    for _ci, _spec in enumerate(CAPTURE_CAMERAS):
+        if not _spec.get("map"):
+            continue
+        _one = str(_ci + 1)
+        _cn = _spec["name"].lower()
+        _fn = _spec["filename"].lower()
+        if any((tok == _one if tok.isdigit() else (tok in _cn or tok in _fn)) for tok in _tokens):
+            alt_spec = _spec
+            break
+    if alt_spec is not None and level_sub is not None and hasattr(level_sub, "load_level") and asset_exists(alt_spec["map"]):
+        log_info(f"Alternate-map capture: loading {alt_spec['map']} for {alt_spec['name']}")
+        level_sub.load_level(alt_spec["map"])
+    elif alt_spec is not None:
+        log_warn(f"Alternate-map shot '{alt_spec['name']}' requested but {alt_spec['map']} does not exist yet.")
     if level_sub is not None and hasattr(level_sub, "load_level"):
-        if asset_exists(MAP_PATH):
+        if alt_spec is None and asset_exists(MAP_PATH):
             level_sub.load_level(MAP_PATH)
     if level_sub is not None and hasattr(level_sub, "editor_set_game_view"):
         try:
@@ -8814,6 +8842,32 @@ def start_lumen_capture_sequence(shots_dir: Path) -> None:
     else:
         all_actors = []
     actor_by_name = {a.get_actor_label(): a for a in all_actors if hasattr(a, "get_actor_label")}
+    # Legacy native capture is only for corridor shots. Tape Desk always shows its real Retro volume.
+    if (os.environ.get("PT_CAPTURE_NATIVE", "0").strip() == "1"
+            and (alt_spec is None or alt_spec.get("map") != build_tape_desk.TAPE_MAP_PATH)):
+        _disabled_ppv = 0
+        for _a in all_actors:
+            try:
+                _lbl = _a.get_actor_label() if hasattr(_a, "get_actor_label") else ""
+            except Exception:
+                _lbl = ""
+            if not _lbl:
+                continue
+            if _lbl.startswith("PPV_Retro540p") or "HorrorGrade" in _lbl:
+                if safe_set_prop(_a, "enabled", False):
+                    _disabled_ppv += 1
+        log_info(f"PT_CAPTURE_NATIVE=1 -> disabled {_disabled_ppv} retro PostProcessVolume(s) for this capture.")
+    if alt_spec is not None and alt_spec["name"] not in actor_by_name:
+        _cam_rot = compute_look_at_rotator(alt_spec["location"], alt_spec["target"])
+        _cam = spawn_actor(
+            getattr(unreal, "CineCameraActor", unreal.CameraActor),
+            alt_spec["location"],
+            _cam_rot,
+            label=alt_spec["name"],
+        )
+        if _cam is not None:
+            build_tape_desk.configure_tape_desk_camera(_fw_ctx(), safe_get_prop(_cam, "camera_component"), alt_spec)
+            actor_by_name[alt_spec["name"]] = _cam
     capture_only_rigs = [
         a for a in all_actors if hasattr(a, "get_actor_label") and a.get_actor_label() == "Hero_FP_CaptureViewmodelRig"
     ]
@@ -9362,6 +9416,18 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
             build_game_framework.build_main_menu_level(
                 _fw_ctx(), mesh_manifest, imported, meshes, mi_lookup, bps, char_assets=char_assets
             )
+            # 102s Opening Cinema + 3D darkroom Tape Desk (own module, incremental cache aware)
+            build_tape_desk.build_tape_desk_all(
+                _fw_ctx(), bps, imported, mi_lookup=mi_lookup, retro_mat=retro_mat
+            )
+
+        # Level-transition phosphor curtain (L_Loading). Must run after the
+        # framework (GI.GotoLoading) and all maps exist.
+        if scope in ("incremental", "full", "gameplay-only", "level-only"):
+            try:
+                build_transition.build_transition(_fw_ctx())
+            except Exception as exc:
+                log_err(f"Loading curtain build failed (non-fatal): {exc}")
 
         cache.save()
         elapsed = time.perf_counter() - t0

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
     Xingfuli 404 (1999) - UE5 Lumen + Nanite P.T.-Style 1F Corridor Demo
@@ -33,7 +33,9 @@ param(
     [switch]$CaptureOnly,
     [switch]$SkipBuild,
     [switch]$NullRHI,
-    [switch]$VerifyOnly
+    [switch]$VerifyOnly,
+    [string]$PlayMap = "/Game/Maps/L_MainMenu",
+    [int]$PlaySeconds = 0
 )
 
 Set-StrictMode -Version Latest
@@ -524,18 +526,35 @@ if ($Capture -or $CaptureOnly) {
 
 # Step 3: Optional Standalone Game Launch (-Play) or Interactive Editor Launch (-Launch)
 if ($Play) {
-    Write-Info "Launching standalone Xingfuli 404 game window (/Game/Maps/L_MainMenu, 1280x720, Esc pauses cleanly)..."
+    Write-Info "Launching standalone Xingfuli 404 game window ($PlayMap, 1280x720, Esc pauses cleanly)..."
     $env:PT_DEMO_MODE = ""
-    Start-Process -FilePath $ue5.EditorGui -ArgumentList @(
+    $playArgs = @(
         "`"$UProjectPath`"",
-        "/Game/Maps/L_MainMenu",
+        $PlayMap,
         "-game",
         "-ResX=1280",
         "-ResY=720",
         "-Windowed",
         "`"-LocalDataCachePath=$ActiveDdcPath`""
     )
-    Write-Ok "Standalone game launched -> /Game/Maps/L_MainMenu (UE-LocalDataCachePath=$ActiveDdcPath)."
+    if ($PlaySeconds -gt 0) {
+        # 无头冒烟：离屏渲染 + 无人值守，避免真实窗口在无交互桌面会话里卡在引擎初始化
+        $smokeArgs = $playArgs + @("-RenderOffScreen", "-unattended", "-nosplash")
+        Write-Info "Timed smoke run: $PlayMap for $PlaySeconds s (-RenderOffScreen -unattended; whole process tree is killed afterwards)..."
+        $playProc = Start-Process -FilePath $ue5.EditorGui -ArgumentList $smokeArgs -PassThru
+        Start-Sleep -Seconds $PlaySeconds
+        $stillRunning = -not $playProc.HasExited
+        if ($stillRunning) {
+            Write-WarnMsg "Smoke process still running after $PlaySeconds s -> killing process tree of PID $($playProc.Id)."
+            & taskkill /PID $playProc.Id /T /F | Out-Null
+        } else {
+            Write-Ok "Smoke process exited by itself (exit code $($playProc.ExitCode)) within $PlaySeconds s."
+        }
+        Write-Ok "Timed smoke run finished -> $PlayMap (killed=$stillRunning). Game log: $(Split-Path -Parent $UProjectPath)\Saved\Logs\Xingfuli404Demo.log"
+    } else {
+        Start-Process -FilePath $ue5.EditorGui -ArgumentList $playArgs
+        Write-Ok "Standalone game launched -> $PlayMap (UE-LocalDataCachePath=$ActiveDdcPath)."
+    }
 } elseif ($Launch) {
     Write-Info "Launching UnrealEditor into /Game/Maps/L_MainMenu (press Alt+P or Play; use P to pause in PIE)..."
     $env:PT_DEMO_MODE = ""

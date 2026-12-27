@@ -1,5 +1,5 @@
-1. 进度：`v3.1.0` 已发布：`main` 触发 CI，`latest` Release 含 UE5 独立运行包。
-2. 改动：原地更新 release-notes/README/CONTEXT/TASKS 与 2 张新实拍图。
-3. 验证：godot:export-sp、codemap、check、build 全绿。
-4. 下一步：UE 5.9 第 2 阶段（102s 开场 + 暗室录像带桌），见 docs/AGENT_HANDOFF_UE5_V3.md。
-5. 卡点：本机 ELECTRON_RUN_AS_NODE=1 使 electron.exe 退化为纯 Node。
+1. 按three.js原版4图重做UI+1F调暗/顶灯闪烁，未push。
+2. 1F HUD改极简VCR角标+CRT暗框+Radio单行；主菜单改黑底三项+TAPE-00卡+CAM；1F灯强×0.42、EV-0.85，TabooDirector加38s周期闪烁/3.2s全灭恢复。
+3. 30蓝图0错0警；实机验收常态与全灭(亮度34→10.9)，Accessed None=0。
+4. 1F线路核对与three.js数据逐格一致，无需改。
+5. 验收图：PTDemoShots/11、12。

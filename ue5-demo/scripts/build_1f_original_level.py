@@ -3311,6 +3311,9 @@ def populate_1f_original_world(
         _spawn_shape(ctx, cyl_sm, (x, y, CEILING_HEIGHT_CM - 53.5), (0.165, 0.165, 0.010), iron_mat, f"FixCageRing_{label_prefix}", folder, cast_shadow=False)
 
     corridor_lights: List[Dict[str, Any]] = []
+    # 1F-only chiaroscuro scale: three.js 270p original is far darker than raw Lumen cd values.
+    LIGHT_SCALE = 0.42
+    SPOT_SCALE = 0.48
 
     def _add_point_light(
         label: str,
@@ -3334,7 +3337,7 @@ def populate_1f_original_world(
             _set_mov(c)
             if units_cd is not None:
                 ctx.safe_set_prop(c, "intensity_units", units_cd)
-            ctx.safe_set_prop(c, "intensity", float(intensity))
+            ctx.safe_set_prop(c, "intensity", float(intensity) * LIGHT_SCALE)
             ctx.safe_set_prop(c, "use_temperature", temp_k > 0.0)
             if temp_k > 0.0:
                 ctx.safe_set_prop(c, "temperature", float(temp_k))
@@ -3349,7 +3352,7 @@ def populate_1f_original_world(
                     "location_cm": loc_cm,
                     "is_room": is_room,
                     "is_flicker": False,
-                    "base_intensity": float(intensity),
+                    "base_intensity": float(intensity) * LIGHT_SCALE,
                     "actor": act,
                 }
             )
@@ -3377,7 +3380,7 @@ def populate_1f_original_world(
             _set_mov(c)
             if units_cd is not None:
                 ctx.safe_set_prop(c, "intensity_units", units_cd)
-            ctx.safe_set_prop(c, "intensity", float(intensity))
+                ctx.safe_set_prop(c, "intensity", float(intensity) * SPOT_SCALE)
             ctx.safe_set_prop(c, "use_temperature", temp_k > 0.0)
             if temp_k > 0.0:
                 ctx.safe_set_prop(c, "temperature", float(temp_k))
@@ -3590,7 +3593,7 @@ def populate_1f_original_world(
             ctx.safe_set_prop(settings, "override_auto_exposure_max_brightness", True)
             ctx.safe_set_prop(settings, "auto_exposure_max_brightness", 2.25)
             ctx.safe_set_prop(settings, "override_auto_exposure_bias", True)
-            ctx.safe_set_prop(settings, "auto_exposure_bias", -0.22)
+            ctx.safe_set_prop(settings, "auto_exposure_bias", -0.85)
 
             ctx.safe_set_prop(settings, "override_film_slope", True)
             ctx.safe_set_prop(settings, "film_slope", 0.96)
@@ -3608,11 +3611,11 @@ def populate_1f_original_world(
             ctx.safe_set_prop(settings, "color_gain_highlights", unreal.Vector4(1.03, 1.00, 0.95, 1.0))
 
             ctx.safe_set_prop(settings, "override_bloom_intensity", True)
-            ctx.safe_set_prop(settings, "bloom_intensity", 0.40)
+            ctx.safe_set_prop(settings, "bloom_intensity", 0.22)
             ctx.safe_set_prop(settings, "override_bloom_threshold", True)
             ctx.safe_set_prop(settings, "bloom_threshold", 1.05)
             ctx.safe_set_prop(settings, "override_vignette_intensity", True)
-            ctx.safe_set_prop(settings, "vignette_intensity", 0.52)
+            ctx.safe_set_prop(settings, "vignette_intensity", 0.70)
             ctx.safe_set_prop(settings, "override_scene_fringe_intensity", True)
             ctx.safe_set_prop(settings, "scene_fringe_intensity", 0.30)
             ctx.safe_set_prop(settings, "override_film_grain_intensity", True)

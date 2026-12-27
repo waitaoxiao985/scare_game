@@ -390,533 +390,24 @@ def generate_and_import_1f_full_hud_textures(ctx: Any) -> Dict[str, Any]:
     hud_dir.mkdir(parents=True, exist_ok=True)
     sp_json = ctx.PROJECT_DIR.parent / "godot-client" / "data" / "singleplayer_floors.json"
 
-    gen_script = r'''
-import io, json, os, sys
-from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
-
-out_dir = Path(sys.argv[1])
-sp_json_path = Path(sys.argv[2])
-out_dir.mkdir(parents=True, exist_ok=True)
-
-sp_data = json.loads(sp_json_path.read_text(encoding="utf-8")) if sp_json_path.is_file() else {}
-rules_data = sp_data.get("rules", [])
-f1_data = next((f for f in sp_data.get("floors", []) if f.get("floorNumber") == 1), {})
-note_1f = f1_data.get("storyNote", {})
-
-def save_if_changed(pil_img, path):
-    buf = io.BytesIO()
-    pil_img.save(buf, format="PNG")
-    data = buf.getvalue()
-    p = Path(path)
-    if not p.is_file() or p.read_bytes() != data:
-        p.write_bytes(data)
-
-def load_font(size, bold=False):
-    candidates = [
-        "C:/Windows/Fonts/msyhbd.ttc" if bold else "C:/Windows/Fonts/msyh.ttc",
-        "C:/Windows/Fonts/simsun.ttc",
-        "C:/Windows/Fonts/simhei.ttf",
-        "C:/Windows/Fonts/arial.ttf",
-    ]
-    for fp in candidates:
-        if os.path.isfile(fp):
-            try:
-                return ImageFont.truetype(fp, size)
-            except Exception:
-                pass
-    return ImageFont.load_default()
-
-def draw_centered(draw, cx, y, text, font, fill):
-    bb = draw.textbbox((0, 0), text, font=font)
-    draw.text((cx - (bb[2] - bb[0]) / 2, y), text, font=font, fill=fill)
-
-def wrap_cn(draw, text, font, max_w):
-    lines = []
-    cur = ""
-    for ch in text:
-        if ch == "\n":
-            lines.append(cur)
-            cur = ""
-            continue
-        test = cur + ch
-        bb = draw.textbbox((0, 0), test, font=font)
-        if (bb[2] - bb[0]) > max_w and cur:
-            lines.append(cur)
-            cur = ch
-        else:
-            cur = test
-    if cur:
-        lines.append(cur)
-    return lines
-
-# 1. Top-Left REC Badge w/ 100% Original Key Hints (610x108)
-img = Image.new("RGBA", (610, 108), (0, 0, 0, 0))
-d = ImageDraw.Draw(img)
-d.rounded_rectangle([4, 4, 605, 103], radius=4, fill=(8, 10, 14, 174), outline=(176, 162, 136, 132), width=1)
-d.ellipse([18, 18, 35, 35], fill=(214, 30, 26, 244), outline=(255, 118, 100, 195), width=1)
-d.text((46, 11), "REC · 1F 幸福里404", font=load_font(25, bold=True), fill=(242, 232, 210, 248))
-d.text((314, 18), "TAPE-01 · 1999-11-27 00:14", font=load_font(15, bold=False), fill=(186, 176, 154, 218))
-d.line([(18, 53), (590, 53)], fill=(176, 162, 136, 80), width=1)
-d.text((18, 63), "[E]调查/推门/签字 [Q]拒签 [R]敲门 [Space]跺脚/屏息 [F]手电 [Tab]守则 [F2]540p", font=load_font(13, bold=False), fill=(208, 198, 176, 232))
-save_if_changed(img, out_dir / "T_HUD_RecBadge.png")
-
-# 2. Top-Right 1F Progress + Battery + Stamina Strip (420x126, 0..4)
-prog_subs = [
-    "探索 1F 六室走廊 · 查验四处电表箱",
-    "已完成 1/4 · 怨灵已苏醒，善用衣柜避险",
-    "已完成 2/4 · 警惕红灯禁令与 102 室钥匙",
-    "仅剩 1 处电表 · 切勿给异常表落笔签字",
-    "1F 四处电表全部核验完毕 · 磁带已封存",
-]
-for n in range(5):
-    p = Image.new("RGBA", (420, 126), (0, 0, 0, 0))
-    pd = ImageDraw.Draw(p)
-    border = (102, 212, 134, 190) if n == 4 else (176, 162, 136, 134)
-    pd.rounded_rectangle([4, 4, 415, 121], radius=4, fill=(8, 10, 14, 176), outline=border, width=1)
-    tcol = (144, 236, 168, 248) if n == 4 else (242, 232, 206, 246)
-    pd.text((16, 10), f"1F 抄表进度：{n} / 4", font=load_font(22, bold=True), fill=tcol)
-    pd.text((280, 16), "[P/Esc] 暂停", font=load_font(14, bold=False), fill=(176, 168, 150, 212))
-    pd.text((16, 40), prog_subs[n], font=load_font(13, bold=False), fill=(196, 186, 164, 222))
-    # Battery trough (y=66..80)
-    pd.text((16, 63), "手电电量", font=load_font(13, bold=True), fill=(216, 198, 158, 230))
-    pd.rectangle([90, 66, 398, 80], fill=(22, 24, 26, 224), outline=(146, 136, 114, 165), width=1)
-    # Stamina trough (y=92..106)
-    pd.text((16, 89), "奔跑体力", font=load_font(13, bold=True), fill=(166, 208, 218, 230))
-    pd.rectangle([90, 92, 398, 106], fill=(22, 24, 26, 224), outline=(116, 144, 156, 165), width=1)
-    save_if_changed(p, out_dir / f"T_HUD_Progress_{n}.png")
-
-# 3. 4 Real 1F Meter Boxes Close-Up Cards (640x456) -> [E] 正常核销 / [Q] 异常拒签
-meters = [
-    {
-        "file": "T_HUD_Meter_0.png",
-        "title": "1F 门厅主电表箱",
-        "tag": "表箱 #1 · 南门厅",
-        "digits": "0 1 0 1 . 2",
-        "anomaly": False,
-        "disc_note": "铝盘缓慢正转 · 四户底册读数平稳吻合",
-        "lines": [
-            "表壳状态：老式胶木表壳干燥，玻璃罩无水雾与烧焦纸灰",
-            "台账核对：101–104 分表匀速轻响，铝盘顺时针平稳转动",
-        ],
-        "note": "小蒋蓝笔：慢转才是活电。正常表按 [E] 签字核销即可。",
-    },
-    {
-        "file": "T_HUD_Meter_1.png",
-        "title": "101 里屋室内分表",
-        "tag": "表箱 #2 · 101里屋",
-        "digits": "0 4 0 4 . 4",
-        "anomaly": True,
-        "disc_note": "【异常】铝盘逆时针倒转 · 玻璃罩内积满烧焦纸灰！",
-        "lines": [
-            "表壳状态：箱门内侧留字「老周已经签过名了」（右手笔迹）",
-            "台账核对：读数死锁 0404.4，违背第二条【退避原则】！",
-        ],
-        "note": "老周红笔：只签正常的表！给异常表落笔 [E] 当场生效必死！快按 [Q] 拒签！",
-    },
-    {
-        "file": "T_HUD_Meter_2.png",
-        "title": "西连廊拐角分表箱",
-        "tag": "表箱 #3 · 西连廊",
-        "digits": "0 1 0 4 . 0",
-        "anomaly": False,
-        "disc_note": "铝盘匀速正转 · 墙角返潮微鸣但回路正常",
-        "lines": [
-            "表壳状态：铅封完好无破损，接线端子牢固无放电火花",
-            "台账核对：读数 0104.0 与城南供电所台账底册一致",
-        ],
-        "note": "小蒋蓝笔：盘转得稳，没渗灰没黑章，按 [E] 签字画勾。",
-    },
-    {
-        "file": "T_HUD_Meter_3.png",
-        "title": "物业工具房总分表",
-        "tag": "表箱 #4 · 物业工具房",
-        "digits": "跳闸 / 0404.4",
-        "anomaly": True,
-        "disc_note": "【异常】偷电狂转迸溅蓝白电弧 · 强行签字将触发反噬！",
-        "lines": [
-            "表壳状态：接线桩焦黑烧蚀，03 户铝盘疯转并发出刺耳嗡鸣",
-            "台账核对：空开频繁跳闸、读数跳变 0404.4，属典型 B 类异常！",
-        ],
-        "note": "老周红笔：疯转带火花的一律严禁签字！立即按 [Q] 发现异常 · 拒绝签字！",
-    },
-]
-for m in meters:
-    mc = Image.new("RGBA", (640, 456), (0, 0, 0, 0))
-    md = ImageDraw.Draw(mc)
-    is_abn = m["anomaly"]
-    ol = (196, 44, 36, 224) if is_abn else (156, 138, 106, 200)
-    md.rounded_rectangle([2, 2, 637, 453], radius=6, fill=(14, 14, 16, 232), outline=ol, width=2)
-    md.rectangle([14, 14, 625, 441], fill=(214, 202, 174, 246), outline=(74, 58, 42, 224), width=2)
-    md.rectangle([20, 20, 619, 74], fill=(42, 34, 28, 238))
-    md.text((34, 30), f"城南供电所 · {m['title']}", font=load_font(23, bold=True), fill=(244, 234, 208, 252))
-    md.text((456, 36), m["tag"], font=load_font(15, bold=False), fill=(216, 198, 158, 230))
-
-    dial_bg = (30, 16, 16, 245) if is_abn else (24, 30, 28, 244)
-    dial_ol = (188, 38, 30, 234) if is_abn else (78, 88, 78, 222)
-    md.rounded_rectangle([36, 88, 604, 206], radius=4, fill=dial_bg, outline=dial_ol, width=2)
-    md.text((52, 98), "DD28 型单相电度表  220V 5(10)A  50Hz · 城南所 1999", font=load_font(13, bold=False), fill=(178, 174, 162, 210))
-    md.rectangle([52, 122, 404, 170], fill=(10, 10, 12, 252), outline=(122, 114, 98, 196), width=2)
-    dig_col = (255, 86, 72, 252) if is_abn else (238, 234, 214, 252)
-    md.text((68, 130), f"{m['digits']}  kWh", font=load_font(24, bold=True), fill=dig_col)
-    md.rectangle([420, 126, 586, 166], fill=(44, 46, 46, 245), outline=(116, 112, 98, 180), width=1)
-    md.rectangle([430, 142, 576, 150], fill=(226, 54, 46, 248) if is_abn else (178, 188, 174, 238))
-    md.text((428, 172), "<< 倒转/电弧" if is_abn else ">> 缓慢正转", font=load_font(14, bold=True), fill=(248, 98, 84, 248) if is_abn else (152, 218, 168, 244))
-    md.text((52, 176), m["disc_note"], font=load_font(14, bold=True), fill=(252, 114, 96, 248) if is_abn else (188, 226, 192, 244))
-
-    yl = 220
-    for sl in m["lines"]:
-        md.text((38, yl), "• " + sl, font=load_font(16, bold=False), fill=(34, 26, 20, 248))
-        yl += 30
-    md.line([(36, 288), (604, 288)], fill=(120, 98, 74, 145), width=1)
-    ncol = (172, 24, 20, 248) if is_abn else (28, 66, 132, 244)
-    md.text((38, 300), m["note"], font=load_font(16, bold=True), fill=ncol)
-
-    # Bottom EXACT Original Key Buttons: [E] 正常表·签字核销  |  [Q] 发现异常·拒绝签字
-    md.rounded_rectangle([36, 354, 294, 412], radius=4, fill=(36, 66, 46, 240), outline=(126, 190, 142, 225), width=2)
-    draw_centered(md, 165, 370, "[E] 正常表 · 签字核销", load_font(19, bold=True), (236, 248, 234, 252))
-    md.rounded_rectangle([310, 354, 568, 412], radius=4, fill=(122, 24, 22, 240), outline=(234, 102, 92, 230), width=2)
-    draw_centered(md, 439, 370, "[Q] 发现异常 · 拒绝签字", load_font(19, bold=True), (254, 234, 228, 252))
-    draw_centered(md, 320, 420, "按 [Esc] 或移步离开收起电表箱（切勿给异常表按 E！）", load_font(13, bold=False), (94, 72, 52, 225))
-    save_if_changed(mc, out_dir / m["file"])
-
-# 4. Full Original 1999 Wooden Clipboard w/ ALL 6 VERBATIM Printed Rules + Red/Blue Notes (980x660)
-cb = Image.new("RGBA", (980, 660), (0, 0, 0, 0))
-cd = ImageDraw.Draw(cb)
-# Wooden clipboard frame + metal clip at top
-cd.rounded_rectangle([4, 20, 975, 655], radius=10, fill=(68, 44, 26, 246), outline=(124, 88, 54, 230), width=3)
-cd.rounded_rectangle([380, 4, 600, 40], radius=6, fill=(138, 134, 124, 250), outline=(72, 68, 60, 240), width=2)
-cd.rectangle([24, 38, 955, 636], fill=(216, 204, 176, 248), outline=(82, 64, 44, 224), width=2)
-cd.rectangle([32, 46, 947, 628], outline=(112, 90, 64, 145), width=1)
-draw_centered(cd, 490, 52, "幸福里四号楼 · 夜间抄表守则（一九九九年十一月铅印本）", load_font(25, bold=True), (30, 22, 16, 252))
-draw_centered(cd, 490, 84, "城南供电所 · 供南字第 044 号 · 照着木夹板上写的做，别自己拿主意。", load_font(14, bold=False), (132, 34, 26, 238))
-cd.line([(48, 108), (932, 108)], fill=(78, 62, 44, 195), width=2)
-
-# Two-column layout for all 6 verbatim rules + handwritten notes (Xiao Jiang blue on #1, Lao Zhou red on #2-#6)
-f_rtitle = load_font(15, bold=True)
-f_rbody = load_font(12, bold=False)
-f_rnote = load_font(12, bold=True)
-for idx in range(min(6, len(rules_data))):
-    r = rules_data[idx]
-    col = 0 if idx < 3 else 1
-    row = idx % 3
-    x0 = 46 if col == 0 else 502
-    y0 = 118 + row * 148
-    w_box = 434
-    cd.rounded_rectangle([x0, y0, x0 + w_box, y0 + 140], radius=3, fill=(224, 214, 188, 220), outline=(146, 126, 96, 150), width=1)
-    cd.text((x0 + 10, y0 + 6), f"{r.get('tag','')} · 【{r.get('title','')}】", font=f_rtitle, fill=(138, 26, 22, 248))
-    body_lines = wrap_cn(cd, r.get("body", ""), f_rbody, w_box - 20)[:4]
-    by = y0 + 28
-    for bl in body_lines:
-        cd.text((x0 + 10, by), bl, font=f_rbody, fill=(36, 28, 22, 245))
-        by += 17
-    hw = r.get("handwrittenNote") or {}
-    hw_col = (26, 68, 146, 246) if hw.get("color") == "blue" else (176, 24, 20, 248)
-    hw_txt = hw.get("text", "")
-    if hw.get("color") == "blue" and not hw_txt.startswith("小蒋"):
-        hw_txt = "小蒋蓝笔：" + hw_txt
-    hw_lines = wrap_cn(cd, hw_txt, f_rnote, w_box - 20)[:2]
-    ny = y0 + 101
-    for hl in hw_lines:
-        cd.text((x0 + 10, ny), hl, font=f_rnote, fill=hw_col)
-        ny += 17
-
-# Bottom live 1F patrol status strip (dynamic status tags overlaid at runtime!)
-cd.line([(48, 566), (932, 566)], fill=(88, 70, 50, 175), width=2)
-cd.text((52, 578), "【1F 实时巡楼台账】", font=load_font(17, bold=True), fill=(34, 26, 20, 248))
-cd.text((238, 581), "黄铜钥匙：", font=load_font(15, bold=True), fill=(52, 40, 28, 240))
-cd.text((456, 581), "老周台账页：", font=load_font(15, bold=True), fill=(52, 40, 28, 240))
-cd.text((712, 581), "按 [Tab / Esc] 收起木夹板", font=load_font(15, bold=True), fill=(128, 36, 28, 236))
-save_if_changed(cb, out_dir / "T_HUD_Clipboard_1F.png")
-
-# 5. Lao Zhou's 1F Handwritten Ledger Page Reader (860x640, ALL 5 VERBATIM PARAGRAPHS!)
-nt = Image.new("RGBA", (860, 640), (0, 0, 0, 0))
-nd = ImageDraw.Draw(nt)
-nd.rounded_rectangle([4, 4, 855, 635], radius=6, fill=(18, 14, 10, 238), outline=(168, 138, 92, 224), width=2)
-nd.rectangle([16, 16, 843, 623], fill=(220, 204, 168, 248), outline=(92, 70, 44, 224), width=2)
-# Subtle horizontal ruled ledger lines
-for ry in range(118, 540, 28):
-    nd.line([(36, ry), (824, ry)], fill=(156, 136, 102, 72), width=1)
-nd.rectangle([22, 22, 837, 86], fill=(54, 38, 26, 236))
-nd.text((40, 30), note_1f.get("title", "老周的台账页 · 其一"), font=load_font(26, bold=True), fill=(248, 234, 204, 252))
-nd.text((512, 38), f"{note_1f.get('author','前任抄表员 · 老周')}  |  {note_1f.get('dateStamp','1999-11-24 00:40')}", font=load_font(14, bold=False), fill=(218, 194, 152, 232))
-
-f_np = load_font(16, bold=False)
-paras = note_1f.get("paragraphs", [
-    "小陈，你迟早会摸到这间屋。所里租的，放台账，我一九八二年进所就在这张桌上喝茶。",
-])
-py = 102
-for para in paras:
-    wlines = wrap_cn(nd, "　　" + para, f_np, 776)
-    for wl in wlines:
-        nd.text((42, py), wl, font=f_np, fill=(38, 28, 20, 248))
-        py += 24
-    py += 8
-nd.line([(42, 542), (818, 542)], fill=(168, 34, 28, 165), width=2)
-nd.text((44, 554), note_1f.get("marginNote", "红笔批注：只签正常的表。"), font=load_font(19, bold=True), fill=(176, 24, 20, 248))
-nd.rounded_rectangle([546, 550, 818, 598], radius=4, fill=(48, 36, 26, 236), outline=(196, 162, 112, 225), width=2)
-draw_centered(nd, 682, 562, "[E / Esc] 收起台账页", load_font(18, bold=True), (246, 236, 210, 252))
-save_if_changed(nt, out_dir / "T_HUD_Note_1F.png")
-
-# 6. Wardrobe Wooden Louver Door-Slit Peephole Overlay (1280x720)
-ws = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
-wd = ImageDraw.Draw(ws)
-# Heavy dark wood cabinet interior frame leaving narrow central slatted peephole window!
-wood_dark = (14, 9, 6, 250)
-wood_edge = (38, 24, 14, 248)
-# Left & right solid doors
-wd.rectangle([0, 0, 410, 720], fill=wood_dark)
-wd.rectangle([870, 0, 1280, 720], fill=wood_dark)
-# Top & bottom cabinet headers
-wd.rectangle([410, 0, 870, 148], fill=wood_dark)
-wd.rectangle([410, 560, 870, 720], fill=wood_dark)
-# Center vertical wooden door seam + louvered horizontal slats across peephole
-wd.rectangle([632, 148, 648, 560], fill=(18, 12, 8, 246), outline=wood_edge, width=1)
-for sy in range(160, 556, 46):
-    wd.rectangle([410, sy, 870, sy + 16], fill=(16, 10, 7, 238))
-    wd.line([(410, sy + 16), (870, sy + 16)], fill=(62, 42, 26, 145), width=1)
-# Soft bevel outline around peephole
-wd.rectangle([410, 148, 870, 560], outline=wood_edge, width=4)
-# Bottom breath bar frame + clear instructions (700px wide so Chinese prompt sits inside w/ generous padding)
-wd.rounded_rectangle([290, 592, 990, 688], radius=6, fill=(10, 8, 8, 224), outline=(168, 134, 96, 195), width=2)
-draw_centered(wd, 640, 603, "【衣柜隐蔽中】按住 [Space] 屏息不动   ·   [E] 推门离开   ·   严禁按 [F]", load_font(15, bold=True), (242, 228, 200, 246))
-wd.text((420, 640), "剩余气息", font=load_font(15, bold=True), fill=(188, 220, 238, 240))
-wd.rectangle([502, 642, 858, 662], fill=(20, 24, 30, 236), outline=(128, 168, 196, 190), width=1)
-save_if_changed(ws, out_dir / "T_HUD_WardrobeSlits.png")
-
-# 7. CH-04 Non-Blocking Walkie-Talkie Call Banners (1..3) + Replies (1..9) (820x124)
-walkie_calls = [
-    (1, "何所长 · CH-04", "“小陈？能听见吧。抄完一层四处电表，天亮前下来。别的，不用你管。”",
-     "[1] 追问：老周怎么失踪的？   [2] 顺从：收到，马上核验   [3] 顶撞：封楼三个月电为何没断？"),
-    (2, "何所长 · CH-04", "“一块了。表都慢转吧？慢转就签，别盯着铝盘看个没完。老周的话别全信。”",
-     "[1] 追问：里屋表为何倒转？   [2] 顺从：明白，照台账办   [3] 顶撞：红笔比你写得清楚"),
-    (3, "何所长 · CH-04", "“你进值班室干什么？老周桌上的台账页看可以，别往心里去，他写东西夸张。”",
-     "[1] 追问：六月三十号三〇三？  [2] 顺从：我只是找工具房钥匙  [3] 顶撞：红塔山还在抽屉里"),
-]
-for cid, spk, line, opts in walkie_calls:
-    wk = Image.new("RGBA", (820, 124), (0, 0, 0, 0))
-    wd2 = ImageDraw.Draw(wk)
-    wd2.rounded_rectangle([4, 4, 815, 119], radius=6, fill=(10, 18, 14, 226), outline=(104, 192, 134, 220), width=2)
-    wd2.ellipse([20, 18, 34, 32], fill=(76, 232, 122, 248))
-    wd2.text((44, 13), f"{spk}  ·  对讲机来电（移动中可直接按键回复）", font=load_font(16, bold=True), fill=(154, 236, 174, 248))
-    wd2.text((22, 44), line, font=load_font(18, bold=True), fill=(242, 244, 232, 252))
-    wd2.rounded_rectangle([18, 80, 800, 110], radius=4, fill=(22, 34, 26, 228), outline=(112, 174, 128, 165), width=1)
-    draw_centered(wd2, 410, 86, opts, load_font(14, bold=True), (218, 238, 196, 246))
-    save_if_changed(wk, out_dir / f"T_HUD_Walkie_Call_{cid}.png")
-
-walkie_replies = [
-    (1, "何所长：“老周的事所里在处理。你把四处表抄完就行，少打听。”"),
-    (2, "何所长：“嗯，机灵点。记着，台账上别漏户。”"),
-    (3, "何所长：“……拆迁办的事轮不到你管。手脚麻利点，别让我等。”"),
-    (4, "何所长：“老表受潮发飘很正常——不过既然倒转了，按你的规矩来吧。”"),
-    (5, "何所长：“好孩子。抄完这层把工具房那块也核了。”"),
-    (6, "何所长：“小陈，你这脾气，跟你师傅当年一个样。”"),
-    (7, "何所长：“……三〇三豆腐坊早就迁走了。那笔账所里结过案了，闭嘴干活。”"),
-    (8, "何所长：“找钥匙去 102 杂物间看看。值班室的旧纸别乱翻。”"),
-    (9, "何所长：“……把抽屉关上。老周留下来的东西，一样都别带出四号楼。”"),
-]
-for rid, rtxt in walkie_replies:
-    wr = Image.new("RGBA", (780, 74), (0, 0, 0, 0))
-    wrd = ImageDraw.Draw(wr)
-    wrd.rounded_rectangle([4, 4, 775, 69], radius=5, fill=(10, 18, 14, 226), outline=(114, 188, 138, 210), width=2)
-    wrd.text((22, 11), "CH-04 回复", font=load_font(13, bold=True), fill=(138, 222, 164, 235))
-    wrd.text((22, 34), rtxt, font=load_font(18, bold=True), fill=(242, 244, 232, 250))
-    save_if_changed(wr, out_dir / f"T_HUD_Walkie_Reply_{rid}.png")
-
-# 8. 4 Environmental Taboo Banners (780x94)
-banners = [
-    ("T_HUD_Banner_RedLamp.png", (68, 8, 10, 226), (236, 44, 38, 240),
-     "【红灯禁令 · 第三条】立刻关手电 [F] 并原地站定屏息不动！",
-     "红光之下，光即是眼，动即是名。坚持至红灯自行熄灭！", (255, 224, 216, 252)),
-    ("T_HUD_Banner_AwaitStomp.png", (48, 36, 10, 228), (242, 188, 72, 240),
-     "血红灯光已自行熄灭 —— 立刻按 [Space] 用力跺脚震亮黄灯！",
-     "第三条守则：红光熄灭后，用力跺脚震亮声控黄灯方可继续抄表。", (255, 242, 206, 252)),
-    ("T_HUD_Banner_Opera.png", (38, 12, 46, 228), (212, 92, 226, 236),
-     "【戏腔禁忌 · 第四条】闻戏曲声！立即低头盯死地砖（不回头）或 [E] 躲入衣柜！",
-     "她只在抬头的人脸上认人——压低视线（俯角 < -22°）或躲衣柜按住 [Space] 屏息！", (248, 224, 255, 252)),
-    ("T_HUD_Banner_Blackout.png", (16, 16, 28, 232), (224, 68, 56, 236),
-     "【断电核验 · 第五条】整层骤然停电！寻亮红灯之 104 户防盗门按 [R] 敲门三下！",
-     "听见门内苍老干咳即刻离开——切勿敲错门、切勿开门！", (252, 222, 214, 252)),
-]
-for fname, bg, bd, t1, t2, fg in banners:
-    bn = Image.new("RGBA", (780, 94), (0, 0, 0, 0))
-    bnd = ImageDraw.Draw(bn)
-    bnd.rounded_rectangle([4, 4, 775, 89], radius=5, fill=bg, outline=bd, width=2)
-    draw_centered(bnd, 390, 14, t1, load_font(22, bold=True), fg)
-    draw_centered(bnd, 390, 54, t2, load_font(15, bold=False), (236, 218, 206, 235))
-    save_if_changed(bn, out_dir / fname)
-
-# 9. Context Interaction Prompts (460x54)
-prompts = [
-    (1, "[E] 查验电表箱（核对铝盘与读数）"),
-    (2, "[E] 推开 / 掩上房门"),
-    (3, "[E] 物业工具房铁门（需要黄铜钥匙）"),
-    (4, "[E] 拾取：物业工具房黄铜钥匙"),
-    (5, "[E] 拾取：老式 1 号电池（电量 +35%）"),
-    (6, "[E] 翻阅：老周的台账页 · 其一"),
-    (7, "[E] 躲入衣柜避险（自动熄灭手电）"),
-    (8, "该电表箱已完成核验归档 ✓"),
-]
-for pid, ptxt in prompts:
-    pr = Image.new("RGBA", (460, 54), (0, 0, 0, 0))
-    prd = ImageDraw.Draw(pr)
-    prd.rounded_rectangle([4, 4, 455, 49], radius=4, fill=(10, 12, 15, 210), outline=(208, 186, 138, 196), width=1)
-    draw_centered(prd, 230, 14, ptxt, load_font(19, bold=True), (246, 236, 210, 250))
-    save_if_changed(pr, out_dir / f"T_HUD_Prompt_{pid}.png")
-
-kp = Image.new("RGBA", (420, 48), (0, 0, 0, 0))
-kpd = ImageDraw.Draw(kp)
-kpd.rounded_rectangle([4, 4, 415, 43], radius=4, fill=(28, 14, 14, 212), outline=(222, 114, 96, 198), width=1)
-draw_centered(kpd, 210, 11, "[R] 礼貌敲响住户防盗门三下", load_font(18, bold=True), (252, 228, 216, 250))
-save_if_changed(kp, out_dir / "T_HUD_KnockPrompt.png")
-
-# 10. Feedback Toasts (740x68, IDs 1..20)
-toasts = [
-    (1, "已正常签字核销该处电表 — 走廊深处似乎有什么东西苏醒了……", (24, 44, 30, 224), (126, 206, 146, 210), (232, 248, 234, 252)),
-    (2, "红笔标记异常拒签成功！已记入城南供电所异常档案簿", (36, 48, 28, 226), (176, 216, 124, 215), (242, 250, 218, 252)),
-    (3, "台账核对有误：该处电表铝盘缓慢正转属正常表，请按 [E] 正常核销", (58, 38, 12, 228), (228, 174, 78, 220), (252, 238, 202, 252)),
-    (4, "跺脚声震亮昏黄声控灯！第三条【红灯屏息】安然度过", (16, 38, 48, 226), (118, 188, 230, 215), (224, 244, 254, 252)),
-    (5, "戏曲唱腔渐行渐远……第四条【非礼勿视】安然度过", (28, 22, 46, 226), (168, 134, 224, 215), (238, 226, 254, 252)),
-    (6, "叩门三声后门内传出两声苍老干咳——第五条【断电核验】通过！快离开！", (22, 46, 34, 228), (132, 214, 152, 220), (232, 252, 236, 252)),
-    (7, "需要：物业工具房黄铜钥匙（老周习惯挂在 102 杂物间墙角）", (66, 22, 16, 228), (228, 118, 72, 225), (254, 228, 208, 252)),
-    (8, "咔哒！黄铜钥匙拧开了生锈挂锁——物业工具房铁门已解锁", (32, 50, 28, 228), (182, 214, 118, 220), (246, 250, 218, 252)),
-    (9, "获得：物业工具房黄铜钥匙（可开启东侧物业工具房铁门）", (46, 38, 14, 230), (236, 198, 92, 225), (255, 244, 204, 252)),
-    (10, "更换老式 1 号电池：手电电量恢复 +35%", (24, 44, 34, 224), (134, 210, 154, 215), (234, 252, 238, 252)),
-    (11, "已收录《老周的台账页 · 其一》并写入本地存档", (44, 34, 18, 228), (218, 182, 112, 220), (252, 240, 212, 252)),
-    (12, "门外紧贴衣柜的喘息声渐渐远去……你屏息躲过了一劫", (16, 30, 44, 228), (118, 174, 226, 215), (224, 240, 254, 252)),
-    (13, "你敲了三下防盗门……静了一秒，门板里侧缓缓回敲了三下更沉的闷响", (24, 18, 22, 226), (186, 154, 134, 200), (240, 230, 214, 250)),
-    (14, "敲门声刚落，门后骤然响起指甲刮过旧木漆的沙哑声响——从里面", (36, 14, 16, 228), (206, 86, 78, 210), (248, 224, 216, 250)),
-    (15, "画质切换：540p 复古 Bayer 有序抖动【开】", (24, 36, 28, 226), (144, 212, 154, 215), (234, 250, 236, 252)),
-    (16, "画质切换：UE 5.9 原生高清 Lumen【540p 复古关】", (22, 32, 46, 226), (124, 182, 232, 215), (228, 242, 255, 252)),
-    (17, "指节刚碰门板，门缝里若有若无的老广播沙沙声咔哒一声被掐断", (22, 20, 26, 226), (176, 156, 138, 200), (238, 230, 214, 250)),
-    (18, "门内先漏出一声冷喘，紧接着整扇铁门被从里头狠狠撞震了一下！", (48, 14, 14, 230), (224, 72, 62, 220), (254, 224, 216, 252)),
-    (19, "轻叩三下无人应声，只冷不丁传来咔嚓一声——里头的插销又落了一道", (22, 20, 24, 226), (168, 154, 134, 200), (236, 228, 212, 250)),
-    (20, "老式手电电量已耗尽！寻找走廊与各室散落的 1 号电池", (64, 16, 14, 230), (236, 78, 62, 225), (254, 226, 216, 252)),
-    (21, "教学保护：异常表必须按 [Q] 拒签！切勿按 [E] 给异常表落笔签字！", (74, 28, 12, 236), (244, 152, 68, 234), (255, 240, 210, 252)),
-    (22, "教学保护：红灯亮起时立刻按 [F] 关手电并原地站定不动！", (74, 18, 18, 236), (244, 96, 82, 234), (255, 232, 222, 252)),
-    (23, "已跳过新手教程 · 正式进入 1F 夜间巡楼（[P/Esc] 可随时调设置）", (24, 38, 30, 232), (146, 206, 154, 220), (236, 250, 236, 252)),
-    (24, "教学保护：林素秋逼近中！快按 [E] 钻进发光衣柜并按住 [Space] 屏息！", (54, 24, 42, 236), (222, 124, 210, 232), (254, 234, 252, 252)),
-    (25, "教学保护：衣柜内严禁按 [F] 开手电，会立刻暴露位置！", (70, 24, 16, 236), (242, 122, 78, 232), (255, 236, 218, 252)),
-]
-for tid, ttxt, bg, bd, fg in toasts:
-    ts = Image.new("RGBA", (740, 68), (0, 0, 0, 0))
-    tsd = ImageDraw.Draw(ts)
-    tsd.rounded_rectangle([4, 4, 735, 63], radius=5, fill=bg, outline=bd, width=2)
-    draw_centered(tsd, 370, 19, ttxt, load_font(19, bold=True), fg)
-    save_if_changed(ts, out_dir / f"T_HUD_Toast_{tid}.png")
-
-# 11. 6 Exact Death Cause & Violated Rule Review Cards (780x440)
-deaths = [
-    (1, "被 她 认 出 了", "苍白寿衣的身影（林素秋）在 1F 廊道深处追上了你。",
-     "第四条【非礼勿视】：遇怨灵巡廊切勿对视，迅速就近按 [E] 躲入衣柜并按住 [Space] 屏息。",
-     "老周红笔：她在找一张脸，别给她看。"),
-    (2, "签 字 即 认 账", "你给异常电表落了笔 [E]——认账回执当场生效，蓝白电弧与冰冷手指同时袭来。",
-     "第二条【退避原则】：倒转渗灰、老周已签或电弧疯转之表严禁按 [E]，须按 [Q] 拒签！",
-     "老周红笔：只签正常的表。签错一笔，就是把名字亲手送出去。"),
-    (3, "红 灯 屏 息 违 背", "血色声控灯亮起时你开启了手电或仍在走动——红光之下，光即是眼，动即是名。",
-     "第三条【红灯屏息】：灯转暗红即刻按 [F] 关手电站定不动，灯灭后按 [Space] 跺脚震亮黄灯。",
-     "老周红笔：那是火光的颜色。她跑的时候，你站住。"),
-    (4, "柜 门 被 拽 开 了", "林素秋在百叶衣柜外听见了你的喘息（或看见了柜缝透出的手电光），木条应声碎裂。",
-     "第四条【衣柜避险】：进衣柜严禁按 [F] 开手电；怨灵在柜门外嗅探时必须按住 [Space] 屏息！",
-     "老周红笔：她在门外闻气味的时候，连大气都别喘。"),
-    (5, "断 电 敲 错 门", "整层停电时你敲响了未亮红灯的错误防盗门——等同于替她点了别人的名。",
-     "第五条【断电核验】：整层停电时须寻唯一亮红灯之户号（104户），按 [R] 礼貌敲三下闻咳即走。",
-     "老周红笔：门里咳的不是住户，敲错门就再也走不脱了。"),
-    (6, "戏 腔 抬 头 违 背", "走廊响起沙沙京剧青衣唱腔时你抬起头直视前方——她顺着你的目光认出了你的脸。",
-     "第四条【非礼勿视】：闻戏曲声须立即低头盯死脚下水磨石地砖（俯角 < -22°）或躲入衣柜！",
-     "老周红笔：别听她唱什么，看地砖！"),
-]
-for did, title, line1, rule_line, zhou in deaths:
-    dc = Image.new("RGBA", (780, 440), (0, 0, 0, 0))
-    dcd = ImageDraw.Draw(dc)
-    dcd.rounded_rectangle([4, 4, 775, 435], radius=6, fill=(22, 6, 8, 244), outline=(216, 36, 30, 236), width=3)
-    dcd.rectangle([16, 16, 763, 423], outline=(156, 36, 30, 148), width=1)
-    draw_centered(dcd, 390, 42, f"违 背 守 则  ·  {title}", load_font(34, bold=True), (244, 72, 60, 252))
-    dcd.line([(72, 104), (708, 104)], fill=(186, 46, 38, 178), width=2)
-    draw_centered(dcd, 390, 128, line1, load_font(20, bold=True), (248, 234, 222, 250))
-    for idx_l, rl in enumerate(wrap_cn(dcd, rule_line, load_font(17, bold=False), 670)[:2]):
-        draw_centered(dcd, 390, 176 + idx_l * 28, rl, load_font(17, bold=False), (224, 178, 166, 238))
-    draw_centered(dcd, 390, 252, zhou, load_font(19, bold=True), (236, 94, 82, 244))
-    dcd.rounded_rectangle([126, 326, 654, 386], radius=5, fill=(108, 18, 18, 238), outline=(244, 110, 98, 230), width=2)
-    draw_centered(dcd, 390, 342, "按 [E] 重新开始 1F   ·   按 [M] 返回主菜单", load_font(22, bold=True), (255, 242, 234, 252))
-    save_if_changed(dc, out_dir / f"T_HUD_Death_{did}.png")
-
-# 12. 1F Patrol Complete Overlay (780x440)
-cc = Image.new("RGBA", (780, 440), (0, 0, 0, 0))
-ccd = ImageDraw.Draw(cc)
-ccd.rounded_rectangle([4, 4, 775, 435], radius=6, fill=(14, 18, 16, 242), outline=(146, 202, 144, 224), width=3)
-ccd.rectangle([16, 16, 763, 423], fill=(216, 206, 180, 246), outline=(62, 78, 56, 224), width=2)
-draw_centered(ccd, 390, 44, "1F 巡 楼 完 毕  ·  磁 带 已 封 存", load_font(34, bold=True), (26, 44, 30, 252))
-ccd.line([(80, 102), (700, 102)], fill=(78, 86, 68, 192), width=2)
-draw_centered(ccd, 390, 132, "门厅 / 101里屋 / 西连廊 / 物业工具房 四处电表全部核验归档", load_font(20, bold=True), (36, 32, 26, 248))
-draw_centered(ccd, 390, 174, "城南供电所 1999年11月27日 · TAPE-01 已写入本地档案（Phase 2 磁带桌待命）", load_font(17, bold=False), (54, 46, 38, 244))
-draw_centered(ccd, 390, 218, "“第一层只是热身。二楼往上，纸上写的名字越来越多。”", load_font(18, bold=True), (124, 34, 28, 238))
-ccd.ellipse([604, 246, 714, 356], outline=(176, 30, 26, 208), width=3)
-ccd.text((624, 288), "磁带封存", font=load_font(19, bold=True), fill=(176, 30, 26, 218))
-ccd.rounded_rectangle([126, 322, 654, 382], radius=5, fill=(34, 68, 44, 240), outline=(118, 190, 134, 228), width=2)
-draw_centered(ccd, 390, 338, "按 [E] 再次巡楼 1F   ·   按 [M] 返回主菜单", load_font(22, bold=True), (244, 250, 240, 252))
-save_if_changed(cc, out_dir / "T_HUD_CompleteCard_1F.png")
-
-# 13. Mini Status Badges for Clipboard & 540p Mode (140x32)
-mini_badges = [
-    ("T_HUD_Badge_KeyYes.png", "已取得 ✓", (32, 64, 40, 232), (126, 204, 142, 220), (232, 252, 234, 252)),
-    ("T_HUD_Badge_KeyNo.png", "未取得", (58, 32, 28, 224), (176, 110, 92, 200), (236, 208, 196, 240)),
-    ("T_HUD_Badge_NoteYes.png", "已收录 ✓", (32, 64, 40, 232), (126, 204, 142, 220), (232, 252, 234, 252)),
-    ("T_HUD_Badge_NoteNo.png", "未拾取", (58, 32, 28, 224), (176, 110, 92, 200), (236, 208, 196, 240)),
-    ("T_HUD_Badge_RetroOn.png", "540p 复古", (36, 28, 18, 210), (206, 164, 96, 195), (246, 224, 174, 242)),
-    ("T_HUD_Badge_RetroOff.png", "原生 Lumen", (18, 30, 42, 210), (118, 174, 224, 195), (218, 238, 254, 242)),
-]
-for fname, label, bg, bd, fg in mini_badges:
-    mb = Image.new("RGBA", (140, 32), (0, 0, 0, 0))
-    mbd = ImageDraw.Draw(mb)
-    mbd.rounded_rectangle([2, 2, 137, 29], radius=4, fill=bg, outline=bd, width=1)
-    draw_centered(mbd, 70, 5, label, load_font(15, bold=True), fg)
-    save_if_changed(mb, out_dir / fname)
-
-# 14. Zero-Popup Diegetic 5-Step Tutorial Minimal Top-Strip Cards (860x72) + Graduation Banner (860x82)
-tut_steps = [
-    (1, "教学 1/5 · 试光与视野", "【教学 1/5】按 [F] 打开铁壳手电，照向暖光门缝处的老周传达室"),
-    (2, "教学 2/5 · 推门与守则", "【教学 2/5】按 [E] 推开传达室门读桌上的老周笔记，再按 [Tab] 翻看红蓝批注守则"),
-    (3, "教学 3/5 · 寻钥与核表", "【教学 3/5】去 102 杂物间拿黄铜钥匙，或在门厅表箱按 [E] 实操核表（[E] 正常签字 / [Q] 标异常）"),
-    (4, "教学 4/5 · 红灯与跺脚", "【教学 4/5】红灯亮起！立刻按 [F] 关手电站定，红灯灭后按 [Space] 跺脚震亮黄灯"),
-    (5, "教学 5/5 · 衣柜屏息避险", "【教学 5/5】林素秋来了！快按 [E] 钻进附近衣柜并按住 [Space] 屏息，等她离开"),
-]
-for sid, stitle, sbody in tut_steps:
-    tc = Image.new("RGBA", (860, 72), (0, 0, 0, 0))
-    tcd = ImageDraw.Draw(tc)
-    tcd.rounded_rectangle([4, 4, 855, 67], radius=5, fill=(14, 16, 20, 224), outline=(222, 164, 88, 226), width=2)
-    tcd.rectangle([4, 4, 12, 67], fill=(224, 142, 54, 248))
-    tcd.rounded_rectangle([22, 10, 226, 33], radius=3, fill=(58, 34, 18, 228), outline=(218, 158, 86, 210), width=1)
-    tcd.text((32, 13), stitle, font=load_font(13, bold=True), fill=(252, 226, 178, 250))
-    tcd.text((696, 13), "[K] / 暂停 跳过教程", font=load_font(13, bold=False), fill=(186, 176, 156, 216))
-    tcd.text((22, 38), sbody, font=load_font(16, bold=True), fill=(248, 240, 220, 252))
-    save_if_changed(tc, out_dir / f"T_HUD_Tut_Step{sid}.png")
-
-tg = Image.new("RGBA", (860, 82), (0, 0, 0, 0))
-tgd = ImageDraw.Draw(tg)
-tgd.rounded_rectangle([4, 4, 855, 77], radius=6, fill=(14, 30, 20, 234), outline=(126, 214, 148, 234), width=2)
-tgd.rectangle([4, 4, 12, 77], fill=(96, 204, 126, 248))
-draw_centered(tgd, 430, 14, "新手实训结业 · 正式进入 1F 夜间巡楼", load_font(24, bold=True), (232, 252, 234, 252))
-draw_centered(tgd, 430, 49, "实训合格已写入城南供电所档案 · 祝你天亮前平安查验完本层四处电表", load_font(14, bold=False), (192, 228, 198, 234))
-save_if_changed(tg, out_dir / "T_HUD_Tut_Complete.png")
-
-print("HUD_1F_FULL_PNGS_OK")
-'''
+    gen_script = Path(__file__).resolve().parent / "hud_1f_textures.py"
     try:
         proc = subprocess.run(
-            ["python", "-c", gen_script, str(hud_dir), str(sp_json)],
+            ["python", str(gen_script), str(hud_dir), str(sp_json)],
             capture_output=True,
             text=True,
-            timeout=45,
+            timeout=60,
         )
-        if proc.returncode != 0:
-            ctx.log_warn(f"1F Full HUD PNG generation stderr: {proc.stderr.strip()}")
+        if proc.returncode != 0 or "HUD_1F_FULL_PNGS_OK" not in (proc.stdout or ""):
+            ctx.log_warn(f"1F Full HUD PNG generation issue: {(proc.stderr or proc.stdout or '').strip()[:240]}")
     except Exception as exc:
         ctx.log_warn(f"1F Full HUD PNG subprocess failed: {exc}")
 
     ctx.ensure_dir(HUD_1F_TEX_DEST_DIR)
     manifest: List[Tuple[str, str]] = [
         ("rec_badge", "T_HUD_RecBadge.png"),
+        ("crt_frame", "T_HUD_CrtFrame.png"),
+        ("vcr_footer", "T_HUD_VcrFooter.png"),
         ("clipboard_1f", "T_HUD_Clipboard_1F.png"),
         ("note_1f", "T_HUD_Note_1F.png"),
         ("wardrobe_slits", "T_HUD_WardrobeSlits.png"),
@@ -1827,8 +1318,11 @@ def _build_player_pawn_1f(
     ctx._bp_wire(bel.find_output_pin(n_ke, "Pressed"), bel.find_execute_pin(n_be_al), "E.AlBr")
     ctx._bp_wire(_alive_cond("E"), bel.find_condition_pin(n_be_al), "E.AlC")
     # If Dead or Patrol Complete -> [E] cleanly restarts L_1F_PTDemo!
+    # Restart goes through the phosphor curtain (GI.GotoLoading); no-GI fallback opens directly.
+    _tg_r, _fg_r, _as_g_r = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_else_pin(n_be_al), "E.RetryGI", ctx)
+    build_game_framework.wire_goto_loading(ed, bel, _tg_r, "L_1F_PTDemo", "E.Retry", ctx, gi_cls_path, _as_g_r)
     n_reopen = ed.add_call_function_node("/Script/Engine.GameplayStatics.OpenLevel")
-    ctx._bp_wire(bel.find_else_pin(n_be_al), bel.find_execute_pin(n_reopen), "E.Retry")
+    ctx._bp_wire(_fg_r, bel.find_execute_pin(n_reopen), "E.RetryNoGI")
     ctx._bp_set_pin(n_reopen, "LevelName", "L_1F_PTDemo")
     ctx._bp_set_pin(n_reopen, "bAbsolute", "true")
 
@@ -2069,7 +1563,7 @@ def _build_player_pawn_1f(
     ctx._bp_wire(bel.find_output_pin(n_km, "Pressed"), bel.find_execute_pin(n_bm), "M.Br")
     ctx._bp_wire(_not_b(ed, bel, _alive_cond("M"), "M.Ended", ctx), bel.find_condition_pin(n_bm), "M.C")
     t_gm, _f_gm, as_gm = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_then_pin(n_bm), "M.GI", ctx)
-    n_rm = ed.add_call_function_node(f"{gi_cls_path}.ReturnToMainMenu")
+    n_rm = ed.add_call_function_node(f"{gi_cls_path}.ReturnToTapeDesk")
     ctx._bp_wire(t_gm, bel.find_execute_pin(n_rm), "M.Ret")
     ctx._bp_wire(as_gm, bel.find_self_pin(n_rm), "M.GIS")
 
@@ -4147,6 +3641,8 @@ def _build_taboo_director_1f_bp(
     for i in range(16):
         ed.add_member_variable(f"CorridorLight_{i}", t_actor, "")
         bel.set_blueprint_variable_instance_editable(bp, f"CorridorLight_{i}", True)
+    import corridor_flicker_director
+    corridor_flicker_director.add_ceiling_flicker_vars(ed, bel, bp)
 
     # Up to 4 capture-only actor refs (e.g. Light_Hero_1F_CaptureFlashlight tagged CaptureOnlyViewmodel)
     # hidden & destroyed cleanly on PIE BeginPlay so Editor Hero Shot 1 stays untouched while PIE has zero light leak!
@@ -4231,7 +3727,10 @@ def _build_taboo_director_1f_bp(
     n_gp = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerPawn")
     ctx._bp_set_pin(n_gp, "PlayerIndex", "0")
     n_cp = bel.create_node_from_reference(eg, f"cast {pawn_cls_path}", unreal.Vector2D(0, 0))
-    ctx._bp_wire(bel.find_then_pin(n_tk), bel.find_execute_pin(n_cp), "TD.CastP")
+    _cfd_out = corridor_flicker_director.wire_ceiling_flicker(
+        eg, ed, bel, ctx, bp, bel.find_then_pin(n_tk), dt_p, "TD.CFD",
+    )
+    ctx._bp_wire_all(_cfd_out, bel.find_execute_pin(n_cp), "TD.CastP")
     ctx._bp_wire(bel.find_result_pin(n_gp), bel.find_input_pin(n_cp, "Object"), "TD.PObj")
     as_p = ctx._bp_cast_obj_pin(n_cp)
 
@@ -4828,6 +4327,8 @@ def _build_horror_hud_1f(
     hud_var_map.append(("TutCompleteTex", "tut_complete"))
     for i in range(1, 7):
         hud_var_map.append((f"DeathTex_{i}", f"death_{i}"))
+    hud_var_map.append(("CrtFrameTex", "crt_frame"))
+    hud_var_map.append(("VcrFooterTex", "vcr_footer"))
 
     for vname, _tkey in hud_var_map:
         hed.add_member_variable(vname, t_tex, "")
@@ -4858,10 +4359,16 @@ def _build_horror_hud_1f(
     hx_p = _math2(hed, bel, "Multiply_DoubleDouble", fx_p, "0.5", "HUD.HX", ctx)
     hy_p = _math2(hed, bel, "Multiply_DoubleDouble", fy_p, "0.5", "HUD.HY", ctx)
 
+    # 0) Full-screen CRT bezel / vignette / scanlines (three.js VhsTapeFrameOverlay)
+    n_crt = ctx._bp_hud_draw_tex(hed, bel, "CrtFrameTex", "0.0", "0.0", "0.0", "0.0", "(R=1.0,G=1.0,B=1.0,A=1.0)")
+    ctx._bp_wire(bel.find_then_pin(n_draw), bel.find_execute_pin(n_crt), "HUD.CrtFrame")
+    ctx._bp_wire(fx_p, bel.find_input_pin(n_crt, "ScreenW"), "HUD.CrtW")
+    ctx._bp_wire(fy_p, bel.find_input_pin(n_crt, "ScreenH"), "HUD.CrtH")
+
     # Cast Owning Pawn -> BP_PTPlayerPawn
     n_own = hed.add_call_function_node("/Script/Engine.HUD.GetOwningPawn")
     n_hcp = bel.create_node_from_reference(heg, f"cast {pawn_cls_path}", unreal.Vector2D(0, 0))
-    ctx._bp_wire(bel.find_then_pin(n_draw), bel.find_execute_pin(n_hcp), "HUD.CastP")
+    ctx._bp_wire(bel.find_then_pin(n_crt), bel.find_execute_pin(n_hcp), "HUD.CastP")
     ctx._bp_wire(bel.find_result_pin(n_own), bel.find_input_pin(n_hcp, "Object"), "HUD.OwnP")
     as_hp = ctx._bp_cast_obj_pin(n_hcp)
 
@@ -4890,16 +4397,30 @@ def _build_horror_hud_1f(
     ctx._bp_set_pin(n_bbar, "RectColor", "(R=0.42,G=0.78,B=0.94,A=0.92)")
     cur = [bel.find_then_pin(n_bbar), bel.find_else_pin(n_bwd)]
 
-    # 2) Top-left REC Badge + live 540p Retro / Native Lumen Mini Badge + Center Crosshair Dot
-    n_rec = ctx._bp_hud_draw_tex(hed, bel, "RecBadgeTex", "20.0", "18.0", "468.0", "82.0", "(R=1.0,G=1.0,B=1.0,A=0.93)")
+    # 2) Top-left VCR OSD (PLAY ▶ SP / TAPE-01) + top-right AV-1 · VHS + Center Crosshair Dot
+    n_rec = ctx._bp_hud_draw_tex(hed, bel, "RecBadgeTex", "20.0", "74.0", "260.0", "34.0", "(R=1.0,G=1.0,B=1.0,A=1.0)")
     ctx._bp_wire_all(cur, bel.find_execute_pin(n_rec), "HUD.Rec")
     n_br5 = hed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_rec), bel.find_execute_pin(n_br5), "HUD.BrR5")
     ctx._bp_wire(_pget("bRetro540p", "R540"), bel.find_condition_pin(n_br5), "HUD.CR5")
-    n_r_on = ctx._bp_hud_draw_tex(hed, bel, "BadgeRetroOnTex", "20.0", "104.0", "116.0", "26.0", "(R=1.0,G=1.0,B=1.0,A=0.90)")
-    n_r_off = ctx._bp_hud_draw_tex(hed, bel, "BadgeRetroOffTex", "20.0", "104.0", "116.0", "26.0", "(R=1.0,G=1.0,B=1.0,A=0.90)")
-    ctx._bp_wire(bel.find_then_pin(n_br5), bel.find_execute_pin(n_r_on), "HUD.ROn")
-    ctx._bp_wire(bel.find_else_pin(n_br5), bel.find_execute_pin(n_r_off), "HUD.ROff")
+    av_x = _math2(hed, bel, "Subtract_DoubleDouble", fx_p, "152.0", "HUD.AVX", ctx)
+    n_r_on = hed.add_call_function_node("/Script/Engine.HUD.DrawTexture")
+    n_r_off = hed.add_call_function_node("/Script/Engine.HUD.DrawTexture")
+    for n_av, t_var, in_ex, tag in (
+        (n_r_on, "BadgeRetroOnTex", bel.find_then_pin(n_br5), "HUD.ROn"),
+        (n_r_off, "BadgeRetroOffTex", bel.find_else_pin(n_br5), "HUD.ROff"),
+    ):
+        ctx._bp_wire(in_ex, bel.find_execute_pin(n_av), tag)
+        ctx._bp_wire(bel.find_result_pin(hed.add_get_member_variable_node(t_var)), bel.find_input_pin(n_av, "Texture"), f"{tag}.T")
+        ctx._bp_wire(av_x, bel.find_input_pin(n_av, "ScreenX"), f"{tag}.X")
+        ctx._bp_set_pin(n_av, "ScreenY", "46.0")
+        ctx._bp_set_pin(n_av, "ScreenW", "132.0")
+        ctx._bp_set_pin(n_av, "ScreenH", "24.0")
+        ctx._bp_set_pin(n_av, "TintColor", "(R=1.0,G=1.0,B=1.0,A=1.0)")
+        ctx._bp_set_pin(n_av, "TextureU", "0.0")
+        ctx._bp_set_pin(n_av, "TextureV", "0.0")
+        ctx._bp_set_pin(n_av, "TextureUWidth", "1.0")
+        ctx._bp_set_pin(n_av, "TextureVHeight", "1.0")
     # 2b) Dynamic Smart Crosshair: crisp 3x3 ivory dot -> expands into 12x12 amber-ivory focus ring + 6x6 warm core when interactable in range!
     has_tgt = _math2(
         hed, bel, "BooleanOR",
@@ -4945,12 +4466,11 @@ def _build_horror_hud_1f(
     ctx._bp_set_pin(n_dot, "ScreenH", "3.0")
     ctx._bp_set_pin(n_dot, "RectColor", "(R=0.94,G=0.90,B=0.84,A=0.72)")
 
-    # 3) Top-right Progress Strip (0/4..4/4) + Live Battery Bar + Live Stamina Bar
-    px_p = _math2(hed, bel, "Subtract_DoubleDouble", fx_p, "366.0", "HUD.PX", ctx)
+    # 3) Top-left Floor / Meter Objectives (0/4..4/4) + bottom-right VCR OSD
     cur = ctx._bp_hud_draw_by_int_id(
         hed, bel, [bel.find_then_pin(n_fdot), bel.find_then_pin(n_dot)], _pget("MetersChecked", "MC"),
         [(i, f"ProgTex_{i}") for i in range(5)],
-        px_p, "18.0", "346.0", "104.0", tint="(R=1.0,G=1.0,B=1.0,A=0.94)", tag="Prog",
+        "20.0", "18.0", "260.0", "46.0", tint="(R=1.0,G=1.0,B=1.0,A=0.98)", tag="Prog",
     )
     # Battery bar (x = fx - 291, y = 73, maxW = 250, h = 10)
     bx_p = _math2(hed, bel, "Subtract_DoubleDouble", fx_p, "291.0", "HUD.BX", ctx)
@@ -4962,8 +4482,8 @@ def _build_horror_hud_1f(
     n_bb1 = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
     n_bb2 = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
     for bn, bc, bp_in in (
-        (n_bb1, "(R=0.94,G=0.18,B=0.16,A=0.94)", bel.find_then_pin(n_bblo)),
-        (n_bb2, "(R=0.88,G=0.76,B=0.42,A=0.92)", bel.find_else_pin(n_bblo)),
+        (n_bb1, "(R=0.86,G=0.30,B=0.24,A=0.0)", bel.find_then_pin(n_bblo)),
+        (n_bb2, "(R=0.85,G=0.70,B=0.37,A=0.0)", bel.find_else_pin(n_bblo)),
     ):
         ctx._bp_wire(bp_in, bel.find_execute_pin(bn), "HUD.BBar")
         ctx._bp_wire(bx_p, bel.find_input_pin(bn, "ScreenX"), "HUD.BBX")
@@ -4980,8 +4500,8 @@ def _build_horror_hud_1f(
     n_sb1 = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
     n_sb2 = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
     for bn, bc, bp_in in (
-        (n_sb1, "(R=0.92,G=0.34,B=0.22,A=0.92)", bel.find_then_pin(n_bstx)),
-        (n_sb2, "(R=0.46,G=0.78,B=0.86,A=0.90)", bel.find_else_pin(n_bstx)),
+        (n_sb1, "(R=0.86,G=0.38,B=0.26,A=0.0)", bel.find_then_pin(n_bstx)),
+        (n_sb2, "(R=0.55,G=0.74,B=0.58,A=0.0)", bel.find_else_pin(n_bstx)),
     ):
         ctx._bp_wire(bp_in, bel.find_execute_pin(bn), "HUD.SBar")
         ctx._bp_wire(bx_p, bel.find_input_pin(bn, "ScreenX"), "HUD.SBX")
@@ -4990,6 +4510,21 @@ def _build_horror_hud_1f(
         ctx._bp_set_pin(bn, "ScreenH", "10.0")
         ctx._bp_set_pin(bn, "RectColor", bc)
     cur = [bel.find_then_pin(n_sb1), bel.find_then_pin(n_sb2)]
+
+    # Bottom-right VCR OSD: HI-FI {clock} / CNT 00:{FF}:404
+    n_vfr = hed.add_call_function_node("/Script/Engine.HUD.DrawTexture")
+    ctx._bp_wire_all(cur, bel.find_execute_pin(n_vfr), "HUD.VcrFooter")
+    ctx._bp_wire(bel.find_result_pin(hed.add_get_member_variable_node("VcrFooterTex")), bel.find_input_pin(n_vfr, "Texture"), "HUD.VcrFT")
+    ctx._bp_wire(_math2(hed, bel, "Subtract_DoubleDouble", fx_p, "240.0", "HUD.VFX", ctx), bel.find_input_pin(n_vfr, "ScreenX"), "HUD.VFSX")
+    ctx._bp_wire(_math2(hed, bel, "Subtract_DoubleDouble", fy_p, "56.0", "HUD.VFY", ctx), bel.find_input_pin(n_vfr, "ScreenY"), "HUD.VFSY")
+    ctx._bp_set_pin(n_vfr, "ScreenW", "220.0")
+    ctx._bp_set_pin(n_vfr, "ScreenH", "40.0")
+    ctx._bp_set_pin(n_vfr, "TintColor", "(R=1.0,G=1.0,B=1.0,A=1.0)")
+    ctx._bp_set_pin(n_vfr, "TextureU", "0.0")
+    ctx._bp_set_pin(n_vfr, "TextureV", "0.0")
+    ctx._bp_set_pin(n_vfr, "TextureUWidth", "1.0")
+    ctx._bp_set_pin(n_vfr, "TextureVHeight", "1.0")
+    cur = [bel.find_then_pin(n_vfr)]
 
     # 4) Taboo Banners (RedLampStage 1 -> Crimson Edge + RedBanner; Stage 2 -> StompBanner; Opera; Blackout)
     ban_x = _math2(hed, bel, "Subtract_DoubleDouble", hx_p, "320.0", "HUD.BanX", ctx)
@@ -5005,7 +4540,7 @@ def _build_horror_hud_1f(
         (0.0, 0.0, 0.014, 1.0, "E2"),
         (0.986, 0.0, 0.014, 1.0, "E3"),
     ):
-        p_rl = build_game_framework._hud_draw_rect_norm(hed, bel, p_rl, fx_p, fy_p, rx, ry, rw, rh, "(R=0.76,G=0.04,B=0.04,A=0.48)", f"RLV.{etag}", ctx)
+        p_rl = build_game_framework._hud_draw_rect_norm(hed, bel, p_rl, fx_p, fy_p, rx, ry, rw, rh, "(R=0.70,G=0.06,B=0.05,A=0.38)", f"RLV.{etag}", ctx)
     n_drb = ctx._bp_hud_draw_tex(hed, bel, "BannerRedTex", ban_x, "112.0", "640.0", "76.0", "(R=1.0,G=1.0,B=1.0,A=0.96)")
     ctx._bp_wire(p_rl, bel.find_execute_pin(n_drb), "HUD.DRB")
 
@@ -5586,6 +5121,14 @@ def spawn_1f_mechanics_actors(
             clights = [cl.get("actor") for cl in (world_anchors.get("corridor_lights") or []) if cl.get("actor") is not None]
             for i, lact in enumerate(clights[:16]):
                 ctx.safe_set_prop(td_act, f"CorridorLight_{i}", lact)
+            for i, cl in enumerate((world_anchors.get("corridor_lights") or [])[:16]):
+                lact = cl.get("actor")
+                if lact is None:
+                    continue
+                lc = ctx.safe_get_prop(lact, "point_light_component") or ctx.safe_get_prop(lact, "flicker_light")
+                if lc is not None:
+                    ctx.safe_set_prop(td_act, f"CeilLight_{i}", lc)
+                    ctx.safe_set_prop(td_act, f"CeilBase_{i}", float(cl.get("base_intensity", 20.0)))
             ctx.log_info(f"Wired {min(len(clights), 16)}/{len(clights)} corridor/room lights into BP_TabooDirector_1F.")
 
             # Wire any CaptureOnlyViewmodel actors (e.g. Light_Hero_1F_CaptureFlashlight) for PIE BeginPlay cleanup

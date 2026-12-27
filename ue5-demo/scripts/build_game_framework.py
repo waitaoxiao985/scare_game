@@ -30,17 +30,26 @@ HUD_MENU_TEX_DEST_DIR = "/Game/Textures/HUD_Menu"
 
 # Normalized viewport rects shared verbatim between HUD rendering and mouse hit-testing!
 # Main Menu (MenuPage == 0): 6 button slots (Slot 0 = Tutorial if !TutorialCompleted, else Continue if HasSaveProgress)
+# three.js MinimalTitleScreen three-row layout: 开始巡楼 / 异常档案 / 系统设置
+# Logical menu slot IDs (PC_MainMenu) mapped onto those three visible rows.
+MENU_VISIBLE_SLOTS = (1, 3, 4)
 MENU_BTN_X0 = 0.045
 MENU_BTN_W = 0.300
-MENU_BTN_Y0 = 0.375
-MENU_BTN_STEP = 0.082
-MENU_BTN_H = 0.068
+MENU_BTN_Y0 = 0.592
+MENU_BTN_STEP = 0.090
+MENU_BTN_H = 0.058
 
 # Veteran bottom-right dark archival sticky card ("老周留档 · 复训") when TutorialCompleted == True
 RETRAIN_CARD_X0 = 0.745
 RETRAIN_CARD_Y0 = 0.765
 RETRAIN_CARD_W = 0.225
 RETRAIN_CARD_H = 0.168
+
+# "重温开场电影" sticky card (bottom-left, MenuPage 0) -> GI.StartOpeningCinema (also [V])
+CINEMA_CARD_X0 = 0.032
+CINEMA_CARD_Y0 = 0.857
+CINEMA_CARD_W = 0.340
+CINEMA_CARD_H = 0.044
 
 # Settings Panel (shared by Main Menu Page 3 AND In-Game Pause Page 2): 7 rows (0..5 settings + 6 Save&Back)
 SET_PANEL_X0 = 0.18
@@ -183,6 +192,52 @@ def _wire_cast_gi(eg: Any, ed: Any, bel: Any, gi_cls_path: str, in_exec: Any, ta
         bel.find_output_pin(n_cast, "CastFailed"),
         ctx._bp_cast_obj_pin(n_cast),
     )
+
+
+def wire_goto_loading(
+    ed: Any,
+    bel: Any,
+    in_exec: Any,
+    level_name: str,
+    tag: str,
+    ctx: Any,
+    gi_cls_path: Optional[str] = None,
+    as_gi_pin: Any = None,
+    min_seconds: Optional[str] = None,
+) -> Any:
+    """Route a level change through the L_Loading phosphor curtain.
+
+    Two forms:
+      - Inside the GI itself (gi_cls_path/as_gi_pin omitted):
+            Set self.PendingTargetLevel -> [Set self.TransitionMinSeconds] -> Call GotoLoading
+      - From another Blueprint (pass gi_cls_path + as_gi_pin from _wire_cast_gi):
+            Set GI.PendingTargetLevel -> [Set GI.TransitionMinSeconds] -> Call GI.GotoLoading
+    Returns the outgoing exec pin (after GotoLoading).
+    """
+    if gi_cls_path is None:
+        n_set = ed.add_set_member_variable_node("PendingTargetLevel")
+    else:
+        n_set = ed.add_set_member_variable_node("PendingTargetLevel", gi_cls_path)
+        ctx._bp_wire(as_gi_pin, bel.find_self_pin(n_set), f"{tag}.Self")
+    ctx._bp_wire(in_exec, bel.find_execute_pin(n_set), f"{tag}.SetTgt")
+    ctx._bp_set_pin(n_set, "PendingTargetLevel", level_name)
+    p = bel.find_then_pin(n_set)
+    if min_seconds is not None:
+        if gi_cls_path is None:
+            n_min = ed.add_set_member_variable_node("TransitionMinSeconds")
+        else:
+            n_min = ed.add_set_member_variable_node("TransitionMinSeconds", gi_cls_path)
+            ctx._bp_wire(as_gi_pin, bel.find_self_pin(n_min), f"{tag}.SelfMin")
+        ctx._bp_wire(p, bel.find_execute_pin(n_min), f"{tag}.SetMin")
+        ctx._bp_set_pin(n_min, "TransitionMinSeconds", min_seconds)
+        p = bel.find_then_pin(n_min)
+    fn_path = "GotoLoading" if gi_cls_path is None else f"{gi_cls_path}.GotoLoading"
+    n_go = ed.add_call_function_node(fn_path)
+    ctx._bp_wire(p, bel.find_execute_pin(n_go), f"{tag}.Goto")
+    if gi_cls_path is not None:
+        # Cross-Blueprint call: the event lives on the GI, so Target must be the cast GI.
+        ctx._bp_wire(as_gi_pin, bel.find_self_pin(n_go), f"{tag}.GotoSelf")
+    return bel.find_then_pin(n_go)
 
 
 def _wire_play_2d_member(ed: Any, bel: Any, in_exec: Any, snd_var: str, vol: str, pitch: str, tag: str, ctx: Any) -> Any:
@@ -367,289 +422,16 @@ def generate_and_import_menu_hud_textures(ctx: Any) -> Dict[str, Any]:
     menu_src_dir = ctx.PROJECT_DIR / "Saved" / "HUD_Menu_Src"
     menu_src_dir.mkdir(parents=True, exist_ok=True)
 
-    gen_script = r'''
-import io, os, sys
-from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
-
-out_dir = Path(sys.argv[1])
-out_dir.mkdir(parents=True, exist_ok=True)
-
-def save_if_changed(pil_img, path):
-    buf = io.BytesIO()
-    pil_img.save(buf, format="PNG")
-    data = buf.getvalue()
-    p = Path(path)
-    if not p.is_file() or p.read_bytes() != data:
-        p.write_bytes(data)
-
-def load_font(size, bold=False):
-    candidates = [
-        "C:/Windows/Fonts/msyhbd.ttc" if bold else "C:/Windows/Fonts/msyh.ttc",
-        "C:/Windows/Fonts/simsun.ttc",
-        "C:/Windows/Fonts/simhei.ttf",
-        "C:/Windows/Fonts/arial.ttf",
-    ]
-    for fp in candidates:
-        if os.path.isfile(fp):
-            try:
-                return ImageFont.truetype(fp, size)
-            except Exception:
-                pass
-    return ImageFont.load_default()
-
-def draw_centered(draw, cx, y, text, font, fill):
-    bb = draw.textbbox((0, 0), text, font=font)
-    draw.text((cx - (bb[2] - bb[0]) / 2, y), text, font=font, fill=fill)
-
-# 1. Main Menu Title Emblem Header (540x270)
-img = Image.new("RGBA", (540, 270), (0, 0, 0, 0))
-d = ImageDraw.Draw(img)
-# VHS REC strip
-d.ellipse([10, 14, 24, 28], fill=(220, 34, 30, 245))
-d.text((34, 10), "REC | VHS-SP · CH-04", font=load_font(17, bold=True), fill=(234, 224, 202, 232))
-d.rounded_rectangle([296, 8, 520, 34], radius=3, fill=(84, 16, 16, 200), outline=(212, 62, 54, 210), width=1)
-draw_centered(d, 408, 12, "封存待拆 · 夜间禁入", load_font(15, bold=True), (252, 208, 198, 244))
-d.line([(10, 44), (520, 44)], fill=(186, 168, 134, 96), width=1)
-# Main title
-d.text((10, 56), "幸福里 404", font=load_font(62, bold=True), fill=(244, 234, 210, 252))
-d.text((14, 134), "夜 间 抄 表 守 则", font=load_font(28, bold=True), fill=(214, 190, 142, 242))
-# Red unit seal stamp
-d.ellipse([392, 62, 488, 158], outline=(196, 36, 30, 215), width=3)
-d.ellipse([398, 68, 482, 152], outline=(196, 36, 30, 125), width=1)
-draw_centered(d, 440, 92, "城南供电", load_font(16, bold=True), (214, 48, 42, 230))
-draw_centered(d, 440, 114, "夜间封存", load_font(14, bold=True), (214, 48, 42, 220))
-# Divider + Lao Zhou quote
-d.line([(10, 184), (520, 184)], fill=(176, 48, 40, 145), width=2)
-d.text((14, 198), "“照着木夹板上写的做，别自己拿主意。”", font=load_font(20, bold=True), fill=(236, 186, 154, 238))
-d.text((16, 232), "1999年11月27日 · 1F 走廊实景演算（Lumen / Nanite）", font=load_font(14, bold=False), fill=(168, 164, 150, 205))
-save_if_changed(img, out_dir / "T_Menu_Header.png")
-
-# 2. Main Menu Footer (560x52)
-ft = Image.new("RGBA", (560, 52), (0, 0, 0, 0))
-fd = ImageDraw.Draw(ft)
-fd.line([(6, 4), (546, 4)], fill=(172, 158, 130, 88), width=1)
-fd.text((8, 12), "供南字第 044 号 · v3.0.0 UE5", font=load_font(16, bold=True), fill=(198, 186, 158, 222))
-fd.text((254, 14), "[W/S]选择  [Enter/鼠标]确认  [Esc]返回", font=load_font(14, bold=False), fill=(166, 160, 146, 205))
-save_if_changed(ft, out_dir / "T_Menu_Footer.png")
-
-# 3. Main Menu Buttons (420x58) + New-Player Featured Tutorial Button + Veteran Archival Sticky Card
-btn_specs = [
-    ("T_Menu_Btn_Continue.png", "继续巡楼", "接着上次 1F 台账进度", True),
-    ("T_Menu_Btn_New.png", "开始巡楼", "从头开始 1F 夜间抄表", False),
-    ("T_Menu_Btn_Controls.png", "操作与守则", "键位说明与六条禁令", False),
-    ("T_Menu_Btn_Archive.png", "异常档案", "已解锁异象与通关记录", False),
-    ("T_Menu_Btn_Settings.png", "系统设置", "灵敏度 / 视野 / 画质 / FPS", False),
-    ("T_Menu_Btn_Quit.png", "退出游戏", "结束本次夜间值班", False),
-]
-for fname, title, sub, is_accent in btn_specs:
-    b = Image.new("RGBA", (420, 58), (0, 0, 0, 0))
-    bd = ImageDraw.Draw(b)
-    bg = (42, 18, 16, 214) if is_accent else (14, 16, 20, 198)
-    ol = (212, 92, 76, 215) if is_accent else (152, 140, 114, 148)
-    bd.rounded_rectangle([2, 2, 417, 55], radius=4, fill=bg, outline=ol, width=2)
-    bd.text((22, 12), title, font=load_font(23, bold=True), fill=(248, 238, 216, 250))
-    bd.text((168, 18), sub, font=load_font(15, bold=False), fill=(192, 182, 160, 216))
-    save_if_changed(b, out_dir / fname)
-
-# 3b. Featured New-Player #1 Top Button: 新手教程（推荐） (420x58)
-bt = Image.new("RGBA", (420, 58), (0, 0, 0, 0))
-btd = ImageDraw.Draw(bt)
-btd.rounded_rectangle([2, 2, 417, 55], radius=4, fill=(48, 20, 16, 228), outline=(228, 134, 78, 238), width=2)
-btd.rectangle([2, 2, 8, 55], fill=(214, 42, 34, 245))
-btd.text((20, 12), "新手教程", font=load_font(23, bold=True), fill=(254, 240, 210, 252))
-btd.rounded_rectangle([124, 14, 174, 41], radius=3, fill=(168, 32, 26, 238), outline=(246, 152, 118, 224), width=1)
-draw_centered(btd, 149, 17, "推荐", load_font(14, bold=True), (255, 242, 224, 252))
-btd.text((186, 18), "5步实景引导 · 含安全保护", font=load_font(15, bold=False), fill=(228, 206, 174, 236))
-save_if_changed(bt, out_dir / "T_Menu_Btn_Tutorial.png")
-
-# 3c. Veteran Bottom-Right Dark Archival Sticky Card: 老周留档 · 复训 (360x152)
-rc = Image.new("RGBA", (360, 152), (0, 0, 0, 0))
-rcd = ImageDraw.Draw(rc)
-# Drop shadow + dark archival card body
-rcd.rounded_rectangle([10, 22, 354, 148], radius=4, fill=(4, 4, 6, 175))
-rcd.rounded_rectangle([6, 18, 350, 144], radius=4, fill=(24, 20, 18, 238), outline=(146, 116, 82, 210), width=2)
-rcd.rectangle([12, 24, 344, 138], outline=(94, 74, 52, 145), width=1)
-# Red translucent masking tape strip across top-center
-rcd.polygon([(128, 4), (232, 8), (226, 30), (122, 26)], fill=(176, 32, 28, 224), outline=(228, 86, 74, 210))
-# Aged ruled lines inside card
-rcd.line([(22, 74), (254, 74)], fill=(132, 108, 78, 92), width=1)
-rcd.line([(22, 104), (254, 104)], fill=(132, 108, 78, 78), width=1)
-# Title & subtitle
-rcd.text((22, 38), "老周留档 · 复训", font=load_font(23, bold=True), fill=(246, 232, 204, 252))
-rcd.text((22, 80), "重温 1F 五步实景抄表实训", font=load_font(14, bold=False), fill=(204, 188, 160, 230))
-rcd.rounded_rectangle([22, 109, 216, 132], radius=3, fill=(68, 22, 18, 224), outline=(212, 94, 78, 210), width=1)
-draw_centered(rcd, 119, 112, "[T] 或点击 · 重开新手教程", load_font(13, bold=True), (252, 228, 206, 246))
-# Crimson circular stamp on right
-rcd.ellipse([264, 48, 336, 120], outline=(198, 34, 28, 228), width=3)
-rcd.ellipse([270, 54, 330, 114], outline=(198, 34, 28, 140), width=1)
-draw_centered(rcd, 300, 68, "实训", load_font(15, bold=True), (218, 48, 40, 236))
-draw_centered(rcd, 300, 88, "复核", load_font(15, bold=True), (218, 48, 40, 236))
-save_if_changed(rc, out_dir / "T_Menu_RetrainCard.png")
-
-# 3d. Conditional In-Game Pause Skip Tutorial Button Strip (520x56)
-skp = Image.new("RGBA", (520, 56), (0, 0, 0, 0))
-skpd = ImageDraw.Draw(skp)
-skpd.rounded_rectangle([2, 2, 517, 53], radius=5, fill=(58, 22, 18, 240), outline=(232, 124, 92, 232), width=2)
-draw_centered(skpd, 260, 14, "跳过新手教程 · 直接进入 1F 正式巡楼  [K]", load_font(20, bold=True), (254, 238, 218, 252))
-save_if_changed(skp, out_dir / "T_Pause_SkipTutBtn.png")
-
-# 4. Controls & 6 Rules Panel (820x540)
-cp = Image.new("RGBA", (820, 540), (0, 0, 0, 0))
-cd = ImageDraw.Draw(cp)
-cd.rounded_rectangle([2, 2, 817, 537], radius=6, fill=(12, 13, 16, 238), outline=(176, 152, 112, 210), width=2)
-cd.rectangle([14, 14, 805, 525], fill=(214, 202, 174, 244), outline=(74, 58, 42, 220), width=2)
-cd.rectangle([20, 20, 799, 76], fill=(38, 30, 24, 236))
-draw_centered(cd, 410, 32, "操作与夜间抄表守则  ·  城南供电所 1999", load_font(26, bold=True), (244, 234, 208, 252))
-# Left column: controls (100% original Three.js keybindings)
-cd.text((38, 92), "【基础键位（原版 100% 还原）】", font=load_font(19, bold=True), fill=(142, 28, 24, 245))
-ctrls = [
-    "W A S D    行走移动（Shift 体力奔跑）",
-    "E 键       推门 / 拾取 / 进出衣柜 / 正常签字",
-    "Q 键       电表特写内：发现异常 · 拒绝签字",
-    "R 键       敲响住户防盗门三下（断电核验）",
-    "Space 键   走廊跺脚震灯 / 衣柜内按住屏息",
-    "F 键       开关老式手电（衣柜内自动熄灭）",
-    "1 / 2 / 3  CH-04 对讲机回复（追问/顺从/顶撞）",
-    "Tab / F2   六条守则木夹板 / 540p 复古画质切换",
-    "P / Esc    暂停菜单与实时系统设置（重开本层）",
-]
-y = 124
-for c_ln in ctrls:
-    cd.text((38, y), c_ln, font=load_font(16, bold=False), fill=(36, 28, 22, 248))
-    y += 34
-# Right column: 6 rules
-cd.line([(406, 90), (406, 434)], fill=(126, 106, 82, 150), width=2)
-cd.text((422, 92), "【六条夜间抄表守则】", font=load_font(19, bold=True), fill=(142, 28, 24, 245))
-rules6 = [
-    "一、常规作业：逐一查验本层四处电表，正常按 [E] 签字。",
-    "二、退避原则：倒转渗灰/电弧表严禁签字，按 [Q] 拒签。",
-    "三、红灯屏息：红灯亮即关手电 [F] 站定，灭后 [Space] 跺脚。",
-    "四、非礼勿视：闻戏曲声低头盯地砖或 [E] 躲衣柜按住 [Space]。",
-    "五、断电核验：停电时赴红灯户门按 [R] 敲三下，闻咳即走。",
-    "六、防伪警示：黑章红纸《补充通知》皆伪造，切勿照办。",
-]
-y = 126
-for r_ln in rules6:
-    cd.text((422, y), r_ln, font=load_font(16, bold=False), fill=(34, 26, 20, 248))
-    y += 50
-cd.rounded_rectangle([265, 452, 555, 504], radius=4, fill=(44, 34, 28, 236), outline=(186, 154, 108, 225), width=2)
-draw_centered(cd, 410, 466, "[Esc / 右键 / 点击] 返回主菜单", load_font(19, bold=True), (244, 234, 208, 250))
-save_if_changed(cp, out_dir / "T_Menu_Panel_Controls.png")
-
-# 5. Anomaly Archive Panel (820x540) — dynamic status tags overlaid on right column!
-ap = Image.new("RGBA", (820, 540), (0, 0, 0, 0))
-ad = ImageDraw.Draw(ap)
-ad.rounded_rectangle([2, 2, 817, 537], radius=6, fill=(12, 13, 16, 240), outline=(176, 152, 112, 210), width=2)
-ad.rectangle([14, 14, 805, 525], fill=(24, 22, 20, 244), outline=(126, 104, 78, 205), width=2)
-ad.rectangle([20, 20, 799, 80], fill=(56, 18, 16, 235))
-draw_centered(ad, 410, 34, "异常档案卷宗  ·  城南供电所封存库", load_font(27, bold=True), (248, 232, 212, 252))
-arch_rows = [
-    ("档案 01 · 102 室倒转黑灰表", "读数锁死 0404.4，表盘逆向疾转并渗出暗红湿灰"),
-    ("档案 02 · 104 室老周红签电弧表", "台账已被涂满红字“老周已签”，触笔即爆高压电弧"),
-    ("档案 03 · 1F 铁窗异影（林素秋）", "尽头冷雨铁窗下静止蓝衣女影，靠近 4.8 米骤暗消逝"),
-    ("档案 04 · 1F 夜间归档通关次数", "已完成全部四户核销并安全拉合 L 拐角配电总闸次数"),
-]
-ry = 104
-for title, desc in arch_rows:
-    ad.rounded_rectangle([38, ry, 782, ry + 74], radius=4, fill=(36, 32, 28, 228), outline=(122, 104, 80, 155), width=1)
-    ad.text((56, ry + 11), title, font=load_font(21, bold=True), fill=(242, 228, 198, 248))
-    ad.text((56, ry + 43), desc, font=load_font(15, bold=False), fill=(184, 174, 154, 218))
-    ry += 86
-ad.rounded_rectangle([265, 456, 555, 506], radius=4, fill=(52, 36, 28, 236), outline=(196, 160, 112, 225), width=2)
-draw_centered(ad, 410, 469, "[Esc / 右键 / 点击] 返回主菜单", load_font(19, bold=True), (244, 234, 208, 250))
-save_if_changed(ap, out_dir / "T_Menu_Panel_Archive.png")
-
-# 6. Settings Panel (820x570) — shared by Main Menu & Pause Settings (7 rows incl. 540p Retro!)
-# Layout coordinates match SET_ROW_Y0=0.246, SET_ROW_STEP=0.078 inside SET_PANEL (0.18..0.82, 0.12..0.88)
-sp = Image.new("RGBA", (820, 570), (0, 0, 0, 0))
-sd = ImageDraw.Draw(sp)
-sd.rounded_rectangle([2, 2, 817, 567], radius=6, fill=(10, 12, 15, 242), outline=(182, 156, 114, 215), width=2)
-sd.rectangle([14, 14, 805, 555], fill=(22, 24, 28, 242), outline=(122, 108, 86, 195), width=2)
-sd.rectangle([20, 20, 799, 80], fill=(40, 34, 26, 238))
-draw_centered(sd, 410, 34, "系 统 设 置  ·  实时生效并自动存档", load_font(26, bold=True), (244, 234, 208, 252))
-set_rows = [
-    ("鼠标灵敏度", "控制第一人称镜头转向速度"),
-    ("水平视野 FOV", "第一人称摄像机视角范围"),
-    ("反转鼠标 Y 轴", "开启后向上推鼠标镜头向下俯视"),
-    ("画面质量预设", "实时调节 Lumen GI / 阴影 / 反射品质"),
-    ("显示帧率 FPS", "在屏幕右上角实时显示当前帧率"),
-    ("540p 复古画质", "960×540 Bayer 有序抖动复古 VHS [F2 切换]"),
-    ("保存设置并返回", "写入本地档案 Xingfuli404_Slot01"),
-]
-# Map normalized row y inside panel [0.12, 0.88] -> local pixel y in [0, 570]:
-for idx, (lbl, sub) in enumerate(set_rows):
-    ny = 0.246 + idx * 0.078
-    ly = int(round((ny - 0.12) / 0.76 * 570))
-    lh = int(round(0.062 / 0.76 * 570))
-    bg = (46, 36, 24, 224) if idx == 6 else (38, 30, 26, 220) if idx == 5 else (32, 34, 38, 214)
-    ol = (204, 168, 108, 210) if idx == 6 else (188, 134, 88, 180) if idx == 5 else (112, 104, 88, 145)
-    sd.rounded_rectangle([44, ly, 776, ly + lh], radius=4, fill=bg, outline=ol, width=1)
-    sd.text((64, ly + 7), lbl, font=load_font(19, bold=True), fill=(244, 234, 210, 250))
-    sd.text((222, ly + 12), sub, font=load_font(13, bold=False), fill=(170, 164, 150, 212))
-    if idx < 6:
-        sd.text((488, ly + 9), "<", font=load_font(21, bold=True), fill=(214, 186, 134, 235))
-        sd.text((736, ly + 9), ">", font=load_font(21, bold=True), fill=(214, 186, 134, 235))
-    else:
-        sd.text((598, ly + 11), "[Enter / 点击]", font=load_font(16, bold=True), fill=(236, 208, 150, 240))
-draw_centered(sd, 410, 526, "[W/S] 切换项目    [A/D / 点击左右] 调节参数    [F2] 540p 开关    [Esc] 返回", load_font(14, bold=False), (176, 168, 150, 210))
-save_if_changed(sp, out_dir / "T_Menu_Panel_Settings.png")
-
-# 7. In-Game Pause Panel (520x490) — maps PAUSE_PANEL (0.31..0.69, 0.16..0.84)
-pp = Image.new("RGBA", (520, 490), (0, 0, 0, 0))
-pd = ImageDraw.Draw(pp)
-pd.rounded_rectangle([2, 2, 517, 487], radius=6, fill=(10, 12, 16, 242), outline=(188, 160, 114, 220), width=2)
-pd.rectangle([14, 14, 505, 475], fill=(20, 22, 26, 240), outline=(124, 108, 84, 185), width=2)
-pd.rectangle([20, 20, 499, 92], fill=(54, 18, 16, 235))
-draw_centered(pd, 260, 28, "巡 楼 暂 停  ·  PAUSED", load_font(26, bold=True), (248, 236, 214, 252))
-draw_centered(pd, 260, 62, "幸福里 404 · 1F 走廊夜间抄表", load_font(14, bold=False), (218, 184, 162, 220))
-pause_items = [
-    "继续巡楼  [P / Esc]",
-    "重新开始本层",
-    "系统设置",
-    "返回主菜单",
-    "退出游戏",
-]
-for idx, txt in enumerate(pause_items):
-    ny = 0.315 + idx * 0.088
-    ly = int(round((ny - 0.16) / 0.68 * 490))
-    lh = int(round(0.070 / 0.68 * 490))
-    pd.rounded_rectangle([48, ly, 472, ly + lh], radius=4, fill=(32, 34, 40, 225), outline=(138, 126, 102, 165), width=1)
-    draw_centered(pd, 260, ly + 12, txt, load_font(21, bold=True), (244, 234, 210, 250))
-save_if_changed(pp, out_dir / "T_Pause_Panel.png")
-
-# 8. Crisp Chinese/Value Tag PNGs (220x42 RGBA)
-tag_specs = [
-    ("T_Tag_Off.png", "关", (40, 42, 46, 228), (138, 134, 126, 190), (206, 202, 192, 245)),
-    ("T_Tag_On.png", "开", (32, 66, 44, 236), (126, 212, 148, 220), (232, 250, 236, 252)),
-    ("T_Tag_Qual_0.png", "省电中画质", (36, 48, 56, 232), (126, 178, 206, 210), (220, 240, 252, 252)),
-    ("T_Tag_Qual_1.png", "平衡高画质", (54, 46, 26, 236), (216, 184, 114, 225), (248, 238, 206, 252)),
-    ("T_Tag_Qual_2.png", "极致光影", (72, 26, 22, 238), (236, 112, 92, 230), (255, 228, 218, 252)),
-    ("T_Tag_Locked.png", "未发现", (36, 36, 40, 230), (128, 124, 118, 185), (186, 182, 174, 232)),
-    ("T_Tag_Unlocked.png", "已解锁", (84, 22, 20, 238), (234, 96, 84, 232), (255, 228, 218, 252)),
-    ("T_Tag_Sens_0.png", "0.5x  极稳", (34, 38, 44, 232), (156, 148, 130, 195), (238, 230, 210, 250)),
-    ("T_Tag_Sens_1.png", "0.8x  柔和", (34, 38, 44, 232), (156, 148, 130, 195), (238, 230, 210, 250)),
-    ("T_Tag_Sens_2.png", "1.0x  标准", (48, 42, 28, 234), (206, 176, 114, 218), (248, 238, 210, 252)),
-    ("T_Tag_Sens_3.png", "1.3x  敏捷", (34, 38, 44, 232), (156, 148, 130, 195), (238, 230, 210, 250)),
-    ("T_Tag_Sens_4.png", "1.6x  疾速", (34, 38, 44, 232), (156, 148, 130, 195), (238, 230, 210, 250)),
-    ("T_Tag_Fov_0.png", "65°  压迫", (34, 38, 44, 232), (156, 148, 130, 195), (238, 230, 210, 250)),
-    ("T_Tag_Fov_1.png", "70°  标准", (48, 42, 28, 234), (206, 176, 114, 218), (248, 238, 210, 252)),
-    ("T_Tag_Fov_2.png", "80°  宽景", (34, 38, 44, 232), (156, 148, 130, 195), (238, 230, 210, 250)),
-    ("T_Tag_Fov_3.png", "90°  广角", (34, 38, 44, 232), (156, 148, 130, 195), (238, 230, 210, 250)),
-]
-for fname, label, bg, bd, fg in tag_specs:
-    tg = Image.new("RGBA", (220, 42), (0, 0, 0, 0))
-    td = ImageDraw.Draw(tg)
-    td.rounded_rectangle([2, 2, 217, 39], radius=4, fill=bg, outline=bd, width=2)
-    draw_centered(td, 110, 8, label, load_font(19, bold=True), fg)
-    save_if_changed(tg, out_dir / fname)
-
-print("MENU_HUD_PNGS_OK")
-'''
+    gen_script = Path(__file__).resolve().parent / "menu_textures.py"
     try:
-        proc = subprocess.run(["python", "-c", gen_script, str(menu_src_dir)], capture_output=True, text=True, timeout=35)
-        if proc.returncode != 0:
-            ctx.log_warn(f"Menu HUD PNG generation stderr: {proc.stderr.strip()}")
+        proc = subprocess.run(
+            ["python", str(gen_script), str(menu_src_dir)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if proc.returncode != 0 or "MENU_HUD_PNGS_OK" not in (proc.stdout or ""):
+            ctx.log_warn(f"Menu HUD PNG generation issue: {(proc.stderr or proc.stdout or '').strip()[:240]}")
     except Exception as exc:
         ctx.log_warn(f"Menu HUD PNG subprocess failed: {exc}")
 
@@ -657,9 +439,12 @@ print("MENU_HUD_PNGS_OK")
     manifest: List[Tuple[str, str]] = [
         ("menu_header", "T_Menu_Header.png"),
         ("menu_footer", "T_Menu_Footer.png"),
+        ("menu_topright", "T_Menu_TopRight.png"),
+        ("menu_crtframe", "T_Menu_CrtFrame.png"),
         ("btn_continue", "T_Menu_Btn_Continue.png"),
         ("btn_tutorial", "T_Menu_Btn_Tutorial.png"),
         ("retrain_card", "T_Menu_RetrainCard.png"),
+        ("cinema_card", "T_Menu_Card_Cinema.png"),
         ("pause_skip_tut", "T_Pause_SkipTutBtn.png"),
         ("btn_new", "T_Menu_Btn_New.png"),
         ("btn_controls", "T_Menu_Btn_Controls.png"),
@@ -755,6 +540,7 @@ def build_save_and_game_instance(ctx: Any) -> Dict[str, Any]:
             ("UnlockedAnomaly104", t_bool, "false"),
             ("UnlockedGhost1F", t_bool, "false"),
             ("TutorialCompleted", t_bool, "false"),
+            ("OpeningCinemaSeen", t_bool, "false"),
         ):
             if vn not in existing_sg_vars:
                 sg_ed.add_member_variable(vn, vt, vd)
@@ -792,6 +578,11 @@ def build_save_and_game_instance(ctx: Any) -> Dict[str, Any]:
             ("SensIndex", t_int, "2"),
             ("FovIndex", t_int, "1"),
             ("bStartInTutorialMode", t_bool, "false"),
+            # Level-transition phosphor curtain (L_Loading); see build_transition.py.
+            ("PendingTargetLevel", bel.get_basic_type_by_name("name"), "L_TapeDesk"),
+            ("TransitionMinSeconds", t_float, "1.2"),
+            ("TransitionElapsed", t_float, "0.0"),
+            ("TransitionDisplayPct", t_float, "0.0"),
         ):
             if vn not in existing_gi_vars:
                 ed.add_member_variable(vn, vt, vd)
@@ -814,6 +605,8 @@ def build_save_and_game_instance(ctx: Any) -> Dict[str, Any]:
             "StartNewPatrol",
             "ContinuePatrol",
             "ReturnToMainMenu",
+            "StartOpeningCinema",
+            "ReturnToTapeDesk",
             "ApplyQualityAndAudio",
             "ApplyRetro540p",
             "ToggleRetro540p",
@@ -832,6 +625,7 @@ def build_save_and_game_instance(ctx: Any) -> Dict[str, Any]:
             "UnlockGhost1F",
             "RecordNote1F",
             "Record1FClear",
+            "GotoLoading",
         )
         ce_nodes: Dict[str, Any] = {}
         for idx, cname in enumerate(ce_names):
@@ -843,6 +637,20 @@ def build_save_and_game_instance(ctx: Any) -> Dict[str, Any]:
             nc = ed.add_call_function_node(f"{gi_cls_path}.{name}")
             ctx._bp_wire(in_exec, bel.find_execute_pin(nc), f"{tag}->{name}")
             return bel.find_then_pin(nc)
+
+        # GotoLoading: reset curtain counters -> OpenLevel("L_Loading").
+        # Callers first Set PendingTargetLevel (+ optional TransitionMinSeconds),
+        # so only the counters are reset here, never the caller's settings.
+        n_gl_el = ed.add_set_member_variable_node("TransitionElapsed")
+        ctx._bp_wire(bel.find_then_pin(ce_nodes["GotoLoading"]), bel.find_execute_pin(n_gl_el), "GotoLoading->SetEl")
+        ctx._bp_set_pin(n_gl_el, "TransitionElapsed", "0.0")
+        n_gl_pct = ed.add_set_member_variable_node("TransitionDisplayPct")
+        ctx._bp_wire(bel.find_then_pin(n_gl_el), bel.find_execute_pin(n_gl_pct), "GotoLoading->SetPct")
+        ctx._bp_set_pin(n_gl_pct, "TransitionDisplayPct", "0.0")
+        n_gl_ol = ed.add_call_function_node("/Script/Engine.GameplayStatics.OpenLevel")
+        ctx._bp_wire(bel.find_then_pin(n_gl_pct), bel.find_execute_pin(n_gl_ol), "GotoLoading->Open")
+        ctx._bp_set_pin(n_gl_ol, "LevelName", "L_Loading")
+        ctx._bp_set_pin(n_gl_ol, "bAbsolute", "true")
 
         def _guard_save(in_exec: Any, tag: str) -> Tuple[Any, Any, Any]:
             """Returns (valid_then_pin, invalid_else_pin, save_data_pin)."""
@@ -952,12 +760,9 @@ def build_save_and_game_instance(ctx: Any) -> Dict[str, Any]:
 
         # 3b) StartTutorial: sets transient bStartInTutorialMode = true -> opens L_1F_PTDemo!
         n_st_tm = ed.add_set_member_variable_node("bStartInTutorialMode")
-        n_ol_tut = ed.add_call_function_node("/Script/Engine.GameplayStatics.OpenLevel")
         ctx._bp_wire(bel.find_then_pin(ce_nodes["StartTutorial"]), bel.find_execute_pin(n_st_tm), "StartTut->SetTM")
         ctx._bp_set_pin(n_st_tm, "bStartInTutorialMode", "true")
-        ctx._bp_wire(bel.find_then_pin(n_st_tm), bel.find_execute_pin(n_ol_tut), "StartTut->Open1F")
-        ctx._bp_set_pin(n_ol_tut, "LevelName", "L_1F_PTDemo")
-        ctx._bp_set_pin(n_ol_tut, "bAbsolute", "true")
+        wire_goto_loading(ed, bel, bel.find_then_pin(n_st_tm), "L_1F_PTDemo", "StartTut->", ctx)
 
         # 3c) CompleteTutorial: clears bStartInTutorialMode, marks SaveData.TutorialCompleted = true -> PersistSave!
         n_ct_tm = ed.add_set_member_variable_node("bStartInTutorialMode")
@@ -989,31 +794,44 @@ def build_save_and_game_instance(ctx: Any) -> Dict[str, Any]:
         ctx._bp_wire(sd_p, bel.find_self_pin(n_sm), "SD->MC0")
         ctx._bp_set_pin(n_sm, "SavedMetersChecked", "0")
         after_p = _call_self("PersistSave", bel.find_then_pin(n_sm), "NewPersist")
-        n_ol1 = ed.add_call_function_node("/Script/Engine.GameplayStatics.OpenLevel")
-        ctx._bp_wire_all([after_p, ve], bel.find_execute_pin(n_ol1), "New->Open1F")
-        ctx._bp_set_pin(n_ol1, "LevelName", "L_1F_PTDemo")
-        ctx._bp_set_pin(n_ol1, "bAbsolute", "true")
+        n_new_set = ed.add_set_member_variable_node("PendingTargetLevel")
+        ctx._bp_wire_all([after_p, ve], bel.find_execute_pin(n_new_set), "New->SetTgt")
+        ctx._bp_set_pin(n_new_set, "PendingTargetLevel", "L_1F_PTDemo")
+        n_new_go = ed.add_call_function_node(f"{gi_cls_path}.GotoLoading")
+        ctx._bp_wire(bel.find_then_pin(n_new_set), bel.find_execute_pin(n_new_go), "New->Goto")
 
         # 5) ContinuePatrol (clears bStartInTutorialMode = false!)
         n_cp_tm = ed.add_set_member_variable_node("bStartInTutorialMode")
-        n_ol2 = ed.add_call_function_node("/Script/Engine.GameplayStatics.OpenLevel")
         ctx._bp_wire(bel.find_then_pin(ce_nodes["ContinuePatrol"]), bel.find_execute_pin(n_cp_tm), "Cont->ClrTM")
         ctx._bp_set_pin(n_cp_tm, "bStartInTutorialMode", "false")
-        ctx._bp_wire(bel.find_then_pin(n_cp_tm), bel.find_execute_pin(n_ol2), "Cont->Open1F")
-        ctx._bp_set_pin(n_ol2, "LevelName", "L_1F_PTDemo")
-        ctx._bp_set_pin(n_ol2, "bAbsolute", "true")
+        wire_goto_loading(ed, bel, bel.find_then_pin(n_cp_tm), "L_1F_PTDemo", "Cont->", ctx)
 
         # 6) ReturnToMainMenu (clears bStartInTutorialMode = false!)
         n_rm_tm = ed.add_set_member_variable_node("bStartInTutorialMode")
         n_unp = ed.add_call_function_node("/Script/Engine.GameplayStatics.SetGamePaused")
-        n_ol3 = ed.add_call_function_node("/Script/Engine.GameplayStatics.OpenLevel")
         ctx._bp_wire(bel.find_then_pin(ce_nodes["ReturnToMainMenu"]), bel.find_execute_pin(n_rm_tm), "Ret->ClrTM")
         ctx._bp_set_pin(n_rm_tm, "bStartInTutorialMode", "false")
         ctx._bp_wire(bel.find_then_pin(n_rm_tm), bel.find_execute_pin(n_unp), "Ret->Unp")
         ctx._bp_set_pin(n_unp, "bPaused", "false")
-        ctx._bp_wire(bel.find_then_pin(n_unp), bel.find_execute_pin(n_ol3), "Unp->Menu")
-        ctx._bp_set_pin(n_ol3, "LevelName", "L_MainMenu")
-        ctx._bp_set_pin(n_ol3, "bAbsolute", "true")
+        wire_goto_loading(ed, bel, bel.find_then_pin(n_unp), "L_MainMenu", "Ret->", ctx)
+
+        # 6b) StartOpeningCinema: [V] / menu card -> clear the seen flag (forces a replay) -> L_OpeningCinema!
+        vt_oc, _ve_oc, sd_oc = _guard_save(bel.find_then_pin(ce_nodes["StartOpeningCinema"]), "OCin")
+        n_oc_seen = ed.add_set_member_variable_node("OpeningCinemaSeen", sg_cls_path)
+        ctx._bp_wire(vt_oc, bel.find_execute_pin(n_oc_seen), "OCin->ClrSeen")
+        ctx._bp_wire(sd_oc, bel.find_self_pin(n_oc_seen), "OCin.SeenSelf")
+        ctx._bp_set_pin(n_oc_seen, "OpeningCinemaSeen", "false")
+        n_oc_persist = _call_self("PersistSave", bel.find_then_pin(n_oc_seen), "OCin->Persist")
+        wire_goto_loading(ed, bel, n_oc_persist, "L_OpeningCinema", "OCin->", ctx)
+
+        # 6c) ReturnToTapeDesk: 1F death / clear / pause -> back to the darkroom Tape Desk!
+        n_td_tm = ed.add_set_member_variable_node("bStartInTutorialMode")
+        n_td_unp = ed.add_call_function_node("/Script/Engine.GameplayStatics.SetGamePaused")
+        ctx._bp_wire(bel.find_then_pin(ce_nodes["ReturnToTapeDesk"]), bel.find_execute_pin(n_td_tm), "TD->ClrTM")
+        ctx._bp_set_pin(n_td_tm, "bStartInTutorialMode", "false")
+        ctx._bp_wire(bel.find_then_pin(n_td_tm), bel.find_execute_pin(n_td_unp), "TD->Unp")
+        ctx._bp_set_pin(n_td_unp, "bPaused", "false")
+        wire_goto_loading(ed, bel, bel.find_then_pin(n_td_unp), "L_TapeDesk", "TD->", ctx)
 
         # 7) ApplyQualityAndAudio (maps QualityPreset 0/1/2 -> sg.* scalability level 1/2/3)
         vt, _ve, sd_p = _guard_save(bel.find_then_pin(ce_nodes["ApplyQualityAndAudio"]), "Qual")
@@ -1300,12 +1118,12 @@ def _wire_hud_settings_panel_draw(
         p1 = _hud_draw_rect_norm(
             hed, bel, bel.find_then_pin(n_b), fx_pin, fy_pin,
             SET_ROW_X0 - 0.004, ny - 0.003, (SET_ROW_X1 - SET_ROW_X0) + 0.008, SET_ROW_H + 0.006,
-            "(R=0.86,G=0.62,B=0.28,A=0.22)", f"{tag}.HLBg{r}", ctx,
+            "(R=0.86,G=0.78,B=0.60,A=0.09)", f"{tag}.HLBg{r}", ctx,
         )
         p2 = _hud_draw_rect_norm(
             hed, bel, p1, fx_pin, fy_pin,
             SET_ROW_X0 - 0.004, ny - 0.003, 0.006, SET_ROW_H + 0.006,
-            "(R=0.94,G=0.34,B=0.24,A=0.94)", f"{tag}.HLBar{r}", ctx,
+            "(R=0.80,G=0.30,B=0.24,A=0.96)", f"{tag}.HLBar{r}", ctx,
         )
         hl_done.append(p2)
         cur = [bel.find_else_pin(n_b)]
@@ -1441,6 +1259,10 @@ def build_pt_game_controller(
         ("SettingsSelectedIndex", t_int, "0"),
         ("PrevMouseNormX", t_float, "-1.0"),
         ("PrevMouseNormY", t_float, "-1.0"),
+        # Pause-menu hover is armed only after the mouse actually moves post-pause: the first
+        # movement just records PrevMouse, so opening the menu never jumps the highlight to
+        # whatever button happens to sit under a resting cursor (e.g. "退出游戏").
+        ("bPauseHoverArmed", t_bool, "false"),
         ("ClickSound", t_sound, ""),
         ("ConfirmSound", t_sound, ""),
     ):
@@ -1541,7 +1363,10 @@ def build_pt_game_controller(
     ctx._bp_set_pin(n_spg1, "PausePage", "1")
     ctx._bp_wire(bel.find_then_pin(n_spg1), bel.find_execute_pin(n_ssi0), "EP->Idx0")
     ctx._bp_set_pin(n_ssi0, "PauseSelectedIndex", "0")
-    p_sy = _call_pc("SyncPawnSettings", bel.find_then_pin(n_ssi0), "EP")
+    n_disarm = ed.add_set_member_variable_node("bPauseHoverArmed")
+    ctx._bp_wire(bel.find_then_pin(n_ssi0), bel.find_execute_pin(n_disarm), "EP->Disarm")
+    ctx._bp_set_pin(n_disarm, "bPauseHoverArmed", "false")
+    p_sy = _call_pc("SyncPawnSettings", bel.find_then_pin(n_disarm), "EP")
     ctx._bp_wire(p_sy, bel.find_execute_pin(n_gp1), "EP->Pause")
     ctx._bp_set_pin(n_gp1, "bPaused", "true")
     p_ui = _set_cursor_and_mode(bel.find_then_pin(n_gp1), True, "EPUI")
@@ -1649,12 +1474,15 @@ def build_pt_game_controller(
             _call_pc("ResumeGame", act_in, "Conf0")
         elif item_id == 1:
             n_u = ed.add_call_function_node("/Script/Engine.GameplayStatics.SetGamePaused")
-            n_o = ed.add_call_function_node("/Script/Engine.GameplayStatics.OpenLevel")
             ctx._bp_wire(act_in, bel.find_execute_pin(n_u), "Conf1.Unp")
             ctx._bp_set_pin(n_u, "bPaused", "false")
-            ctx._bp_wire(bel.find_then_pin(n_u), bel.find_execute_pin(n_o), "Conf1.Open")
-            ctx._bp_set_pin(n_o, "LevelName", "L_1F_PTDemo")
-            ctx._bp_set_pin(n_o, "bAbsolute", "true")
+            # Restart 1F goes through the phosphor curtain (GI.GotoLoading).
+            _tg, _fg, _as_g = _wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_then_pin(n_u), "Conf1.GI", ctx)
+            wire_goto_loading(ed, bel, _tg, "L_1F_PTDemo", "Conf1", ctx, gi_cls_path, _as_g)
+            n_o_fb = ed.add_call_function_node("/Script/Engine.GameplayStatics.OpenLevel")
+            ctx._bp_wire(_fg, bel.find_execute_pin(n_o_fb), "Conf1.OpenNoGI")
+            ctx._bp_set_pin(n_o_fb, "LevelName", "L_1F_PTDemo")
+            ctx._bp_set_pin(n_o_fb, "bAbsolute", "true")
         elif item_id == 2:
             n_p2 = ed.add_set_member_variable_node("PausePage")
             n_s0 = ed.add_set_member_variable_node("SettingsSelectedIndex")
@@ -1665,7 +1493,7 @@ def build_pt_game_controller(
             _wire_play_2d_member(ed, bel, bel.find_then_pin(n_s0), "ConfirmSound", "0.80", "1.0", "Conf2.Snd", ctx)
         elif item_id == 3:
             t_g, _f_g, as_g = _wire_cast_gi(eg, ed, bel, gi_cls_path, act_in, "Conf3GI", ctx)
-            n_rm = ed.add_call_function_node(f"{gi_cls_path}.ReturnToMainMenu")
+            n_rm = ed.add_call_function_node(f"{gi_cls_path}.ReturnToTapeDesk")
             ctx._bp_wire(t_g, bel.find_execute_pin(n_rm), "Conf3.Ret")
             ctx._bp_wire(as_g, bel.find_self_pin(n_rm), "Conf3.GISelf")
         elif item_id == 4:
@@ -1911,11 +1739,20 @@ def build_pt_game_controller(
     ctx._bp_wire(bel.find_then_pin(n_spx), bel.find_execute_pin(n_spy), "PTk.SPY")
     ctx._bp_wire(tny, bel.find_input_pin(n_spy, "PrevMouseNormY"), "PTk.NY")
 
+    # First mouse movement after pausing only arms hover; later movements drive the highlight.
+    n_garm = ed.add_get_member_variable_node("bPauseHoverArmed")
+    n_barm = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_spy), bel.find_execute_pin(n_barm), "PTk.BrArm")
+    ctx._bp_wire(bel.find_result_pin(n_garm), bel.find_condition_pin(n_barm), "PTk.ArmC")
+    n_sarm = ed.add_set_member_variable_node("bPauseHoverArmed")
+    ctx._bp_wire(bel.find_else_pin(n_barm), bel.find_execute_pin(n_sarm), "PTk.ArmOn")
+    ctx._bp_set_pin(n_sarm, "bPauseHoverArmed", "true")
+
     n_teq1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_IntInt")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("PausePage")), bel.find_input_pin(n_teq1, "A"), "PTk.Pg1")
     ctx._bp_set_pin(n_teq1, "B", "1")
     n_tpg = ed.add_branch_node()
-    ctx._bp_wire(bel.find_then_pin(n_spy), bel.find_execute_pin(n_tpg), "PTk.BrPg")
+    ctx._bp_wire(bel.find_then_pin(n_barm), bel.find_execute_pin(n_tpg), "PTk.BrPg")
     ctx._bp_wire(bel.find_result_pin(n_teq1), bel.find_condition_pin(n_tpg), "PTk.Pg1C")
 
     cur_h1 = [bel.find_then_pin(n_tpg)]
@@ -2006,7 +1843,7 @@ def wire_ingame_hud_fps_and_pause(
     # Full-screen dim scrim
     p_scrim = _hud_draw_rect_norm(
         hed, bel, bel.find_then_pin(n_bp), fx_pin, fy_pin, 0.0, 0.0, 1.0, 1.0,
-        "(R=0.02,G=0.02,B=0.03,A=0.68)", "PauseScrim", ctx,
+        "(R=0.02,G=0.035,B=0.026,A=0.80)", "PauseScrim", ctx,
     )
 
     n_gpg = hed.add_get_member_variable_node("PausePage", pc_cls_path)
@@ -2040,12 +1877,12 @@ def wire_ingame_hud_fps_and_pause(
         h1 = _hud_draw_rect_norm(
             hed, bel, bel.find_then_pin(n_b), fx_pin, fy_pin,
             PAUSE_BTN_X0 - 0.004, ny - 0.003, (PAUSE_BTN_X1 - PAUSE_BTN_X0) + 0.008, PAUSE_BTN_H + 0.006,
-            "(R=0.86,G=0.62,B=0.28,A=0.22)", f"PHL.Bg{i}", ctx,
+            "(R=0.86,G=0.78,B=0.60,A=0.09)", f"PHL.Bg{i}", ctx,
         )
         h2 = _hud_draw_rect_norm(
             hed, bel, h1, fx_pin, fy_pin,
             PAUSE_BTN_X0 - 0.004, ny - 0.003, 0.006, PAUSE_BTN_H + 0.006,
-            "(R=0.92,G=0.26,B=0.20,A=0.96)", f"PHL.Bar{i}", ctx,
+            "(R=0.80,G=0.30,B=0.24,A=0.96)", f"PHL.Bar{i}", ctx,
         )
         p1_outs.append(h2)
         cur_p = [bel.find_else_pin(n_b)]
@@ -2247,7 +2084,7 @@ def build_main_menu_blueprints(
         n_sel0 = ed.add_set_member_variable_node("SelectedIndex")
         n_sel1 = ed.add_set_member_variable_node("SelectedIndex")
         ctx._bp_wire(bel.find_then_pin(n_bhs0), bel.find_execute_pin(n_sel0), "MBP.Sel0")
-        ctx._bp_set_pin(n_sel0, "SelectedIndex", "0")
+        ctx._bp_set_pin(n_sel0, "SelectedIndex", "1")
         ctx._bp_wire(bel.find_else_pin(n_bhs0), bel.find_execute_pin(n_sel1), "MBP.Sel1")
         ctx._bp_set_pin(n_sel1, "SelectedIndex", "1")
 
@@ -2261,40 +2098,21 @@ def build_main_menu_blueprints(
             ctx._bp_wire(bel.find_then_pin(ce[ce_n]), bel.find_execute_pin(n_b0), f"{ce_n}.Br0")
             ctx._bp_wire(bel.find_result_pin(n_eq0), bel.find_condition_pin(n_b0), f"{ce_n}.C0")
 
-            # Page 0: check Slot0Available (!TutorialCompleted || HasSaveProgress)
-            ex_hs, _hs_pin, _tc_pin, s0_avail = _read_menu_flags(bel.find_then_pin(n_b0), f"{ce_n}.HS")
-            n_bhs = ed.add_branch_node()
-            ctx._bp_wire_all(ex_hs, bel.find_execute_pin(n_bhs), f"{ce_n}.BrHS")
-            ctx._bp_wire(s0_avail, bel.find_condition_pin(n_bhs), f"{ce_n}.HSC")
-
-            # HasSave=True: wrap 0..5
-            n_g0 = ed.add_get_member_variable_node("SelectedIndex")
-            n_a0 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Add_IntInt")
-            n_m0 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Percent_IntInt")
-            n_s0 = ed.add_set_member_variable_node("SelectedIndex")
-            ctx._bp_wire(bel.find_result_pin(n_g0), bel.find_input_pin(n_a0, "A"), f"{ce_n}.W6A")
-            ctx._bp_set_pin(n_a0, "B", str((delta + 6) % 6))
-            ctx._bp_wire(bel.find_result_pin(n_a0), bel.find_input_pin(n_m0, "A"), f"{ce_n}.W6M")
-            ctx._bp_set_pin(n_m0, "B", "6")
-            ctx._bp_wire(bel.find_then_pin(n_bhs), bel.find_execute_pin(n_s0), f"{ce_n}.W6S")
-            ctx._bp_wire(bel.find_result_pin(n_m0), bel.find_input_pin(n_s0, "SelectedIndex"), f"{ce_n}.W6V")
-            _wire_play_2d_member(ed, bel, bel.find_then_pin(n_s0), "ClickSound", "0.65", "1.12", f"{ce_n}.W6Clk", ctx)
-
-            # HasSave=False: wrap 1..5 -> ((SelectedIndex - 1 + delta + 5) % 5) + 1
-            n_g1 = ed.add_get_member_variable_node("SelectedIndex")
-            n_a1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Add_IntInt")
-            n_m1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Percent_IntInt")
-            n_p1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Add_IntInt")
-            n_s1 = ed.add_set_member_variable_node("SelectedIndex")
-            ctx._bp_wire(bel.find_result_pin(n_g1), bel.find_input_pin(n_a1, "A"), f"{ce_n}.W5A")
-            ctx._bp_set_pin(n_a1, "B", str((delta - 1 + 10) % 5))
-            ctx._bp_wire(bel.find_result_pin(n_a1), bel.find_input_pin(n_m1, "A"), f"{ce_n}.W5M")
-            ctx._bp_set_pin(n_m1, "B", "5")
-            ctx._bp_wire(bel.find_result_pin(n_m1), bel.find_input_pin(n_p1, "A"), f"{ce_n}.W5P")
-            ctx._bp_set_pin(n_p1, "B", "1")
-            ctx._bp_wire(bel.find_else_pin(n_bhs), bel.find_execute_pin(n_s1), f"{ce_n}.W5S")
-            ctx._bp_wire(bel.find_result_pin(n_p1), bel.find_input_pin(n_s1, "SelectedIndex"), f"{ce_n}.W5V")
-            _wire_play_2d_member(ed, bel, bel.find_then_pin(n_s1), "ClickSound", "0.65", "1.12", f"{ce_n}.W5Clk", ctx)
+            # Page 0: three.js 3-row menu + TAPE-00 card -> cycle slot order (1, 3, 4, 0)
+            order = (1, 3, 4, 0) if delta > 0 else (1, 0, 4, 3)
+            cur_n = [bel.find_then_pin(n_b0)]
+            for src, dst in zip((1, 3, 4, 0), order):
+                n_eq = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_IntInt")
+                ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("SelectedIndex")), bel.find_input_pin(n_eq, "A"), f"{ce_n}.S{src}")
+                ctx._bp_set_pin(n_eq, "B", str(src))
+                n_br = ed.add_branch_node()
+                ctx._bp_wire_all(cur_n, bel.find_execute_pin(n_br), f"{ce_n}.Br{src}")
+                ctx._bp_wire(bel.find_result_pin(n_eq), bel.find_condition_pin(n_br), f"{ce_n}.C{src}")
+                n_set = ed.add_set_member_variable_node("SelectedIndex")
+                ctx._bp_wire(bel.find_then_pin(n_br), bel.find_execute_pin(n_set), f"{ce_n}.Set{src}")
+                ctx._bp_set_pin(n_set, "SelectedIndex", str(dst))
+                _wire_play_2d_member(ed, bel, bel.find_then_pin(n_set), "ClickSound", "0.65", "1.12", f"{ce_n}.Clk{src}", ctx)
+                cur_n = [bel.find_else_pin(n_br)]
 
             # Page 3 (Settings): wrap 0..6
             n_eq3 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_IntInt")
@@ -2475,6 +2293,20 @@ def build_main_menu_blueprints(
         ctx._bp_wire(t_mt, bel.find_execute_pin(n_mt_st), "MT.Start")
         ctx._bp_wire(as_mt, bel.find_self_pin(n_mt_st), "MT.Self")
 
+        # [V] Rewatch the 102s Opening Cinema directly from Main Menu Page 0!
+        kn_mv = bel.create_entry_point(eg, "entry Key|V", unreal.Vector2D(0, 0))
+        n_mveq = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_IntInt")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("MenuPage")), bel.find_input_pin(n_mveq, "A"), "MV.Pg0")
+        ctx._bp_set_pin(n_mveq, "B", "0")
+        n_bmv = ed.add_branch_node()
+        ctx._bp_wire(bel.find_output_pin(kn_mv, "Pressed"), bel.find_execute_pin(n_bmv), "MV.Br")
+        ctx._bp_wire(bel.find_result_pin(n_mveq), bel.find_condition_pin(n_bmv), "MV.C")
+        p_mvs = _wire_play_2d_member(ed, bel, bel.find_then_pin(n_bmv), "ConfirmSound", "0.90", "1.0", "MV.Snd", ctx)
+        t_mv, _f_mv, as_mv = _wire_cast_gi(eg, ed, bel, gi_cls_path, p_mvs, "MV.GI", ctx)
+        n_mv_st = ed.add_call_function_node(f"{gi_cls_path}.StartOpeningCinema")
+        ctx._bp_wire(t_mv, bel.find_execute_pin(n_mv_st), "MV.Start")
+        ctx._bp_wire(as_mv, bel.find_self_pin(n_mv_st), "MV.Self")
+
         # 7) LeftMouseButton Exact Normalized Hit-Test (works at ANY resolution!)
         kn_lmb = bel.create_entry_point(eg, "entry Key|LeftMouseButton", unreal.Vector2D(0, 0))
         mv, nx_p, ny_p = _add_norm_mouse_nodes(ed, bel, "MLMB", ctx)
@@ -2490,17 +2322,12 @@ def build_main_menu_blueprints(
         ctx._bp_wire(bel.find_then_pin(n_bmv), bel.find_execute_pin(n_bl0), "MLMB.Br0")
         ctx._bp_wire(bel.find_result_pin(n_leq0), bel.find_condition_pin(n_bl0), "MLMB.C0")
 
-        # Page 0: Slot 0 (Tutorial if !TutorialCompleted, else Continue if HasSaveProgress) + Slots 1..5 + Veteran Retrain Card
-        ex_hs, _hs_pin, tc_lmb, s0_lmb = _read_menu_flags(bel.find_then_pin(n_bl0), "MLMB.HS")
+        # Page 0: three visible rows (开始巡楼 / 异常档案 / 系统设置)
+        ex_hs, _hs_pin, tc_lmb, _s0_lmb = _read_menu_flags(bel.find_then_pin(n_bl0), "MLMB.HS")
         cur_b = ex_hs
-        for sid in range(6):
-            y0 = MENU_BTN_Y0 + sid * MENU_BTN_STEP
+        for vis_idx, sid in enumerate(MENU_VISIBLE_SLOTS):
+            y0 = MENU_BTN_Y0 + vis_idx * MENU_BTN_STEP
             r_cond = _add_in_rect(ed, bel, nx_p, ny_p, MENU_BTN_X0, MENU_BTN_X0 + MENU_BTN_W, y0, y0 + MENU_BTN_H, f"MLMB.B{sid}", ctx)
-            if sid == 0:
-                n_a = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BooleanAND")
-                ctx._bp_wire(r_cond, bel.find_input_pin(n_a, "A"), "MLMB.B0R")
-                ctx._bp_wire(s0_lmb, bel.find_input_pin(n_a, "B"), "MLMB.B0HS")
-                r_cond = bel.find_result_pin(n_a)
             nb = ed.add_branch_node()
             ctx._bp_wire_all(cur_b, bel.find_execute_pin(nb), f"MLMB.BrB{sid}")
             ctx._bp_wire(r_cond, bel.find_condition_pin(nb), f"MLMB.CB{sid}")
@@ -2509,6 +2336,23 @@ def build_main_menu_blueprints(
             ctx._bp_set_pin(ns, "SelectedIndex", str(sid))
             _call_m("ConfirmMenu", bel.find_then_pin(ns), f"MLMB.Act{sid}")
             cur_b = [bel.find_else_pin(nb)]
+
+        # Bottom-left "重温开场电影" card click hit-test (always available on MenuPage 0)
+        oc_rect = _add_in_rect(
+            ed, bel, nx_p, ny_p,
+            CINEMA_CARD_X0, CINEMA_CARD_X0 + CINEMA_CARD_W,
+            CINEMA_CARD_Y0, CINEMA_CARD_Y0 + CINEMA_CARD_H,
+            "MLMB.OC", ctx,
+        )
+        nb_oc = ed.add_branch_node()
+        ctx._bp_wire_all(cur_b, bel.find_execute_pin(nb_oc), "MLMB.BrOC")
+        ctx._bp_wire(oc_rect, bel.find_condition_pin(nb_oc), "MLMB.COC")
+        p_ocs = _wire_play_2d_member(ed, bel, bel.find_then_pin(nb_oc), "ConfirmSound", "0.90", "1.0", "MLMB.OCSnd", ctx)
+        t_ocg, _f_ocg, as_ocg = _wire_cast_gi(eg, ed, bel, gi_cls_path, p_ocs, "MLMB.OCGI", ctx)
+        n_oc_st = ed.add_call_function_node(f"{gi_cls_path}.StartOpeningCinema")
+        ctx._bp_wire(t_ocg, bel.find_execute_pin(n_oc_st), "MLMB.OCStart")
+        ctx._bp_wire(as_ocg, bel.find_self_pin(n_oc_st), "MLMB.OCSelf")
+        cur_b = [bel.find_else_pin(nb_oc)]
 
         # Bottom-right archival sticky card ("老周留档 · 复训") click hit-test when TutorialCompleted == True
         rc_rect = _add_in_rect(
@@ -2597,16 +2441,11 @@ def build_main_menu_blueprints(
         ctx._bp_wire(bel.find_then_pin(n_spy), bel.find_execute_pin(n_bt0), "MTk.Br0")
         ctx._bp_wire(bel.find_result_pin(n_teq0), bel.find_condition_pin(n_bt0), "MTk.C0")
 
-        ex_ths, _ths_hs, _ths_tc, ths_s0 = _read_menu_flags(bel.find_then_pin(n_bt0), "MTk.HS")
+        ex_ths, _ths_hs, _ths_tc, _ths_s0 = _read_menu_flags(bel.find_then_pin(n_bt0), "MTk.HS")
         cur_mh = ex_ths
-        for sid in range(6):
-            y0 = MENU_BTN_Y0 + sid * MENU_BTN_STEP
+        for vis_idx, sid in enumerate(MENU_VISIBLE_SLOTS):
+            y0 = MENU_BTN_Y0 + vis_idx * MENU_BTN_STEP
             cond = _add_in_rect(ed, bel, tnx, tny, MENU_BTN_X0, MENU_BTN_X0 + MENU_BTN_W, y0, y0 + MENU_BTN_H, f"MHov.B{sid}", ctx)
-            if sid == 0:
-                na = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BooleanAND")
-                ctx._bp_wire(cond, bel.find_input_pin(na, "A"), "MHov.B0R")
-                ctx._bp_wire(ths_s0, bel.find_input_pin(na, "B"), "MHov.B0H")
-                cond = bel.find_result_pin(na)
             nb = ed.add_branch_node()
             ctx._bp_wire_all(cur_mh, bel.find_execute_pin(nb), f"MHov.Br{sid}")
             ctx._bp_wire(cond, bel.find_condition_pin(nb), f"MHov.C{sid}")
@@ -2653,9 +2492,12 @@ def build_main_menu_blueprints(
         menu_var_map: List[Tuple[str, str]] = [
             ("MenuHeaderTex", "menu_header"),
             ("MenuFooterTex", "menu_footer"),
+            ("MenuTopRightTex", "menu_topright"),
+            ("MenuCrtFrameTex", "menu_crtframe"),
             ("BtnTex_0", "btn_continue"),
             ("BtnTex_Tutorial", "btn_tutorial"),
             ("RetrainCardTex", "retrain_card"),
+            ("CinemaCardTex", "cinema_card"),
             ("BtnTex_1", "btn_new"),
             ("BtnTex_2", "btn_controls"),
             ("BtnTex_3", "btn_archive"),
@@ -2684,22 +2526,15 @@ def build_main_menu_blueprints(
         fx_p = bel.find_result_pin(n_fx)
         fy_p = bel.find_result_pin(n_fy)
 
-        # Subtle CRT corner brackets (leaving right 62% wide open to the 3D Lumen rainy corridor!)
-        brk_col = "(R=0.84,G=0.78,B=0.66,A=0.45)"
-        p = bel.find_then_pin(n_draw)
-        for idx, (bx, by, bw, bh) in enumerate(
-            (
-                (0.014, 0.022, 0.024, 0.003),
-                (0.014, 0.022, 0.002, 0.040),
-                (0.962, 0.022, 0.024, 0.003),
-                (0.984, 0.022, 0.002, 0.040),
-                (0.014, 0.975, 0.024, 0.003),
-                (0.014, 0.938, 0.002, 0.040),
-                (0.962, 0.975, 0.024, 0.003),
-                (0.984, 0.938, 0.002, 0.040),
-            )
-        ):
-            p = _hud_draw_rect_norm(hed, bel, p, fx_p, fy_p, bx, by, bw, bh, brk_col, f"CRT{idx}", ctx)
+        # three.js MinimalTitleScreen: full-screen vignette + 4-corner hairline frame
+        p = _hud_draw_tex_norm(
+            hed, bel, bel.find_then_pin(n_draw), "MenuCrtFrameTex", fx_p, fy_p,
+            0.0, 0.0, 1.0, 1.0, "(R=1.0,G=1.0,B=1.0,A=1.0)", "MH.CrtFrame", ctx,
+        )
+        p = _hud_draw_tex_norm(
+            hed, bel, p, "MenuTopRightTex", fx_p, fy_p,
+            0.638, 0.022, 0.330, 0.045, "(R=1.0,G=1.0,B=1.0,A=1.0)", "MH.TopRight", ctx,
+        )
 
         # Cast Owning PC -> PC_MainMenu & GI -> GI_XingfuliGameInstance
         n_opc = hed.add_call_function_node("/Script/Engine.HUD.GetOwningPlayerController")
@@ -2728,11 +2563,11 @@ def build_main_menu_blueprints(
 
         p0 = _hud_draw_rect_norm(
             hed, bel, bel.find_then_pin(n_bp0), fx_p, fy_p, 0.0, 0.0, 0.385, 1.0,
-            "(R=0.02,G=0.025,B=0.03,A=0.62)", "MenuScrim", ctx,
+            "(R=0.02,G=0.02,B=0.02,A=0.92)", "MenuScrim", ctx,
         )
         p0 = _hud_draw_rect_norm(
             hed, bel, p0, fx_p, fy_p, 0.385, 0.0, 0.002, 1.0,
-            "(R=0.68,G=0.58,B=0.42,A=0.32)", "MenuDivider", ctx,
+            "(R=0.38,G=0.52,B=0.42,A=0.28)", "MenuDivider", ctx,
         )
         p0 = _hud_draw_tex_norm(
             hed, bel, p0, "MenuHeaderTex", fx_p, fy_p, 0.032, 0.055, 0.335, 0.285,
@@ -2741,6 +2576,11 @@ def build_main_menu_blueprints(
         p0 = _hud_draw_tex_norm(
             hed, bel, p0, "MenuFooterTex", fx_p, fy_p, 0.032, 0.905, 0.340, 0.055,
             "(R=1.0,G=1.0,B=1.0,A=0.94)", "MenuFtr", ctx,
+        )
+        p0 = _hud_draw_tex_norm(
+            hed, bel, p0, "CinemaCardTex", fx_p, fy_p,
+            CINEMA_CARD_X0, CINEMA_CARD_Y0, CINEMA_CARD_W, CINEMA_CARD_H,
+            "(R=1.0,G=1.0,B=1.0,A=0.96)", "MenuCinema", ctx,
         )
 
         # Dual-State Main Menu Layout:
@@ -2766,32 +2606,17 @@ def build_main_menu_blueprints(
         ctx._bp_wire(t_gi0, bel.find_execute_pin(n_btc0), "MH.BrTC")
         ctx._bp_wire(bel.find_result_pin(n_atc0), bel.find_condition_pin(n_btc0), "MH.CTC")
 
-        # New Player (!TutorialCompleted): draw Featured Tutorial button at Slot 0!
-        p_btut = _hud_draw_tex_norm(
-            hed, bel, bel.find_else_pin(n_btc0), "BtnTex_Tutorial", fx_p, fy_p,
-            MENU_BTN_X0, MENU_BTN_Y0, MENU_BTN_W, MENU_BTN_H,
-            "(R=1.0,G=1.0,B=1.0,A=0.98)", "BtnTut", ctx,
-        )
-
-        # Veteran (TutorialCompleted == True): draw bottom-right archival sticky card + conditional Continue button at Slot 0!
+        # three.js MinimalTitleScreen: TAPE-00 card bottom-right always visible
         p_rc = _hud_draw_tex_norm(
-            hed, bel, bel.find_then_pin(n_btc0), "RetrainCardTex", fx_p, fy_p,
+            hed, bel, t_gi0, "RetrainCardTex", fx_p, fy_p,
             RETRAIN_CARD_X0, RETRAIN_CARD_Y0, RETRAIN_CARD_W, RETRAIN_CARD_H,
             "(R=1.0,G=1.0,B=1.0,A=0.97)", "RetrainCard", ctx,
         )
-        n_bhs0 = hed.add_branch_node()
-        ctx._bp_wire(p_rc, bel.find_execute_pin(n_bhs0), "MH.BrHS")
-        ctx._bp_wire(bel.find_result_pin(n_a0), bel.find_condition_pin(n_bhs0), "MH.CHS")
-        p_b0 = _hud_draw_tex_norm(
-            hed, bel, bel.find_then_pin(n_bhs0), "BtnTex_0", fx_p, fy_p,
-            MENU_BTN_X0, MENU_BTN_Y0, MENU_BTN_W, MENU_BTN_H,
-            "(R=1.0,G=1.0,B=1.0,A=0.97)", "Btn0", ctx,
-        )
 
-        # Always draw Slots 1..5
-        cur_b = [p_btut, p_b0, bel.find_else_pin(n_bhs0), f_gi0]
-        for sid in range(1, 6):
-            ny = MENU_BTN_Y0 + sid * MENU_BTN_STEP
+        # Three borderless rows: 开始巡楼 / 异常档案 / 系统设置
+        cur_b = [p_rc, f_gi0]
+        for vis_idx, sid in enumerate(MENU_VISIBLE_SLOTS):
+            ny = MENU_BTN_Y0 + vis_idx * MENU_BTN_STEP
             n_gt = hed.add_get_member_variable_node(f"BtnTex_{sid}")
             n_dt = hed.add_call_function_node("/Script/Engine.HUD.DrawTexture")
             ctx._bp_wire_all(cur_b, bel.find_execute_pin(n_dt), f"Btn{sid}.Ex")
@@ -2807,31 +2632,31 @@ def build_main_menu_blueprints(
             ctx._bp_set_pin(n_dt, "TintColor", "(R=1.0,G=1.0,B=1.0,A=0.95)")
             cur_b = [bel.find_then_pin(n_dt)]
 
-        # Draw crisp crimson-gold highlight over SelectedIndex (0..5)
-        for sid in range(6):
+        # Selected row: dark crimson wash + thin red left bar (no boxed button frame)
+        for vis_idx, sid in enumerate(MENU_VISIBLE_SLOTS):
             n_eq = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_IntInt")
             ctx._bp_wire(sel_p, bel.find_input_pin(n_eq, "A"), f"MHL.{sid}")
             ctx._bp_set_pin(n_eq, "B", str(sid))
             nb = hed.add_branch_node()
             ctx._bp_wire_all(cur_b, bel.find_execute_pin(nb), f"MHL.Br{sid}")
             ctx._bp_wire(bel.find_result_pin(n_eq), bel.find_condition_pin(nb), f"MHL.C{sid}")
-            ny = MENU_BTN_Y0 + sid * MENU_BTN_STEP
+            ny = MENU_BTN_Y0 + vis_idx * MENU_BTN_STEP
             h1 = _hud_draw_rect_norm(
                 hed, bel, bel.find_then_pin(nb), fx_p, fy_p,
-                MENU_BTN_X0 - 0.005, ny - 0.003, MENU_BTN_W + 0.010, MENU_BTN_H + 0.006,
-                "(R=0.88,G=0.66,B=0.30,A=0.22)", f"MHL.Bg{sid}", ctx,
+                MENU_BTN_X0 - 0.006, ny - 0.004, MENU_BTN_W + 0.012, MENU_BTN_H + 0.008,
+                "(R=0.46,G=0.10,B=0.08,A=0.28)", f"MHL.Bg{sid}", ctx,
             )
             _hud_draw_rect_norm(
                 hed, bel, h1, fx_p, fy_p,
-                MENU_BTN_X0 - 0.006, ny - 0.003, 0.006, MENU_BTN_H + 0.006,
-                "(R=0.92,G=0.22,B=0.18,A=0.96)", f"MHL.Bar{sid}", ctx,
+                MENU_BTN_X0 - 0.006, ny - 0.004, 0.004, MENU_BTN_H + 0.008,
+                "(R=0.75,G=0.17,B=0.14,A=0.96)", f"MHL.Bar{sid}", ctx,
             )
             cur_b = [bel.find_else_pin(nb)]
 
         # Sub-pages (Page 1 = Controls, Page 2 = Archive, Page 3 = Settings)
         p_sub = _hud_draw_rect_norm(
             hed, bel, bel.find_else_pin(n_bp0), fx_p, fy_p, 0.0, 0.0, 1.0, 1.0,
-            "(R=0.02,G=0.02,B=0.03,A=0.64)", "SubScrim", ctx,
+            "(R=0.02,G=0.035,B=0.026,A=0.84)", "SubScrim", ctx,
         )
         # Page 1: Controls & Rules
         n_eq1 = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_IntInt")
