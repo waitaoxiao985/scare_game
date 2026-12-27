@@ -1,13 +1,13 @@
 # 代码仓地图与大文件行号索引（CODEBASE MAP）
 
 > 由 `npm run codemap`（`scripts/generate-code-map.mjs`）自动扫描生成。重大结构改动后请重新运行一次以同步精确行号。
-> 当前统计：业务源码 **144** 份 · 桌面端脚本 **11** 份 · 自动化脚本 **32** 份 · 自动化测试 **63** 份。
+> 当前统计：业务源码 **146** 份 · 桌面端脚本 **12** 份 · 自动化脚本 **33** 份 · 自动化测试 **65** 份。
 
 ## 入口与总控层 (`src/App.tsx`, `CorridorPreview`)
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `src/App.tsx` | 0-总控 | 1220 | — | `buildClearedFloorsUpTo`, `parseInitialTapeDeskFromUrl`, `App` |
+| `src/App.tsx` | 0-总控 | 1401 | — | `buildClearedFloorsUpTo`, `parseInitialTapeDeskFromUrl`, `App` |
 | `src/components/CorridorPreview.tsx` | 0-总控 | 4773 | — | Main gameplay coordinator (Dept 0 — Lead & Integration exclusive). |
 | `src/components/corridorPreviewTypes.ts` | 0-总控 | 50 | — | Shared state, transition, and death-summary interfaces for `CorridorPreview`. |
 | `src/main.tsx` | 0-通用 | 6 | — | — |
@@ -34,6 +34,7 @@
 | `src/utils/cameraLookEngine.ts` | 3-3D场景 | 338 | ✅ | `CameraLookConfig`, `CAMERA_LOOK_CONFIG`, `PointerLockFilterState`, `SanitizedLookDelta`, `SanitizedDragResult`, `LookDynamicsOptions` |
 | `src/utils/corridorUrlParams.ts` | 2-核心引擎 | 104 | ✅ | Pure URL debug-query parsers and floor clock formatter used by `CorridorPre... |
 | `src/utils/coverRenderer.ts` | 3-3D场景 | 145 | ✅ | [0, 8, 2, 10], |
+| `src/utils/desktopUe5Bridge.ts` | 2-核心引擎 | 300 | ✅ | 桌面客户端虚幻 5.9 次世代版运行时的渲染层类型契约与纯函数辅助工具。 |
 | `src/utils/desktopUpdater.ts` | 2-核心引擎 | 251 | — | 桌面客户端自更新的渲染层适配器与共享状态。 |
 | `src/utils/doorGeometry.ts` | 2-核心引擎 | 454 | — | Shared door-leaf geometry. |
 | `src/utils/environmentDynamics.ts` | 3-3D场景 | 1562 | ✅ | Pure environment detail placement, damped pendulum physics, and per-floor |
@@ -71,7 +72,7 @@
 | `src/utils/tapeCorruptIntroEngine.ts` | 2-核心引擎 | 608 | ✅ | Pure TypeScript state machine, 7-shot horror director timeline, and Stage-B... |
 | `src/utils/tapeDeskEngine.ts` | 2-核心引擎 | 882 | ✅ | Pure TypeScript state machine for the Buckshot-Roulette-style darkroom VHS ... |
 | `src/utils/titleAudioState.ts` | 2-核心引擎 | 86 | ✅ | 标题页背景音乐与局内楼道底噪的纯状态决策（零 React / 零 Web Audio 依赖）。 |
-| `src/utils/titleMenuNav.ts` | 4-UI音频 | 212 | ✅ | 标题页菜单结构与键盘焦点流转（纯函数，零 DOM / 零 React 依赖，便于单测）。 |
+| `src/utils/titleMenuNav.ts` | 4-UI音频 | 228 | ✅ | 标题页菜单结构与键盘焦点流转（纯函数，零 DOM / 零 React 依赖，便于单测）。 |
 | `src/utils/tutorialEngine.ts` | 2-核心引擎 | 455 | ✅ | First-patrol step-by-step tutorial engine for《幸福里 404：夜间抄表守则》. |
 | `src/utils/walkieTalkieEngine.ts` | 2-核心引擎 | 502 | ✅ | 所长对讲机引擎（Walkie-Talkie Engine） |
 
@@ -121,7 +122,7 @@
 | `src/components/FloorMinimap.tsx` | 4-UI音频 | 200 | — | `FloorMinimap` |
 | `src/components/FloorTransitionOverlay.tsx` | 4-UI音频 | 208 | — | `useSmoothProgress`, `FloorTransitionOverlay` |
 | `src/components/MeterInspectModal.tsx` | 4-UI音频 | 357 | — | `MeterInspectModal` |
-| `src/components/MinimalTitleScreen.tsx` | 4-UI音频 | 496 | — | `MinimalTitleScreenProps`, `MinimalTitleScreen` |
+| `src/components/MinimalTitleScreen.tsx` | 4-UI音频 | 653 | — | `ue5MenuPillClass`, `MinimalTitleScreenProps`, `MinimalTitleScreen` |
 | `src/components/MultiplayerArena3D.tsx` | 4-UI音频 | 549 | — | `MultiplayerArena3DProps`, `isTextInputFocused`, `MultiplayerArena3D` |
 | `src/components/MultiplayerHud.tsx` | 4-UI音频 | 1243 | — | 《幸福里 404：百鬼夜签》极简大白话 1999 民俗俯视角联机 HUD |
 | `src/components/MultiplayerLobbyModal.tsx` | 4-UI音频 | 1112 | — | 《幸福里 404：百鬼夜签》极简大白话联机大厅与强制云端 LLM API 校验建房面板 |
@@ -136,6 +137,7 @@
 | `src/components/TitleBootLoader.tsx` | 4-UI音频 | 380 | — | `TitleBootLoader` |
 | `src/components/TitleEmblem.tsx` | 4-UI音频 | 376 | — | `TitleEmblem` |
 | `src/components/TitleUpdateEntry.tsx` | 4-UI音频 | 86 | — | 标题页底部的更新状态入口： |
+| `src/components/Ue5EditionModal.tsx` | 4-UI音频 | 518 | — | `Ue5EditionModalProps`, `pillClasses`, `Ue5EditionModal` |
 | `src/components/UpdateProgressBar.tsx` | 4-UI音频 | 148 | — | `formatSpeed`, `formatEta`, `UpdateProgressBar` |
 | `src/components/UpdatePromptModal.tsx` | 4-UI音频 | 403 | — | `UpdatePromptModal` |
 | `src/components/UpdateSettingsSection.tsx` | 4-UI音频 | 289 | — | `UpdateSettingsSection` |
@@ -169,12 +171,13 @@
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
 | `desktop/displayMode.cjs` | 5-QA发行 | 120 | ✅ | `displayModeFile`, `forceFullscreenMarkerFile`, `lastRunVersionFile`, `readDisplayModePreference`, `writeDisplayModePreference`, `readLastRunVersion` |
-| `desktop/electron-builder.config.cjs` | 5-QA发行 | 35 | — | — |
-| `desktop/main.cjs` | 5-QA发行 | 295 | — | `getMultiplayerServerMod`, `persistDisplayMode`, `broadcastFullscreenState`, `applyFullscreen`, `resolveAssetPath`, `createGameWindow` |
+| `desktop/electron-builder.config.cjs` | 5-QA发行 | 46 | — | — |
+| `desktop/main.cjs` | 5-QA发行 | 301 | — | `getMultiplayerServerMod`, `persistDisplayMode`, `broadcastFullscreenState`, `applyFullscreen`, `resolveAssetPath`, `createGameWindow` |
 | `desktop/mpCoreBundle.cjs` | 5-QA发行 | 3786 | — | `isHumanClass`, `isGhostClass`, `getClassMeta`, `hashPlayerId`, `getPlayerSkinVariant`, `hslToHex` |
 | `desktop/multiplayerServer.cjs` | 5-QA发行 | 730 | ✅ | `loadCoreBundle`, `getLocalLanIPv4s`, `generateRoomCode`, `getHostStatus` |
-| `desktop/preload.cjs` | 5-QA发行 | 68 | — | — |
+| `desktop/preload.cjs` | 5-QA发行 | 90 | — | — |
 | `desktop/rfc6455.cjs` | 5-QA发行 | 617 | — | `computeAcceptKey`, `encodeFrame`, `encodeCloseFrame`, `writeJson`, `readJsonBody`, `rejectUpgrade` |
+| `desktop/ue5Runtime.cjs` | 5-QA发行 | 1420 | ✅ | `loadElectron`, `readJsonSafe`, `writeJsonSafe`, `removePathSafe`, `isFileSafe`, `normalizeSafeAssetName` |
 | `desktop/updateDiff.cjs` | 5-QA发行 | 522 | ✅ | `decodeBlockmapBuffer`, `parseBlockmapJson`, `buildBlockIndex`, `mergeSegments`, `planDifferentialUpdate`, `isAbortError` |
 | `desktop/updateManifest.cjs` | 5-QA发行 | 226 | ✅ | `normalizeVersion`, `parseVersionTuple`, `compareVersions`, `isNewer`, `requiresMandatoryUpdate`, `safeFileName` |
 | `desktop/updateSwapScript.cjs` | 5-QA发行 | 805 | ✅ | `escapePowerShell`, `buildSwapScript`, `buildInstallerUpgradeScript`, `buildInstallerWshScript`, `buildInstallerCmdScript`, `buildInstallerProgressHta` |
@@ -184,7 +187,7 @@
 
 | 文件 | 部门 | 行数 | 单测 | 主要导出 / 职责 |
 | :--- | :---: | ---: | :---: | :--- |
-| `scripts/build-exe.mjs` | 5-QA发行 | 96 | — | Single-command Windows .exe / macOS .dmg / Linux AppImage packager for 《幸福里... |
+| `scripts/build-exe.mjs` | 5-QA发行 | 179 | — | Single-command Windows .exe / macOS .dmg / Linux AppImage packager for 《幸福里... |
 | `scripts/build-mp-server.mjs` | 5-QA发行 | 42 | — | Bundle pure-TS multiplayer server core (`src/multiplayer/serverCore.ts`) |
 | `scripts/fetch-cc0-aaa-assets.mjs` | 5-QA发行 | 1194 | — | `ensureDir`, `md5File`, `isFileValid`, `generateFlashlightProjector`, `checkGodotOutputForErrors`, `verifyImportSidecars` |
 | `scripts/generate-app-icons.mjs` | 5-QA发行 | 390 | — | Zero-dependency generator for 《幸福里 404》 1999 retro electric-meter & 404 red... |
@@ -194,8 +197,9 @@
 | `scripts/mp-local-demo.mjs` | 5-QA发行 | 223 | — | 本地单人预览联机大沙盘启动脚本（免填云端 Key，仅供本机逛图/双开测试）。 |
 | `scripts/mp-server.mjs` | 5-QA发行 | 128 | — | Standalone headless multiplayer dedicated server CLI for 《幸福里 404：百鬼夜签》. |
 | `scripts/optimize-pixel-glbs.mjs` | 5-QA发行 | 260 | — | `getTextureBudget`, `findGltfTransformNodeModules`, `snapshotStructure`, `assertSameArray` |
+| `scripts/publish-ue5-runtime.mjs` | 5-QA发行 | 368 | — | `parseArgs`, `compareVersions`, `formatMiB`, `hashFileSha256`, `assertZipMagic`, `isSafeRelativePath` |
 | `scripts/publish-update.mjs` | 5-QA发行 | 469 | — | `parseArgs`, `readNotes`, `hashFile`, `toUrl`, `deriveReleaseUrl`, `pick` |
-| `scripts/run-tests.mjs` | 5-QA发行 | 103 | — | Cross-platform test & quality-gate runner for 《幸福里 404》. |
+| `scripts/run-tests.mjs` | 5-QA发行 | 104 | — | Cross-platform test & quality-gate runner for 《幸福里 404》. |
 | `scripts/shot-patrol.mjs` | 5-QA发行 | 111 | — | — |
 | `scripts/shot.mjs` | 5-QA发行 | 156 | — | — |
 | `scripts/sync-godot-assets.mjs` | 5-QA发行 | 474 | — | Syncs existing 90s Blender GLB models, real OGG audio, and folklore decals |

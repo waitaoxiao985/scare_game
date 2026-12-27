@@ -17,6 +17,7 @@ export type TitleMenuItemId =
   | 'tutorial'
   | 'continue'
   | 'start'
+  | 'ue5'
   | 'multiplayer'
   | 'archive'
   | 'settings'
@@ -27,7 +28,11 @@ export interface TitleMenuItem {
   readonly label: string;
   /** 列表第 1 项：默认大号高亮主项 + 红色 ▸ 指示符 + 默认 Enter/Space 焦点项。 */
   readonly isPrimary: boolean;
-  readonly testId?: 'start-tutorial-btn' | 'continue-checkpoint-btn' | 'open-multiplayer-btn';
+  readonly testId?:
+    | 'start-tutorial-btn'
+    | 'continue-checkpoint-btn'
+    | 'open-ue5-edition-btn'
+    | 'open-multiplayer-btn';
   /** 仅「开始巡楼」挂载 `data-start="true"`，兼容自动化探针。 */
   readonly dataStart?: boolean;
   /** 点击后立刻切离标题页（用于阻止标题页首击 BGM 误闪播）。 */
@@ -51,6 +56,8 @@ export interface BuildTitleMenuItemsInput {
   hasContinueHandler?: boolean;
   /** 调用方是否传入了联机模式回调（默认 false，保持既有单机菜单顺序与断言不变）。 */
   hasMultiplayerHandler?: boolean;
+  /** 桌面端提供 UE 5.9 运行时桥接时展示「虚幻 5 次世代版」入口（默认 false，保持网页端与既有单测不变）。 */
+  hasUe5Handler?: boolean;
   /** 调用方是否传入了退出游戏回调（默认 true，便于纯单测只传 isDesktop）。 */
   hasQuitHandler?: boolean;
 }
@@ -104,6 +111,15 @@ export function buildTitleMenuItems(
     isPrimary: !showTutorial && !hasContinue,
     dataStart: true,
   });
+
+  if (input.hasUe5Handler === true) {
+    items.push({
+      id: 'ue5',
+      label: '虚幻 5 次世代版',
+      isPrimary: false,
+      testId: 'open-ue5-edition-btn',
+    });
+  }
 
   if (input.hasMultiplayerHandler === true) {
     items.push({

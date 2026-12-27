@@ -8,7 +8,7 @@
 
 - **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（纯下载页，游戏本体在 Windows 客户端）
 - **Windows 安装包**：[Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [查看全部 Releases](https://github.com/waitaoxiao985/scare_game/releases/latest)
-- **当前版本**：`v3.0.0`（Electron 桌面客户端 + Three.js WebGL2 / Godot 4.8 Forward+ / UE 5.9 Lumen & Nanite 1F 垂直切片）
+- **当前版本**：`v3.1.0`（Electron 桌面客户端 + Three.js WebGL2 / Godot 4.8 Forward+ / UE 5.9 Lumen & Nanite 1F 六室全机制重制 + 桌面端「虚幻 5 次世代版」自更新通道 + 免引擎 Win64 Shipping 独立运行包）
 
 ---
 
@@ -22,6 +22,10 @@
 
 ![桌面版下载与安装说明](docs/screenshots/desktop_client.png)
 
+桌面客户端主菜单另含 **「虚幻 5 次世代版」** 入口：自动检测并下载 761.26 MiB 免虚幻引擎独立运行包（实算 SHA-256 校验、原子解压、异常回滚），一键直启或勾选「下次打开客户端自动直进」。
+
+![桌面端「虚幻 5 次世代版」启动器](docs/screenshots/desktop_ue5_launcher.png)
+
 ---
 
 ## 游戏画面
@@ -31,6 +35,10 @@
 | 1F 冷月光走廊、MPFB2 第一人称手电与林素秋初见 | 1F 四户电表核销 / 7s 红灯禁忌 / 窗外暴雨双闪玩法闭环 |
 | :---: | :---: |
 | ![UE 5.9 1F 走廊与林素秋初见](docs/screenshots/ue5_1f_pt_corridor.png) | ![UE 5.9 1F 可玩玩法闭环](docs/screenshots/ue5_1f_gameplay_loop.png) |
+
+最新 1F 深度优化轮实机（8 肋铁丝防爆网罩吊灯放射网影 · 水磨石 Lumen 水洼实时倒影 · 红春联 · `F2` 540p/高清瞬切）：
+
+![UE 5.9 1F 深度优化轮 Hero Shot](docs/screenshots/ue5_1f_optimized_hero.png)
 
 ### Godot 4.8 Forward+ 高画质实机（1:1 原版菜单玩法 · 1F 透空钢窗外景与叙事阻断 · MPFB2 高精手）
 
@@ -210,6 +218,7 @@ A：不通用。两边的异常图鉴和进度都存在各自来源的 `localSto
 
 ## 最近改动与版本
 
+- **v3.1.0**：**UE 5.9 1F 六室全机制 1:1 重制与深度优化轮**（`ue5-demo/`）：6 室建筑质感升格（8 肋铁丝防爆网罩绿搪瓷吊灯放射网影、工业双管荧光灯架、双层踢脚线/绿墙裙压条/混凝土过梁/露筋转角柱/双阶门套亮子、3D 嵌铜条高镜面水磨石水洼 `WetRoughness=0.012` Lumen 实时倒影、8 套多部件 1999 叙事家具与房间光色引导）、双态 1999 实景主菜单 + 5 步零弹窗实景新手教程、第一人称手感与 `M_PP_Retro540p` 20 阶色深 + 4×4 Bayer 精调（`F2` 瞬切原生 Lumen 高清），**21/21 原生蓝图 0 Errors / 0 Warnings**；**桌面端「虚幻 5 次世代版」自更新通道**（`desktop/ue5Runtime.cjs`、`src/utils/desktopUe5Bridge.ts`、`src/components/Ue5EditionModal.tsx`、`MinimalTitleScreen.tsx`、`App.tsx`）：主菜单桌面专属入口 + 检测 `ue5-runtime.json` / 流式下载进度与取消 / 实算 SHA-256 校验 / 防路径穿越原子解压 / 全屏或窗口直启并隐藏恢复启动器 / `autoLaunchUe5` 自动直进 / 异常回滚哨兵 / 本地离线 `--with-ue5` 整包，100% 保留既有 `.blockmap` 差量自更新；**免虚幻引擎 Win64 Shipping 独立运行包**：`Xingfuli404-UE5-Win64-3.1.0.zip`（**761.26 MiB**，实机 DX12 独立启动 0 崩溃）+ 精确 SHA-256 清单 `ue5-runtime.json`，配套 `scripts/publish-ue5-runtime.mjs`（`--dry-run` 本地校验 / 正式上传 `latest` Release 并滚动清理旧包）。
 - **v3.0.0**：新增 **UE 5.9 Lumen + Nanite《P.T.》级 1F 可玩垂直切片（`ue5-demo/`）**，涵盖 16m L 形 1999 筒子楼走廊、2K/4K 照片扫描 PBR、水磨石镜面水洼与菲涅尔/SSS 着色器、13 套 1999 杂物与正字中文民俗贴花、MPFB2 第一人称手电与冷月光林素秋初见、11 个 0 错原生蓝图（四户电表 `[1]/[2]` 核销/异常电弧、7s 红灯禁忌、L 翼拉闸、窗外暴雨双闪远雷与动态心跳）；同步上线 **UE 增量零烤机模式**（`-Mode incremental` + `-NullRHI` 哈希缓存，0% 显卡负载、停用自动截屏、按需 `-Shot 1` 单拍）与 **Google Colab Ultra/Pro 重算力资产云端卸载流水线（`ue5-demo/colab/`）**（Hunyuan3D-2 3D 高模、Real-ESRGAN 4K PBR、Linux Blender OptiX/CUDA 烘焙及本地一键增量合入）；**Godot 4.8 客户端** 1F 升级 14 套 1999 本土叙事物理阻断、10 扇真透空钢窗与统一四面 3D 雨夜小区外景（58 套免费 CC0 模型 + Layer 3 零串光隔离），修复 1F 北穿廊隐藏碰撞阻塞，并实现原版监控风标题页、异常档案、21 项系统设置、4 幕开场电影、老周红蓝批注守则、4 户电表特写、对讲机 `1/2/3` 分支与三结局结算 1:1 还原（100% 零删除既有资产）。
 - **v2.25.0**：上线 **102 秒全真 3D 电影级开场动画**（MPFB2 解剖角色 + 540p Bayer 20 阶抖动 + Flow Music / CC0 音轨）与首启直播无缝交棒实体 `00 · 序章` 录像带入桌；新增**《幸福里 404：百鬼夜签》无限人数纯第一人称联机大沙盘**（活人 4 职业 / 阵亡即时转生鬼 4 职业、强制云端 AI 鬼脑总指挥、3D 空间语音与盗声库、极简大白话大厅与街区简图）；新增**全新 Godot 4.8 Forward+ 高画质客户端（`godot-client/`）**，统一单机 1F–7F 与联机双模式并 100% 保留既有 63 套 Blender 建模、原 3D 剥落墙皮/天花板、44 张民俗贴花与 51 条真实 `.ogg` 音效（`F2` 实时切原生 Forward+ 与 540p 复古像素）；1F 全面对标《港诡实录 / 甜蜜家园》级高对比光影与细节（AgX + SSR 局部水洼倒影、23 套免费 Poly Haven 扫描资产 + 10 套 AmbientCG 漏水贴花、光学手电投影光斑、0 成本换装 MPFB2 真人解剖高精手 + 2K 扫描老手电）、极简 1999 监控风标题页/局内 HUD 及 1F 零弹窗 5 步沉浸式新手教程。
 - **v2.24.0**：首页恐怖监控氛围整页重构（释放右侧 4 套 1999 实景与老玩家右下角红章「老周留档」复训便签）；Stage A 播片期间延迟挂载 3D 场景实现 61.4 FPS 零卡顿纯第一人称 240 帧过场与林素秋 35 骨自然垂臂步态；新增 1F–6F 拉闸后 2.3 秒第一人称眩晕侧摔退场；修复 0 体力按住 Shift 疾跑抖手，换装自然室内走路脚步声、去常驻嗡嗡底噪并升级随心率指数放大的重低音炮心跳。

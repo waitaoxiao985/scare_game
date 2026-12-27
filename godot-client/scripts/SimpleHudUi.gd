@@ -1248,7 +1248,7 @@ func _build_lobby_ui() -> void:
 	# 录像带选层独立浮层（点击展开，紧靠主菜单右下方，不挤压主菜单垂直高度）
 	_build_tape_popover()
 
-	# 5. 页脚左下：供南字第 044 号 · v3.0.0 + 静音快捷按钮
+	# 5. 页脚左下：供南字第 044 号 · v3.1.0 + 静音快捷按钮
 	var footer_left := HBoxContainer.new()
 	footer_left.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	footer_left.offset_left = 48.0
@@ -1258,7 +1258,7 @@ func _build_lobby_ui() -> void:
 	footer_left.add_theme_constant_override("separation", 14)
 	lobby_backdrop.add_child(footer_left)
 
-	var ver_txt: String = String(_meta.get("version", "v3.0.0"))
+	var ver_txt: String = String(_meta.get("version", "v3.1.0"))
 	footer_doc_lbl = Label.new()
 	footer_doc_lbl.text = "%s  ·  %s" % [doc_no_txt, ver_txt]
 	footer_doc_lbl.add_theme_font_override("font", mono_wide_font)

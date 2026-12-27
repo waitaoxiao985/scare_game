@@ -18,6 +18,7 @@ import { OpeningIntroOverlay } from './components/OpeningIntroOverlay';
 import { PrologueBriefingOverlay } from './components/PrologueBriefingOverlay';
 import { SettingsModal } from './components/SettingsModal';
 import { TapeDeskOverlay } from './components/TapeDeskOverlay';
+import { Ue5EditionModal } from './components/Ue5EditionModal';
 import { UpdatePromptModal } from './components/UpdatePromptModal';
 import { UpdateProgressBar } from './components/UpdateProgressBar';
 import { TitleBootLoader } from './components/TitleBootLoader';
@@ -34,7 +35,13 @@ import {
   nextCoverSlideIndex,
   type CoverConfig,
 } from './utils/coverRenderer';
-import { markBootHealthy, maybeCheckForUpdates } from './utils/desktopUpdater';
+import {
+  getDesktopUe5Api,
+  shouldAutoLaunchUe5OnBoot,
+  shouldDirectLaunchUe5OnTitleClick,
+  type Ue5RuntimeState,
+} from './utils/desktopUe5Bridge';
+import { getDesktopUpdater, markBootHealthy, maybeCheckForUpdates } from './utils/desktopUpdater';
 import {
   getDesktopBridge,
   isWebDownloadOnlyMode,
@@ -267,6 +274,10 @@ export default function App() {
   const [patrolSummary, setPatrolSummary] = useState<ClipboardPatrolSummary | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [ue5ModalOpen, setUe5ModalOpen] = useState(false);
+  const [ue5State, setUe5State] = useState<Ue5RuntimeState | null>(null);
+  const [ue5LaunchError, setUe5LaunchError] = useState<string | null>(null);
+  const [bootHealthyDone, setBootHealthyDone] = useState(false);
   const [gameSettings, setGameSettings] = useState<GameSettings>(() => loadGameSettings());
   const [audioOn, setAudioOn] = useState(false);
   const [hasTitleGesture, setHasTitleGesture] = useState(false);
@@ -277,6 +288,7 @@ export default function App() {
 
   const desktopBridge = useMemo(() => getDesktopBridge(), []);
   const isDesktopExe = desktopBridge !== null;
+  const ue5Api = useMemo(() => getDesktopUe5Api(), []);
   const { isFullscreen, toggleFullscreen, setFullscreen } = useFullscreenState();
 
   // Keep Web Audio master volume & localStorage in sync with PC client settings
@@ -376,13 +388,111 @@ export default function App() {
   }, [phase, isDesktopExe]);
 
   // 更新后首次启动：预载完成即视为“启动健康”（兼容首次自动进开场电影与直接进标题页）。
+  // 先完成 markBootHealthy() 确保 Electron 自更新启动保护恒通过，随后才允许 UE 5.9 自动直进。
   const bootHealthyReportedRef = useRef(false);
   useEffect(() => {
     if (!isDesktopExe || bootHealthyReportedRef.current) return;
     if (!bootComplete) return;
     bootHealthyReportedRef.current = true;
-    markBootHealthy();
+    const updater = getDesktopUpdater();
+    if (updater) {
+      void updater
+        .markBootHealthy()
+        .catch(() => {})
+        .finally(() => {
+          setBootHealthyDone(true);
+        });
+    } else {
+      markBootHealthy();
+      setBootHealthyDone(true);
+    }
   }, [bootComplete, isDesktopExe]);
+
+  // 订阅桌面端 UE 5.9 运行时状态（仅 Electron 桌面端存在）
+  useEffect(() => {
+    if (!ue5Api) return;
+    let cancelled = false;
+    const unsubscribe = ue5Api.onState((next) => {
+      if (!cancelled) {
+        setUe5State(next);
+        if (next.stage !== 'ready') {
+          setUe5LaunchError(null);
+        }
+      }
+    });
+    void ue5Api
+      .getState()
+      .then((next) => {
+        if (!cancelled) setUe5State(next);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [ue5Api]);
+
+  const handleLaunchUe5 = useCallback(async () => {
+    if (!ue5Api) return;
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setUe5LaunchError(null);
+    ambientAudio.stopTitleBgm(0.15);
+    ambientAudio.stop();
+    setAudioOn(false);
+    try {
+      const result = await ue5Api.launch();
+      if (result && !result.ok) {
+        setUe5LaunchError(result.error || '虚幻 5 客户端启动失败，请重试。');
+        setUe5ModalOpen(true);
+      }
+    } catch (err) {
+      setUe5LaunchError(
+        err instanceof Error && err.message ? err.message : '虚幻 5 客户端启动失败，请重试。'
+      );
+      setUe5ModalOpen(true);
+    }
+  }, [ue5Api]);
+
+  const handleUe5PrimaryAction = useCallback(() => {
+    if (!ue5Api) return;
+    if (shouldDirectLaunchUe5OnTitleClick(ue5State)) {
+      void handleLaunchUe5();
+      return;
+    }
+    ambientAudio.playPaperFlip();
+    setUe5ModalOpen(true);
+  }, [ue5Api, ue5State, handleLaunchUe5]);
+
+  // 当用户启用「下次打开客户端自动直进虚幻 5 版」且 markBootHealthy() 已完成后，仅在本次启动自动拉起一次 UE 5.9
+  const ue5AutoLaunchAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (!ue5Api || !bootHealthyDone || phase !== 'title' || webDownloadOnly) return;
+    const suppressFromUrl =
+      typeof window !== 'undefined' &&
+      (() => {
+        const params = new URLSearchParams(window.location.search);
+        return (
+          params.get('autostart') === '1' ||
+          params.get('prologue') === '1' ||
+          params.get('desk') === '1' ||
+          params.get('intro') === '1' ||
+          params.get('mp') === '1' ||
+          params.get('noue5auto') === '1'
+        );
+      })();
+    if (
+      !shouldAutoLaunchUe5OnBoot(ue5State, ue5AutoLaunchAttemptedRef.current, {
+        bootHealthyReported: bootHealthyDone,
+        suppressFromUrl,
+      })
+    ) {
+      return;
+    }
+    ue5AutoLaunchAttemptedRef.current = true;
+    void handleLaunchUe5();
+  }, [ue5Api, ue5State, bootHealthyDone, phase, webDownloadOnly, handleLaunchUe5]);
 
   // `reuseWarmScene` is true when arriving from the opening cinematic: the 3D floor was already
   // pre-warmed behind the intro, so remounting it (sessionKey bump) would throw that work away and
@@ -414,6 +524,7 @@ export default function App() {
     setClipboardOpen(false);
     setArchiveOpen(false);
     setSettingsOpen(false);
+    setUe5ModalOpen(false);
     setTapeDeskState(null);
     setTargetFloorOverride(null);
     setFlashlightOn(true);
@@ -448,6 +559,7 @@ export default function App() {
     setClipboardOpen(false);
     setArchiveOpen(false);
     setSettingsOpen(false);
+    setUe5ModalOpen(false);
     setRunMode('patrol');
     setTapeDeskState(next);
     setPhase('tape_desk');
@@ -464,6 +576,7 @@ export default function App() {
     setClipboardOpen(false);
     setArchiveOpen(false);
     setSettingsOpen(false);
+    setUe5ModalOpen(false);
     setFlashlightOn(true);
     setPlayTapeCorruptIntro(false);
     clearRunCheckpoint();
@@ -638,6 +751,7 @@ export default function App() {
     setClipboardOpen(false);
     setArchiveOpen(false);
     setSettingsOpen(false);
+    setUe5ModalOpen(false);
     setTapeDeskState(null);
     setTargetFloorOverride(null);
     setRunMode('patrol');
@@ -659,6 +773,7 @@ export default function App() {
     setClipboardOpen(false);
     setArchiveOpen(false);
     setSettingsOpen(false);
+    setUe5ModalOpen(false);
     setTapeDeskState(null);
     setTargetFloorOverride(null);
     setPhase('multiplayer_lobby');
@@ -820,7 +935,8 @@ export default function App() {
         phase !== 'multiplayer_lobby' &&
         phase !== 'multiplayer_playing' &&
         bootComplete &&
-        !settingsOpen
+        !settingsOpen &&
+        !ue5ModalOpen
       ) {
         e.preventDefault();
         toggleFlashlight();
@@ -832,6 +948,7 @@ export default function App() {
         !inTapeIntro &&
         !archiveOpen &&
         !settingsOpen &&
+        !ue5ModalOpen &&
         bootComplete &&
         phase !== 'intro' &&
         phase !== 'tape_desk' &&
@@ -850,7 +967,14 @@ export default function App() {
 
       if (webDownloadOnly) return;
 
-      if (phase === 'title' && bootComplete && !clipboardOpen && !archiveOpen && !settingsOpen) {
+      if (
+        phase === 'title' &&
+        bootComplete &&
+        !clipboardOpen &&
+        !archiveOpen &&
+        !settingsOpen &&
+        !ue5ModalOpen
+      ) {
         if (e.key === 'Enter' || e.key === ' ') {
           // 焦点在按钮/链接上时交给原生激活，避免一次回车同时触发多项。
           if (target?.closest('button, a, [role="button"], summary')) return;
@@ -880,6 +1004,7 @@ export default function App() {
     clipboardOpen,
     archiveOpen,
     settingsOpen,
+    ue5ModalOpen,
     isDesktopExe,
     webDownloadOnly,
     prologueDone,
@@ -1045,7 +1170,9 @@ export default function App() {
           checkpointFloor={savedCheckpoint?.floorNumber ?? null}
           isDesktop={isDesktopExe}
           webDownloadOnly={webDownloadOnly}
-          autoFocusPrimary={bootComplete && !archiveOpen && !settingsOpen && !clipboardOpen}
+          autoFocusPrimary={
+            bootComplete && !archiveOpen && !settingsOpen && !clipboardOpen && !ue5ModalOpen
+          }
           downloadUrl={WINDOWS_SETUP_EXE_URL}
           releasesUrl={WINDOWS_RELEASES_URL}
           versionLabel={APP_DISPLAY_VERSION}
@@ -1067,6 +1194,17 @@ export default function App() {
           }
           onStartTutorial={() => startPrologueTutorial(true)}
           onStartPatrol={startPatrol}
+          ue5State={ue5State}
+          hasUe5Edition={ue5Api !== null}
+          onUe5PrimaryAction={ue5Api ? handleUe5PrimaryAction : undefined}
+          onOpenUe5Modal={
+            ue5Api
+              ? () => {
+                  ambientAudio.playPaperFlip();
+                  setUe5ModalOpen(true);
+                }
+              : undefined
+          }
           onOpenMultiplayer={openMultiplayerLobby}
           onContinueCheckpoint={
             savedCheckpoint ? () => continueFromCheckpoint(savedCheckpoint) : undefined
@@ -1211,6 +1349,49 @@ export default function App() {
         onToggleMute={handleToggleMute}
         onClose={() => setSettingsOpen(false)}
       />
+      {ue5Api && (
+        <Ue5EditionModal
+          open={ue5ModalOpen}
+          state={ue5State}
+          launchError={ue5LaunchError}
+          onClose={() => {
+            setUe5LaunchError(null);
+            setUe5ModalOpen(false);
+          }}
+          onCheck={() => {
+            setUe5LaunchError(null);
+            void ue5Api
+              .check()
+              .then(setUe5State)
+              .catch(() => {});
+          }}
+          onDownload={() => {
+            setUe5LaunchError(null);
+            void ue5Api
+              .download()
+              .then(setUe5State)
+              .catch(() => {});
+          }}
+          onCancel={() => {
+            void ue5Api
+              .cancel()
+              .then(setUe5State)
+              .catch(() => {});
+          }}
+          onLaunch={() => {
+            void handleLaunchUe5();
+          }}
+          onToggleAutoLaunch={(enabled) => {
+            void ue5Api
+              .setAutoLaunch(enabled)
+              .then(setUe5State)
+              .catch(() => {});
+          }}
+          onOpenFolder={() => {
+            void ue5Api.openFolder().catch(() => {});
+          }}
+        />
+      )}
       <UpdateProgressBar />
       <UpdatePromptModal />
       <OfflineIndicator />

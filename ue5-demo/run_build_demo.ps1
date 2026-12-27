@@ -13,6 +13,7 @@
     .\run_build_demo.ps1 -Mode full -ForceReimport  # Legacy full rebuild (only when explicitly needed)
     .\run_build_demo.ps1 -Capture -Shot 1           # Capture ONLY 1 single Hero Shot (cool GPU!)
     .\run_build_demo.ps1 -CaptureOnly -Shot 1       # Capture ONLY Shot 1 on existing level
+    .\run_build_demo.ps1 -Play                      # One-click standalone 1280x720 game window straight into Main Menu (Esc pauses!)
     .\run_build_demo.ps1 -SkipBuild -Launch         # Open UnrealEditor directly without rebuilding
     .\run_build_demo.ps1 -EngineDir "E:\UE\UE_5.9" -Launch
     .\run_build_demo.ps1 -DdcDir "E:\UE_DDC" -Launch
@@ -27,6 +28,7 @@ param(
     [switch]$UseGPU,
     [string]$Shot = "",
     [switch]$Launch,
+    [switch]$Play,
     [switch]$Capture,
     [switch]$CaptureOnly,
     [switch]$SkipBuild,
@@ -429,7 +431,10 @@ $ActiveDdcPath = Initialize-LocalDdcCache -RequestedDdcDir $DdcDir
 Sync-UProjectEngineAssociation -ProjectFile $UProjectPath -EngineVersion $ue5.Version
 
 # Step 1: Headless assembly (defaults to fast Incremental Mode + -NullRHI so laptop GPU stays cool!)
-if (-not $SkipBuild -and -not $CaptureOnly) {
+$mainMenuMapFile = Join-Path $ProjectDir "Content\Maps\L_MainMenu.umap"
+$corridorMapFile = Join-Path $ProjectDir "Content\Maps\L_1F_PTDemo.umap"
+$autoSkipForPlay = $Play.IsPresent -and (-not $ForceReimport.IsPresent) -and (Test-Path -LiteralPath $mainMenuMapFile) -and (Test-Path -LiteralPath $corridorMapFile)
+if (-not $SkipBuild -and -not $CaptureOnly -and -not $autoSkipForPlay) {
     $useOffscreenGpu = $UseGPU.IsPresent -and (-not $NullRHI.IsPresent)
     $rhiModeLabel = if ($useOffscreenGpu) { "-RenderOffScreen (GPU)" } else { "-NullRHI (0% GPU load)" }
     Write-Info "Running UE5 Python assembly (Mode=$Mode, ForceReimport=$($ForceReimport.IsPresent), RHI=$rhiModeLabel)..."
@@ -463,7 +468,7 @@ if (-not $SkipBuild -and -not $CaptureOnly) {
         Write-ErrMsg "UnrealEditor-Cmd exited with code $buildExit. Check Saved\Logs\Xingfuli404Demo.log for details."
         exit $buildExit
     }
-    Write-Ok "UE5 assembly complete (Mode=$Mode, RHI=$rhiModeLabel) -> /Game/Maps/L_1F_PTDemo!"
+    Write-Ok "UE5 assembly complete (Mode=$Mode, RHI=$rhiModeLabel) -> /Game/Maps/L_MainMenu + /Game/Maps/L_1F_PTDemo!"
 }
 
 # Step 2: Optional explicit Lumen HighResShot capture (NEVER auto-runs; defaults to single Hero Shot 1!)
@@ -517,17 +522,30 @@ if ($Capture -or $CaptureOnly) {
     }
 }
 
-# Step 3: Optional interactive Editor launch
-if ($Launch) {
-    Write-Info "Launching UnrealEditor into /Game/Maps/L_1F_PTDemo (press Alt+P or Play to explore with WASD + Mouse + Flashlight)..."
+# Step 3: Optional Standalone Game Launch (-Play) or Interactive Editor Launch (-Launch)
+if ($Play) {
+    Write-Info "Launching standalone Xingfuli 404 game window (/Game/Maps/L_MainMenu, 1280x720, Esc pauses cleanly)..."
     $env:PT_DEMO_MODE = ""
     Start-Process -FilePath $ue5.EditorGui -ArgumentList @(
         "`"$UProjectPath`"",
-        "/Game/Maps/L_1F_PTDemo",
+        "/Game/Maps/L_MainMenu",
+        "-game",
+        "-ResX=1280",
+        "-ResY=720",
+        "-Windowed",
+        "`"-LocalDataCachePath=$ActiveDdcPath`""
+    )
+    Write-Ok "Standalone game launched -> /Game/Maps/L_MainMenu (UE-LocalDataCachePath=$ActiveDdcPath)."
+} elseif ($Launch) {
+    Write-Info "Launching UnrealEditor into /Game/Maps/L_MainMenu (press Alt+P or Play; use P to pause in PIE)..."
+    $env:PT_DEMO_MODE = ""
+    Start-Process -FilePath $ue5.EditorGui -ArgumentList @(
+        "`"$UProjectPath`"",
+        "/Game/Maps/L_MainMenu",
         "`"-LocalDataCachePath=$ActiveDdcPath`""
     )
     Write-Ok "UnrealEditor launched (UE-LocalDataCachePath=$ActiveDdcPath)."
 } elseif (-not $Capture -and -not $CaptureOnly) {
     Write-Host ""
-    Write-Ok "Incremental assembly complete! Run '.\run_build_demo.ps1 -SkipBuild -Launch' to play in Unreal Editor, or '-CaptureOnly -Shot 1' for a single Hero Shot."
+    Write-Ok "Incremental assembly complete! Run '.\run_build_demo.ps1 -Play' for one-click standalone game, or '-SkipBuild -Launch' for Unreal Editor."
 }

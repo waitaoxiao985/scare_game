@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { initUpdater } = require('./updater.cjs');
+const { initUe5Runtime, disposeUe5Runtime } = require('./ue5Runtime.cjs');
 const {
   resolveStartupDisplayMode,
   writeDisplayModePreference,
@@ -202,6 +203,7 @@ function createGameWindow() {
 
 app.on('second-instance', () => {
   if (mainWindow) {
+    if (!mainWindow.isVisible()) mainWindow.show();
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
   }
@@ -272,6 +274,9 @@ app.whenReady().then(() => {
   // Self-updater: silent check on launch, renderer drives download/apply over IPC.
   initUpdater();
 
+  // UE 5.9 runtime bridge: local install detection + 4.5s silent check (never blocks boot-guard).
+  initUe5Runtime({ getMainWindow: () => mainWindow });
+
   createGameWindow();
 
   app.on('activate', () => {
@@ -282,6 +287,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
+  disposeUe5Runtime();
   if (multiplayerServerMod) {
     void multiplayerServerMod.stopHostServer();
   }

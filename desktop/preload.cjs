@@ -12,6 +12,7 @@ try {
 }
 
 const UPDATE_STATE_CHANNEL = 'update:state';
+const UE5_STATE_CHANNEL = 'ue5:state';
 
 contextBridge.exposeInMainWorld('desktopGame', {
   isDesktop: true,
@@ -62,6 +63,27 @@ contextBridge.exposeInMainWorld('desktopGame', {
       };
       ipcRenderer.on(UPDATE_STATE_CHANNEL, handler);
       return () => ipcRenderer.removeListener(UPDATE_STATE_CHANNEL, handler);
+    },
+  },
+  // UE 5.9 独立客户端：检测、下载校验、热更新与无缝启动回切
+  ue5: {
+    getState: () => ipcRenderer.invoke('ue5:get-state'),
+    check: () => ipcRenderer.invoke('ue5:check'),
+    download: () => ipcRenderer.invoke('ue5:download'),
+    cancel: () => ipcRenderer.invoke('ue5:cancel'),
+    launch: () => ipcRenderer.invoke('ue5:launch'),
+    setAutoLaunch: (enabled) => ipcRenderer.invoke('ue5:set-auto-launch', Boolean(enabled)),
+    openFolder: () => ipcRenderer.invoke('ue5:open-folder'),
+    onState: (callback) => {
+      const handler = (_event, nextState) => {
+        try {
+          callback(nextState);
+        } catch {
+          /* 渲染层异常不应影响主进程 UE 5 运行时状态机 */
+        }
+      };
+      ipcRenderer.on(UE5_STATE_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(UE5_STATE_CHANNEL, handler);
     },
   },
 });

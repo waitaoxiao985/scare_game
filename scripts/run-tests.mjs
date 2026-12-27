@@ -24,6 +24,7 @@ const DESKTOP_UNIT_TESTS = [
   'desktop/displayMode.test.cjs',
   'desktop/updateDiff.test.cjs',
   'desktop/multiplayerServer.test.cjs',
+  'desktop/ue5Runtime.test.cjs',
 ];
 
 const DESKTOP_SMOKE_TESTS = [

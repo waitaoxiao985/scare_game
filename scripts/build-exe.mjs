@@ -2,10 +2,11 @@
  * Single-command Windows .exe / macOS .dmg / Linux AppImage packager for 《幸福里 404》.
  *
  * Usage:
- *   node scripts/build-exe.mjs                 (builds Windows NSIS Setup.exe installer)
- *   node scripts/build-exe.mjs --mac           (builds macOS .dmg)
- *   node scripts/build-exe.mjs --linux         (builds Linux .AppImage)
- *   node scripts/build-exe.mjs --stage-only    (prepares desktop/app & desktop/build without launching electron-builder)
+ *   node scripts/build-exe.mjs                         (builds Windows NSIS Setup.exe installer)
+ *   node scripts/build-exe.mjs --with-ue5 <dir>        (bundles local UE 5.9 Shipping runtime into resources/ue5)
+ *   node scripts/build-exe.mjs --mac                   (builds macOS .dmg)
+ *   node scripts/build-exe.mjs --linux                 (builds Linux .AppImage)
+ *   node scripts/build-exe.mjs --stage-only            (prepares desktop/app & desktop/build without launching electron-builder)
  */
 
 import { execSync } from 'node:child_process';
@@ -18,10 +19,35 @@ const DIST_DIR = path.join(ROOT, 'dist');
 const BUILD_DIR = path.join(ROOT, 'build');
 const DESKTOP_APP_DIR = path.join(DESKTOP_DIR, 'app');
 const DESKTOP_BUILD_DIR = path.join(DESKTOP_DIR, 'build');
+const DESKTOP_UE5_BUNDLED_DIR = path.join(DESKTOP_DIR, 'ue5-bundled');
 const RELEASE_DIR = path.join(ROOT, 'release');
 
-const args = new Set(process.argv.slice(2));
+const rawArgs = process.argv.slice(2);
+const args = new Set(rawArgs);
 const stageOnly = args.has('--stage-only');
+
+function parseWithUe5Dir(argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === '--with-ue5') {
+      const next = argv[i + 1];
+      if (!next || next.startsWith('--')) {
+        throw new Error('--with-ue5 requires a directory path containing Xingfuli404Demo.exe');
+      }
+      return path.resolve(next);
+    }
+    if (token.startsWith('--with-ue5=')) {
+      const val = token.slice('--with-ue5='.length).trim();
+      if (!val) {
+        throw new Error('--with-ue5=<dir> requires a non-empty directory path');
+      }
+      return path.resolve(val);
+    }
+  }
+  return '';
+}
+
+const withUe5Dir = parseWithUe5Dir(rawArgs);
 
 function run(cmd, cwd = ROOT) {
   console.log(`\n[build-exe] > ${cmd} (cwd: ${path.relative(ROOT, cwd) || '.'})`);
@@ -67,6 +93,57 @@ for (const iconFile of ['icon.ico', 'icon.png', 'icon.icns']) {
 
 console.log('[build-exe] Staged dist/ and app icons into desktop/ successfully.');
 
+// 3.5 Optional offline UE 5.9 runtime bundling (--with-ue5 <dir>, off by default for fast CI builds)
+fs.rmSync(DESKTOP_UE5_BUNDLED_DIR, { recursive: true, force: true });
+if (withUe5Dir) {
+  let sourceUe5Dir = withUe5Dir;
+  const directExe = path.join(sourceUe5Dir, 'Xingfuli404Demo.exe');
+  const nestedExe = path.join(sourceUe5Dir, 'Windows', 'Xingfuli404Demo.exe');
+  if (!fs.existsSync(directExe) && fs.existsSync(nestedExe)) {
+    sourceUe5Dir = path.join(sourceUe5Dir, 'Windows');
+  }
+  if (!fs.existsSync(path.join(sourceUe5Dir, 'Xingfuli404Demo.exe'))) {
+    throw new Error(`--with-ue5 directory does not contain Xingfuli404Demo.exe: ${withUe5Dir}`);
+  }
+  fs.cpSync(sourceUe5Dir, DESKTOP_UE5_BUNDLED_DIR, { recursive: true });
+
+  const bundledMetaPath = path.join(DESKTOP_UE5_BUNDLED_DIR, 'installed.json');
+  if (!fs.existsSync(bundledMetaPath)) {
+    let manifest = null;
+    for (const candidate of [
+      path.join(sourceUe5Dir, 'ue5-runtime.json'),
+      path.join(sourceUe5Dir, '..', 'ue5-runtime.json'),
+      path.join(sourceUe5Dir, '..', '..', 'ue5-runtime.json'),
+    ]) {
+      if (fs.existsSync(candidate)) {
+        try {
+          manifest = JSON.parse(fs.readFileSync(candidate, 'utf8'));
+          break;
+        } catch {
+          /* ignore malformed optional manifest */
+        }
+      }
+    }
+    fs.writeFileSync(
+      bundledMetaPath,
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          version: (manifest && manifest.version) || rootPkg.version || '3.1.0',
+          engineVersion: (manifest && manifest.engineVersion) || '5.9',
+          exeRelPath: 'Xingfuli404Demo.exe',
+          notes: (manifest && manifest.notes) || '',
+          bundledAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      )}\n`,
+      'utf8',
+    );
+  }
+  console.log(`[build-exe] Staged offline UE 5.9 runtime from ${sourceUe5Dir} -> desktop/ue5-bundled`);
+}
+
 if (stageOnly) {
   console.log('[build-exe] --stage-only completed.');
   process.exit(0);
@@ -84,7 +161,13 @@ let scriptName = 'pack:win';
 if (args.has('--mac')) scriptName = 'pack:mac';
 else if (args.has('--linux')) scriptName = 'pack:linux';
 
-run(`npm run ${scriptName}`, DESKTOP_DIR);
+try {
+  run(`npm run ${scriptName}`, DESKTOP_DIR);
+} finally {
+  if (withUe5Dir) {
+    fs.rmSync(DESKTOP_UE5_BUNDLED_DIR, { recursive: true, force: true });
+  }
+}
 
 if (fs.existsSync(RELEASE_DIR)) {
   const outputs = fs.readdirSync(RELEASE_DIR).filter((f) => /\.(exe|dmg|AppImage)$/i.test(f));

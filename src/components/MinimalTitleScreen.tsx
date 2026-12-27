@@ -1,7 +1,14 @@
 import React, { useCallback, useMemo, useRef } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Settings2 } from 'lucide-react';
 import { GAME_META } from '../data/gameData';
 import { TitleEmblem } from './TitleEmblem';
+import {
+  resolveUe5TitlePill,
+  shouldDirectLaunchUe5OnTitleClick,
+  type Ue5RuntimeState,
+  type Ue5TitlePillTone,
+} from '../utils/desktopUe5Bridge';
 import {
   buildTitleMenuItems,
   nextMenuFocusIndex,
@@ -9,6 +16,22 @@ import {
   shouldShowVeteranTutorialPanel,
   type TitleMenuItem,
 } from '../utils/titleMenuNav';
+
+function ue5MenuPillClass(tone: Ue5TitlePillTone): string {
+  switch (tone) {
+    case 'ready':
+      return 'border-[#6da378]/65 bg-[#0d2215]/85 text-[#bfe5c6] group-hover:border-[#8bd199] group-hover:text-[#e6f9ea]';
+    case 'update':
+      return 'border-[#e2b857]/75 bg-[#2a1d08]/85 text-[#f7d98b] group-hover:border-[#ffe29a] group-hover:text-[#fff1c7]';
+    case 'active':
+      return 'border-[#e04034]/75 bg-[#2f0d0a]/85 text-[#ffb4a8] group-hover:border-[#ff6a5e] group-hover:text-white';
+    case 'error':
+      return 'border-[#e04034]/80 bg-[#3a0d0a]/90 text-[#ff9a90]';
+    case 'neutral':
+    default:
+      return 'border-[#c93c32]/55 bg-[#2a0a08]/75 text-[#ef9a8f]/95 group-hover:border-[#f05448] group-hover:text-[#ffd2cb]';
+  }
+}
 
 export interface MinimalTitleScreenProps {
   /**
@@ -45,6 +68,14 @@ export interface MinimalTitleScreenProps {
   backdrop?: React.ReactNode;
   onStartTutorial?: () => void;
   onStartPatrol: () => void;
+  /** Desktop-only UE 5.9 runtime snapshot (`window.desktopGame.ue5`). */
+  ue5State?: Ue5RuntimeState | null;
+  /** True only inside desktop builds exposing `window.desktopGame.ue5`. */
+  hasUe5Edition?: boolean;
+  /** Main click handler for `虚幻 5 次世代版` (1-click launch when ready, else opens modal). */
+  onUe5PrimaryAction?: () => void;
+  /** Opens `Ue5EditionModal` directly (used by gear/manage icon when installed). */
+  onOpenUe5Modal?: () => void;
   onOpenMultiplayer?: () => void;
   onContinueCheckpoint?: () => void;
   onReplayOpening?: () => void;
@@ -78,6 +109,10 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
   backdrop,
   onStartTutorial,
   onStartPatrol,
+  ue5State = null,
+  hasUe5Edition = false,
+  onUe5PrimaryAction,
+  onOpenUe5Modal,
   onOpenMultiplayer,
   onContinueCheckpoint,
   onReplayOpening,
@@ -92,11 +127,29 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
         checkpointFloor,
         isDesktop,
         hasContinueHandler: Boolean(onContinueCheckpoint),
+        hasUe5Handler: Boolean(hasUe5Edition && (onUe5PrimaryAction || onOpenUe5Modal)),
         hasMultiplayerHandler: Boolean(onOpenMultiplayer),
         hasQuitHandler: Boolean(onQuit),
       }),
-    [showTutorial, checkpointFloor, isDesktop, onContinueCheckpoint, onOpenMultiplayer, onQuit]
+    [
+      showTutorial,
+      checkpointFloor,
+      isDesktop,
+      hasUe5Edition,
+      onContinueCheckpoint,
+      onUe5PrimaryAction,
+      onOpenUe5Modal,
+      onOpenMultiplayer,
+      onQuit,
+    ]
   );
+
+  const ue5Pill = useMemo(() => resolveUe5TitlePill(ue5State), [ue5State]);
+  const ue5DirectLaunch = shouldDirectLaunchUe5OnTitleClick(ue5State);
+  const showUe5SettingsGear = Boolean(
+    hasUe5Edition && onOpenUe5Modal && (ue5State?.isReady || ue5State?.stage === 'running')
+  );
+  const isCompactMenu = menuItems.length >= 6 || hasUe5Edition;
 
   const primaryItemId = menuItems[0]?.id ?? 'start';
   const primaryButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -143,6 +196,13 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
         case 'start':
           onStartPatrol();
           return;
+        case 'ue5':
+          if (onUe5PrimaryAction) {
+            onUe5PrimaryAction();
+          } else {
+            onOpenUe5Modal?.();
+          }
+          return;
         case 'multiplayer':
           onOpenMultiplayer?.();
           return;
@@ -161,6 +221,8 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
       onStartTutorial,
       onContinueCheckpoint,
       onStartPatrol,
+      onUe5PrimaryAction,
+      onOpenUe5Modal,
       onOpenMultiplayer,
       onOpenArchive,
       onOpenSettings,
@@ -235,7 +297,13 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
       </div>
 
       {/* Main full-height horror poster grid: Top VHS bar + Mid-Lower Left Hero/Menu + Bottom-Right Dossier Slip */}
-      <div className="relative z-10 flex h-full w-full flex-col justify-between px-8 py-7 sm:px-14 sm:py-9 lg:px-20 lg:py-11">
+      <div
+        className={`relative z-10 flex h-full w-full flex-col justify-between px-8 sm:px-14 lg:px-20 ${
+          isCompactMenu
+            ? 'py-4 sm:py-5 lg:py-5 [@media(min-height:840px)]:py-9'
+            : 'py-7 sm:py-9 lg:py-11'
+        }`}
+      >
         {/* Top Diegetic 1999 Surveillance Telemetry Header */}
         <header className="flex items-center justify-between gap-4 font-mono-meter text-[10px] tracking-[0.24em] text-[#cfc7b2]/75 sm:text-[11px]">
           <div className="flex items-center gap-3">
@@ -264,17 +332,35 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
         </header>
 
         {/* Center-Lower Split Composition: Left Hero & Sculptural Horror Menu */}
-        <div className="my-auto flex w-full max-w-[560px] flex-col items-start pt-4 pb-2">
-          <div className="title-rise w-full max-w-[500px]">
+        <div
+          className={`my-auto flex w-full max-w-[560px] flex-col items-start ${
+            isCompactMenu ? 'py-1' : 'pt-4 pb-2'
+          }`}
+        >
+          <div
+            className={`title-rise w-full ${
+              isCompactMenu
+                ? 'max-w-[360px] [@media(max-height:760px)]:max-w-[310px] [@media(max-height:660px)]:max-w-[255px] [@media(min-height:860px)]:max-w-[460px]'
+                : 'max-w-[500px]'
+            }`}
+          >
             <TitleEmblem layout="left" accentHex={accentHex} variant={logoVariant} />
           </div>
 
           {/* Atmospheric lead-print horror motto with blood-ink vertical bar */}
           <div
-            className="title-rise mt-5 mb-8 flex items-center gap-3.5 border-l-2 border-[#b93229]/80 pl-3.5"
+            className={`title-rise flex items-center gap-3.5 border-l-2 border-[#b93229]/80 pl-3.5 ${
+              isCompactMenu
+                ? 'mt-2.5 mb-3 [@media(max-height:660px)]:mt-1.5 [@media(max-height:660px)]:mb-2 [@media(min-height:860px)]:mt-4 [@media(min-height:860px)]:mb-6'
+                : 'mt-5 mb-8'
+            }`}
             style={{ animationDelay: '100ms' }}
           >
-            <p className="font-serif-cn text-[13px] leading-relaxed tracking-[0.18em] text-[#c9bfa8]/85 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)] sm:text-sm">
+            <p
+              className={`font-serif-cn leading-relaxed tracking-[0.18em] text-[#c9bfa8]/85 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)] ${
+                isCompactMenu ? 'text-[12.5px] sm:text-[13px]' : 'text-[13px] sm:text-sm'
+              }`}
+            >
               “{GAME_META.logline}”
             </p>
           </div>
@@ -316,31 +402,59 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
           ) : (
             <nav
               aria-label="主菜单"
-              className={`title-rise flex w-full flex-col items-start gap-1 ${
-                onOpenMultiplayer ? 'max-w-[390px]' : 'max-w-[300px]'
-              }`}
+              className={`title-rise flex w-full flex-col items-start ${
+                isCompactMenu ? 'gap-0.5' : 'gap-1'
+              } ${onOpenMultiplayer || hasUe5Edition ? 'max-w-[420px]' : 'max-w-[300px]'}`}
               style={{ animationDelay: '180ms' }}
             >
               {menuItems.map((item, idx) => {
                 const isFirst = idx === 0;
                 const isPrimary = item.isPrimary;
+                const isUe5 = item.id === 'ue5';
+                const wrapUe5Row = isUe5 && showUe5SettingsGear;
+                const padClass = isCompactMenu
+                  ? item.subtle
+                    ? 'py-1'
+                    : 'py-1.5'
+                  : 'py-2.5';
 
-                return (
+                const buttonEl = (
                   <button
-                    key={item.id}
+                    key={wrapUe5Row ? undefined : item.id}
                     ref={isFirst ? primaryButtonRef : undefined}
                     type="button"
                     data-testid={item.testId}
                     data-start={item.dataStart ? 'true' : undefined}
-                    data-title-nav-start={item.navStart ? 'true' : undefined}
+                    data-title-nav-start={
+                      item.navStart || (isUe5 && ue5DirectLaunch) ? 'true' : undefined
+                    }
                     data-title-focusable="true"
+                    title={
+                      isUe5
+                        ? ue5DirectLaunch
+                          ? '一键启动虚幻 5 次世代重制版（UE 5.9）'
+                          : '下载或管理虚幻 5 次世代重制版（UE 5.9）'
+                        : undefined
+                    }
                     onClick={() => handleItemClick(item)}
-                    className={`group relative flex w-full cursor-pointer items-center gap-3.5 overflow-hidden py-2.5 pl-1 pr-6 text-left font-serif-cn transition-all duration-200 outline-none focus-visible:outline-none ${
+                    className={`group relative flex cursor-pointer items-center gap-3.5 overflow-hidden ${padClass} pl-1 text-left font-serif-cn leading-snug transition-all duration-200 outline-none focus-visible:outline-none ${
+                      wrapUe5Row ? 'min-w-0 flex-1 pr-3' : 'w-full pr-6'
+                    } ${
                       isPrimary
-                        ? 'mb-1 text-[23px] font-semibold tracking-[0.3em] text-[#f7f0e0] [text-shadow:0_2px_14px_rgba(0,0,0,0.95)] hover:text-white sm:text-[26px]'
+                        ? isCompactMenu
+                          ? 'mb-0.5 text-[21px] font-semibold tracking-[0.28em] text-[#f7f0e0] [text-shadow:0_2px_14px_rgba(0,0,0,0.95)] hover:text-white sm:text-[23px]'
+                          : 'mb-1 text-[23px] font-semibold tracking-[0.3em] text-[#f7f0e0] [text-shadow:0_2px_14px_rgba(0,0,0,0.95)] hover:text-white sm:text-[26px]'
                         : item.subtle
-                          ? 'mt-1.5 text-[15px] tracking-[0.26em] text-[#8f897b]/80 hover:text-[#eb9087]'
-                          : 'text-[17px] tracking-[0.26em] text-[#c5bca8]/85 [text-shadow:0_1px_10px_rgba(0,0,0,0.95)] hover:text-[#fcf6e8]'
+                          ? isCompactMenu
+                            ? 'mt-0.5 text-[14px] tracking-[0.24em] text-[#8f897b]/80 hover:text-[#eb9087]'
+                            : 'mt-1.5 text-[15px] tracking-[0.26em] text-[#8f897b]/80 hover:text-[#eb9087]'
+                          : isUe5
+                            ? isCompactMenu
+                              ? 'text-[15.5px] font-medium tracking-[0.22em] text-[#eadfcb] [text-shadow:0_1px_12px_rgba(0,0,0,0.95)] hover:text-white'
+                              : 'text-[17px] font-medium tracking-[0.24em] text-[#eadfcb] [text-shadow:0_1px_12px_rgba(0,0,0,0.95)] hover:text-white'
+                            : isCompactMenu
+                              ? 'text-[15.5px] tracking-[0.24em] text-[#c5bca8]/85 [text-shadow:0_1px_10px_rgba(0,0,0,0.95)] hover:text-[#fcf6e8]'
+                              : 'text-[17px] tracking-[0.26em] text-[#c5bca8]/85 [text-shadow:0_1px_10px_rgba(0,0,0,0.95)] hover:text-[#fcf6e8]'
                     }`}
                   >
                     {/* Blood-ink atmospheric sweep on hover / focus (zero hard borders!) */}
@@ -349,7 +463,9 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
                       className={`pointer-events-none absolute inset-0 transition-opacity duration-200 ${
                         isPrimary
                           ? 'bg-gradient-to-r from-[#9e1f18]/32 via-[#6c1410]/14 to-transparent opacity-60 group-hover:opacity-100 group-focus-visible:opacity-100'
-                          : 'bg-gradient-to-r from-[#8c1d17]/24 via-[#45110e]/10 to-transparent opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
+                          : isUe5
+                            ? 'bg-gradient-to-r from-[#a6221a]/26 via-[#4d130e]/12 to-transparent opacity-45 group-hover:opacity-100 group-focus-visible:opacity-100'
+                            : 'bg-gradient-to-r from-[#8c1d17]/24 via-[#45110e]/10 to-transparent opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
                       }`}
                     />
 
@@ -359,7 +475,9 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
                       className={`relative z-10 inline-block shrink-0 transition-all duration-200 ${
                         isPrimary
                           ? 'h-6 w-[3px] bg-[#e04034] shadow-[0_0_12px_rgba(224,64,52,0.9)] group-hover:h-7 group-hover:bg-[#ff5649]'
-                          : 'h-3.5 w-[2px] bg-[#c93c32]/75 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
+                          : isUe5
+                            ? 'h-4 w-[2.5px] bg-[#e04034]/85 shadow-[0_0_8px_rgba(224,64,52,0.55)] group-hover:h-5 group-hover:bg-[#ff5c4f]'
+                            : 'h-3.5 w-[2px] bg-[#c93c32]/75 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
                       }`}
                     />
 
@@ -385,6 +503,23 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
                       </span>
                     )}
 
+                    {isUe5 && (
+                      <span
+                        data-testid="ue5-title-pill"
+                        className={`relative z-10 ml-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border px-1.5 py-0.5 font-mono-meter text-[9.5px] tracking-[0.16em] transition-colors ${ue5MenuPillClass(
+                          ue5Pill.tone
+                        )}`}
+                      >
+                        {ue5Pill.tone === 'active' && (
+                          <span
+                            aria-hidden="true"
+                            className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[#ff695d]"
+                          />
+                        )}
+                        <span>{ue5Pill.text}</span>
+                      </span>
+                    )}
+
                     {item.id === 'multiplayer' && (
                       <span
                         aria-hidden="true"
@@ -395,13 +530,35 @@ export const MinimalTitleScreen: React.FC<MinimalTitleScreenProps> = ({
                     )}
                   </button>
                 );
+
+                if (wrapUe5Row) {
+                  return (
+                    <div key={item.id} className="flex w-full items-center gap-1.5">
+                      {buttonEl}
+                      <button
+                        type="button"
+                        data-testid="ue5-edition-settings-btn"
+                        aria-label="管理虚幻 5 次世代版"
+                        title="虚幻 5 版设置与目录管理"
+                        onClick={() => onOpenUe5Modal?.()}
+                        className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center border border-[#a58e63]/35 bg-[#120e0b]/75 text-[#b5a37e] transition-colors hover:border-[#e2b857]/70 hover:bg-[#1c140e] hover:text-[#f7ecd2]"
+                      >
+                        <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                }
+
+                return buttonEl;
               })}
             </nav>
           )}
 
           {showOpeningReplay && (
             <div
-              className="title-rise mt-4 border-t border-[#d8cfb8]/14 pt-3"
+              className={`title-rise border-t border-[#d8cfb8]/14 ${
+                isCompactMenu ? 'mt-2 pt-2' : 'mt-4 pt-3'
+              }`}
               style={{ animationDelay: '240ms' }}
             >
               <button

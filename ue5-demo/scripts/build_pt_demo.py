@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import inspect
 import json
 import math
@@ -42,6 +43,33 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+_THIS_DIR = str(Path(__file__).resolve().parent)
+if _THIS_DIR not in sys.path:
+    sys.path.insert(0, _THIS_DIR)
+import build_game_framework  # type: ignore
+import build_1f_original_level  # type: ignore
+import build_1f_mechanics  # type: ignore
+for _mod in (build_game_framework, build_1f_original_level, build_1f_mechanics):
+    try:
+        importlib.reload(_mod)
+    except Exception:
+        pass
+
+
+class _LiveGlobalsProxy:
+    def __init__(self, ns: Dict[str, Any]) -> None:
+        self._ns = ns
+
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return self._ns[name]
+        except KeyError as exc:
+            raise AttributeError(f"build_pt_demo globals has no attribute '{name}'") from exc
+
+
+def _fw_ctx() -> Any:
+    return _LiveGlobalsProxy(globals())
 
 try:
     import unreal  # type: ignore
@@ -164,10 +192,10 @@ OPAQUE_GLASS_REMAP_MESHES = {
 # so the MPFB2 right hand + flashlight + subtle left clipboard frame identically in Shot 1 and PIE!)
 CAPTURE_CAMERAS: List[Dict[str, Any]] = [
     {
-        "name": "Cam_01_LongCorridor",
+        "name": "Cam_01_1F_OriginalCorridor",
         "filename": "01_ue5_lumen_long_corridor.png",
-        "location": (192.0, -4.0, 146.0),
-        "target": (1600.0, 2.0, 114.0),
+        "location": (-95.0, 465.0, 148.0),
+        "target": (28.0, -1420.0, 118.0),
         "focal_length_mm": 17.4,
         "aperture": 16.0,
         "focus_distance_cm": 680.0,
@@ -995,6 +1023,7 @@ def import_all_textures_and_media(
     # 5. Non-generative ffmpeg transcode of additional existing Flow Music OGGs from public/audio/sfx/
     #    (STRICTLY post-processing existing repo Flow Music clips; ZERO hand-synthesized audio!)
     import_round4_flowmusic_audio(imported)
+    build_game_framework.import_framework_audio(_fw_ctx(), imported)
 
     return imported
 
@@ -3798,7 +3827,7 @@ d.ellipse([20, 20, 38, 38], fill=(214, 30, 26, 240), outline=(255, 118, 100, 195
 d.text((50, 13), "REC · 1F 幸福里404", font=load_font(26, bold=True), fill=(240, 232, 212, 244))
 d.text((386, 20), "1999-11-27 00:14", font=load_font(16, bold=False), fill=(182, 174, 154, 215))
 d.line([(20, 56), (558, 56)], fill=(176, 162, 136, 78), width=1)
-d.text((20, 66), "[F] 手电  [E] 调查/拉闸  [1/2] 抄表  [Tab] 守则  [R] 重置", font=load_font(16, bold=False), fill=(204, 196, 176, 222))
+d.text((20, 66), "[F] 手电  [E] 调查  [1/2] 抄表  [Tab] 守则  [P/Esc] 暂停", font=load_font(16, bold=False), fill=(204, 196, 176, 222))
 img.save(str(out_dir / "T_HUD_RecBadge.png"))
 
 # 2. Top-right 1F Progress + Battery Trough Strips (420x104 RGBA, 0..4)
@@ -4007,8 +4036,8 @@ dcd.line([(90, 126), (690, 126)], fill=(186, 46, 38, 175), width=2)
 draw_centered_text(dcd, 390, 158, "违背守则：红灯亮起时开手电 / 惊动走廊异物", load_font(24, bold=True), (246, 232, 220, 250))
 draw_centered_text(dcd, 390, 214, "第三条红灯屏息：红光之下，光即是眼，动即是名。", load_font(19, bold=False), (218, 172, 162, 232))
 draw_centered_text(dcd, 390, 254, "老周红笔：那是火光的颜色。她跑的时候，你站住。", load_font(19, bold=True), (232, 92, 80, 240))
-dcd.rounded_rectangle([235, 326, 545, 384], radius=5, fill=(104, 18, 18, 235), outline=(242, 108, 96, 225), width=2)
-draw_centered_text(dcd, 390, 341, "按 [R] 返回 1F 入口重试", load_font(22, bold=True), (255, 240, 232, 252))
+dcd.rounded_rectangle([140, 326, 640, 384], radius=5, fill=(104, 18, 18, 235), outline=(242, 108, 96, 225), width=2)
+draw_centered_text(dcd, 390, 341, "按 [R] 重试本层   ·   按 [M] 返回主菜单", load_font(22, bold=True), (255, 240, 232, 252))
 dc.save(str(out_dir / "T_HUD_DeathCard.png"))
 
 # 9. 1F Patrol Complete Archival Overlay (780x440 RGBA)
@@ -4023,8 +4052,8 @@ draw_centered_text(ccd, 390, 178, "红灯禁令已安全度过 · L拐角配电�
 draw_centered_text(ccd, 390, 226, "城南供电所 1999年11月27日 · 1F 夜间抄表回执有效", load_font(18, bold=False), (112, 34, 28, 232))
 ccd.ellipse([604, 254, 714, 364], outline=(176, 30, 26, 205), width=3)
 ccd.text((624, 296), "归档有效", font=load_font(19, bold=True), fill=(176, 30, 26, 215))
-ccd.rounded_rectangle([240, 316, 540, 376], radius=5, fill=(36, 68, 46, 238), outline=(118, 188, 134, 225), width=2)
-draw_centered_text(ccd, 390, 332, "按 [R] 重新开始 1F 巡楼", load_font(22, bold=True), (242, 248, 238, 252))
+ccd.rounded_rectangle([140, 316, 640, 376], radius=5, fill=(36, 68, 46, 238), outline=(118, 188, 134, 225), width=2)
+draw_centered_text(ccd, 390, 332, "按 [R] 重新开始   ·   按 [M] 返回主菜单", load_font(22, bold=True), (242, 248, 238, 252))
 cc.save(str(out_dir / "T_HUD_CompleteCard.png"))
 
 print("HUD_PNGS_OK")
@@ -4500,11 +4529,16 @@ def _bp_assert_clean_compile(bp: Any, bp_name: str) -> None:
     ok = bool(bel.compile_blueprint(bp))
     err_nodes = []
     warn_nodes = []
-    eg = bel.find_event_graph(bp)
-    if eg is not None:
-        ed = bge.get_graph_editor(eg)
-        err_nodes = list(ed.list_nodes_with_errors() or [])
-        warn_nodes = list(ed.list_nodes_with_warnings() or [])
+    graphs = list(bel.list_graphs(bp) or []) if hasattr(bel, "list_graphs") else []
+    if not graphs:
+        eg = bel.find_event_graph(bp)
+        if eg is not None:
+            graphs = [eg]
+    for gr in graphs:
+        ed = bge.get_graph_editor(gr)
+        if ed is not None:
+            err_nodes.extend(list(ed.list_nodes_with_errors() or []))
+            warn_nodes.extend(list(ed.list_nodes_with_warnings() or []))
     if not ok or err_nodes or warn_nodes:
         for n in err_nodes:
             log_err(f"{bp_name} node ERROR: {bel.get_node_title(n)} -> {safe_get_prop(n, 'error_msg', '')}")
@@ -4591,6 +4625,7 @@ def build_playable_pawn_and_gamemode(
     char_assets: Optional[Dict[str, Any]] = None,
     hud_texs: Optional[Dict[str, Any]] = None,
     mi_lookup: Optional[Dict[str, Any]] = None,
+    menu_texs: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Create & compile 11 native UE 5.9 playable horror Blueprints (0 errors, 0 warnings):
@@ -4630,10 +4665,42 @@ def build_playable_pawn_and_gamemode(
     ]
     fl_rot = fp_meta.get("flashlight_spotlight_rotation_pyr_deg", [-1.2, -1.5, 0.0])
 
-    # Delete existing BPs in clean reverse dependency order
-    for old_name in (
+    # Clear any level actors in the currently open map FIRST (without creating any temp .umap),
+    # then force-delete all 17 Blueprints cleanly as a single batch so zero cross-BP references linger!
+    actor_sub = get_subsystem("EditorActorSubsystem")
+    if actor_sub is not None and hasattr(actor_sub, "get_all_level_actors"):
+        skip_cls = {
+            "WorldSettings",
+            "Brush",
+            "DefaultPhysicsVolume",
+            "GameNetworkManager",
+            "AbstractNavData",
+            "GameplayDebuggerPlayerManager",
+            "ChaosDebugDrawActor",
+        }
+        for act in list(actor_sub.get_all_level_actors() or []):
+            try:
+                if act.get_class().get_name() not in skip_cls:
+                    actor_sub.destroy_actor(act)
+            except Exception:
+                pass
+    try:
+        u_sub = get_subsystem("UnrealEditorSubsystem")
+        cur_w = u_sub.get_editor_world() if u_sub and hasattr(u_sub, "get_editor_world") else None
+        if cur_w is not None:
+            ws = cur_w.get_world_settings()
+            if ws is not None:
+                safe_set_prop(ws, "default_game_mode", None)
+    except Exception:
+        pass
+
+    bp_delete_order = (
+        "GM_MainMenu",
+        "HUD_MainMenu",
+        "PC_MainMenu",
         "GM_PTDemo",
         "BP_PTHorrorHUD",
+        "PC_PTGameController",
         "BP_StoryInteractSpot",
         "BP_MeterBox_1F",
         "BP_RedLampTaboo",
@@ -4643,12 +4710,59 @@ def build_playable_pawn_and_gamemode(
         "BP_CaptureViewmodelRig",
         "BP_PTPlayerPawn",
         "BP_FlickerLamp",
-    ):
+        "GI_XingfuliGameInstance",
+        "SG_XingfuliSave",
+    )
+    loaded_old_bps: List[Any] = []
+    for old_name in bp_delete_order:
+        old_p = f"{BP_DEST_DIR}/{old_name}"
+        if asset_exists(old_p):
+            obj = asset_load(old_p)
+            if obj is not None:
+                loaded_old_bps.append(obj)
+    if loaded_old_bps:
+        api = get_asset_api()
+        if api is not None and hasattr(api, "delete_loaded_assets"):
+            api.delete_loaded_assets(loaded_old_bps)
+    for old_name in bp_delete_order:
         old_p = f"{BP_DEST_DIR}/{old_name}"
         if asset_exists(old_p):
             asset_delete(old_p)
+    if hasattr(unreal, "SystemLibrary") and hasattr(unreal.SystemLibrary, "collect_garbage"):
+        try:
+            unreal.SystemLibrary.collect_garbage()
+        except Exception:
+            pass
+    # Fallback: if any BP package stayed alive in memory despite batch delete, force-delete it individually once more
+    for old_name in bp_delete_order:
+        old_p = f"{BP_DEST_DIR}/{old_name}"
+        if asset_exists(old_p):
+            obj = asset_load(old_p)
+            api = get_asset_api()
+            if obj is not None and api is not None and hasattr(api, "delete_loaded_asset"):
+                api.delete_loaded_asset(obj)
+            if asset_exists(old_p):
+                asset_delete(old_p)
+    # Remove any leftover on-disk .uasset whose package was unloaded
+    for old_name in bp_delete_order:
+        old_p = f"{BP_DEST_DIR}/{old_name}"
+        if not asset_exists(old_p):
+            ufile = PROJECT_DIR / "Content" / "Blueprints" / f"{old_name}.uasset"
+            if ufile.is_file():
+                try:
+                    ufile.unlink()
+                except Exception:
+                    pass
 
     bps: Dict[str, Any] = {}
+
+    # ------------------------------------------------------------------
+    # 0. SG_XingfuliSave + GI_XingfuliGameInstance (Cross-Level Save & Settings)
+    # ------------------------------------------------------------------
+    fw_core = build_game_framework.build_save_and_game_instance(_fw_ctx())
+    bps.update(fw_core)
+    sg_cls_path = bps["save_game"].generated_class().get_path_name()
+    gi_cls_path = bps["game_instance"].generated_class().get_path_name()
 
     # ------------------------------------------------------------------
     # 1. BP_PTPlayerPawn (Full Round 4 Core Loop + Head-Bob + Battery + Heartbeat)
@@ -4834,6 +4948,12 @@ def build_playable_pawn_and_gamemode(
             ("SubtitleTimer", t_float, "0.0"),
             ("PendingSoundVolume", t_float, "0.9"),
             ("PendingSoundPitch", t_float, "1.0"),
+            ("MouseSensitivity", t_float, "1.0"),
+            ("FieldOfView", t_float, "70.0"),
+            ("bInvertY", t_bool, "false"),
+            ("bIsPaused", t_bool, "false"),
+            ("bShowFPS", t_bool, "false"),
+            ("SmoothedFPS", t_float, "60.0"),
             ("FlashlightClickSound", t_sound, ""),
             ("SignCheckSound", t_sound, ""),
             ("RedPenSound", t_sound, ""),
@@ -4859,6 +4979,94 @@ def build_playable_pawn_and_gamemode(
         for prop_n, aud_k in sound_bindings:
             if audio_map.get(aud_k) is not None:
                 safe_set_prop(cdo, prop_n, audio_map[aud_k])
+
+        # --- EventGraph 0: ApplySettingsFromGI + ReceiveBeginPlay (Live Settings & Save Progress Restore) ---
+        n_ce_apply = ed.add_custom_event_node("ApplySettingsFromGI")
+        bel.compile_blueprint(pawn_bp)
+        pawn_self_cls_path = pawn_bp.generated_class().get_path_name()
+
+        t_gi_a, _f_gi_a, as_gi_a = build_game_framework._wire_cast_gi(
+            eg, ed, bel, gi_cls_path, bel.find_then_pin(n_ce_apply), "PawnApply", _fw_ctx()
+        )
+        n_g_sda = ed.add_get_member_variable_node("SaveData", gi_cls_path)
+        _bp_wire(as_gi_a, bel.find_self_pin(n_g_sda), "PawnApply.SD")
+        sda_pin = bel.find_result_pin(n_g_sda)
+        n_va = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.IsValid")
+        n_bva = ed.add_branch_node()
+        _bp_wire(t_gi_a, bel.find_execute_pin(n_bva), "PawnApply.BrV")
+        _bp_wire(sda_pin, bel.find_input_pin(n_va, "Object"), "PawnApply.VObj")
+        _bp_wire(bel.find_result_pin(n_va), bel.find_condition_pin(n_bva), "PawnApply.VC")
+
+        n_sg_sens = ed.add_get_member_variable_node("MouseSensitivity", sg_cls_path)
+        n_sg_fov = ed.add_get_member_variable_node("FieldOfView", sg_cls_path)
+        n_sg_inv = ed.add_get_member_variable_node("InvertY", sg_cls_path)
+        n_sg_fps = ed.add_get_member_variable_node("ShowFPS", sg_cls_path)
+        for ng_sg in (n_sg_sens, n_sg_fov, n_sg_inv, n_sg_fps):
+            _bp_wire(sda_pin, bel.find_self_pin(ng_sg), "PawnApply.SG")
+
+        n_s_sens = ed.add_set_member_variable_node("MouseSensitivity")
+        n_s_fov = ed.add_set_member_variable_node("FieldOfView")
+        n_s_inv = ed.add_set_member_variable_node("bInvertY")
+        n_s_fps = ed.add_set_member_variable_node("bShowFPS")
+        n_g_cam0 = ed.add_get_member_variable_node("PT_Camera")
+        n_set_fov = ed.add_call_function_node("/Script/Engine.CameraComponent.SetFieldOfView")
+
+        _bp_wire(bel.find_then_pin(n_bva), bel.find_execute_pin(n_s_sens), "PA->Sens")
+        _bp_wire(bel.find_result_pin(n_sg_sens), bel.find_input_pin(n_s_sens, "MouseSensitivity"), "PA.SensV")
+        _bp_wire(bel.find_then_pin(n_s_sens), bel.find_execute_pin(n_s_fov), "PA->Fov")
+        _bp_wire(bel.find_result_pin(n_sg_fov), bel.find_input_pin(n_s_fov, "FieldOfView"), "PA.FovV")
+        _bp_wire(bel.find_then_pin(n_s_fov), bel.find_execute_pin(n_s_inv), "PA->Inv")
+        _bp_wire(bel.find_result_pin(n_sg_inv), bel.find_input_pin(n_s_inv, "bInvertY"), "PA.InvV")
+        _bp_wire(bel.find_then_pin(n_s_inv), bel.find_execute_pin(n_s_fps), "PA->FPS")
+        _bp_wire(bel.find_result_pin(n_sg_fps), bel.find_input_pin(n_s_fps, "bShowFPS"), "PA.FPSV")
+        _bp_wire(bel.find_then_pin(n_s_fps), bel.find_execute_pin(n_set_fov), "PA->CamFOV")
+        _bp_wire(bel.find_result_pin(n_g_cam0), bel.find_self_pin(n_set_fov), "PA.CamSelf")
+        _bp_wire(bel.find_output_pin(n_s_fov, "Output_Get"), bel.find_input_pin(n_set_fov, "InFieldOfView"), "PA.CamFOVV")
+
+        # ReceiveBeginPlay: ApplySettingsFromGI + restore saved MetersChecked (1..3) on ContinuePatrol
+        n_pbp = bel.create_entry_point(eg, "entry self.ReceiveBeginPlay", unreal.Vector2D(0, -320))
+        n_call_app = ed.add_call_function_node(f"{pawn_self_cls_path}.ApplySettingsFromGI")
+        _bp_wire(bel.find_then_pin(n_pbp), bel.find_execute_pin(n_call_app), "PBP->Apply")
+        t_gi_bp, _f_gi_bp, as_gi_bp = build_game_framework._wire_cast_gi(
+            eg, ed, bel, gi_cls_path, bel.find_then_pin(n_call_app), "PBP.GI", _fw_ctx()
+        )
+        n_g_sdb = ed.add_get_member_variable_node("SaveData", gi_cls_path)
+        _bp_wire(as_gi_bp, bel.find_self_pin(n_g_sdb), "PBP.SD")
+        sdb_pin = bel.find_result_pin(n_g_sdb)
+        n_vb = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.IsValid")
+        n_bvb = ed.add_branch_node()
+        _bp_wire(t_gi_bp, bel.find_execute_pin(n_bvb), "PBP.BrV")
+        _bp_wire(sdb_pin, bel.find_input_pin(n_vb, "Object"), "PBP.VObj")
+        _bp_wire(bel.find_result_pin(n_vb), bel.find_condition_pin(n_bvb), "PBP.VC")
+
+        n_g_smc = ed.add_get_member_variable_node("SavedMetersChecked", sg_cls_path)
+        _bp_wire(sdb_pin, bel.find_self_pin(n_g_smc), "PBP.SMC")
+        smc_pin = bel.find_result_pin(n_g_smc)
+        n_gt0_m = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Greater_IntInt")
+        n_lt4_m = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Less_IntInt")
+        n_and_m = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BooleanAND")
+        n_br_res = ed.add_branch_node()
+        _bp_wire(smc_pin, bel.find_input_pin(n_gt0_m, "A"), "PBP.GT0")
+        _bp_set_pin(n_gt0_m, "B", "0")
+        _bp_wire(smc_pin, bel.find_input_pin(n_lt4_m, "A"), "PBP.LT4")
+        _bp_set_pin(n_lt4_m, "B", "4")
+        _bp_wire(bel.find_result_pin(n_gt0_m), bel.find_input_pin(n_and_m, "A"), "PBP.MA")
+        _bp_wire(bel.find_result_pin(n_lt4_m), bel.find_input_pin(n_and_m, "B"), "PBP.MB")
+        _bp_wire(bel.find_then_pin(n_bvb), bel.find_execute_pin(n_br_res), "PBP.BrRes")
+        _bp_wire(bel.find_result_pin(n_and_m), bel.find_condition_pin(n_br_res), "PBP.ResC")
+
+        n_s_rmc = ed.add_set_member_variable_node("MetersChecked")
+        n_s_rcmi = ed.add_set_member_variable_node("CurrentMeterIndex")
+        n_ge2_r = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.GreaterEqual_IntInt")
+        n_s_rrld = ed.add_set_member_variable_node("bRedLampDone")
+        _bp_wire(bel.find_then_pin(n_br_res), bel.find_execute_pin(n_s_rmc), "PBP.SetMC")
+        _bp_wire(smc_pin, bel.find_input_pin(n_s_rmc, "MetersChecked"), "PBP.MCV")
+        _bp_wire(bel.find_then_pin(n_s_rmc), bel.find_execute_pin(n_s_rcmi), "PBP.SetCMI")
+        _bp_wire(smc_pin, bel.find_input_pin(n_s_rcmi, "CurrentMeterIndex"), "PBP.CMIV")
+        _bp_wire(smc_pin, bel.find_input_pin(n_ge2_r, "A"), "PBP.GE2")
+        _bp_set_pin(n_ge2_r, "B", "2")
+        _bp_wire(bel.find_then_pin(n_s_rcmi), bel.find_execute_pin(n_s_rrld), "PBP.SetRLD")
+        _bp_wire(bel.find_result_pin(n_ge2_r), bel.find_input_pin(n_s_rrld, "bRedLampDone"), "PBP.RLDV")
 
         # Helper to toggle all 3 flashlight light components to a bool pin/value
         def _wire_set_flashlight_vis(prev_then: Any, vis_pin_or_lit: Any, tag: str) -> Any:
@@ -5014,6 +5222,12 @@ def build_playable_pawn_and_gamemode(
         _bp_wire(bel.find_then_pin(n_set_comp), bel.find_execute_pin(n_pl_brk), "Comp->BrkSnd")
         _bp_wire(bel.find_result_pin(n_g_brks), bel.find_input_pin(n_pl_brk, "Sound"), "BrkSnd->Play")
         _bp_set_pin(n_pl_brk, "VolumeMultiplier", "1.0")
+        t_gi_clr, _f_gi_clr, as_gi_clr = build_game_framework._wire_cast_gi(
+            eg, ed, bel, gi_cls_path, bel.find_then_pin(n_pl_brk), "BrkClearGI", _fw_ctx()
+        )
+        n_rec_clr = ed.add_call_function_node(f"{gi_cls_path}.Record1FClear")
+        _bp_wire(t_gi_clr, bel.find_execute_pin(n_rec_clr), "Brk->RecClear")
+        _bp_wire(as_gi_clr, bel.find_self_pin(n_rec_clr), "GI->RecClear")
 
         # Breaker locked (<4): locked iron sound + toast 5
         n_g_lks = ed.add_get_member_variable_node("LockedIronSound")
@@ -5133,6 +5347,22 @@ def build_playable_pawn_and_gamemode(
         _bp_set_pin(n_t1_k1, "ActiveToastId", "1")
         _bp_wire(bel.find_then_pin(n_t1_k1), bel.find_execute_pin(n_tt1_k1), "T1->TT1")
         _bp_set_pin(n_tt1_k1, "ToastTimer", "3.2")
+        # Persist meter 101 (MC==1) or 103 (MC==3) progress to SG_XingfuliSave
+        t_gi_k1, _f_gi_k1, as_gi_k1 = build_game_framework._wire_cast_gi(
+            eg, ed, bel, gi_cls_path, bel.find_then_pin(n_tt1_k1), "K1SaveGI", _fw_ctx()
+        )
+        n_k1_eq1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_IntInt")
+        _bp_wire(bel.find_output_pin(n_set_mc_k1, "Output_Get"), bel.find_input_pin(n_k1_eq1, "A"), "K1S.Eq1")
+        _bp_set_pin(n_k1_eq1, "B", "1")
+        n_k1_b1 = ed.add_branch_node()
+        _bp_wire(t_gi_k1, bel.find_execute_pin(n_k1_b1), "K1S.Br1")
+        _bp_wire(bel.find_result_pin(n_k1_eq1), bel.find_condition_pin(n_k1_b1), "K1S.C1")
+        n_sp1_call = ed.add_call_function_node(f"{gi_cls_path}.SaveProgress1")
+        n_sp3_call = ed.add_call_function_node(f"{gi_cls_path}.SaveProgress3")
+        _bp_wire(bel.find_then_pin(n_k1_b1), bel.find_execute_pin(n_sp1_call), "K1S.P1")
+        _bp_wire(as_gi_k1, bel.find_self_pin(n_sp1_call), "K1S.P1Self")
+        _bp_wire(bel.find_else_pin(n_k1_b1), bel.find_execute_pin(n_sp3_call), "K1S.P3")
+        _bp_wire(as_gi_k1, bel.find_self_pin(n_sp3_call), "K1S.P3Self")
 
         # K1 False (WRONG on Anomaly 102/104!): Electric Arc Jolt + SparkLight flash + HeartRatePulse=1.0 + Toast 2
         n_g_arc = ed.add_get_member_variable_node("ArcJoltSound")
@@ -5207,6 +5437,13 @@ def build_playable_pawn_and_gamemode(
         _bp_set_pin(n_cls_in2a, "bInspectingMeter", "false")
         _bp_wire(bel.find_then_pin(n_cls_in2a), bel.find_execute_pin(n_s_trig2), "Close->TrigRL")
         _bp_set_pin(n_s_trig2, "bTriggerRedLamp", "true")
+        # Unlock 102 Anomaly in SG_XingfuliSave
+        t_gi_102, _f_gi_102, as_gi_102 = build_game_framework._wire_cast_gi(
+            eg, ed, bel, gi_cls_path, bel.find_then_pin(n_s_trig2), "K2U102GI", _fw_ctx()
+        )
+        n_u102 = ed.add_call_function_node(f"{gi_cls_path}.UnlockAnomaly102")
+        _bp_wire(t_gi_102, bel.find_execute_pin(n_u102), "K2->U102")
+        _bp_wire(as_gi_102, bel.find_self_pin(n_u102), "GI->U102")
 
         # Else check if MetersChecked >= 4 -> All 4 done!
         n_ge4_k2 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.GreaterEqual_IntInt")
@@ -5226,6 +5463,13 @@ def build_playable_pawn_and_gamemode(
         _bp_set_pin(n_t6_k2, "ActiveToastId", "6")
         _bp_wire(bel.find_then_pin(n_t6_k2), bel.find_execute_pin(n_tt6_k2), "T6->TT6")
         _bp_set_pin(n_tt6_k2, "ToastTimer", "5.0")
+        # Unlock 104 Anomaly in SG_XingfuliSave
+        t_gi_104, _f_gi_104, as_gi_104 = build_game_framework._wire_cast_gi(
+            eg, ed, bel, gi_cls_path, bel.find_then_pin(n_tt6_k2), "K2U104GI", _fw_ctx()
+        )
+        n_u104 = ed.add_call_function_node(f"{gi_cls_path}.UnlockAnomaly104")
+        _bp_wire(t_gi_104, bel.find_execute_pin(n_u104), "K2->U104")
+        _bp_wire(as_gi_104, bel.find_self_pin(n_u104), "GI->U104")
         _bp_wire(bel.find_else_pin(n_br_k2done), bel.find_execute_pin(n_t1_k2), "Done2F->T1")
         _bp_set_pin(n_t1_k2, "ActiveToastId", "1")
         _bp_wire(bel.find_then_pin(n_t1_k2), bel.find_execute_pin(n_tt1_k2), "T1->TT1")
@@ -5291,6 +5535,21 @@ def build_playable_pawn_and_gamemode(
         _bp_wire(bel.find_then_pin(n_r_tp), bel.find_execute_pin(n_r_clk), "TP->Clk")
         _bp_wire(bel.find_result_pin(n_get_click), bel.find_input_pin(n_r_clk, "Sound"), "Clk->RPlay")
         _bp_set_pin(n_r_clk, "VolumeMultiplier", "0.75")
+
+        # --- EventGraph 7b: [M] Return to Main Menu on Death or 1F Complete ---
+        n_key_m = bel.create_entry_point(eg, "entry Key|M", unreal.Vector2D(0, 2860))
+        n_m_or = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BooleanOR")
+        n_m_br = ed.add_branch_node()
+        _bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bRuleFailed")), bel.find_input_pin(n_m_or, "A"), "M.Fail")
+        _bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bPatrolComplete")), bel.find_input_pin(n_m_or, "B"), "M.Comp")
+        _bp_wire(bel.find_output_pin(n_key_m, "Pressed"), bel.find_execute_pin(n_m_br), "M->Br")
+        _bp_wire(bel.find_result_pin(n_m_or), bel.find_condition_pin(n_m_br), "M->Cond")
+        t_gi_m, _f_gi_m, as_gi_m = build_game_framework._wire_cast_gi(
+            eg, ed, bel, gi_cls_path, bel.find_then_pin(n_m_br), "MRetGI", _fw_ctx()
+        )
+        n_m_ret = ed.add_call_function_node(f"{gi_cls_path}.ReturnToMainMenu")
+        _bp_wire(t_gi_m, bel.find_execute_pin(n_m_ret), "M->Menu")
+        _bp_wire(as_gi_m, bel.find_self_pin(n_m_ret), "M.GISelf")
 
         # --- EventGraph 8: ReceiveTick (Timers + Smooth Head-Bob/Sway + Battery Drain/Flicker + Heartbeat) ---
         n_tick = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 3040))
@@ -5590,6 +5849,68 @@ def build_playable_pawn_and_gamemode(
         _bp_wire(bel.find_then_pin(n_set_hbv), bel.find_execute_pin(n_set_hbp), "HBVol->HBPit")
         _bp_wire(bel.find_result_pin(n_g_hba), bel.find_self_pin(n_set_hbp), "HBA->Pit")
         _bp_wire(bel.find_result_pin(n_hb_pit), bel.find_input_pin(n_set_hbp, "NewPitchMultiplier"), "Pit->HBA")
+
+        # 8g) Smoothed FPS estimator (for ShowFPS HUD readout: SafeDivide(1.0, max(dt, 0.001)))
+        n_dt_max = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FMax")
+        n_fps_inv = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SafeDivide")
+        n_fps_lrp = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Lerp")
+        n_s_sfps = ed.add_set_member_variable_node("SmoothedFPS")
+        _bp_wire(dt_pin, bel.find_input_pin(n_dt_max, "A"), "FPS.Dt")
+        _bp_set_pin(n_dt_max, "B", "0.001")
+        _bp_set_pin(n_fps_inv, "A", "1.0")
+        _bp_wire(bel.find_result_pin(n_dt_max), bel.find_input_pin(n_fps_inv, "B"), "FPS.Div")
+        _bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("SmoothedFPS")), bel.find_input_pin(n_fps_lrp, "A"), "FPS.Prev")
+        _bp_wire(bel.find_result_pin(n_fps_inv), bel.find_input_pin(n_fps_lrp, "B"), "FPS.Cur")
+        _bp_set_pin(n_fps_lrp, "Alpha", "0.12")
+        _bp_wire(bel.find_then_pin(n_set_hbp), bel.find_execute_pin(n_s_sfps), "HB->FPS")
+        _bp_wire(bel.find_result_pin(n_fps_lrp), bel.find_input_pin(n_s_sfps, "SmoothedFPS"), "FPS.Val")
+
+        # 8h) Live Sensitivity & InvertY Mouse Look (driven from SG_XingfuliSave; frozen when paused/ended!)
+        n_lk_o1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BooleanOR")
+        n_lk_o2 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BooleanOR")
+        n_lk_not = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Not_PreBool")
+        n_lk_br = ed.add_branch_node()
+        _bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIsPaused")), bel.find_input_pin(n_lk_o1, "A"), "Lk.P")
+        _bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bRuleFailed")), bel.find_input_pin(n_lk_o1, "B"), "Lk.F")
+        _bp_wire(bel.find_result_pin(n_lk_o1), bel.find_input_pin(n_lk_o2, "A"), "Lk.O1")
+        _bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bPatrolComplete")), bel.find_input_pin(n_lk_o2, "B"), "Lk.C")
+        _bp_wire(bel.find_result_pin(n_lk_o2), bel.find_input_pin(n_lk_not, "A"), "Lk.Not")
+        _bp_wire(bel.find_then_pin(n_s_sfps), bel.find_execute_pin(n_lk_br), "FPS->LookBr")
+        _bp_wire(bel.find_result_pin(n_lk_not), bel.find_condition_pin(n_lk_br), "LookCond")
+
+        n_gpc_l = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerController")
+        _bp_set_pin(n_gpc_l, "PlayerIndex", "0")
+        n_md = ed.add_call_function_node("/Script/Engine.PlayerController.GetInputMouseDelta")
+        _bp_wire(bel.find_result_pin(n_gpc_l), bel.find_self_pin(n_md), "PC->MD")
+        sens_p = bel.find_result_pin(ed.add_get_member_variable_node("MouseSensitivity"))
+        n_yaw1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Multiply_DoubleDouble")
+        n_yaw2 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Multiply_DoubleDouble")
+        n_add_y = ed.add_call_function_node("/Script/Engine.Pawn.AddControllerYawInput")
+        _bp_wire(bel.find_output_pin(n_md, "DeltaX"), bel.find_input_pin(n_yaw1, "A"), "MDX->Y1")
+        _bp_set_pin(n_yaw1, "B", "0.65")
+        _bp_wire(bel.find_result_pin(n_yaw1), bel.find_input_pin(n_yaw2, "A"), "Y1->Y2")
+        _bp_wire(sens_p, bel.find_input_pin(n_yaw2, "B"), "Sens->Y2")
+        _bp_wire(bel.find_then_pin(n_lk_br), bel.find_execute_pin(n_add_y), "LookT->Yaw")
+        _bp_wire(bel.find_result_pin(n_yaw2), bel.find_input_pin(n_add_y, "Val"), "YawVal")
+
+        n_pit_base = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Multiply_DoubleDouble")
+        n_pit_s = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Multiply_DoubleDouble")
+        _bp_wire(bel.find_output_pin(n_md, "DeltaY"), bel.find_input_pin(n_pit_base, "A"), "MDY->P1")
+        _bp_set_pin(n_pit_base, "B", "0.65")
+        _bp_wire(bel.find_result_pin(n_pit_base), bel.find_input_pin(n_pit_s, "A"), "P1->P2")
+        _bp_wire(sens_p, bel.find_input_pin(n_pit_s, "B"), "Sens->P2")
+        n_pit_neg = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Multiply_DoubleDouble")
+        _bp_wire(bel.find_result_pin(n_pit_s), bel.find_input_pin(n_pit_neg, "A"), "P2->Neg")
+        _bp_set_pin(n_pit_neg, "B", "-1.0")
+        n_br_inv = ed.add_branch_node()
+        n_add_pi = ed.add_call_function_node("/Script/Engine.Pawn.AddControllerPitchInput")
+        n_add_pn = ed.add_call_function_node("/Script/Engine.Pawn.AddControllerPitchInput")
+        _bp_wire(bel.find_then_pin(n_add_y), bel.find_execute_pin(n_br_inv), "Yaw->InvBr")
+        _bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bInvertY")), bel.find_condition_pin(n_br_inv), "InvC")
+        _bp_wire(bel.find_then_pin(n_br_inv), bel.find_execute_pin(n_add_pi), "InvT->Pit+")
+        _bp_wire(bel.find_result_pin(n_pit_s), bel.find_input_pin(n_add_pi, "Val"), "Pit+")
+        _bp_wire(bel.find_else_pin(n_br_inv), bel.find_execute_pin(n_add_pn), "InvF->Pit-")
+        _bp_wire(bel.find_result_pin(n_pit_neg), bel.find_input_pin(n_add_pn, "Val"), "Pit-")
 
         _bp_assert_clean_compile(pawn_bp, "BP_PTPlayerPawn")
         asset_save_loaded(pawn_bp, only_if_is_dirty=False)
@@ -6500,6 +6821,14 @@ def build_playable_pawn_and_gamemode(
             _bp_wire(as_gp, bel.find_self_pin(n_set_sc_ttm), "Pawn->ScTtm")
             _bp_set_pin(n_set_sc_ttm, "ToastTimer", "5.0")
 
+            # Unlock 1F Lin Suqiu Ghost Archive entry in SG_XingfuliSave
+            t_gi_gh, _f_gi_gh, as_gi_gh = build_game_framework._wire_cast_gi(
+                geg, ged, bel, gi_cls_path, bel.find_then_pin(n_set_sc_ttm), "GhostUnlockGI", _fw_ctx()
+            )
+            n_ugh = ged.add_call_function_node(f"{gi_cls_path}.UnlockGhost1F")
+            _bp_wire(t_gi_gh, bel.find_execute_pin(n_ugh), "Ghost->Unlock")
+            _bp_wire(as_gi_gh, bel.find_self_pin(n_ugh), "GI->UnlockGhost")
+
         _bp_assert_clean_compile(scare_bp, "BP_LinSuqiuScare")
         asset_save_loaded(scare_bp, only_if_is_dirty=False)
         bps["scare"] = scare_bp
@@ -6607,7 +6936,15 @@ def build_playable_pawn_and_gamemode(
         bps["storm_lightning"] = storm_bp
 
     # ------------------------------------------------------------------
-    # 8. BP_PTHorrorHUD (Crisp Chinese 1999 HUD Textures + Live Battery Bar + Red-Lamp Vignette)
+    # 7b. PC_PTGameController (Live Settings + P/Esc Pause Menu)
+    # ------------------------------------------------------------------
+    pc_game_bp = build_game_framework.build_pt_game_controller(_fw_ctx(), bps, imported or {})
+    if pc_game_bp is not None:
+        bps["pc_game"] = pc_game_bp
+    pc_game_cls_path = pc_game_bp.generated_class().get_path_name() if pc_game_bp else ""
+
+    # ------------------------------------------------------------------
+    # 8. BP_PTHorrorHUD (Crisp Chinese 1999 HUD Textures + Live Battery Bar + Red-Lamp Vignette + Pause/FPS)
     # ------------------------------------------------------------------
     hud_fac = unreal.BlueprintFactory()
     safe_set_prop(hud_fac, "parent_class", unreal.HUD)
@@ -6637,6 +6974,8 @@ def build_playable_pawn_and_gamemode(
 
         for vname, _tkey in hud_var_map:
             hed.add_member_variable(vname, t_tex, "")
+        hed.add_member_variable("PausePanelTex", t_tex, "")
+        pause_set_vars = build_game_framework.add_settings_hud_texture_vars(hed, bel)
         bel.compile_blueprint(hud_bp)
 
         hud_cdo = unreal.get_default_object(hud_bp.generated_class())
@@ -6644,6 +6983,12 @@ def build_playable_pawn_and_gamemode(
         for vname, tkey in hud_var_map:
             if tex_src.get(tkey) is not None:
                 safe_set_prop(hud_cdo, vname, tex_src[tkey])
+        mtex_src = menu_texs or {}
+        if mtex_src.get("pause_panel") is not None:
+            safe_set_prop(hud_cdo, "PausePanelTex", mtex_src["pause_panel"])
+        for vname, tkey in pause_set_vars:
+            if mtex_src.get(tkey) is not None:
+                safe_set_prop(hud_cdo, vname, mtex_src[tkey])
 
         n_draw = bel.create_entry_point(heg, "entry self.ReceiveDrawHUD", unreal.Vector2D(0, 0))
         n_fx = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.Conv_IntToDouble")
@@ -6913,6 +7258,23 @@ def build_playable_pawn_and_gamemode(
         n_d_cc = _bp_hud_draw_tex(hed, bel, "CompleteCardTex", bel.find_result_pin(n_ov_x), bel.find_result_pin(n_ov_y), "720.0", "410.0", "(R=1.0,G=1.0,B=1.0,A=0.98)")
         _bp_wire(bel.find_then_pin(n_cc_bg), bel.find_execute_pin(n_d_cc), "CBg->CompCard")
 
+        # 8l) Top-right FPS readout (when ShowFPS) + In-Game Pause & Settings Overlay
+        if pc_game_cls_path:
+            build_game_framework.wire_ingame_hud_fps_and_pause(
+                _fw_ctx(),
+                heg,
+                hed,
+                bel,
+                [bel.find_then_pin(n_d_cc), bel.find_else_pin(n_br_cp)],
+                as_hp,
+                fx_pin,
+                fy_pin,
+                pawn_cls_path,
+                pc_game_cls_path,
+                gi_cls_path,
+                sg_cls_path,
+            )
+
         _bp_assert_clean_compile(hud_bp, "BP_PTHorrorHUD")
         asset_save_loaded(hud_bp, only_if_is_dirty=False)
         bps["hud"] = hud_bp
@@ -6920,69 +7282,77 @@ def build_playable_pawn_and_gamemode(
     # ------------------------------------------------------------------
     # 9. BP_CaptureViewmodelRig (Shot 1 & 5 MPFB2 hands + warm bounce; auto-hides on PIE BeginPlay!)
     # ------------------------------------------------------------------
-    rig_fac = unreal.BlueprintFactory()
-    safe_set_prop(rig_fac, "parent_class", unreal.Actor)
-    rig_bp = asset_tools.create_asset("BP_CaptureViewmodelRig", BP_DEST_DIR, unreal.Blueprint, rig_fac)
-    if rig_bp is not None:
-        sub_sys = get_subsystem("SubobjectDataSubsystem")
-        if sub_sys is not None:
-            handles = list(sub_sys.k2_gather_subobject_data_for_blueprint(rig_bp))
-            if handles:
-                root_h = handles[0]
-                fp_sm = char_meshes.get("SM_FP_Hands_Flashlight")
-                _, vm_mesh = add_blueprint_component(
-                    sub_sys, rig_bp, root_h, unreal.StaticMeshComponent, "ViewmodelHands"
-                )
-                if vm_mesh is not None:
-                    if fp_sm is not None:
-                        safe_set_prop(vm_mesh, "static_mesh", fp_sm)
-                    safe_set_prop(
-                        vm_mesh,
-                        "relative_location",
-                        unreal.Vector(float(fp_offset[0]), float(fp_offset[1]), float(fp_offset[2])),
+    rig_bp = None
+    rig_path = f"{BP_DEST_DIR}/BP_CaptureViewmodelRig"
+    if asset_exists(rig_path):
+        rig_bp = asset_load(rig_path)
+        if rig_bp is not None:
+            _bp_assert_clean_compile(rig_bp, "BP_CaptureViewmodelRig")
+            bps["capture_rig"] = rig_bp
+    if rig_bp is None:
+        rig_fac = unreal.BlueprintFactory()
+        safe_set_prop(rig_fac, "parent_class", unreal.Actor)
+        rig_bp = asset_tools.create_asset("BP_CaptureViewmodelRig", BP_DEST_DIR, unreal.Blueprint, rig_fac)
+        if rig_bp is not None:
+            sub_sys = get_subsystem("SubobjectDataSubsystem")
+            if sub_sys is not None:
+                handles = list(sub_sys.k2_gather_subobject_data_for_blueprint(rig_bp))
+                if handles:
+                    root_h = handles[0]
+                    fp_sm = char_meshes.get("SM_FP_Hands_Flashlight")
+                    _, vm_mesh = add_blueprint_component(
+                        sub_sys, rig_bp, root_h, unreal.StaticMeshComponent, "ViewmodelHands"
                     )
-                    safe_set_prop(
-                        vm_mesh,
-                        "relative_rotation",
-                        unreal.Rotator(roll=float(fp_rot[2]), pitch=float(fp_rot[0]), yaw=float(fp_rot[1])),
+                    if vm_mesh is not None:
+                        if fp_sm is not None:
+                            safe_set_prop(vm_mesh, "static_mesh", fp_sm)
+                        safe_set_prop(
+                            vm_mesh,
+                            "relative_location",
+                            unreal.Vector(float(fp_offset[0]), float(fp_offset[1]), float(fp_offset[2])),
+                        )
+                        safe_set_prop(
+                            vm_mesh,
+                            "relative_rotation",
+                            unreal.Rotator(roll=float(fp_rot[2]), pitch=float(fp_rot[0]), yaw=float(fp_rot[1])),
+                        )
+                        safe_set_prop(vm_mesh, "cast_shadow", False)
+                        safe_set_prop(vm_mesh, "generate_overlap_events", False)
+                        if hasattr(unreal, "CollisionEnabled"):
+                            vm_mesh.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+
+                    _, vm_light = add_blueprint_component(
+                        sub_sys, rig_bp, root_h, unreal.PointLightComponent, "HandBounceLight"
                     )
-                    safe_set_prop(vm_mesh, "cast_shadow", False)
-                    safe_set_prop(vm_mesh, "generate_overlap_events", False)
-                    if hasattr(unreal, "CollisionEnabled"):
-                        vm_mesh.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+                    if vm_light is not None:
+                        safe_set_prop(vm_light, "relative_location", unreal.Vector(46.0, 8.0, 2.0))
+                        if hasattr(unreal, "LightUnits"):
+                            safe_set_prop(vm_light, "intensity_units", unreal.LightUnits.CANDELAS)
+                        safe_set_prop(vm_light, "intensity", 0.28)
+                        safe_set_prop(vm_light, "use_temperature", True)
+                        safe_set_prop(vm_light, "temperature", 3250.0)
+                        safe_set_prop(vm_light, "light_color", make_rgb_color(255, 218, 174))
+                        safe_set_prop(vm_light, "attenuation_radius", 68.0)
+                        safe_set_prop(vm_light, "source_radius", 11.0)
+                        safe_set_prop(vm_light, "cast_shadows", False)
+                        safe_set_prop(vm_light, "volumetric_scattering_intensity", 0.0)
 
-                _, vm_light = add_blueprint_component(
-                    sub_sys, rig_bp, root_h, unreal.PointLightComponent, "HandBounceLight"
-                )
-                if vm_light is not None:
-                    safe_set_prop(vm_light, "relative_location", unreal.Vector(46.0, 8.0, 2.0))
-                    if hasattr(unreal, "LightUnits"):
-                        safe_set_prop(vm_light, "intensity_units", unreal.LightUnits.CANDELAS)
-                    safe_set_prop(vm_light, "intensity", 0.28)
-                    safe_set_prop(vm_light, "use_temperature", True)
-                    safe_set_prop(vm_light, "temperature", 3250.0)
-                    safe_set_prop(vm_light, "light_color", make_rgb_color(255, 218, 174))
-                    safe_set_prop(vm_light, "attenuation_radius", 68.0)
-                    safe_set_prop(vm_light, "source_radius", 11.0)
-                    safe_set_prop(vm_light, "cast_shadows", False)
-                    safe_set_prop(vm_light, "volumetric_scattering_intensity", 0.0)
+            reg = bel.find_event_graph(rig_bp)
+            red = bge.get_graph_editor(reg)
+            bel.compile_blueprint(rig_bp)
+            n_bp = bel.create_entry_point(reg, "entry self.ReceiveBeginPlay", unreal.Vector2D(0, 0))
+            n_hd = red.add_call_function_node("/Script/Engine.Actor.SetActorHiddenInGame")
+            n_gl = red.add_get_member_variable_node("HandBounceLight")
+            n_vl = red.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
+            _bp_wire(bel.find_then_pin(n_bp), bel.find_execute_pin(n_hd), "RigBP->Hide")
+            _bp_set_pin(n_hd, "bNewHidden", "true")
+            _bp_wire(bel.find_then_pin(n_hd), bel.find_execute_pin(n_vl), "RigHide->OffLight")
+            _bp_wire(bel.find_result_pin(n_gl), bel.find_self_pin(n_vl), "Bounce->OffLight")
+            _bp_set_pin(n_vl, "bNewVisibility", "false")
 
-        reg = bel.find_event_graph(rig_bp)
-        red = bge.get_graph_editor(reg)
-        bel.compile_blueprint(rig_bp)
-        n_bp = bel.create_entry_point(reg, "entry self.ReceiveBeginPlay", unreal.Vector2D(0, 0))
-        n_hd = red.add_call_function_node("/Script/Engine.Actor.SetActorHiddenInGame")
-        n_gl = red.add_get_member_variable_node("HandBounceLight")
-        n_vl = red.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
-        _bp_wire(bel.find_then_pin(n_bp), bel.find_execute_pin(n_hd), "RigBP->Hide")
-        _bp_set_pin(n_hd, "bNewHidden", "true")
-        _bp_wire(bel.find_then_pin(n_hd), bel.find_execute_pin(n_vl), "RigHide->OffLight")
-        _bp_wire(bel.find_result_pin(n_gl), bel.find_self_pin(n_vl), "Bounce->OffLight")
-        _bp_set_pin(n_vl, "bNewVisibility", "false")
-
-        _bp_assert_clean_compile(rig_bp, "BP_CaptureViewmodelRig")
-        asset_save_loaded(rig_bp, only_if_is_dirty=False)
-        bps["capture_rig"] = rig_bp
+            _bp_assert_clean_compile(rig_bp, "BP_CaptureViewmodelRig")
+            asset_save_loaded(rig_bp, only_if_is_dirty=False)
+            bps["capture_rig"] = rig_bp
 
     # ------------------------------------------------------------------
     # 10. GM_PTDemo (binds BP_PTPlayerPawn + BP_PTHorrorHUD)
@@ -6993,6 +7363,8 @@ def build_playable_pawn_and_gamemode(
     if gm_bp is not None and pawn_bp is not None:
         gm_cdo = unreal.get_default_object(gm_bp.generated_class())
         safe_set_prop(gm_cdo, "default_pawn_class", pawn_bp.generated_class())
+        if pc_game_bp is not None:
+            safe_set_prop(gm_cdo, "player_controller_class", pc_game_bp.generated_class())
         if hud_bp is not None:
             safe_set_prop(gm_cdo, "hud_class", hud_bp.generated_class())
         _bp_assert_clean_compile(gm_bp, "GM_PTDemo")
@@ -7053,6 +7425,14 @@ def build_playable_pawn_and_gamemode(
         _bp_assert_clean_compile(flicker_bp, "BP_FlickerLamp")
         asset_save_loaded(flicker_bp, only_if_is_dirty=False)
         bps["flicker"] = flicker_bp
+
+    # ------------------------------------------------------------------
+    # 12. Main Menu Blueprints (PC_MainMenu, HUD_MainMenu, GM_MainMenu)
+    # ------------------------------------------------------------------
+    menu_bps = build_game_framework.build_main_menu_blueprints(
+        _fw_ctx(), bps, imported or {}, menu_texs or {}
+    )
+    bps.update(menu_bps)
 
     return bps
 
@@ -8245,8 +8625,9 @@ def build_pt_demo_level(
     char_manifest: Optional[Dict[str, Any]] = None,
     colab_assets: Optional[Dict[str, Any]] = None,
     dirty_only_save: bool = True,
+    retro_mat: Optional[Any] = None,
 ) -> None:
-    """Create /Game/Maps/L_1F_PTDemo, populate actors, assign GameMode, and save all assets."""
+    """Create /Game/Maps/L_1F_PTDemo using Full Original 6-Room 1F Topology + Full 1F Mechanics + 540p Retro Pass."""
     ensure_dir("/Game/Maps")
     level_sub = get_subsystem("LevelEditorSubsystem")
     ell = getattr(unreal, "EditorLevelLibrary", None)
@@ -8258,80 +8639,64 @@ def build_pt_demo_level(
             new_level_ok = bool(ell.new_level(MAP_PATH))
 
     if not new_level_ok:
-        # L_1F_PTDemo already exists / is loaded as EditorStartupMap; load & clear actors cleanly (0 errors).
         if level_sub is not None and hasattr(level_sub, "load_level") and asset_exists(MAP_PATH):
             level_sub.load_level(MAP_PATH)
-        actor_sub = get_subsystem("EditorActorSubsystem")
-        existing_actors: List[Any] = []
-        if actor_sub is not None and hasattr(actor_sub, "get_all_level_actors"):
-            existing_actors = list(actor_sub.get_all_level_actors() or [])
-        elif ell is not None and hasattr(ell, "get_all_level_actors"):
-            existing_actors = list(ell.get_all_level_actors() or [])
-        cleared = 0
-        skip_class_names = {
-            "WorldSettings",
-            "Brush",
-            "DefaultPhysicsVolume",
-            "GameNetworkManager",
-            "AbstractNavData",
-            "GameplayDebuggerPlayerManager",
-            "ChaosDebugDrawActor",
-        }
-        for act in existing_actors:
-            try:
-                cls_name = act.get_class().get_name()
-                if cls_name in skip_class_names:
-                    continue
-                if actor_sub is not None and hasattr(actor_sub, "destroy_actor"):
-                    if actor_sub.destroy_actor(act):
-                        cleared += 1
-                elif ell is not None and hasattr(ell, "destroy_actor"):
-                    if ell.destroy_actor(act):
-                        cleared += 1
-            except Exception:
-                pass
-        log_info(f"Cleared {cleared} existing level actors in {MAP_PATH} for clean idempotent rebuild.")
 
-    spawn_corridor_architecture(mesh_manifest, meshes, mi_lookup)
-    spawn_storm_rain_curtains(mi_lookup)
-    spawn_leak_decals(decal_mi_lookup)
-    _p_cnt, _cn_cnt, bucket_loc = spawn_clutter_and_cn_decals(
-        clutter_manifest, clutter_assets or {}
-    )
-    spawn_colab_drop_placements(colab_assets)
-    light_refs = spawn_lighting_and_atmosphere(
-        imported, flicker_bp=bps.get("flicker"), char_manifest=char_manifest
-    )
-    spawn_audio_actors(imported, bucket_loc=bucket_loc)
-    spawn_characters_and_gameplay_actors(bps, imported, char_manifest, light_refs)
-    spawn_player_start_and_cameras()
+    u_sub = get_subsystem("UnrealEditorSubsystem")
+    world = None
+    if u_sub is not None and hasattr(u_sub, "get_editor_world"):
+        world = u_sub.get_editor_world()
+    elif ell is not None and hasattr(ell, "get_editor_world"):
+        world = ell.get_editor_world()
 
-    # Bind GM_PTDemo to level WorldSettings
+    # 1) Build/import 1F giant brush-paint signs & room/resident enamel plaques
+    sign_mis = build_1f_original_level.ensure_1f_sign_assets(_fw_ctx())
+
+    # 2) Populate complete 6-room + multi-corridor 1F Tenement Architecture, Lighting, Atmosphere & Clutter
+    world_anchors = build_1f_original_level.populate_1f_original_world(
+        _fw_ctx(),
+        world,
+        bps,
+        imported,
+        sign_mis,
+        mi_lookup=mi_lookup,
+        decal_mi_lookup=decal_mi_lookup,
+        clutter_assets=clutter_assets,
+        meshes=meshes,
+        char_manifest=char_manifest,
+    )
+
+    # 3) Spawn all Full Original 1F Interactive Gameplay Blueprints (7 Doors, Key, 6 Batteries, Note, 4 Meters,
+    #    4 Wardrobes, 4 Knock Doors, AI Lin Suqiu, Taboo Director) + attach M_PP_Retro540p to PPV!
+    build_1f_mechanics.spawn_1f_mechanics_actors(
+        _fw_ctx(),
+        world_anchors,
+        bps,
+        imported,
+        mi_lookup,
+        retro_mat=retro_mat,
+    )
+
+    # 4) Bind GM_PTDemo to level WorldSettings
     gm_bp = bps.get("gamemode")
-    if gm_bp is not None:
+    if gm_bp is not None and world is not None:
         try:
-            u_sub = get_subsystem("UnrealEditorSubsystem")
-            world = None
-            if u_sub is not None and hasattr(u_sub, "get_editor_world"):
-                world = u_sub.get_editor_world()
-            elif ell is not None and hasattr(ell, "get_editor_world"):
-                world = ell.get_editor_world()
-            if world is not None:
-                ws = world.get_world_settings()
-                if ws is not None:
-                    safe_set_prop(ws, "default_game_mode", gm_bp.generated_class())
-                    log_info("Bound GM_PTDemo to L_1F_PTDemo WorldSettings.")
+            ws = world.get_world_settings()
+            if ws is not None:
+                safe_set_prop(ws, "default_game_mode", gm_bp.generated_class())
+                log_info("Bound GM_PTDemo to L_1F_PTDemo WorldSettings.")
         except Exception as exc:
             log_warn(f"Failed to bind WorldSettings GameMode: {exc}")
 
-    # Position default editor viewport camera along the hero 16m corridor perspective
-    u_sub = get_subsystem("UnrealEditorSubsystem")
+    # 5) Position default editor viewport camera along the hero 1F corridor perspective
     if u_sub is not None and hasattr(u_sub, "set_level_viewport_camera_info"):
         try:
-            hero = CAPTURE_CAMERAS[0]
+            hcam = world_anchors.get("hero_camera") or {}
+            hloc = tuple(hcam.get("location_cm", CAPTURE_CAMERAS[0]["location"]))
+            htgt = tuple(hcam.get("target_cm", CAPTURE_CAMERAS[0]["target"]))
             u_sub.set_level_viewport_camera_info(
-                unreal.Vector(*hero["location"]),
-                compute_look_at_rotator(hero["location"], hero["target"]),
+                unreal.Vector(*hloc),
+                compute_look_at_rotator(hloc, htgt),
             )
         except Exception:
             pass
@@ -8342,7 +8707,7 @@ def build_pt_demo_level(
         ell.save_current_level()
 
     asset_save_directory(CONTENT_ROOT, only_if_is_dirty=dirty_only_save, recursive=True)
-    log_info(f"Saved level {MAP_PATH} (dirty_only_save={dirty_only_save}).")
+    log_info(f"Saved Full Original 1F level {MAP_PATH} (dirty_only_save={dirty_only_save}).")
 
 
 # ---------------------------------------------------------------------------
@@ -8466,7 +8831,10 @@ def start_lumen_capture_sequence(shots_dir: Path) -> None:
             one_based = str(cam_i + 1)
             cname = spec["name"].lower()
             fname = spec["filename"].lower()
-            if any(tok == one_based or tok in cname or tok in fname for tok in tokens):
+            if any(
+                (tok == one_based if tok.isdigit() else (tok in cname or tok in fname))
+                for tok in tokens
+            ):
                 selected_indices.append(cam_i)
         if not selected_indices:
             selected_indices = [0]
@@ -8757,7 +9125,8 @@ def _load_existing_assets_fast(
         "SFX_RedPen_Scratch",
         "SFX_Rule_Violation",
         "SFX_Walkie_Squelch",
-    ]:
+        "SFX_Title_BGM_404",
+    ] + [spec[0] for spec in build_1f_mechanics.AUDIO_1F_SPECS]:
         snd = asset_load(f"{AUDIO_DEST_DIR}/{aud_id}")
         if snd is not None:
             imported["audio"][aud_id] = snd
@@ -8818,13 +9187,23 @@ def _load_existing_assets_fast(
 
 def _load_existing_blueprints_fast() -> Dict[str, Any]:
     mapping = {
+        "save_game": "SG_XingfuliSave",
+        "game_instance": "GI_XingfuliGameInstance",
+        "pc_game": "PC_PTGameController",
+        "pc_main_menu": "PC_MainMenu",
+        "hud_main_menu": "HUD_MainMenu",
+        "gm_main_menu": "GM_MainMenu",
         "pawn": "BP_PTPlayerPawn",
+        "door_1f": "BP_Door_1F",
+        "key_1f": "BP_KeyPickup_1F",
+        "battery_1f": "BP_BatteryPickup_1F",
+        "story_note_1f": "BP_StoryNote_1F",
         "meter_box": "BP_MeterBox_1F",
-        "red_lamp_taboo": "BP_RedLampTaboo",
-        "breaker": "BP_BreakerSwitch_1F",
-        "interact_spot": "BP_StoryInteractSpot",
-        "scare": "BP_LinSuqiuScare",
-        "storm_lightning": "BP_StormLightning",
+        "wardrobe_1f": "BP_Wardrobe_1F",
+        "knock_door_1f": "BP_KnockDoor_1F",
+        "lin_suqiu_ai": "BP_LinSuqiuAI",
+        "taboo_director": "BP_TabooDirector_1F",
+        "tutorial_director": "BP_TutorialDirector_1F",
         "hud": "BP_PTHorrorHUD",
         "capture_rig": "BP_CaptureViewmodelRig",
         "gamemode": "GM_PTDemo",
@@ -8866,10 +9245,11 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
 
         if scope == "level-only":
             log_info("[Scope=level-only] Skipping all asset/material/Blueprint reimports; loading existing /Game/ assets...")
-            imported, meshes, masters, mi_lookup, decal_mi_lookup, clutter_assets, _char_assets = (
+            imported, meshes, masters, mi_lookup, decal_mi_lookup, clutter_assets, char_assets = (
                 _load_existing_assets_fast(asset_manifest, mesh_manifest, clutter_manifest, char_manifest)
             )
             bps = _load_existing_blueprints_fast()
+            _retro_mpc, retro_mat = build_1f_mechanics.build_retro540p_postprocess_assets(_fw_ctx())
             colab_assets = import_colab_drops_incremental(masters, mi_lookup)
             build_pt_demo_level(
                 asset_manifest,
@@ -8884,20 +9264,30 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
                 char_manifest=char_manifest,
                 colab_assets=colab_assets,
                 dirty_only_save=True,
+                retro_mat=retro_mat,
+            )
+            build_game_framework.build_main_menu_level(
+                _fw_ctx(), mesh_manifest, imported, meshes, mi_lookup, bps, char_assets=char_assets
             )
         elif scope == "gameplay-only":
-            log_info("[Scope=gameplay-only] Skipping all base textures/meshes/materials; rebuilding HUD, Blueprints & Level...")
+            log_info("[Scope=gameplay-only] Skipping all base textures/meshes/materials; rebuilding HUD, Retro540p, Blueprints & Levels...")
             imported, meshes, masters, mi_lookup, decal_mi_lookup, clutter_assets, char_assets = (
                 _load_existing_assets_fast(asset_manifest, mesh_manifest, clutter_manifest, char_manifest)
             )
-            hud_texs = generate_and_import_hud_textures()
-            bps = build_playable_pawn_and_gamemode(
+            build_game_framework.import_framework_audio(_fw_ctx(), imported)
+            build_1f_mechanics.import_1f_full_audio(_fw_ctx(), imported)
+            _retro_mpc, retro_mat = build_1f_mechanics.build_retro540p_postprocess_assets(_fw_ctx())
+            hud_texs = build_1f_mechanics.generate_and_import_1f_full_hud_textures(_fw_ctx())
+            menu_texs = build_game_framework.generate_and_import_menu_hud_textures(_fw_ctx())
+            bps = build_1f_mechanics.build_1f_mechanics_blueprints(
+                _fw_ctx(),
                 masters=masters,
                 imported=imported,
                 char_manifest=char_manifest,
                 char_assets=char_assets,
                 hud_texs=hud_texs,
                 mi_lookup=mi_lookup,
+                menu_texs=menu_texs,
             )
             colab_assets = import_colab_drops_incremental(masters, mi_lookup)
             build_pt_demo_level(
@@ -8913,6 +9303,10 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
                 char_manifest=char_manifest,
                 colab_assets=colab_assets,
                 dirty_only_save=True,
+                retro_mat=retro_mat,
+            )
+            build_game_framework.build_main_menu_level(
+                _fw_ctx(), mesh_manifest, imported, meshes, mi_lookup, bps, char_assets=char_assets
             )
         elif scope == "materials-only":
             log_info("[Scope=materials-only] Loading existing textures/meshes; updating changed materials only...")
@@ -8922,27 +9316,33 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
             mi_lookup, _decal_mi_lookup, masters = build_all_material_instances(
                 asset_manifest, mesh_manifest, imported
             )
+            build_1f_mechanics.build_retro540p_postprocess_assets(_fw_ctx())
             bind_materials_to_meshes(mesh_manifest, meshes, mi_lookup)
             asset_save_directory(CONTENT_ROOT, only_if_is_dirty=True, recursive=True)
         else:
             # incremental (default) or full
             imported = import_all_textures_and_media(asset_manifest)
+            build_1f_mechanics.import_1f_full_audio(_fw_ctx(), imported)
             meshes = import_all_meshes(mesh_manifest)
             mi_lookup, decal_mi_lookup, masters = build_all_material_instances(
                 asset_manifest, mesh_manifest, imported
             )
+            _retro_mpc, retro_mat = build_1f_mechanics.build_retro540p_postprocess_assets(_fw_ctx())
             bind_materials_to_meshes(mesh_manifest, meshes, mi_lookup)
             clutter_assets = import_and_build_clutter_assets(clutter_manifest, masters, mi_lookup)
             char_assets = import_and_build_character_assets(char_manifest, masters, mi_lookup)
             colab_assets = import_colab_drops_incremental(masters, mi_lookup)
-            hud_texs = generate_and_import_hud_textures()
-            bps = build_playable_pawn_and_gamemode(
+            hud_texs = build_1f_mechanics.generate_and_import_1f_full_hud_textures(_fw_ctx())
+            menu_texs = build_game_framework.generate_and_import_menu_hud_textures(_fw_ctx())
+            bps = build_1f_mechanics.build_1f_mechanics_blueprints(
+                _fw_ctx(),
                 masters=masters,
                 imported=imported,
                 char_manifest=char_manifest,
                 char_assets=char_assets,
                 hud_texs=hud_texs,
                 mi_lookup=mi_lookup,
+                menu_texs=menu_texs,
             )
             build_pt_demo_level(
                 asset_manifest,
@@ -8957,6 +9357,10 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
                 char_manifest=char_manifest,
                 colab_assets=colab_assets,
                 dirty_only_save=(scope != "full"),
+                retro_mat=retro_mat,
+            )
+            build_game_framework.build_main_menu_level(
+                _fw_ctx(), mesh_manifest, imported, meshes, mi_lookup, bps, char_assets=char_assets
             )
 
         cache.save()
@@ -8969,7 +9373,7 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
             f"colab_packs={cache.stats['colab_packs']}, colab_assets={cache.stats['colab_assets']} "
             f"(cache -> {BUILD_CACHE_PATH})"
         )
-        log_info("ALL DONE! /Game/Maps/L_1F_PTDemo is ready to play.")
+        log_info("ALL DONE! /Game/Maps/L_MainMenu and /Game/Maps/L_1F_PTDemo are ready to play.")
     finally:
         _ACTIVE_BUILD_CACHE = None
 

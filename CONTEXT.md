@@ -1,9 +1,9 @@
 # 《幸福里 404：夜间抄表守则》项目上下文（CONTEXT）
 
-> 最后扫描确认：2026-12-26（基于 `v3.0.0` 生产构建、全量 `npm run check`、Godot 4.8 1:1 原版验收与 UE 5.9 Lumen/Nanite 1F 垂直切片验收）。
+> 最后扫描确认：2026-12-27（基于 `v3.1.0` 生产构建、全量 `npm run check`、Godot 4.8 1:1 原版验收与 UE 5.9 Lumen/Nanite 1F 六室全机制重制 + 桌面端「虚幻 5 次世代版」自更新通道验收）。
 
 ## 1. 项目是什么
-- **定位**：第一人称复古 540p《恶魔轮盘》像素 3D · 录像带戏中戏 · 中式民俗规则怪谈恐怖游戏，并拓展《幸福里 404：百鬼夜签》无限人数纯第一人称联机大沙盘、Godot 4.8 Forward+ 高画质双模式客户端与 UE 5.9 Lumen + Nanite《P.T.》级 1F 可玩垂直切片（仓库名 `xingfuli-404`，当前 `package.json` 版本 `3.0.0`）。
+- **定位**：第一人称复古 540p《恶魔轮盘》像素 3D · 录像带戏中戏 · 中式民俗规则怪谈恐怖游戏，并拓展《幸福里 404：百鬼夜签》无限人数纯第一人称联机大沙盘、Godot 4.8 Forward+ 高画质双模式客户端与 UE 5.9 Lumen + Nanite《P.T.》级 1F 可玩垂直切片（已升级为 1F 六室全机制重制，含桌面端「虚幻 5 次世代版」自更新通道与免引擎 Win64 Shipping 独立运行包；仓库名 `xingfuli-404`，当前 `package.json` 版本 `3.1.0`）。
 - **背景与主角**：1999 年 11 月 27 日深夜 `00:05`，供电所临时抄表员**陈默**（老周徒弟）手持老旧铁壳手电与木夹板，在凌晨 `05:55` 前巡查即将拆迁的幸福里 4 号楼（1F–7F），完成抄表并追查老周失联及 404 室火灾真相。
 - **核心设定**：「楼是认纸的」——纸上签过谁的名字，楼就留谁。
 
@@ -19,6 +19,10 @@
 - **叙事与三结局**：何所长 CH-04 非阻塞对讲机（奔跑中亦支持 `1/2/3`/沉默分支）+ 老周 6 页笔记 + 7F「四〇四 · 全楼总表」抉择，通向三结局：`normal`（侥幸下班）/ `true`（404 结案）/ `hidden`（顶替），解锁 `localStorage` 持久异常图鉴。
 
 ## 4. 现在做到哪了
+- **已发布基线（`v3.1.0`，推送 `main` 触发自动发版 + `latest` Release 上传 UE5 独立运行包；UE 5.9 1F 六室全机制 1:1 重制与深度优化轮 + 桌面端「虚幻 5 次世代版」自更新通道 + 免引擎 Win64 Shipping 独立运行包）**：
+  - **UE 5.9 1F 六室全机制 1:1 重制与深度优化轮（`ue5-demo/`，`v3.1.0`）**：6 室建筑质感升格（8 肋铁丝防爆网罩绿搪瓷吊灯放射网影、工业双管荧光灯架、双层踢脚线/绿墙裙压条/混凝土过梁/露筋转角柱/双阶门套亮子、3D 嵌铜条高镜面水磨石水洼 `WetRoughness=0.012` Lumen 实时倒影、8 套多部件 1999 叙事家具与房间光色引导）、双态 1999 实景主菜单 + 5 步零弹窗实景新手教程、第一人称手感与 `M_PP_Retro540p` 20 阶色深 + 4×4 Bayer 精调（`F2` 瞬切原生 Lumen 高清），**21/21 原生蓝图 0 Errors / 0 Warnings**（`build_1f_original_level.py`、`build_1f_mechanics.py`、`build_game_framework.py`）。
+  - **桌面端「虚幻 5 次世代版」自更新通道（`desktop/` + `src/`，`v3.1.0`）**：`desktop/ue5Runtime.cjs`（16/16 单测）、`src/utils/desktopUe5Bridge.ts`、`src/components/Ue5EditionModal.tsx`：检测 `ue5-runtime.json`、流式下载进度与取消、实算 SHA-256 校验、防路径穿越原子解压、全屏/窗口直启并隐藏恢复启动器、`autoLaunchUe5` 自动直进、异常回滚哨兵、本地离线 `--with-ue5` 整包，100% 保留既有 `.blockmap` 差量自更新与开机健康回滚。
+  - **免虚幻引擎 Win64 Shipping 独立运行包（`E:\UE_Builds\`，`v3.1.0`）**：`Xingfuli404-UE5-Win64-3.1.0.zip`（**761.26 MiB**）+ 精确 SHA-256 清单 `ue5-runtime.json`，实机 DX12 独立启动 0 崩溃并写入存档；`ue5-demo/package_ue5_shipping.ps1` 出包、`scripts/publish-ue5-runtime.mjs`（`--dry-run` 本地校验 / 正式上传 `latest` Release 并滚动清理旧包）。
 - **已发布基线（`v3.0.0`，推送 `main` 触发自动发版；UE 5.9 Lumen + Nanite《P.T.》级 1F 可玩垂直切片 + 增量 `-NullRHI` 零烤机与 Colab 云端资产管线 + Godot 4.8 1F 叙事阻断/透空窗景与原版 1:1 还原）**：
   - **UE 5.9 Lumen + Nanite《P.T.》级 1F 可玩垂直切片（`ue5-demo/`，`v3.0.0`）**：16m L 形 1999 筒子楼走廊（10 套 95,914 面走廊模块 + 13 套 1999 杂物与正字中文民俗贴花 + 2K/4K 照片扫描 PBR + 水磨石镜面水洼与菲涅尔/SSS 着色器 + MPFB2 第一人称手电与冷月光林素秋初见），落地 11 个 0 错原生蓝图（四户电表 `[1]/[2]` 核销/异常电弧、7s 红灯禁忌、L 翼拉闸、窗外暴雨双闪远雷与动态心跳，共 389 资产），Zen/DDC 锁定 `E:\UE_DDC` 护盘；`.gitignore` 屏蔽重型二进制缓存与下载素材，仅入库轻量可复现源码与脚本。
   - **UE 增量零烤机模式 × Google Colab Ultra/Pro 重算力资产卸载流水线（`ue5-demo/colab/`，`v3.0.0`）**：`build_pt_demo.py` / `run_build_demo.ps1` 落成 `Saved/build_cache.json` 哈希增量跳过（默认 `-Mode incremental` + `-NullRHI` 0% GPU，停用自动截屏，按需 `-Shot 1` 单拍）与 `ColabDrops` 自动合入；新增 2 套 Colab 笔记本（Hunyuan3D-2 高模、Real-ESRGAN 4K PBR、Linux Blender OptiX/CUDA 烘焙）与本地一键校验导入脚本 `import_colab_bundle.ps1`。

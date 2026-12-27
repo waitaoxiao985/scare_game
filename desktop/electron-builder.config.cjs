@@ -8,9 +8,20 @@
  * - 同时提供 AZURE_SIGN_* 四项与 AZURE_CLIENT_SECRET 时，启用 Azure Trusted Signing。
  * 没有证书时导出的配置与 package.json 完全一致，构建行为不变。
  */
+const fs = require('node:fs');
+const path = require('node:path');
 const pkg = require('./package.json');
 
 const config = JSON.parse(JSON.stringify(pkg.build || {}));
+
+const bundledUe5Dir = path.join(__dirname, 'ue5-bundled');
+if (fs.existsSync(bundledUe5Dir)) {
+  config.extraResources = [
+    ...(Array.isArray(config.extraResources) ? config.extraResources : []),
+    { from: 'ue5-bundled', to: 'ue5' },
+  ];
+  console.log('[electron-builder] 检测到 desktop/ue5-bundled，将随包打入离线 UE 5.9 运行时 (resources/ue5)。');
+}
 
 const azure = {
   endpoint: process.env.AZURE_SIGN_ENDPOINT || '',

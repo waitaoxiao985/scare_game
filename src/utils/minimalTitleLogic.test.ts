@@ -156,4 +156,55 @@ describe('minimalTitleLogic (buildTitleMenuItems & tutorial visibility)', () => 
     assert.equal(idx, 0);
     assert.equal(nextMenuFocusIndex(0, items.length, 'ArrowUp'), items.length - 1);
   });
+
+  it('inserts 虚幻 5 次世代版 right below 开始巡楼 only when hasUe5Handler=true without altering primary action', () => {
+    const newPlayerDesktop = buildTitleMenuItems({
+      showTutorial: true,
+      checkpointFloor: null,
+      isDesktop: true,
+      hasUe5Handler: true,
+      hasMultiplayerHandler: true,
+    });
+    assert.deepEqual(
+      newPlayerDesktop.map((item) => item.id),
+      ['tutorial', 'start', 'ue5', 'multiplayer', 'archive', 'settings', 'quit']
+    );
+    assert.equal(newPlayerDesktop[0].id, 'tutorial');
+    assert.equal(newPlayerDesktop[0].isPrimary, true);
+    assert.equal(newPlayerDesktop[2].id, 'ue5');
+    assert.equal(newPlayerDesktop[2].label, '虚幻 5 次世代版');
+    assert.equal(newPlayerDesktop[2].testId, 'open-ue5-edition-btn');
+    assert.equal(newPlayerDesktop[2].isPrimary, false);
+    assert.equal(
+      resolvePrimaryTitleAction({
+        showTutorial: true,
+        isDesktop: true,
+        hasUe5Handler: true,
+      }),
+      'tutorial'
+    );
+
+    const veteranDesktop = buildTitleMenuItems({
+      showTutorial: false,
+      checkpointFloor: 2,
+      isDesktop: true,
+      hasUe5Handler: true,
+    });
+    assert.deepEqual(
+      veteranDesktop.map((item) => item.id),
+      ['continue', 'start', 'ue5', 'archive', 'settings', 'quit']
+    );
+    assert.equal(veteranDesktop[0].id, 'continue');
+    assert.equal(veteranDesktop[0].isPrimary, true);
+    assert.equal(veteranDesktop[2].id, 'ue5');
+    assert.equal(
+      resolvePrimaryTitleAction({
+        showTutorial: false,
+        checkpointFloor: 2,
+        isDesktop: true,
+        hasUe5Handler: true,
+      }),
+      'continue'
+    );
+  });
 });
