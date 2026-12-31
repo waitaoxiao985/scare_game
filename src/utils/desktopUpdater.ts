@@ -212,10 +212,14 @@ export function isUpdateVisible(state: UpdateState | null): boolean {
 }
 
 /** 标题页加载完成 → 告诉主进程“本次启动健康”，用于更新后启动异常检测/回滚。 */
-export function markBootHealthy(): void {
+export async function markBootHealthy(): Promise<void> {
   const updater = getDesktopUpdater();
   if (!updater) return;
-  void updater.markBootHealthy().catch(() => {});
+  try {
+    await updater.markBootHealthy();
+  } catch {
+    /* 容错：上报失败不阻塞启动器交互 */
+  }
 }
 
 export function formatMegabytes(bytes: number | undefined): string {

@@ -25,6 +25,7 @@ Implements 100% original Three.js 1F gameplay parity + 540p Bayer ordered-dither
 
 from __future__ import annotations
 
+import importlib
 import json
 import math
 import shutil
@@ -32,7 +33,14 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+import audio_mix_director  # type: ignore
+import blender_1f_props  # type: ignore
 import build_game_framework  # type: ignore
+import patrol_hud
+import patrol_arrival as arrival
+import hm_inspection
+from ui_layout import TOAST_IDS
+import hm_player_rig  # type: ignore
 
 try:
     import unreal  # type: ignore
@@ -71,7 +79,7 @@ AUDIO_1F_SPECS: List[Tuple[str, str, int, bool]] = [
 def import_1f_full_audio(ctx: Any, imported: Dict[str, Any]) -> None:
     """Transcode 17 original public/audio Flow Music OGGs via ffmpeg -> 48kHz PCM16 WAVs and import."""
     audio_map = imported.setdefault("audio", {})
-    pub_audio_dir = ctx.PROJECT_DIR.parent / "public" / "audio"
+    pub_audio_dir = ctx.PROJECT_DIR / "SourceAudio"
     out_dir = ctx.PROJECT_DIR / "Saved" / "Audio_1F_Full"
     out_dir.mkdir(parents=True, exist_ok=True)
     ctx.ensure_dir(ctx.AUDIO_DEST_DIR)
@@ -142,15 +150,15 @@ def build_retro540p_postprocess_assets(ctx: Any) -> Tuple[Any, Any]:
             unreal.MaterialParameterCollectionFactoryNew(),
         )
     scalar_defs = [
-        ("RetroEnabled", 1.0),
+        ("RetroEnabled", 0.0),
         ("PixelWidth", 960.0),
         ("PixelHeight", 540.0),
-        ("ColorLevels", 20.0),
-        ("DitherStrength", 0.68),
-        ("ScanlineStrength", 0.048),
-        ("VignetteStrength", 0.14),
-        ("VhsTracking", 0.045),
-        ("ChromaShift", 0.0006),
+        ("ColorLevels", 28.0),
+        ("DitherStrength", 0.26),
+        ("ScanlineStrength", 0.022),
+        ("VignetteStrength", 0.10),
+        ("VhsTracking", 0.018),
+        ("ChromaShift", 0.0005),
     ]
     if mpc is not None:
         existing_vals: Dict[str, float] = {}
@@ -234,81 +242,60 @@ def build_retro540p_postprocess_assets(ctx: Any) -> Tuple[Any, Any]:
         mel.connect_material_expressions(p_ph, "", pix_res, "B")
 
         hlsl_code = """
-// Authentic 1999 540p Bayer Ordered-Dithered VHS Retro Pass over UE 5.9 Lumen
-if (RetroEnabled < 0.5)
-{
-    return NativeCol.rgb;
-}
-
-float2 res = max(PixRes, float2(320.0, 180.0));
+// Millennium Dream (《千禧梦》) Dual-Mode PostProcess over UE 5.9 Lumen:
+//   - RetroEnabled < 0.5 (Default): Clean 1:1 native UE 5.9 Lumen passthrough (zero double-tint/grain stacking)
+//   - RetroEnabled >= 0.5 ([F2] Camera Filter): 1999 CCD / DV Camcorder Soft Memory Filter
 float2 vuv = saturate(VUV);
-float2 pixGrid = floor(vuv * res);
 float2 centered = vuv - 0.5;
 float dist = length(centered);
 
-// Subtle integer-snapped VHS tracking jitter & bottom head-switching strip (restrained for Chinese text clarity)
-float2 sampleVUV = vuv;
-float tapeTick = floor(TimeVal * 18.0);
-float rowId = pixGrid.y;
-float rowHash = frac(sin(dot(float2(rowId * 1.37, tapeTick), float2(12.9898, 78.233))) * 43758.5453);
-
-// Bottom 1.8% VHS head-switching shimmer
-float headBand = 1.0 - smoothstep(0.0, 0.018, 1.0 - vuv.y);
-if (headBand > 0.001)
+if (RetroEnabled < 0.5)
 {
-    float headPx = floor((rowHash - 0.5) * headBand * (3.0 + VhsTracking * 6.0) + 0.5);
-    sampleVUV.x += headPx / res.x;
+    return max(NativeCol.rgb, float3(0.0, 0.0, 0.0));
 }
 
-// Gentle periodic tracking wave
-float trackCenter = frac(TimeVal * 0.11);
-float bandMask = smoothstep(0.035, 0.0, abs(vuv.y - trackCenter));
-float jitterPx = floor(bandMask * (rowHash - 0.5) * 2.2 * VhsTracking + 0.5);
-sampleVUV.x += jitterPx / res.x;
+// [F2] 1999 Old Digital Camera / CCD Memory Filter (cool-green shadow floor + soft highlight rolloff, no orange wash)
+float2 res = max(PixRes, float2(480.0, 270.0));
+float2 pixGrid = floor(vuv * res);
+float2 snappedVUV = (pixGrid + 0.5) / res;
 
-// Snap to crisp 960x540 pixel centers
-float2 snappedVUV = (floor(saturate(sampleVUV) * res) + 0.5) / res;
-
-// Subtle pixel-snapped radial RGB chromatic aberration
 float2 dir = (dist > 0.0001) ? (centered / dist) : float2(0.0, 0.0);
-float2 chromaOff = dir * ChromaShift * smoothstep(0.14, 0.78, dist);
-chromaOff = floor(chromaOff * res + 0.5) / res;
+float2 chromaOff = dir * ChromaShift * smoothstep(0.18, 0.82, dist);
 
 float2 uvR = ClampSceneTextureUV(ViewportUVToSceneTextureUV(saturate(snappedVUV + chromaOff), 14), 14);
 float2 uvG = ClampSceneTextureUV(ViewportUVToSceneTextureUV(saturate(snappedVUV), 14), 14);
 float2 uvB = ClampSceneTextureUV(ViewportUVToSceneTextureUV(saturate(snappedVUV - chromaOff), 14), 14);
 
 float3 col;
-col.r = SceneTextureLookup(uvR, 14, false).r;
-col.g = SceneTextureLookup(uvG, 14, false).g;
-col.b = SceneTextureLookup(uvB, 14, false).b;
+col.r = SceneTextureLookup(uvR, 14, true).r;
+col.g = SceneTextureLookup(uvG, 14, true).g;
+col.b = SceneTextureLookup(uvB, 14, true).b;
 
-// Fine 540p pixel-locked nocturnal film grain (silky in wet Lumen reflections, subtle shadow texture)
+// Subtle 1999 CCD cool-green shadow floor + neutral-ivory soft highlight rolloff
+float luma = dot(col, float3(0.299, 0.587, 0.114));
+float shadowMask = 1.0 - smoothstep(0.04, 0.36, luma);
+col += float3(0.002, 0.008, 0.007) * shadowMask;
+col *= lerp(float3(0.95, 1.01, 0.99), float3(1.00, 0.99, 0.97), smoothstep(0.18, 0.82, luma));
+// Soft highlight knee so bright highlights roll off like CCD sensor saturation
+col = col / (1.0 + max(col - 0.82, 0.0) * 0.45);
+
 float frameSeed = floor(TimeVal * 24.0) * 0.173;
 float2 gCoord = pixGrid + float2(frameSeed * 97.0, frameSeed * 53.0);
 float grain = frac(sin(dot(gCoord, float2(12.9898, 78.233))) * 43758.5453) - 0.5;
-float luma = dot(col, float3(0.299, 0.587, 0.114));
-float shadowWeight = lerp(0.84, 0.22, smoothstep(0.14, 0.72, luma));
-col = saturate(col + grain * 0.015 * shadowWeight);
+col = saturate(col + grain * 0.016);
 
-// Subtle optical CRT/VHS edge vignette (preserves UE 5.9 volumetric depth & doorway falloff)
-float vig = smoothstep(0.38, 0.98, dist);
-col *= (1.0 - vig * VignetteStrength);
+// Gentle optical lens vignette
+float vig = smoothstep(0.42, 1.02, dist);
+col *= (1.0 - vig * (VignetteStrength + 0.06));
 
-// Branchless 4x4 Bayer ordered dithering in [-0.46875, +0.46875] + refined 20-level color depth
+// Soft ordered dither so dark gradients stay silky
 float2 b0 = fmod(pixGrid, 2.0);
 float2 b1 = fmod(floor(pixGrid * 0.5), 2.0);
-float bayer2_0 = frac(b0.x * 0.5 + b0.y * b0.y * 0.75);
-float bayer2_1 = frac(b1.x * 0.5 + b1.y * b1.y * 0.75);
-float bayer = bayer2_1 * 0.25 + bayer2_0 - 0.46875;
+float bayer = frac(b1.x * 0.5 + b1.y * b1.y * 0.75) * 0.25 + frac(b0.x * 0.5 + b0.y * b0.y * 0.75) - 0.46875;
+float levels = max(12.0, ColorLevels);
+col = floor(saturate(col + bayer * (DitherStrength / levels)) * levels + 0.5) / levels;
 
-float levels = max(4.0, ColorLevels);
-float dLuma = dot(col, float3(0.299, 0.587, 0.114));
-// Clean 4x4 Bayer in dark/mid Lumen falloff while keeping wet terrazzo reflections & red brush signage razor-sharp
-float ditherAmp = (DitherStrength / levels) * lerp(1.04, 0.58, smoothstep(0.18, 0.72, dLuma));
-col = floor(saturate(col + bayer * ditherAmp) * levels + 0.5) / levels;
-
-// Subtle pixel-row aligned CRT scanlines (Nyquist-safe at 540p, preserves specular gleam)
+// Whisper-light scanlines
 float scanMask = 0.5 - 0.5 * cos((vuv.y * res.y - 0.5) * 3.14159265);
 col *= (1.0 - scanMask * ScanlineStrength);
 
@@ -330,7 +317,6 @@ return max(col, float3(0.0, 0.0, 0.0));
             "DitherStrength",
             "ScanlineStrength",
             "VignetteStrength",
-            "VhsTracking",
             "ChromaShift",
         ]
         c_inputs = []
@@ -349,17 +335,21 @@ return max(col, float3(0.0, 0.0, 0.0));
         mel.connect_material_expressions(p_dt, "", custom, "DitherStrength")
         mel.connect_material_expressions(p_sc, "", custom, "ScanlineStrength")
         mel.connect_material_expressions(p_vg, "", custom, "VignetteStrength")
-        mel.connect_material_expressions(p_tr, "", custom, "VhsTracking")
         mel.connect_material_expressions(p_ch, "", custom, "ChromaShift")
+        # Remove unused VhsTracking expression cleanly so shader compiles with zero warnings
+        try:
+            mel.delete_material_expression(mat, p_tr)
+        except Exception:
+            pass
 
         mel.connect_material_property(custom, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
         mel.layout_material_expressions(mat)
         ctx._safe_recompile_material(mat)
         ctx.asset_save_loaded(mat, only_if_is_dirty=False)
-        ctx.log_info(f"Built PostProcess master material: {mat_path} (960x540 + 20-level + 4x4 Bayer 0.68 + CRT)")
+        ctx.log_info(f"Built PostProcess master material: {mat_path} (native passthrough + 1999 CCD cool-green filter)")
         return mat
 
-    mat = ctx._build_or_load_master(PP_RETRO_MAT_NAME, _build_pp_mat, extra_fp="retro540p_v2_ue59")
+    mat = ctx._build_or_load_master(PP_RETRO_MAT_NAME, _build_pp_mat, extra_fp="millennium_dream_v4_passthrough_ccd")
     return mpc, mat
 
 
@@ -388,7 +378,7 @@ def generate_and_import_1f_full_hud_textures(ctx: Any) -> Dict[str, Any]:
     """Generate crisp 1999 Chinese PNGs for all full 1F mechanics via Pillow and import incrementally."""
     hud_dir = ctx.PROJECT_DIR / "Saved" / "HUD_1F_Full_Src"
     hud_dir.mkdir(parents=True, exist_ok=True)
-    sp_json = ctx.PROJECT_DIR.parent / "godot-client" / "data" / "singleplayer_floors.json"
+    sp_json = ctx.PROJECT_DIR / "Data" / "story_floors.json"
 
     gen_script = Path(__file__).resolve().parent / "hud_1f_textures.py"
     try:
@@ -396,7 +386,7 @@ def generate_and_import_1f_full_hud_textures(ctx: Any) -> Dict[str, Any]:
             ["python", str(gen_script), str(hud_dir), str(sp_json)],
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=180,
         )
         if proc.returncode != 0 or "HUD_1F_FULL_PNGS_OK" not in (proc.stdout or ""):
             ctx.log_warn(f"1F Full HUD PNG generation issue: {(proc.stderr or proc.stdout or '').strip()[:240]}")
@@ -405,36 +395,44 @@ def generate_and_import_1f_full_hud_textures(ctx: Any) -> Dict[str, Any]:
 
     ctx.ensure_dir(HUD_1F_TEX_DEST_DIR)
     manifest: List[Tuple[str, str]] = [
-        ("rec_badge", "T_HUD_RecBadge.png"),
-        ("crt_frame", "T_HUD_CrtFrame.png"),
-        ("vcr_footer", "T_HUD_VcrFooter.png"),
+        ("low_battery", "T_HUD_LowBattery.png"),
+        ("battery_status", "T_HUD_BatteryStatus.png"),
+        ("low_stamina", "T_HUD_LowStamina.png"),
         ("clipboard_1f", "T_HUD_Clipboard_1F.png"),
-        ("note_1f", "T_HUD_Note_1F.png"),
+        ("examine_key", "T_HUD_ExamineKey.png"),
+        ("examine_page", "T_HUD_ExaminePage.png"),
+        ("examine_read", "T_HUD_ExamineRead.png"),
         ("wardrobe_slits", "T_HUD_WardrobeSlits.png"),
         ("banner_redlamp", "T_HUD_Banner_RedLamp.png"),
         ("banner_stomp", "T_HUD_Banner_AwaitStomp.png"),
         ("banner_opera", "T_HUD_Banner_Opera.png"),
         ("banner_blackout", "T_HUD_Banner_Blackout.png"),
+        ("banner_blackout_6f", "T_HUD_Banner_Blackout_6F.png"),
+        ("banner_ghost_warn", "T_HUD_Banner_GhostWarn.png"),
+        ("banner_ghost_danger", "T_HUD_Banner_GhostDanger.png"),
+        ("banner_ghost_sniff", "T_HUD_Banner_GhostSniff.png"),
         ("knock_prompt", "T_HUD_KnockPrompt.png"),
         ("complete_card", "T_HUD_CompleteCard_1F.png"),
+        ("complete_card_6f", "T_HUD_CompleteCard_6F.png"),
+        ("walkie_call_6f_1", "T_HUD_Walkie_Call_6F_1.png"),
         ("badge_key_yes", "T_HUD_Badge_KeyYes.png"),
         ("badge_key_no", "T_HUD_Badge_KeyNo.png"),
         ("badge_note_yes", "T_HUD_Badge_NoteYes.png"),
         ("badge_note_no", "T_HUD_Badge_NoteNo.png"),
-        ("badge_retro_on", "T_HUD_Badge_RetroOn.png"),
-        ("badge_retro_off", "T_HUD_Badge_RetroOff.png"),
     ]
     for i in range(5):
         manifest.append((f"prog_{i}", f"T_HUD_Progress_{i}.png"))
+        manifest.append((f"prog_6f_{i}", f"T_HUD_Progress_6F_{i}.png"))
     for i in range(4):
         manifest.append((f"meter_{i}", f"T_HUD_Meter_{i}.png"))
-    for i in range(1, 4):
+        manifest.append((f"meter_6f_{i}", f"T_HUD_Meter_6F_{i}.png"))
+    for i in range(1, 5):
         manifest.append((f"walkie_call_{i}", f"T_HUD_Walkie_Call_{i}.png"))
-    for i in range(1, 10):
+    for i in range(1, 13):
         manifest.append((f"walkie_reply_{i}", f"T_HUD_Walkie_Reply_{i}.png"))
     for i in range(1, 9):
         manifest.append((f"prompt_{i}", f"T_HUD_Prompt_{i}.png"))
-    for i in range(1, 26):
+    for i in TOAST_IDS:
         manifest.append((f"toast_{i}", f"T_HUD_Toast_{i}.png"))
     for i in range(1, 6):
         manifest.append((f"tut_step_{i}", f"T_HUD_Tut_Step{i}.png"))
@@ -442,6 +440,7 @@ def generate_and_import_1f_full_hud_textures(ctx: Any) -> Dict[str, Any]:
     for i in range(1, 7):
         manifest.append((f"death_{i}", f"T_HUD_Death_{i}.png"))
 
+    manifest.extend((name, f"T_XR_{name}.png") for name in hm_inspection.FACES)
     hud_texs: Dict[str, Any] = {}
     for key, fname in manifest:
         png_path = hud_dir / fname
@@ -452,8 +451,11 @@ def generate_and_import_1f_full_hud_textures(ctx: Any) -> Dict[str, Any]:
         if tex is not None:
             if not (ctx._ACTIVE_BUILD_CACHE is not None and ctx._ACTIVE_BUILD_CACHE._last_was_hit):
                 ctx.safe_set_prop(tex, "srgb", True)
+                ctx.safe_set_prop(tex, "never_stream", True)
+                if hasattr(unreal, "TextureMipGenSettings"):
+                    ctx.safe_set_prop(tex, "mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
                 if hasattr(unreal, "TextureCompressionSettings"):
-                    ctx.safe_set_prop(tex, "compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+                    ctx.safe_set_prop(tex, "compression_settings", getattr(unreal.TextureCompressionSettings, "TC_EDITOR_ICON", unreal.TextureCompressionSettings.TC_DEFAULT))
                 if hasattr(unreal, "TextureGroup"):
                     ctx.safe_set_prop(tex, "lod_group", unreal.TextureGroup.TEXTUREGROUP_UI)
                 if hasattr(tex, "post_edit_change"):
@@ -508,6 +510,113 @@ def _play2d(ed: Any, bel: Any, in_exec: Any, snd_var: str, vol: str, pitch: str,
     return bel.find_then_pin(n_p)
 
 
+def _play_at_loc(
+    ed: Any, bel: Any, in_exec: Any, snd_var: str, vol: str, pitch: str, tag: str, ctx: Any, loc_pin: Optional[Any] = None
+) -> Any:
+    """Spatialized 3D one-shot playback at actor world location (SoundWave carries its ATT_* & CONC_* preset)."""
+    n_g = ed.add_get_member_variable_node(snd_var)
+    if loc_pin is None:
+        n_loc = ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")
+        loc_pin = bel.find_result_pin(n_loc)
+    n_p = ed.add_call_function_node("/Script/Engine.GameplayStatics.PlaySoundAtLocation")
+    ctx._bp_wire(in_exec, bel.find_execute_pin(n_p), f"{tag}.Play3D")
+    ctx._bp_wire(bel.find_result_pin(n_g), bel.find_input_pin(n_p, "Sound"), f"{tag}.Snd")
+    ctx._bp_wire(loc_pin, bel.find_input_pin(n_p, "Location"), f"{tag}.Loc")
+    ctx._bp_set_pin(n_p, "VolumeMultiplier", vol)
+    ctx._bp_set_pin(n_p, "PitchMultiplier", pitch)
+    return bel.find_then_pin(n_p)
+
+
+def _get_cached_pawn(
+    eg: Any, ed: Any, bel: Any, in_exec: Any, pawn_cls_path: str, tag: str, ctx: Any
+) -> Tuple[Any, Any, Any]:
+    """
+    Resolve CachedPawn (Actor member) once per actor lifetime with lazy fallback:
+    avoids redundant GetPlayerPawn->Cast overhead while guaranteeing CastFailed NEVER reaches valid path.
+    Returns (valid_exec_pin, failed_exec_pin, as_pawn_pin).
+    """
+    n_gp = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerPawn")
+    ctx._bp_set_pin(n_gp, "PlayerIndex", "0")
+    n_cp = bel.create_node_from_reference(eg, f"cast {pawn_cls_path}", unreal.Vector2D(0, 0))
+    ctx._bp_wire(in_exec, bel.find_execute_pin(n_cp), f"{tag}.CastP")
+    ctx._bp_wire(bel.find_result_pin(n_gp), bel.find_input_pin(n_cp, "Object"), f"{tag}.PObj")
+    return bel.find_then_pin(n_cp), bel.find_output_pin(n_cp, "CastFailed"), ctx._bp_cast_obj_pin(n_cp)
+
+
+def _make_chest_los_pair(
+    ed: Any, bel: Any, pawn_loc_pin: Any, target_loc_pin: Any, tag: str, ctx: Any
+) -> Tuple[Any, Any]:
+    """
+    Construct a horizontal chest-height LOS ray (~PawnZ - 25cm, i.e. ~135cm above floor):
+    above all desks/tables/floors (zero false negatives on floor batteries or desk notes),
+    directly inside solid wall height band (0..300cm -> 100% blocks through-wall interaction).
+    """
+    n_bp = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BreakVector")
+    n_bt = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BreakVector")
+    ctx._bp_wire(pawn_loc_pin, bel.find_input_pin(n_bp, "InVec"), f"{tag}.BrkP")
+    ctx._bp_wire(target_loc_pin, bel.find_input_pin(n_bt, "InVec"), f"{tag}.BrkT")
+    chest_z = _math2(ed, bel, "Subtract_DoubleDouble", bel.find_output_pin(n_bp, "Z"), "25.0", f"{tag}.CZ", ctx)
+    n_ms = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.MakeVector")
+    ctx._bp_wire(bel.find_output_pin(n_bp, "X"), bel.find_input_pin(n_ms, "X"), f"{tag}.SX")
+    ctx._bp_wire(bel.find_output_pin(n_bp, "Y"), bel.find_input_pin(n_ms, "Y"), f"{tag}.SY")
+    ctx._bp_wire(chest_z, bel.find_input_pin(n_ms, "Z"), f"{tag}.SZ")
+    n_me = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.MakeVector")
+    ctx._bp_wire(bel.find_output_pin(n_bt, "X"), bel.find_input_pin(n_me, "X"), f"{tag}.EX")
+    ctx._bp_wire(bel.find_output_pin(n_bt, "Y"), bel.find_input_pin(n_me, "Y"), f"{tag}.EY")
+    ctx._bp_wire(chest_z, bel.find_input_pin(n_me, "Z"), f"{tag}.EZ")
+    return bel.find_result_pin(n_ms), bel.find_result_pin(n_me)
+
+
+def _wire_pawn_los_check(
+    ed: Any,
+    bel: Any,
+    in_exec: Any,
+    start_pin: Any,
+    end_pin: Any,
+    self_actor_pin: Any,
+    tag: str,
+    ctx: Any,
+) -> Tuple[Any, Any]:
+    """
+    Run LineTraceSingle (ECC_Visibility / TraceTypeQuery1) from start_pin to end_pin.
+    Returns (after_trace_exec, has_clear_los_bool_pin) where has_clear_los is True if
+    either nothing blocked the ray OR the hit actor equals self_actor_pin (not blocked by a wall!).
+    """
+    n_lt = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.LineTraceSingle")
+    ctx._bp_wire(in_exec, bel.find_execute_pin(n_lt), f"{tag}.LT")
+    ctx._bp_wire(start_pin, bel.find_input_pin(n_lt, "Start"), f"{tag}.St")
+    ctx._bp_wire(end_pin, bel.find_input_pin(n_lt, "End"), f"{tag}.En")
+    ctx._bp_set_pin(n_lt, "TraceChannel", "TraceTypeQuery1")
+    ctx._bp_set_pin(n_lt, "bTraceComplex", "false")
+    ctx._bp_set_pin(n_lt, "DrawDebugType", "None")
+    ctx._bp_set_pin(n_lt, "bIgnoreSelf", "true")
+    hit_bool = bel.find_output_pin(n_lt, "ReturnValue")
+    n_brk = ed.add_call_function_node("/Script/Engine.GameplayStatics.BreakHitResult")
+    ctx._bp_wire(bel.find_output_pin(n_lt, "OutHit"), bel.find_input_pin(n_brk, "Hit"), f"{tag}.Brk")
+    n_eq = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_ObjectObject")
+    ctx._bp_wire(bel.find_output_pin(n_brk, "HitActor"), bel.find_input_pin(n_eq, "A"), f"{tag}.HitA")
+    ctx._bp_wire(self_actor_pin, bel.find_input_pin(n_eq, "B"), f"{tag}.SelfB")
+    clear_los = _math2(
+        ed, bel, "BooleanOR",
+        _not_b(ed, bel, hit_bool, f"{tag}.NoHit", ctx),
+        bel.find_result_pin(n_eq),
+        f"{tag}.Clear", ctx,
+    )
+    return bel.find_then_pin(n_lt), clear_los
+
+
+def _split_floor(ed, bel, prev, tag, ctx, pawn=None, pawn_cls=None):
+    """Return 1F and 6F execution pins. Prologue choices never write the 1F archive."""
+    floor = (ed.add_get_member_variable_node("bIs6FPrologue", pawn_cls) if pawn_cls
+             else ed.add_get_member_variable_node("bIs6FPrologue"))
+    if pawn is not None:
+        ctx._bp_wire(pawn, bel.find_self_pin(floor), tag+".Pawn")
+    branch = ed.add_branch_node()
+    ctx._bp_wire(prev, bel.find_execute_pin(branch), tag+".Branch")
+    ctx._bp_wire(bel.find_result_pin(floor), bel.find_condition_pin(branch), tag+".Prologue")
+    return bel.find_else_pin(branch), bel.find_then_pin(branch)
+
+
 def _set_toast_on_pawn(
     ed: Any, bel: Any, in_exec: Any, pawn_pin: Optional[Any], pawn_cls_path: Optional[str], tid: str, dur: str, tag: str, ctx: Any
 ) -> Any:
@@ -524,6 +633,151 @@ def _set_toast_on_pawn(
     return bel.find_then_pin(n_tm)
 
 
+def _compute_3d_cam_aim_and_score(
+    ed: Any,
+    bel: Any,
+    as_p: Any,
+    pawn_cls_path: str,
+    tag: str,
+    ctx: Any,
+    aim_comp_name: str = "AimAnchor",
+) -> Tuple[Any, Any, Any, Any]:
+    """
+    Compute pure 3D crosshair alignment from BP_PTPlayerPawn's live PT_Camera world
+    position/forward vector (`CamWorldLoc`, `CamWorldFwd`) to this interactable's
+    `AimAnchor` physical center.
+    Returns `(cam_loc_pin, aim_loc_pin, dot_3d_pin, score_pin)` where:
+      score = dot_3d - dist_2d * 0.0008
+    Using 3D dot supports flat eye-level props AND looking down at desk keys / floor
+    batteries, while 2D horizontal distance tie-breaking keeps floor items fair against
+    tall doors/wardrobes!
+    """
+    n_cloc = ed.add_get_member_variable_node("CamWorldLoc", pawn_cls_path)
+    n_cfwd = ed.add_get_member_variable_node("CamWorldFwd", pawn_cls_path)
+    ctx._bp_wire(as_p, bel.find_self_pin(n_cloc), f"{tag}.CLoc")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_cfwd), f"{tag}.CFwd")
+    cam_loc = bel.find_result_pin(n_cloc)
+    cam_fwd = bel.find_result_pin(n_cfwd)
+
+    n_al = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_GetComponentLocation")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node(aim_comp_name)), bel.find_self_pin(n_al), f"{tag}.ALoc")
+    aim_loc = bel.find_result_pin(n_al)
+
+    n_dir = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.GetDirectionUnitVector")
+    ctx._bp_wire(cam_loc, bel.find_input_pin(n_dir, "From"), f"{tag}.DF")
+    ctx._bp_wire(aim_loc, bel.find_input_pin(n_dir, "To"), f"{tag}.DT")
+    n_dot = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Dot_VectorVector")
+    ctx._bp_wire(cam_fwd, bel.find_input_pin(n_dot, "A"), f"{tag}.DotA")
+    ctx._bp_wire(bel.find_result_pin(n_dir), bel.find_input_pin(n_dot, "B"), f"{tag}.DotB")
+    dot_p = bel.find_result_pin(n_dot)
+
+    n_d2d = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Vector_Distance2D")
+    ctx._bp_wire(cam_loc, bel.find_input_pin(n_d2d, "V1"), f"{tag}.D1")
+    ctx._bp_wire(aim_loc, bel.find_input_pin(n_d2d, "V2"), f"{tag}.D2")
+    score_p = _math2(
+        ed, bel, "Subtract_DoubleDouble",
+        dot_p,
+        _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_d2d), "0.0008", f"{tag}.DW", ctx),
+        f"{tag}.Scr", ctx,
+    )
+    return cam_loc, aim_loc, dot_p, score_p
+
+
+def _wire_clear_pawn_focus(
+    ed: Any,
+    bel: Any,
+    in_exec: Any,
+    as_p: Any,
+    pawn_cls_path: str,
+    is_knock_door: bool,
+    tag: str,
+    ctx: Any,
+) -> Any:
+    """Clear NearTargetActor / NearKnockDoorActor + reset competition score cleanly to -1.0."""
+    if is_knock_door:
+        n_ck = ed.add_set_member_variable_node("NearKnockDoorActor", pawn_cls_path)
+        n_cs = ed.add_set_member_variable_node("NearKnockScore", pawn_cls_path)
+        n_cp = ed.add_set_member_variable_node("bKnockPromptActive", pawn_cls_path)
+        ctx._bp_wire(in_exec, bel.find_execute_pin(n_ck), f"{tag}.ClrK")
+        ctx._bp_wire(as_p, bel.find_self_pin(n_ck), f"{tag}.ClrKP")
+        ctx._bp_wire(bel.find_then_pin(n_ck), bel.find_execute_pin(n_cs), f"{tag}.ClrKS")
+        ctx._bp_wire(as_p, bel.find_self_pin(n_cs), f"{tag}.ClrKSP")
+        ctx._bp_set_pin(n_cs, "NearKnockScore", "-1.0")
+        ctx._bp_wire(bel.find_then_pin(n_cs), bel.find_execute_pin(n_cp), f"{tag}.ClrP")
+        ctx._bp_wire(as_p, bel.find_self_pin(n_cp), f"{tag}.ClrPP")
+        ctx._bp_set_pin(n_cp, "bKnockPromptActive", "false")
+        return bel.find_then_pin(n_cp)
+
+    n_ct = ed.add_set_member_variable_node("NearTargetActor", pawn_cls_path)
+    n_cs = ed.add_set_member_variable_node("NearTargetScore", pawn_cls_path)
+    n_ck = ed.add_set_member_variable_node("NearInteractKind", pawn_cls_path)
+    n_cp = ed.add_set_member_variable_node("ActivePromptId", pawn_cls_path)
+    ctx._bp_wire(in_exec, bel.find_execute_pin(n_ct), f"{tag}.ClrT")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_ct), f"{tag}.ClrTP")
+    ctx._bp_wire(bel.find_then_pin(n_ct), bel.find_execute_pin(n_cs), f"{tag}.ClrTS")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_cs), f"{tag}.ClrTSP")
+    ctx._bp_set_pin(n_cs, "NearTargetScore", "-1.0")
+    ctx._bp_wire(bel.find_then_pin(n_cs), bel.find_execute_pin(n_ck), f"{tag}.ClrK")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_ck), f"{tag}.ClrKP")
+    ctx._bp_set_pin(n_ck, "NearInteractKind", "0")
+    ctx._bp_wire(bel.find_then_pin(n_ck), bel.find_execute_pin(n_cp), f"{tag}.ClrP")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_cp), f"{tag}.ClrPP")
+    ctx._bp_set_pin(n_cp, "ActivePromptId", "0")
+    return bel.find_then_pin(n_cp)
+
+
+def _wire_claim_pawn_focus(
+    ed: Any,
+    bel: Any,
+    in_exec: Any,
+    as_p: Any,
+    self_p: Any,
+    score_p: Any,
+    pawn_cls_path: str,
+    kind_id: int,
+    prompt_id_or_var: Any,
+    is_knock_door: bool,
+    tag: str,
+    ctx: Any,
+) -> Any:
+    """Assign NearTargetActor / NearKnockDoorActor + live NearTargetScore + prompt id."""
+    if is_knock_door:
+        n_sk = ed.add_set_member_variable_node("NearKnockDoorActor", pawn_cls_path)
+        n_ss = ed.add_set_member_variable_node("NearKnockScore", pawn_cls_path)
+        n_sp = ed.add_set_member_variable_node("bKnockPromptActive", pawn_cls_path)
+        ctx._bp_wire(in_exec, bel.find_execute_pin(n_sk), f"{tag}.SetK")
+        ctx._bp_wire(as_p, bel.find_self_pin(n_sk), f"{tag}.SetKP")
+        ctx._bp_wire(self_p, bel.find_input_pin(n_sk, "NearKnockDoorActor"), f"{tag}.SetKV")
+        ctx._bp_wire(bel.find_then_pin(n_sk), bel.find_execute_pin(n_ss), f"{tag}.SetKS")
+        ctx._bp_wire(as_p, bel.find_self_pin(n_ss), f"{tag}.SetKSP")
+        ctx._bp_wire(score_p, bel.find_input_pin(n_ss, "NearKnockScore"), f"{tag}.SetKSV")
+        ctx._bp_wire(bel.find_then_pin(n_ss), bel.find_execute_pin(n_sp), f"{tag}.SetP")
+        ctx._bp_wire(as_p, bel.find_self_pin(n_sp), f"{tag}.SetPP")
+        ctx._bp_set_pin(n_sp, "bKnockPromptActive", "true")
+        return bel.find_then_pin(n_sp)
+
+    n_st = ed.add_set_member_variable_node("NearTargetActor", pawn_cls_path)
+    n_ss = ed.add_set_member_variable_node("NearTargetScore", pawn_cls_path)
+    n_sk = ed.add_set_member_variable_node("NearInteractKind", pawn_cls_path)
+    n_sp = ed.add_set_member_variable_node("ActivePromptId", pawn_cls_path)
+    ctx._bp_wire(in_exec, bel.find_execute_pin(n_st), f"{tag}.SetT")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_st), f"{tag}.SetTP")
+    ctx._bp_wire(self_p, bel.find_input_pin(n_st, "NearTargetActor"), f"{tag}.SetTV")
+    ctx._bp_wire(bel.find_then_pin(n_st), bel.find_execute_pin(n_ss), f"{tag}.SetTS")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_ss), f"{tag}.SetTSP")
+    ctx._bp_wire(score_p, bel.find_input_pin(n_ss, "NearTargetScore"), f"{tag}.SetTSV")
+    ctx._bp_wire(bel.find_then_pin(n_ss), bel.find_execute_pin(n_sk), f"{tag}.SetK")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_sk), f"{tag}.SetKP")
+    ctx._bp_set_pin(n_sk, "NearInteractKind", str(kind_id))
+    ctx._bp_wire(bel.find_then_pin(n_sk), bel.find_execute_pin(n_sp), f"{tag}.SetP")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_sp), f"{tag}.SetPP")
+    if isinstance(prompt_id_or_var, int):
+        ctx._bp_set_pin(n_sp, "ActivePromptId", str(prompt_id_or_var))
+    else:
+        ctx._bp_wire(prompt_id_or_var, bel.find_input_pin(n_sp, "ActivePromptId"), f"{tag}.SetPV")
+    return bel.find_then_pin(n_sp)
+
+
 def _wire_pawn_overlap_register(
     eg: Any,
     ed: Any,
@@ -536,10 +790,15 @@ def _wire_pawn_overlap_register(
     tag: str,
     ctx: Any,
     guard_var: Optional[str] = None,
+    claim_dot: float = 0.78,
 ) -> Tuple[Any, Any]:
     """
-    Wire BeginOverlap / EndOverlap on an interactable SphereComponent cleanly with self-ownership check
-    so leaving one actor never clobbers another nearby interactable!
+    Wire BeginOverlap / EndOverlap on an interactable SphereComponent cleanly with:
+      1) Strict 3D PT_Camera crosshair aim gate (dot >= claim_dot) + score competition —
+         walking backward or facing a wall NEVER steals focus even when no target is held!
+      2) True 3D camera-to-AimAnchor LineTraceSingle LOS verification (ECC_Visibility) so
+         players CANNOT prompt/interact through walls!
+      3) Self-ownership check on EndOverlap clearing both actor and NearTargetScore = -1.0.
     """
     n_bov = ed.add_component_bound_event_node(sphere_comp, "OnComponentBeginOverlap")
     n_cp1 = bel.create_node_from_reference(eg, f"cast {pawn_cls_path}", unreal.Vector2D(0, 0))
@@ -548,12 +807,12 @@ def _wire_pawn_overlap_register(
     as_p1 = ctx._bp_cast_obj_pin(n_cp1)
 
     cur_in = bel.find_then_pin(n_cp1)
+    n_wd1 = ed.add_get_member_variable_node("bInWardrobe", pawn_cls_path)
+    ctx._bp_wire(as_p1, bel.find_self_pin(n_wd1), f"{tag}.BovWd")
+    pre_ok = _not_b(ed, bel, bel.find_result_pin(n_wd1), f"{tag}.NotWd", ctx)
     if guard_var is not None:
         n_gv = ed.add_get_member_variable_node(guard_var)
-        n_bg = ed.add_branch_node()
-        ctx._bp_wire(cur_in, bel.find_execute_pin(n_bg), f"{tag}.BrG")
-        ctx._bp_wire(_not_b(ed, bel, bel.find_result_pin(n_gv), f"{tag}.NotG", ctx), bel.find_condition_pin(n_bg), f"{tag}.CG")
-        cur_in = bel.find_then_pin(n_bg)
+        pre_ok = _math2(ed, bel, "BooleanAND", pre_ok, _not_b(ed, bel, bel.find_result_pin(n_gv), f"{tag}.NotG", ctx), f"{tag}.PreG", ctx)
 
     def _self_actor_pin(sub_tag: str) -> Any:
         n_gs = ed.add_get_member_variable_node("TriggerSphere")
@@ -562,34 +821,43 @@ def _wire_pawn_overlap_register(
         return bel.find_result_pin(n_go)
 
     self_pin1 = _self_actor_pin("Self1")
+    cam_loc1, aim_loc1, dot1, score1 = _compute_3d_cam_aim_and_score(ed, bel, as_p1, pawn_cls_path, f"{tag}.BovAim", ctx)
 
-    if is_knock_door:
-        n_sk = ed.add_set_member_variable_node("NearKnockDoorActor", pawn_cls_path)
-        n_sp = ed.add_set_member_variable_node("bKnockPromptActive", pawn_cls_path)
-        ctx._bp_wire(cur_in, bel.find_execute_pin(n_sk), f"{tag}.SetKAct")
-        ctx._bp_wire(as_p1, bel.find_self_pin(n_sk), f"{tag}.KActP")
-        ctx._bp_wire(self_pin1, bel.find_input_pin(n_sk, "NearKnockDoorActor"), f"{tag}.SelfK")
-        ctx._bp_wire(bel.find_then_pin(n_sk), bel.find_execute_pin(n_sp), f"{tag}.SetKP")
-        ctx._bp_wire(as_p1, bel.find_self_pin(n_sp), f"{tag}.KPP")
-        ctx._bp_set_pin(n_sp, "bKnockPromptActive", "true")
-        bov_out = bel.find_then_pin(n_sp)
-    else:
-        n_st = ed.add_set_member_variable_node("NearTargetActor", pawn_cls_path)
-        n_sk = ed.add_set_member_variable_node("NearInteractKind", pawn_cls_path)
-        n_sp = ed.add_set_member_variable_node("ActivePromptId", pawn_cls_path)
-        ctx._bp_wire(cur_in, bel.find_execute_pin(n_st), f"{tag}.SetTgt")
-        ctx._bp_wire(as_p1, bel.find_self_pin(n_st), f"{tag}.TgtP")
-        ctx._bp_wire(self_pin1, bel.find_input_pin(n_st, "NearTargetActor"), f"{tag}.SelfT")
-        ctx._bp_wire(bel.find_then_pin(n_st), bel.find_execute_pin(n_sk), f"{tag}.SetK")
-        ctx._bp_wire(as_p1, bel.find_self_pin(n_sk), f"{tag}.KP")
-        ctx._bp_set_pin(n_sk, "NearInteractKind", str(kind_id))
-        ctx._bp_wire(bel.find_then_pin(n_sk), bel.find_execute_pin(n_sp), f"{tag}.SetP")
-        ctx._bp_wire(as_p1, bel.find_self_pin(n_sp), f"{tag}.PP")
-        if isinstance(prompt_id_or_var, int):
-            ctx._bp_set_pin(n_sp, "ActivePromptId", str(prompt_id_or_var))
-        else:
-            ctx._bp_wire(prompt_id_or_var, bel.find_input_pin(n_sp, "ActivePromptId"), f"{tag}.PVal")
-        bov_out = bel.find_then_pin(n_sp)
+    target_var = "NearKnockDoorActor" if is_knock_door else "NearTargetActor"
+    score_var = "NearKnockScore" if is_knock_door else "NearTargetScore"
+    n_gt1 = ed.add_get_member_variable_node(target_var, pawn_cls_path)
+    n_gs1 = ed.add_get_member_variable_node(score_var, pawn_cls_path)
+    ctx._bp_wire(as_p1, bel.find_self_pin(n_gt1), f"{tag}.BovGT")
+    ctx._bp_wire(as_p1, bel.find_self_pin(n_gs1), f"{tag}.BovGS")
+    n_val1 = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.IsValid")
+    ctx._bp_wire(bel.find_result_pin(n_gt1), bel.find_input_pin(n_val1, "Object"), f"{tag}.BovVal")
+    no_tgt1 = _not_b(ed, bel, bel.find_result_pin(n_val1), f"{tag}.BovNoT", ctx)
+    beats1 = _math2(
+        ed, bel, "BooleanOR",
+        no_tgt1,
+        _math2(ed, bel, "Greater_DoubleDouble", score1, _math2(ed, bel, "Add_DoubleDouble", bel.find_result_pin(n_gs1), "0.03", f"{tag}.BovHys", ctx), f"{tag}.BovGtS", ctx),
+        f"{tag}.BovBeat", ctx,
+    )
+    aim_ok1 = _math2(
+        ed, bel, "BooleanAND",
+        _math2(ed, bel, "BooleanAND", pre_ok, _math2(ed, bel, "GreaterEqual_DoubleDouble", dot1, f"{claim_dot:.2f}", f"{tag}.BovDot", ctx), f"{tag}.BovC1", ctx),
+        beats1,
+        f"{tag}.BovAimOk", ctx,
+    )
+    n_baim1 = ed.add_branch_node()
+    ctx._bp_wire(cur_in, bel.find_execute_pin(n_baim1), f"{tag}.BrAim1")
+    ctx._bp_wire(aim_ok1, bel.find_condition_pin(n_baim1), f"{tag}.CAim1")
+
+    after_lt, clear_los = _wire_pawn_los_check(
+        ed, bel, bel.find_then_pin(n_baim1), cam_loc1, aim_loc1, self_pin1, f"{tag}.BovLOS", ctx
+    )
+    n_blos = ed.add_branch_node()
+    ctx._bp_wire(after_lt, bel.find_execute_pin(n_blos), f"{tag}.BrLOS")
+    ctx._bp_wire(clear_los, bel.find_condition_pin(n_blos), f"{tag}.CLOS")
+    bov_out = _wire_claim_pawn_focus(
+        ed, bel, bel.find_then_pin(n_blos), as_p1, self_pin1, score1,
+        pawn_cls_path, kind_id, prompt_id_or_var, is_knock_door, f"{tag}.BovClm", ctx,
+    )
 
     # EndOverlap -> ONLY clear if Pawn still points to self!
     n_eov = ed.add_component_bound_event_node(sphere_comp, "OnComponentEndOverlap")
@@ -598,7 +866,6 @@ def _wire_pawn_overlap_register(
     ctx._bp_wire(bel.find_output_pin(n_eov, "OtherActor"), bel.find_input_pin(n_cp2, "Object"), f"{tag}.EovObj")
     as_p2 = ctx._bp_cast_obj_pin(n_cp2)
 
-    target_var = "NearKnockDoorActor" if is_knock_door else "NearTargetActor"
     n_gt = ed.add_get_member_variable_node(target_var, pawn_cls_path)
     ctx._bp_wire(as_p2, bel.find_self_pin(n_gt), f"{tag}.EovGet")
     self_pin2 = _self_actor_pin("Self2")
@@ -608,29 +875,9 @@ def _wire_pawn_overlap_register(
     n_be = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_cp2), bel.find_execute_pin(n_be), f"{tag}.BrE")
     ctx._bp_wire(bel.find_result_pin(n_eq), bel.find_condition_pin(n_be), f"{tag}.CE")
-
-    if is_knock_door:
-        n_ck = ed.add_set_member_variable_node("NearKnockDoorActor", pawn_cls_path)
-        n_cp = ed.add_set_member_variable_node("bKnockPromptActive", pawn_cls_path)
-        ctx._bp_wire(bel.find_then_pin(n_be), bel.find_execute_pin(n_ck), f"{tag}.ClrK")
-        ctx._bp_wire(as_p2, bel.find_self_pin(n_ck), f"{tag}.ClrKP")
-        ctx._bp_wire(bel.find_then_pin(n_ck), bel.find_execute_pin(n_cp), f"{tag}.ClrP")
-        ctx._bp_wire(as_p2, bel.find_self_pin(n_cp), f"{tag}.ClrPP")
-        ctx._bp_set_pin(n_cp, "bKnockPromptActive", "false")
-        eov_out = bel.find_then_pin(n_cp)
-    else:
-        n_ct = ed.add_set_member_variable_node("NearTargetActor", pawn_cls_path)
-        n_ck = ed.add_set_member_variable_node("NearInteractKind", pawn_cls_path)
-        n_cp = ed.add_set_member_variable_node("ActivePromptId", pawn_cls_path)
-        ctx._bp_wire(bel.find_then_pin(n_be), bel.find_execute_pin(n_ct), f"{tag}.ClrT")
-        ctx._bp_wire(as_p2, bel.find_self_pin(n_ct), f"{tag}.ClrTP")
-        ctx._bp_wire(bel.find_then_pin(n_ct), bel.find_execute_pin(n_ck), f"{tag}.ClrK")
-        ctx._bp_wire(as_p2, bel.find_self_pin(n_ck), f"{tag}.ClrKP")
-        ctx._bp_set_pin(n_ck, "NearInteractKind", "0")
-        ctx._bp_wire(bel.find_then_pin(n_ck), bel.find_execute_pin(n_cp), f"{tag}.ClrP")
-        ctx._bp_wire(as_p2, bel.find_self_pin(n_cp), f"{tag}.ClrPP")
-        ctx._bp_set_pin(n_cp, "ActivePromptId", "0")
-        eov_out = bel.find_then_pin(n_cp)
+    eov_out = _wire_clear_pawn_focus(
+        ed, bel, bel.find_then_pin(n_be), as_p2, pawn_cls_path, is_knock_door, f"{tag}.EovClr", ctx
+    )
     return bov_out, eov_out
 
 
@@ -650,7 +897,9 @@ def _wire_tick_request_check(
     Inside an interactable actor's Tick: Cast GetPlayerPawn(0) -> BP_PTPlayerPawn,
     check (Pawn.ReqActor == self && Pawn.ReqSeq != LastHandledSeq), and if True
     record LastHandledSeq = Pawn.ReqSeq and clear Pawn.ReqActor = None.
-    Returns (triggered_then_pin, not_triggered_else_pins, as_pawn_pin).
+    Returns (triggered_then_pin, valid_not_triggered_pins, as_pawn_pin).
+    NOTE: CastFailed is intentionally NOT included in valid_not_triggered_pins so downstream
+    consumers that read `as_pawn_pin` NEVER hit Accessed None!
     """
     n_gp = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerPawn")
     ctx._bp_set_pin(n_gp, "PlayerIndex", "0")
@@ -686,7 +935,189 @@ def _wire_tick_request_check(
     ctx._bp_wire(bel.find_result_pin(n_grs), bel.find_input_pin(n_sls, last_seq_var), f"{tag}.LSV")
     ctx._bp_wire(bel.find_then_pin(n_sls), bel.find_execute_pin(n_cra), f"{tag}.ClrRA")
     ctx._bp_wire(as_p, bel.find_self_pin(n_cra), f"{tag}.ClrRAP")
-    return bel.find_then_pin(n_cra), [bel.find_else_pin(n_br), bel.find_output_pin(n_cp, "CastFailed")], as_p
+    return bel.find_then_pin(n_cra), [bel.find_else_pin(n_br)], as_p
+
+
+def _wire_floor_reset_check(
+    ed: Any,
+    bel: Any,
+    in_exec: Any,
+    as_p: Any,
+    pawn_cls_path: str,
+    tag: str,
+    ctx: Any,
+) -> Tuple[Any, Any]:
+    """Compare Pawn.FloorResetSeq != self.LastResetSeq; sync and return (reset_then, unchanged_else)."""
+    n_seq = ed.add_get_member_variable_node("FloorResetSeq", pawn_cls_path)
+    ctx._bp_wire(as_p, bel.find_self_pin(n_seq), f"{tag}.SeqP")
+    seq_p = bel.find_result_pin(n_seq)
+    last_p = bel.find_result_pin(ed.add_get_member_variable_node("LastResetSeq"))
+    n_br = ed.add_branch_node()
+    if isinstance(in_exec, list):
+        ctx._bp_wire_all(in_exec, bel.find_execute_pin(n_br), f"{tag}.Br")
+    else:
+        ctx._bp_wire(in_exec, bel.find_execute_pin(n_br), f"{tag}.Br")
+    ctx._bp_wire(
+        _math2(ed, bel, "NotEqual_IntInt", seq_p, last_p, f"{tag}.Neq", ctx),
+        bel.find_condition_pin(n_br), f"{tag}.C",
+    )
+    n_set = ed.add_set_member_variable_node("LastResetSeq")
+    ctx._bp_wire(bel.find_then_pin(n_br), bel.find_execute_pin(n_set), f"{tag}.Set")
+    ctx._bp_wire(seq_p, bel.find_input_pin(n_set, "LastResetSeq"), f"{tag}.SetV")
+    return bel.find_then_pin(n_set), bel.find_else_pin(n_br)
+
+
+def _wire_tick_focus_refresh(
+    eg: Any,
+    ed: Any,
+    bel: Any,
+    in_execs: List[Any],
+    as_p: Any,
+    pawn_cls_path: str,
+    kind_id: int,
+    prompt_id_or_var: Any,
+    is_knock_door: bool,
+    tag: str,
+    ctx: Any,
+    guard_var: Optional[str] = None,
+    claim_dot: float = 0.78,
+    keep_dot: float = 0.65,
+) -> List[Any]:
+    """
+    Strict 3D-camera aim + wall-LOS + score-competition live focus refresh inside an interactable's Tick:
+      - Zero raycasts when not overlapping, guarded, inside wardrobe, or aimed away!
+      - Self-heals stale focus if player leaves overlap or enters wardrobe while this actor held focus.
+      - Current owner (`is_self`):
+          * Immediately clears focus if `dot < keep_dot` OR LOS blocked by wall.
+          * Otherwise refreshes live `NearTargetScore` (and `ActivePromptId`) so looking toward a
+            higher-scoring neighbor (e.g. floor battery next to a door) transfers focus seamlessly!
+      - Challenger (`!is_self`):
+          * Requires `dot >= claim_dot` AND `(no_tgt || my_score > cur_score + 0.03)` AND clear LOS.
+          * NEVER claims focus when back-turned or aiming at a wall!
+    """
+    n_ov = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.IsOverlappingActor")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("TriggerSphere")), bel.find_self_pin(n_ov), f"{tag}.OvS")
+    ctx._bp_wire(as_p, bel.find_input_pin(n_ov, "Other"), f"{tag}.OvP")
+    n_wd = ed.add_get_member_variable_node("bInWardrobe", pawn_cls_path)
+    ctx._bp_wire(as_p, bel.find_self_pin(n_wd), f"{tag}.Wd")
+    ov_cond = _math2(
+        ed, bel, "BooleanAND",
+        bel.find_result_pin(n_ov),
+        _not_b(ed, bel, bel.find_result_pin(n_wd), f"{tag}.NotWd", ctx),
+        f"{tag}.OvWd", ctx,
+    )
+    if guard_var is not None:
+        ov_cond = _math2(
+            ed, bel, "BooleanAND", ov_cond,
+            _not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node(guard_var)), f"{tag}.NotG", ctx),
+            f"{tag}.OvG", ctx,
+        )
+
+    n_go = ed.add_call_function_node("/Script/Engine.ActorComponent.GetOwner")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("TriggerSphere")), bel.find_self_pin(n_go), f"{tag}.Own")
+    self_p = bel.find_result_pin(n_go)
+
+    target_var = "NearKnockDoorActor" if is_knock_door else "NearTargetActor"
+    score_var = "NearKnockScore" if is_knock_door else "NearTargetScore"
+    n_gt = ed.add_get_member_variable_node(target_var, pawn_cls_path)
+    ctx._bp_wire(as_p, bel.find_self_pin(n_gt), f"{tag}.GT")
+    cur_t = bel.find_result_pin(n_gt)
+    n_eqs = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_ObjectObject")
+    ctx._bp_wire(cur_t, bel.find_input_pin(n_eqs, "A"), f"{tag}.EqA")
+    ctx._bp_wire(self_p, bel.find_input_pin(n_eqs, "B"), f"{tag}.EqB")
+    is_self = bel.find_result_pin(n_eqs)
+
+    n_bov = ed.add_branch_node()
+    ctx._bp_wire_all(in_execs, bel.find_execute_pin(n_bov), f"{tag}.BrOv")
+    ctx._bp_wire(ov_cond, bel.find_condition_pin(n_bov), f"{tag}.COv")
+
+    # Outside overlap / guarded / in wardrobe -> if we somehow still hold focus, clear immediately (0 raycasts!)
+    n_bout_s = ed.add_branch_node()
+    ctx._bp_wire(bel.find_else_pin(n_bov), bel.find_execute_pin(n_bout_s), f"{tag}.BrOutS")
+    ctx._bp_wire(is_self, bel.find_condition_pin(n_bout_s), f"{tag}.COutS")
+    out_clr = _wire_clear_pawn_focus(
+        ed, bel, bel.find_then_pin(n_bout_s), as_p, pawn_cls_path, is_knock_door, f"{tag}.OutClr", ctx
+    )
+
+    # Inside overlap -> compute 3D camera aim & score (pure math)
+    cam_loc, aim_loc, dot_p, score_p = _compute_3d_cam_aim_and_score(ed, bel, as_p, pawn_cls_path, f"{tag}.Aim", ctx)
+    n_val = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.IsValid")
+    ctx._bp_wire(cur_t, bel.find_input_pin(n_val, "Object"), f"{tag}.Val")
+    no_tgt = _not_b(ed, bel, bel.find_result_pin(n_val), f"{tag}.NoT", ctx)
+    n_gs = ed.add_get_member_variable_node(score_var, pawn_cls_path)
+    ctx._bp_wire(as_p, bel.find_self_pin(n_gs), f"{tag}.GS")
+    cur_s = bel.find_result_pin(n_gs)
+
+    # Split: Branch A (is_self -> maintain or clear) vs Branch B (!is_self -> challenge/claim)
+    n_bself = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_bov), bel.find_execute_pin(n_bself), f"{tag}.BrSelf")
+    ctx._bp_wire(is_self, bel.find_condition_pin(n_bself), f"{tag}.CSelf")
+
+    # Branch A: is_self -> if dot < keep_dot clear immediately (0 raycast); else verify LOS and refresh live score!
+    n_bkeep_d = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_bself), bel.find_execute_pin(n_bkeep_d), f"{tag}.BrKpD")
+    ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", dot_p, f"{keep_dot:.2f}", f"{tag}.KpDot", ctx), bel.find_condition_pin(n_bkeep_d), f"{tag}.CKpD")
+    clr_aim = _wire_clear_pawn_focus(
+        ed, bel, bel.find_else_pin(n_bkeep_d), as_p, pawn_cls_path, is_knock_door, f"{tag}.AimClr", ctx
+    )
+    after_klt, keep_los = _wire_pawn_los_check(ed, bel, bel.find_then_pin(n_bkeep_d), cam_loc, aim_loc, self_p, f"{tag}.KpLOS", ctx)
+    n_bkeep_l = ed.add_branch_node()
+    ctx._bp_wire(after_klt, bel.find_execute_pin(n_bkeep_l), f"{tag}.BrKpL")
+    ctx._bp_wire(keep_los, bel.find_condition_pin(n_bkeep_l), f"{tag}.CKpL")
+    clr_los = _wire_clear_pawn_focus(
+        ed, bel, bel.find_else_pin(n_bkeep_l), as_p, pawn_cls_path, is_knock_door, f"{tag}.LosClr", ctx
+    )
+    # Refresh live score (and prompt id for non-knock interactables so meter done/unlock reflects immediately!)
+    n_ref_s = ed.add_set_member_variable_node(score_var, pawn_cls_path)
+    ctx._bp_wire(bel.find_then_pin(n_bkeep_l), bel.find_execute_pin(n_ref_s), f"{tag}.RefS")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_ref_s), f"{tag}.RefSP")
+    ctx._bp_wire(score_p, bel.find_input_pin(n_ref_s, score_var), f"{tag}.RefSV")
+    if is_knock_door:
+        keep_out = bel.find_then_pin(n_ref_s)
+    else:
+        n_ref_p = ed.add_set_member_variable_node("ActivePromptId", pawn_cls_path)
+        ctx._bp_wire(bel.find_then_pin(n_ref_s), bel.find_execute_pin(n_ref_p), f"{tag}.RefP")
+        ctx._bp_wire(as_p, bel.find_self_pin(n_ref_p), f"{tag}.RefPP")
+        if isinstance(prompt_id_or_var, int):
+            ctx._bp_set_pin(n_ref_p, "ActivePromptId", str(prompt_id_or_var))
+        else:
+            ctx._bp_wire(prompt_id_or_var, bel.find_input_pin(n_ref_p, "ActivePromptId"), f"{tag}.RefPV")
+        keep_out = bel.find_then_pin(n_ref_p)
+
+    # Branch B: !is_self -> cheap aim + score check BEFORE LOS trace!
+    beats_cur = _math2(
+        ed, bel, "BooleanOR",
+        no_tgt,
+        _math2(ed, bel, "Greater_DoubleDouble", score_p, _math2(ed, bel, "Add_DoubleDouble", cur_s, "0.03", f"{tag}.Hys", ctx), f"{tag}.GtS", ctx),
+        f"{tag}.Beat", ctx,
+    )
+    can_claim = _math2(
+        ed, bel, "BooleanAND",
+        _math2(ed, bel, "GreaterEqual_DoubleDouble", dot_p, f"{claim_dot:.2f}", f"{tag}.ClmDot", ctx),
+        beats_cur,
+        f"{tag}.CanClm", ctx,
+    )
+    n_bcan = ed.add_branch_node()
+    ctx._bp_wire(bel.find_else_pin(n_bself), bel.find_execute_pin(n_bcan), f"{tag}.BrCan")
+    ctx._bp_wire(can_claim, bel.find_condition_pin(n_bcan), f"{tag}.CCan")
+    after_clt, clm_los = _wire_pawn_los_check(ed, bel, bel.find_then_pin(n_bcan), cam_loc, aim_loc, self_p, f"{tag}.ClmLOS", ctx)
+    n_bclm_l = ed.add_branch_node()
+    ctx._bp_wire(after_clt, bel.find_execute_pin(n_bclm_l), f"{tag}.BrClmL")
+    ctx._bp_wire(clm_los, bel.find_condition_pin(n_bclm_l), f"{tag}.CClmL")
+    clm_out = _wire_claim_pawn_focus(
+        ed, bel, bel.find_then_pin(n_bclm_l), as_p, self_p, score_p,
+        pawn_cls_path, kind_id, prompt_id_or_var, is_knock_door, f"{tag}.Clm", ctx,
+    )
+    return [
+        bel.find_else_pin(n_bout_s),
+        out_clr,
+        clr_aim,
+        clr_los,
+        keep_out,
+        bel.find_else_pin(n_bcan),
+        bel.find_else_pin(n_bclm_l),
+        clm_out,
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -706,6 +1137,7 @@ def _build_player_pawn_1f(
     fl_origin: List[float],
     fl_rot: List[float],
     fov_default: float,
+    evidence_tex: Dict[str, Any],
 ) -> Any:
     pawn_factory = unreal.BlueprintFactory()
     ctx.safe_set_prop(pawn_factory, "parent_class", unreal.DefaultPawn)
@@ -714,10 +1146,14 @@ def _build_player_pawn_1f(
         return None
 
     # Configure DefaultPawn CDO (grounded eye height Z=160, smooth capsule radius 26cm for doorways)
+    # Disable DefaultPawn's C++ bindings so mouse look never doubles & WASD stays pure yaw-horizontal!
     try:
         cdo = unreal.get_default_object(pawn_bp.generated_class())
         ctx.safe_set_prop(cdo, "base_eye_height", 0.0)
-        ctx.safe_set_prop(cdo, "add_default_movement_bindings", True)
+        ctx.safe_set_prop(cdo, "add_default_movement_bindings", False)
+        ctx.safe_set_prop(cdo, "use_controller_rotation_yaw", True)
+        ctx.safe_set_prop(cdo, "use_controller_rotation_pitch", False)
+        ctx.safe_set_prop(cdo, "use_controller_rotation_roll", False)
         mv = ctx.safe_get_prop(cdo, "movement_component")
         if mv is not None:
             ctx.safe_set_prop(mv, "max_speed", 172.0)
@@ -737,7 +1173,9 @@ def _build_player_pawn_1f(
     except Exception as exc:
         ctx.log_warn(f"BP_PTPlayerPawn CDO tuning partial: {exc}")
 
-    # Components: Camera + MPFB2 Hands/Flashlight + SpotLight + Spill + HandBounce + HeartbeatAudio
+    exam_speed = None
+    # Components: Camera + SpotLight + Spill + HandBounce + HeartbeatAudio + WardrobeBreathAudio + HorrorMechanics Rig
+    hm_rig_info: Optional[Dict[str, Any]] = None
     sub_sys = ctx.get_subsystem("SubobjectDataSubsystem")
     if sub_sys is not None and hasattr(sub_sys, "k2_gather_subobject_data_for_blueprint"):
         handles = list(sub_sys.k2_gather_subobject_data_for_blueprint(pawn_bp))
@@ -748,34 +1186,23 @@ def _build_player_pawn_1f(
                 ctx.safe_set_prop(cam_obj, "use_pawn_control_rotation", True)
                 ctx.safe_set_prop(cam_obj, "field_of_view", float(fov_default))
 
-            fp_sm = char_meshes.get("SM_FP_Hands_Flashlight")
-            if fp_sm is not None:
-                _, fp_comp = ctx.add_blueprint_component(sub_sys, pawn_bp, cam_h, unreal.StaticMeshComponent, "PT_FPHandsMesh")
-                if fp_comp is not None:
-                    ctx.safe_set_prop(fp_comp, "static_mesh", fp_sm)
-                    ctx.safe_set_prop(fp_comp, "relative_location", unreal.Vector(*fp_offset))
-                    ctx.safe_set_prop(fp_comp, "relative_rotation", unreal.Rotator(roll=fp_rot[2], pitch=fp_rot[0], yaw=fp_rot[1]))
-                    ctx.safe_set_prop(fp_comp, "cast_shadow", False)
-                    ctx.safe_set_prop(fp_comp, "generate_overlap_events", False)
-                    if hasattr(unreal, "CollisionEnabled"):
-                        fp_comp.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-
             _, flash_obj = ctx.add_blueprint_component(sub_sys, pawn_bp, cam_h, unreal.SpotLightComponent, "PT_Flashlight")
             if flash_obj is not None:
                 ctx.safe_set_prop(flash_obj, "relative_location", unreal.Vector(*fl_origin))
                 ctx.safe_set_prop(flash_obj, "relative_rotation", unreal.Rotator(roll=fl_rot[2], pitch=fl_rot[0], yaw=fl_rot[1]))
                 if hasattr(unreal, "LightUnits"):
                     ctx.safe_set_prop(flash_obj, "intensity_units", unreal.LightUnits.CANDELAS)
-                ctx.safe_set_prop(flash_obj, "intensity", 340.0)
+                # Calibrated 220cd / 5200K neutral beam (kills 4.21% look-down terrazzo blowout while staying crisp!)
+                ctx.safe_set_prop(flash_obj, "intensity", 220.0)
                 ctx.safe_set_prop(flash_obj, "use_temperature", True)
-                ctx.safe_set_prop(flash_obj, "temperature", 4100.0)
-                ctx.safe_set_prop(flash_obj, "light_color", ctx.make_rgb_color(255, 242, 218))
-                ctx.safe_set_prop(flash_obj, "inner_cone_angle", 9.0)
-                ctx.safe_set_prop(flash_obj, "outer_cone_angle", 24.0)
-                ctx.safe_set_prop(flash_obj, "attenuation_radius", 1750.0)
+                ctx.safe_set_prop(flash_obj, "temperature", 5200.0)
+                ctx.safe_set_prop(flash_obj, "light_color", ctx.make_rgb_color(255, 252, 246))
+                ctx.safe_set_prop(flash_obj, "inner_cone_angle", 10.5)
+                ctx.safe_set_prop(flash_obj, "outer_cone_angle", 28.0)
+                ctx.safe_set_prop(flash_obj, "attenuation_radius", 1700.0)
                 ctx.safe_set_prop(flash_obj, "source_radius", 1.8)
                 ctx.safe_set_prop(flash_obj, "cast_shadows", True)
-                ctx.safe_set_prop(flash_obj, "volumetric_scattering_intensity", 3.4)
+                ctx.safe_set_prop(flash_obj, "volumetric_scattering_intensity", 2.8)
 
             _, spill_obj = ctx.add_blueprint_component(sub_sys, pawn_bp, cam_h, unreal.SpotLightComponent, "PT_FlashlightSpill")
             if spill_obj is not None:
@@ -783,26 +1210,27 @@ def _build_player_pawn_1f(
                 ctx.safe_set_prop(spill_obj, "relative_rotation", unreal.Rotator(roll=fl_rot[2], pitch=fl_rot[0], yaw=fl_rot[1]))
                 if hasattr(unreal, "LightUnits"):
                     ctx.safe_set_prop(spill_obj, "intensity_units", unreal.LightUnits.CANDELAS)
-                ctx.safe_set_prop(spill_obj, "intensity", 18.0)
+                ctx.safe_set_prop(spill_obj, "intensity", 12.0)
                 ctx.safe_set_prop(spill_obj, "use_temperature", True)
-                ctx.safe_set_prop(spill_obj, "temperature", 3800.0)
+                ctx.safe_set_prop(spill_obj, "temperature", 4800.0)
+                ctx.safe_set_prop(spill_obj, "light_color", ctx.make_rgb_color(255, 252, 246))
                 ctx.safe_set_prop(spill_obj, "inner_cone_angle", 18.0)
                 ctx.safe_set_prop(spill_obj, "outer_cone_angle", 44.0)
-                ctx.safe_set_prop(spill_obj, "attenuation_radius", 680.0)
+                ctx.safe_set_prop(spill_obj, "attenuation_radius", 620.0)
                 ctx.safe_set_prop(spill_obj, "cast_shadows", False)
-                ctx.safe_set_prop(spill_obj, "volumetric_scattering_intensity", 0.35)
+                ctx.safe_set_prop(spill_obj, "volumetric_scattering_intensity", 0.25)
 
             _, hand_bounce = ctx.add_blueprint_component(sub_sys, pawn_bp, cam_h, unreal.PointLightComponent, "PT_HandBounceLight")
             if hand_bounce is not None:
                 ctx.safe_set_prop(hand_bounce, "relative_location", unreal.Vector(46.0, 8.0, 2.0))
                 if hasattr(unreal, "LightUnits"):
                     ctx.safe_set_prop(hand_bounce, "intensity_units", unreal.LightUnits.CANDELAS)
-                ctx.safe_set_prop(hand_bounce, "intensity", 0.28)
+                ctx.safe_set_prop(hand_bounce, "intensity", 0.065)
                 ctx.safe_set_prop(hand_bounce, "use_temperature", True)
-                ctx.safe_set_prop(hand_bounce, "temperature", 3250.0)
-                ctx.safe_set_prop(hand_bounce, "light_color", ctx.make_rgb_color(255, 218, 174))
-                ctx.safe_set_prop(hand_bounce, "attenuation_radius", 68.0)
-                ctx.safe_set_prop(hand_bounce, "source_radius", 11.0)
+                ctx.safe_set_prop(hand_bounce, "temperature", 3600.0)
+                ctx.safe_set_prop(hand_bounce, "light_color", ctx.make_rgb_color(255, 244, 230))
+                ctx.safe_set_prop(hand_bounce, "attenuation_radius", 42.0)
+                ctx.safe_set_prop(hand_bounce, "source_radius", 10.0)
                 ctx.safe_set_prop(hand_bounce, "cast_shadows", False)
                 ctx.safe_set_prop(hand_bounce, "volumetric_scattering_intensity", 0.0)
 
@@ -816,6 +1244,22 @@ def _build_player_pawn_1f(
                 ctx.safe_set_prop(hb_comp, "auto_activate", True)
                 ctx.safe_set_prop(hb_comp, "allow_spatialization", False)
 
+            _, wb_comp = ctx.add_blueprint_component(sub_sys, pawn_bp, root_h, unreal.AudioComponent, "PT_WardrobeBreathAudio")
+            if wb_comp is not None:
+                wb_wav = audio_map.get("SFX_Wardrobe_Breath") or ctx.asset_load(f"{ctx.AUDIO_DEST_DIR}/SFX_Wardrobe_Breath")
+                if wb_wav is not None:
+                    ctx.safe_set_prop(wb_comp, "sound", wb_wav)
+                ctx.safe_set_prop(wb_comp, "volume_multiplier", 0.0)
+                ctx.safe_set_prop(wb_comp, "pitch_multiplier", 1.0)
+                ctx.safe_set_prop(wb_comp, "auto_activate", False)
+                ctx.safe_set_prop(wb_comp, "allow_spatialization", False)
+
+            arrival.attach(ctx, unreal, sub_sys, pawn_bp, cam_h)
+            exam_speed = hm_inspection.attach(ctx, sub_sys, pawn_bp, cam_h, evidence_tex)
+            hm_rig_info = hm_player_rig.attach_hm_body_and_flashlight(ctx, pawn_bp, "PT_Camera", "PT_Flashlight")
+
+    if exam_speed is None:
+        raise RuntimeError("Cannot attach the evidence pivot to PT_Camera")
     eg = bel.find_event_graph(pawn_bp)
     ed = bge.get_graph_editor(eg)
     t_bool = bel.get_basic_type_by_name("bool")
@@ -824,20 +1268,35 @@ def _build_player_pawn_1f(
     t_vec = bel.get_struct_type(unreal.Vector.static_struct())
     t_actor = bel.get_object_reference_type(unreal.Actor)
     t_sound = bel.get_object_reference_type(unreal.SoundBase)
+    t_smix = bel.get_object_reference_type(unreal.SoundMix)
+    t_anim = bel.get_object_reference_type(unreal.AnimationAsset)
 
     member_defs = [
+        # Floor identity (6F Prologue vs 1F Night Patrol parity!)
+        ("bIs6FPrologue", t_bool, "false"),
+        # Horizontal yaw-only WASD/Arrow movement input flags (replaces C++ DefaultPawn pitch-projected move)
+        ("bMoveFwd", t_bool, "false"),
+        ("bMoveBack", t_bool, "false"),
+        ("bMoveLeft", t_bool, "false"),
+        ("bMoveRight", t_bool, "false"),
         # Core flashlight & stamina
         ("bFlashlightOn", t_bool, "true"),
         ("FlashlightBattery", t_float, "100.0"),
+        ("LowBatWarnTimer", t_float, "0.0"),
+        ("bPrevLowBattery", t_bool, "false"),
         ("bWantsSprint", t_bool, "false"),
         ("Stamina", t_float, "100.0"),
         ("bStaminaExhausted", t_bool, "false"),
         # UI overlays & progression
         ("bShowRules", t_bool, "false"),
         ("bInspectingNote", t_bool, "false"),
+        ("bPrevInspectingNote", t_bool, "false"),
         ("bInspectingMeter", t_bool, "false"),
         ("CurrentMeterIndex", t_int, "0"),
+        ("MeterOpenedAt", t_float, "0.0"),
         ("CurrentMeterIsAnomaly", t_bool, "false"),
+        ("bCurrentMeterReverse", t_bool, "false"),
+        ("bCarbonCallFired", t_bool, "false"),
         ("MetersChecked", t_int, "0"),
         ("MeterDone_0", t_bool, "false"),
         ("MeterDone_1", t_bool, "false"),
@@ -845,16 +1304,22 @@ def _build_player_pawn_1f(
         ("MeterDone_3", t_bool, "false"),
         ("bHasToolRoomKey", t_bool, "false"),
         ("bCollectedNote1F", t_bool, "false"),
-        # Wardrobe hiding & breath
+        # Wardrobe hiding, breath & audio muffle state
         ("bInWardrobe", t_bool, "false"),
+        ("bPrevInWardrobe", t_bool, "false"),
+        ("bFlashlightBeforeWardrobe", t_bool, "false"),
         ("bHoldingBreath", t_bool, "false"),
         ("BreathRemaining", t_float, "100.0"),
         ("ActiveWardrobeInsideLoc", t_vec, "(X=0.0,Y=0.0,Z=155.0)"),
         ("ActiveWardrobeExitLoc", t_vec, "(X=0.0,Y=0.0,Z=160.0)"),
         ("ActiveWardrobePeekYaw", t_float, "0.0"),
-        # Taboos & AI Lin Suqiu
+        # Taboos, Noise Events & AI Lin Suqiu
         ("bLinSuqiuActive", t_bool, "false"),
         ("GhostDistance", t_float, "2400.0"),
+        ("GhostAlertLevel", t_int, "0"),
+        ("LastNoiseTimer", t_float, "0.0"),
+        ("LastNoiseRadius", t_float, "0.0"),
+        ("LastNoiseLoc", t_vec, "(X=0.0,Y=0.0,Z=160.0)"),
         ("bTriggerRedLamp", t_bool, "false"),
         ("bRedLampActive", t_bool, "false"),
         ("RedLampStage", t_int, "0"),
@@ -870,24 +1335,37 @@ def _build_player_pawn_1f(
         ("bNoteWalkieDone", t_bool, "false"),
         ("WalkieStage", t_int, "0"),
         ("WalkieActiveTimer", t_float, "0.0"),
+        ("WalkieMaxDuration", t_float, "45.0"),
         ("WalkieReplyId", t_int, "0"),
         ("WalkieReplyTimer", t_float, "0.0"),
-        # Death / Completion / FX
+        # Instant in-place floor retry state (avoids 15s+ map unload/reload on retry!)
+        ("FloorResetSeq", t_int, "0"),
+        ("RetryFadeTimer", t_float, "0.0"),
+        ("SpawnInitialLoc", t_vec, "(X=0.0,Y=0.0,Z=160.0)"),
+        ("SpawnInitialYaw", t_float, "0.0"),
+        # Death / Completion / FX / Photo Shutter
         ("bRuleFailed", t_bool, "false"),
         ("DeathCauseId", t_int, "0"),
         ("bPatrolComplete", t_bool, "false"),
         ("HeartRatePulse", t_float, "0.0"),
+        ("TensionLevel", t_float, "0.0"),
         ("ArcFlashTimer", t_float, "0.0"),
         ("StompPulseTimer", t_float, "0.0"),
-        # Interaction dispatch (strictly acyclic one-way DAG!)
+        ("PhotoShutterTimer", t_float, "0.0"),
+        # Interaction dispatch (strictly acyclic one-way DAG + 3D camera aim competition!)
         ("NearInteractKind", t_int, "0"),
         ("NearTargetActor", t_actor, ""),
+        ("NearTargetScore", t_float, "-1.0"),
         ("InteractRequestActor", t_actor, ""),
+        ("InteractView", t_vec, "(X=1.0,Y=0.0,Z=0.0)"),
         ("InteractRequestSeq", t_int, "0"),
         ("NearKnockDoorActor", t_actor, ""),
+        ("NearKnockScore", t_float, "-1.0"),
         ("bKnockPromptActive", t_bool, "false"),
         ("KnockRequestActor", t_actor, ""),
         ("KnockRequestSeq", t_int, "0"),
+        ("CamWorldLoc", t_vec, "(X=0.0,Y=0.0,Z=160.0)"),
+        ("CamWorldFwd", t_vec, "(X=1.0,Y=0.0,Z=0.0)"),
         ("ActivePromptId", t_int, "0"),
         ("ActiveToastId", t_int, "0"),
         ("ToastTimer", t_float, "0.0"),
@@ -897,8 +1375,8 @@ def _build_player_pawn_1f(
         ("bInvertY", t_bool, "false"),
         ("bIsPaused", t_bool, "false"),
         ("bShowFPS", t_bool, "false"),
-        ("bRetro540p", t_bool, "true"),
-        ("bPrevRetro540p", t_bool, "true"),
+        ("bRetro540p", t_bool, "false"),
+        ("bPrevRetro540p", t_bool, "false"),
         ("bSettingsInitialized", t_bool, "false"),
         ("SmoothedFPS", t_float, "60.0"),
         # Diegetic 5-Step Tutorial State (driven by BP_TutorialDirector_1F)
@@ -910,15 +1388,23 @@ def _build_player_pawn_1f(
         ("bTutorialGhostRetreated", t_bool, "false"),
         ("bTutorialOpenedClipboard", t_bool, "false"),
         ("bTutorialStompedAfterRed", t_bool, "false"),
-        # UE 5.9 Game Feel ("Juice"): Footstep Stride + Tactile Camera Impulse + Dynamic Tension FOV
+        # UE 5.9 Game Feel ("Juice"): Footstep Stride + Flashlight Lag + Body Walk Anim + Camera Impulse + Tension FOV
         ("FootstepDistAccum", t_float, "95.0"),
-        ("FootstepToggle", t_bool, "false"),
+        ("FootstepStepIdx", t_int, "0"),
+        ("SwayLagYaw", t_float, "0.0"),
+        ("SwayLagPitch", t_float, "0.0"),
+        ("bBodyWalkingAnim", t_bool, "false"),
         ("CamImpulsePitch", t_float, "0.0"),
         ("CamImpulseRoll", t_float, "0.0"),
         ("AppliedImpulsePitch", t_float, "0.0"),
         ("CurrentDynamicFOV", t_float, f"{fov_default:.1f}"),
+        # Audio Mix & Animation Asset Refs
+        ("WardrobeMuffleMix", t_smix, ""),
+        ("BodyIdleAnim", t_anim, ""),
+        ("BodyWalkAnim", t_anim, ""),
         # Sounds (all authentic Flow Music WAVs!)
         ("FlashlightClickSound", t_sound, ""),
+        ("LowBatteryWarnSound", t_sound, ""),
         ("BatteryDepletedSound", t_sound, ""),
         ("SignCheckSound", t_sound, ""),
         ("RedPenSound", t_sound, ""),
@@ -926,6 +1412,7 @@ def _build_player_pawn_1f(
         ("RuleViolationSound", t_sound, ""),
         ("HorrorImpactSound", t_sound, ""),
         ("OperaShriekSound", t_sound, ""),
+        ("CardiacFlatlineSound", t_sound, ""),
         ("PaperFlipSound", t_sound, ""),
         ("WardrobeToggleSound", t_sound, ""),
         ("DoorThudSound", t_sound, ""),
@@ -933,14 +1420,37 @@ def _build_player_pawn_1f(
         ("WalkieSquelchSound", t_sound, ""),
         ("FootstepConcreteSound", t_sound, ""),
         ("FootstepDampSound", t_sound, ""),
-    ]
+        ("FootstepCreakSound", t_sound, ""),
+    ] + hm_inspection.members(t_bool, t_float)
+    member_defs.extend(arrival.members(unreal, bel, t_bool, t_int, t_float))
     for vn, vt, vd in member_defs:
         ed.add_member_variable(vn, vt, vd)
+    for ed_vn in (
+        "FlashlightBattery",
+        "bShowRules",
+        "bFlashlightOn",
+        "bLinSuqiuActive",
+        "bOperaActive",
+        "bRuleFailed",
+        "DeathCauseId",
+        "MetersChecked",
+        "WalkieStage",
+        "WalkieActiveTimer",
+        "ActiveToastId",
+        "ToastTimer",
+        "bTutorialActive",
+        "TutorialStep",
+        "InteractRequestActor",
+        "InteractRequestSeq",
+        "InteractView",
+    ):
+        bel.set_blueprint_variable_instance_editable(pawn_bp, ed_vn, True)
     bel.compile_blueprint(pawn_bp)
 
     cdo = unreal.get_default_object(pawn_bp.generated_class())
     for prop_n, aud_k in (
         ("FlashlightClickSound", "SFX_Flashlight_Click"),
+        ("LowBatteryWarnSound", "SFX_LowBattery_Warn"),
         ("BatteryDepletedSound", "SFX_Battery_Depleted"),
         ("SignCheckSound", "SFX_Sign_Check"),
         ("RedPenSound", "SFX_RedPen_Scratch"),
@@ -948,6 +1458,7 @@ def _build_player_pawn_1f(
         ("RuleViolationSound", "SFX_Rule_Violation"),
         ("HorrorImpactSound", "SFX_Horror_SubImpact"),
         ("OperaShriekSound", "SFX_Opera_Shriek"),
+        ("CardiacFlatlineSound", "SFX_Cardiac_Flatline"),
         ("PaperFlipSound", "SFX_Paper_Flip"),
         ("WardrobeToggleSound", "SFX_Wardrobe_Toggle"),
         ("DoorThudSound", "SFX_Door_Thud"),
@@ -955,18 +1466,32 @@ def _build_player_pawn_1f(
         ("WalkieSquelchSound", "SFX_Walkie_Squelch"),
         ("FootstepConcreteSound", "SFX_Footstep_Concrete"),
         ("FootstepDampSound", "SFX_Footstep_Damp"),
+        ("FootstepCreakSound", "SFX_Footstep_Creak"),
     ):
-        if audio_map.get(aud_k) is not None:
-            ctx.safe_set_prop(cdo, prop_n, audio_map[aud_k])
+        snd_obj = audio_map.get(aud_k) or ctx.asset_load(f"{ctx.AUDIO_DEST_DIR}/{aud_k}")
+        if snd_obj is not None:
+            ctx.safe_set_prop(cdo, prop_n, snd_obj)
+    muffle_mix = ctx.asset_load(audio_mix_director.SM_WARDROBE_MUFFLE_PATH)
+    if muffle_mix is not None:
+        ctx.safe_set_prop(cdo, "WardrobeMuffleMix", muffle_mix)
+    body_idle = ctx.asset_load(hm_player_rig.HM_BODY_IDLE_ANIM)
+    body_walk = ctx.asset_load(hm_player_rig.HM_BODY_WALK_ANIM)
+    if body_idle is not None:
+        ctx.safe_set_prop(cdo, "BodyIdleAnim", body_idle)
+    if body_walk is not None:
+        ctx.safe_set_prop(cdo, "BodyWalkAnim", body_walk)
 
     # Declare Custom Events first & compile once so internal self-calls resolve cleanly!
     ce_names = (
         "ApplySettingsFromGI",
         "SetFlashlightVisual",
         "TriggerDeath",
+        "RetryCurrentFloorInPlace",
         "HandleMeterVerified",
+        "RequestInteraction",
         "SkipTutorial",
         "CompleteTutorialGraduation",
+        "TriggerPhotoFeedback",
         "TriggerWalkieReply1",
         "TriggerWalkieReply2",
         "TriggerWalkieReply3",
@@ -1055,14 +1580,16 @@ def _build_player_pawn_1f(
     ctx._bp_wire(bel.find_then_pin(n_s_pr), bel.find_execute_pin(n_s_in), "PA.SetInit")
     ctx._bp_set_pin(n_s_in, "bSettingsInitialized", "true")
 
-    # --- CE 3: TriggerDeath (locks player, turns off flashlight, plays horror stings, shows exact DeathCauseId card!) ---
+    # --- CE 3: TriggerDeath (locks player, turns off flashlight, pops muffle, plays horror + cardiac flatline!) ---
     p_d = bel.find_then_pin(ce["TriggerDeath"])
     for vn, vv in (
         ("bRuleFailed", "true"),
         ("bInspectingMeter", "false"),
         ("bInspectingNote", "false"),
+        ("bInspectingKey", "false"),
         ("bShowRules", "false"),
         ("bInWardrobe", "false"),
+        ("bFlashlightBeforeWardrobe", "false"),
         ("bHoldingBreath", "false"),
         ("bFlashlightOn", "false"),
         ("bRedLampActive", "false"),
@@ -1076,8 +1603,193 @@ def _build_player_pawn_1f(
         ctx._bp_set_pin(ns, vn, vv)
         p_d = bel.find_then_pin(ns)
     p_d = _call_self("SetFlashlightVisual", p_d, "DeathFL")
-    p_d = _play2d(ed, bel, p_d, "HorrorImpactSound", "1.0", "0.86", "DeathImp", ctx)
-    _play2d(ed, bel, p_d, "OperaShriekSound", "0.92", "1.0", "DeathShr", ctx)
+    # Pop WardrobeMuffleMix & stop wardrobe breath cleanly on death
+    n_dp_m = ed.add_call_function_node("/Script/Engine.GameplayStatics.PopSoundMixModifier")
+    ctx._bp_wire(p_d, bel.find_execute_pin(n_dp_m), "Death.PopMix")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("WardrobeMuffleMix")), bel.find_input_pin(n_dp_m, "InSoundMixModifier"), "Death.PopMixV")
+    n_d_bw = ed.add_call_function_node("/Script/Engine.AudioComponent.Stop")
+    ctx._bp_wire(bel.find_then_pin(n_dp_m), bel.find_execute_pin(n_d_bw), "Death.StopBr")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("PT_WardrobeBreathAudio")), bel.find_self_pin(n_d_bw), "Death.StopBrS")
+    p_d = _play2d(ed, bel, bel.find_then_pin(n_d_bw), "HorrorImpactSound", "1.0", "0.86", "DeathImp", ctx)
+    p_d = _play2d(ed, bel, p_d, "OperaShriekSound", "0.88", "1.0", "DeathShr", ctx)
+    _play2d(ed, bel, p_d, "CardiacFlatlineSound", "0.78", "1.0", "DeathFlat", ctx)
+
+    # --- CE 3b: TriggerPhotoFeedback (called by PC_PTGameController [C] camera shutter!) ---
+    n_p_sh = ed.add_set_member_variable_node("PhotoShutterTimer")
+    ctx._bp_wire(bel.find_then_pin(ce["TriggerPhotoFeedback"]), bel.find_execute_pin(n_p_sh), "Photo.Sh")
+    ctx._bp_set_pin(n_p_sh, "PhotoShutterTimer", "0.22")
+    _set_toast_on_pawn(ed, bel, bel.find_then_pin(n_p_sh), None, None, "26", "3.0", "Photo.T26", ctx)
+
+    # --- CE 3c: RetryCurrentFloorInPlace (instant ~0.35s in-place retry; zero map unload/reload!) ---
+    p_rt = bel.find_then_pin(ce["RetryCurrentFloorInPlace"])
+    n_rt_pm = ed.add_call_function_node("/Script/Engine.GameplayStatics.PopSoundMixModifier")
+    ctx._bp_wire(p_rt, bel.find_execute_pin(n_rt_pm), "Retry.PopMix")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("WardrobeMuffleMix")), bel.find_input_pin(n_rt_pm, "InSoundMixModifier"), "Retry.PopMixV")
+    n_rt_wb = ed.add_call_function_node("/Script/Engine.AudioComponent.Stop")
+    ctx._bp_wire(bel.find_then_pin(n_rt_pm), bel.find_execute_pin(n_rt_wb), "Retry.StopBr")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("PT_WardrobeBreathAudio")), bel.find_self_pin(n_rt_wb), "Retry.StopBrS")
+    n_rt_hb = ed.add_call_function_node("/Script/Engine.AudioComponent.SetVolumeMultiplier")
+    ctx._bp_wire(bel.find_then_pin(n_rt_wb), bel.find_execute_pin(n_rt_hb), "Retry.HB0")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("PT_HeartbeatAudio")), bel.find_self_pin(n_rt_hb), "Retry.HB0S")
+    ctx._bp_set_pin(n_rt_hb, "NewVolumeMultiplier", "0.0")
+    p_rt = bel.find_then_pin(n_rt_hb)
+    for vn, vv in (
+        ("bRuleFailed", "false"),
+        ("DeathCauseId", "0"),
+        ("bPatrolComplete", "false"),
+        ("bInspectingMeter", "false"),
+        ("bInspectingNote", "false"),
+        ("bPrevInspectingNote", "false"),
+        ("bInspectingKey", "false"),
+        ("bReadingSheet", "false"),
+        ("bExamineVisible", "false"),
+        ("bExamineBack", "false"),
+        ("bShowRules", "false"),
+        ("bInWardrobe", "false"),
+        ("bPrevInWardrobe", "false"),
+        ("bFlashlightBeforeWardrobe", "false"),
+        ("bHoldingBreath", "false"),
+        ("BreathRemaining", "100.0"),
+        ("FlashlightBattery", "100.0"),
+        ("LowBatWarnTimer", "0.0"),
+        ("bPrevLowBattery", "false"),
+        ("Stamina", "100.0"),
+        ("bStaminaExhausted", "false"),
+        ("bWantsSprint", "false"),
+        ("bMoveFwd", "false"),
+        ("bMoveBack", "false"),
+        ("bMoveLeft", "false"),
+        ("bMoveRight", "false"),
+        ("MetersChecked", "0"),
+        ("MeterDone_0", "false"),
+        ("MeterDone_1", "false"),
+        ("MeterDone_2", "false"),
+        ("MeterDone_3", "false"),
+        ("CurrentMeterIndex", "0"),
+        ("CurrentMeterIsAnomaly", "false"),
+        ("bCurrentMeterReverse", "false"),
+        ("bCarbonCallFired", "false"),
+        ("bHasToolRoomKey", "false"),
+        ("bCollectedNote1F", "false"),
+        ("bLinSuqiuActive", "false"),
+        ("GhostDistance", "2400.0"),
+        ("GhostAlertLevel", "0"),
+        ("LastNoiseTimer", "0.0"),
+        ("LastNoiseRadius", "0.0"),
+        ("bTriggerRedLamp", "false"),
+        ("bRedLampActive", "false"),
+        ("RedLampStage", "0"),
+        ("bRedLampDone", "false"),
+        ("bStompResolvedRedLamp", "false"),
+        ("bOperaActive", "false"),
+        ("bBlackoutActive", "false"),
+        ("bTriggerBlackout", "false"),
+        ("bBlackoutDone", "false"),
+        ("StartWalkieTimer", "3.5"),
+        ("bStartWalkieFired", "false"),
+        ("bNoteWalkieDone", "false"),
+        ("WalkieStage", "0"),
+        ("WalkieActiveTimer", "0.0"),
+        ("WalkieMaxDuration", "45.0"),
+        ("WalkieReplyId", "0"),
+        ("WalkieReplyTimer", "0.0"),
+        ("HeartRatePulse", "0.0"),
+        ("TensionLevel", "0.0"),
+        ("ArcFlashTimer", "0.0"),
+        ("StompPulseTimer", "0.0"),
+        ("PhotoShutterTimer", "0.0"),
+        ("CamImpulsePitch", "0.0"),
+        ("CamImpulseRoll", "0.0"),
+        ("AppliedImpulsePitch", "0.0"),
+        ("NearInteractKind", "0"),
+        ("NearTargetScore", "-1.0"),
+        ("NearKnockScore", "-1.0"),
+        ("bKnockPromptActive", "false"),
+        ("ActivePromptId", "0"),
+        ("ActiveToastId", "0"),
+        ("ToastTimer", "0.0"),
+        ("TutorialBannerTimer", "0.0"),
+        ("bTutorialStep4RedActive", "false"),
+        ("bTutorialStep5GhostActive", "false"),
+        ("bTutorialGhostRetreated", "false"),
+        ("bTutorialOpenedClipboard", "false"),
+        ("bTutorialStompedAfterRed", "false"),
+        ("RetryFadeTimer", "0.38"),
+    ):
+        ns = ed.add_set_member_variable_node(vn)
+        ctx._bp_wire(p_rt, bel.find_execute_pin(ns), f"Retry.{vn}")
+        ctx._bp_set_pin(ns, vn, vv)
+        p_rt = bel.find_then_pin(ns)
+    # Clear stale interaction actor pointers
+    for a_var in ("NearTargetActor", "InteractRequestActor", "NearKnockDoorActor", "KnockRequestActor"):
+        ns_a = ed.add_set_member_variable_node(a_var)
+        ctx._bp_wire(p_rt, bel.find_execute_pin(ns_a), f"Retry.Clr.{a_var}")
+        p_rt = bel.find_then_pin(ns_a)
+    # Restore flashlight calibrated 220cd / 5200K & restore full body/arms rig visibility
+    n_rt_fi = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
+    n_rt_ft = ed.add_call_function_node("/Script/Engine.LightComponent.SetTemperature")
+    ctx._bp_wire(p_rt, bel.find_execute_pin(n_rt_fi), "Retry.FLInt")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("PT_Flashlight")), bel.find_self_pin(n_rt_fi), "Retry.FLIntS")
+    ctx._bp_set_pin(n_rt_fi, "NewIntensity", "220.0")
+    ctx._bp_wire(bel.find_then_pin(n_rt_fi), bel.find_execute_pin(n_rt_ft), "Retry.FLTmp")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("PT_Flashlight")), bel.find_self_pin(n_rt_ft), "Retry.FLTmpS")
+    ctx._bp_set_pin(n_rt_ft, "NewTemperature", "5200.0")
+    p_rt = bel.find_then_pin(n_rt_ft)
+    if hm_rig_info is not None:
+        for rig_c in (hm_player_rig.BODY_MESH_VAR, hm_player_rig.FP_SWAY_PIVOT_VAR):
+            n_rv = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
+            ctx._bp_wire(p_rt, bel.find_execute_pin(n_rv), f"Retry.Rig.{rig_c}")
+            ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node(rig_c)), bel.find_self_pin(n_rv), f"Retry.RigS.{rig_c}")
+            ctx._bp_set_pin(n_rv, "bNewVisibility", "true")
+            ctx._bp_set_pin(n_rv, "bPropagateToChildren", "true")
+            p_rt = bel.find_then_pin(n_rv)
+    # Teleport back to SpawnInitialLoc & SpawnInitialYaw cleanly
+    n_rt_tp = ed.add_call_function_node("/Script/Engine.Actor.K2_SetActorLocation")
+    ctx._bp_wire(p_rt, bel.find_execute_pin(n_rt_tp), "Retry.Tp")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("SpawnInitialLoc")), bel.find_input_pin(n_rt_tp, "NewLocation"), "Retry.TpV")
+    ctx._bp_set_pin(n_rt_tp, "bSweep", "false")
+    ctx._bp_set_pin(n_rt_tp, "bTeleport", "true")
+    n_rt_gpc = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerController")
+    ctx._bp_set_pin(n_rt_gpc, "PlayerIndex", "0")
+    n_rt_mr = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.MakeRotator")
+    ctx._bp_set_pin(n_rt_mr, "Roll", "0.0")
+    ctx._bp_set_pin(n_rt_mr, "Pitch", "0.0")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("SpawnInitialYaw")), bel.find_input_pin(n_rt_mr, "Yaw"), "Retry.Yaw")
+    n_rt_scr = ed.add_call_function_node("/Script/Engine.Controller.SetControlRotation")
+    ctx._bp_wire(bel.find_then_pin(n_rt_tp), bel.find_execute_pin(n_rt_scr), "Retry.SCR")
+    ctx._bp_wire(bel.find_result_pin(n_rt_gpc), bel.find_self_pin(n_rt_scr), "Retry.SCRS")
+    ctx._bp_wire(bel.find_result_pin(n_rt_mr), bel.find_input_pin(n_rt_scr, "NewRotation"), "Retry.SCRV")
+    # Restore tutorial vs normal patrol start state from GI.bStartInTutorialMode
+    t_grt, f_grt, as_grt = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_then_pin(n_rt_scr), "Retry.GI", ctx)
+    n_rt_stm = ed.add_get_member_variable_node("bStartInTutorialMode", gi_cls_path)
+    ctx._bp_wire(as_grt, bel.find_self_pin(n_rt_stm), "Retry.STM")
+    n_rt_bt = ed.add_branch_node()
+    ctx._bp_wire(t_grt, bel.find_execute_pin(n_rt_bt), "Retry.BrTut")
+    ctx._bp_wire(bel.find_result_pin(n_rt_stm), bel.find_condition_pin(n_rt_bt), "Retry.CTut")
+    p_rt_t = bel.find_then_pin(n_rt_bt)
+    for vn, vv in (("bTutorialActive", "true"), ("TutorialStep", "1"), ("bFlashlightOn", "false"), ("bStartWalkieFired", "true")):
+        ns = ed.add_set_member_variable_node(vn)
+        ctx._bp_wire(p_rt_t, bel.find_execute_pin(ns), f"Retry.T.{vn}")
+        ctx._bp_set_pin(ns, vn, vv)
+        p_rt_t = bel.find_then_pin(ns)
+    p_rt_n = bel.find_else_pin(n_rt_bt)
+    n_rt_n1 = ed.add_set_member_variable_node("bTutorialActive")
+    ctx._bp_wire_all([p_rt_n, f_grt], bel.find_execute_pin(n_rt_n1), "Retry.N.TA")
+    ctx._bp_set_pin(n_rt_n1, "bTutorialActive", "false")
+    p_rt_n = bel.find_then_pin(n_rt_n1)
+    for vn, vv in (("TutorialStep", "0"), ("bFlashlightOn", "true")):
+        ns = ed.add_set_member_variable_node(vn)
+        ctx._bp_wire(p_rt_n, bel.find_execute_pin(ns), f"Retry.N.{vn}")
+        ctx._bp_set_pin(ns, vn, vv)
+        p_rt_n = bel.find_then_pin(ns)
+    # Broadcast FloorResetSeq += 1 to all floor interactables/directors/AI/HUD, then sync flashlight visuals!
+    n_rt_seq = ed.add_set_member_variable_node("FloorResetSeq")
+    ctx._bp_wire_all([p_rt_t, p_rt_n], bel.find_execute_pin(n_rt_seq), "Retry.BumpSeq")
+    ctx._bp_wire(
+        _math2(ed, bel, "Add_IntInt", bel.find_result_pin(ed.add_get_member_variable_node("FloorResetSeq")), "1", "Retry.AddSeq", ctx),
+        bel.find_input_pin(n_rt_seq, "FloorResetSeq"), "Retry.SeqV",
+    )
+    _call_self("SetFlashlightVisual", bel.find_then_pin(n_rt_seq), "Retry.FLV")
 
     # --- CE 4: HandleMeterVerified (MetersChecked++, unlock AI, fire walkie/taboos/completion!) ---
     n_gmc = ed.add_get_member_variable_node("MetersChecked")
@@ -1096,18 +1808,32 @@ def _build_player_pawn_1f(
     ctx._bp_wire(bel.find_else_pin(n_bh_tut), bel.find_execute_pin(n_slin), "HMV.UnlockAI")
     ctx._bp_set_pin(n_slin, "bLinSuqiuActive", "true")
 
-    # Branch: MC == 1 -> fire CH-04 Call 2 (first_meter) + SaveProgress1
+    # Branch: MC == 1 -> fire CH-04 Call 2 (1F only!) + SaveProgress1
     n_b1 = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_slin), bel.find_execute_pin(n_b1), "HMV.Br1")
     ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", mc_now, "1", "HMV.Eq1", ctx), bel.find_condition_pin(n_b1), "HMV.C1")
+    n_b1_6f = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_b1), bel.find_execute_pin(n_b1_6f), "HMV.Br1_6F")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIs6FPrologue")), bel.find_condition_pin(n_b1_6f), "HMV.C1_6F")
     n_w2 = ed.add_set_member_variable_node("WalkieStage")
     n_wt2 = ed.add_set_member_variable_node("WalkieActiveTimer")
-    ctx._bp_wire(bel.find_then_pin(n_b1), bel.find_execute_pin(n_w2), "HMV.W2")
+    n_wm2 = ed.add_set_member_variable_node("WalkieMaxDuration")
+    # No second call over the carbon-copy conversation when 101 was inspected first.
+    carbon_first = ed.add_branch_node()
+    ctx._bp_wire(bel.find_else_pin(n_b1_6f), bel.find_execute_pin(carbon_first), "HMV.Carbon")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bCarbonCallFired")),
+                 bel.find_condition_pin(carbon_first), "HMV.HasCarbon")
+    ctx._bp_wire(bel.find_else_pin(carbon_first), bel.find_execute_pin(n_w2), "HMV.W2")
     ctx._bp_set_pin(n_w2, "WalkieStage", "2")
     ctx._bp_wire(bel.find_then_pin(n_w2), bel.find_execute_pin(n_wt2), "HMV.WT2")
-    ctx._bp_set_pin(n_wt2, "WalkieActiveTimer", "20.0")
-    p_w2s = _play2d(ed, bel, bel.find_then_pin(n_wt2), "WalkieSquelchSound", "0.85", "1.0", "HMV.W2S", ctx)
-    t_g1, _f_g1, as_g1 = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, p_w2s, "HMV.GI1", ctx)
+    ctx._bp_set_pin(n_wt2, "WalkieActiveTimer", "38.0")
+    ctx._bp_wire(bel.find_then_pin(n_wt2), bel.find_execute_pin(n_wm2), "HMV.WM2")
+    ctx._bp_set_pin(n_wm2, "WalkieMaxDuration", "38.0")
+    p_w2s = _play2d(ed, bel, bel.find_then_pin(n_wm2), "WalkieSquelchSound", "0.85", "1.0", "HMV.W2S", ctx)
+    mark_start = ed.add_set_member_variable_node("bStartWalkieFired")
+    ctx._bp_wire_all([p_w2s, bel.find_then_pin(carbon_first)], bel.find_execute_pin(mark_start), "HMV.Start")
+    ctx._bp_set_pin(mark_start, "bStartWalkieFired", "true")
+    t_g1, _f_g1, as_g1 = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_then_pin(mark_start), "HMV.GI1", ctx)
     n_sp1 = ed.add_call_function_node(f"{gi_cls_path}.SaveProgress1")
     ctx._bp_wire(t_g1, bel.find_execute_pin(n_sp1), "HMV.SP1")
     ctx._bp_wire(as_g1, bel.find_self_pin(n_sp1), "HMV.SP1S")
@@ -1120,19 +1846,20 @@ def _build_player_pawn_1f(
     ctx._bp_wire(bel.find_then_pin(n_b2), bel.find_execute_pin(n_strl), "HMV.TrigRL")
     ctx._bp_set_pin(n_strl, "bTriggerRedLamp", "true")
 
-    # Branch: MC == 3 -> trigger Blackout Knock Event (if !bBlackoutDone) + SaveProgress3
+    # Branch: MC == 3 -> trigger Blackout Knock Event (if !bBlackoutDone) + SaveProgress3 (1F)
     n_b3 = ed.add_branch_node()
     ctx._bp_wire(bel.find_else_pin(n_b2), bel.find_execute_pin(n_b3), "HMV.Br3")
     ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", mc_now, "3", "HMV.Eq3", ctx), bel.find_condition_pin(n_b3), "HMV.C3")
     n_stbo = ed.add_set_member_variable_node("bTriggerBlackout")
     ctx._bp_wire(bel.find_then_pin(n_b3), bel.find_execute_pin(n_stbo), "HMV.TrigBO")
     ctx._bp_set_pin(n_stbo, "bTriggerBlackout", "true")
-    t_g3, _f_g3, as_g3 = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_then_pin(n_stbo), "HMV.GI3", ctx)
+    third_1f, _ = _split_floor(ed, bel, bel.find_then_pin(n_stbo), "HMV.GI3.Floor", ctx)
+    t_g3, _f_g3, as_g3 = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, third_1f, "HMV.GI3", ctx)
     n_sp3 = ed.add_call_function_node(f"{gi_cls_path}.SaveProgress3")
     ctx._bp_wire(t_g3, bel.find_execute_pin(n_sp3), "HMV.SP3")
     ctx._bp_wire(as_g3, bel.find_self_pin(n_sp3), "HMV.SP3S")
 
-    # Branch: MC >= 4 -> 1F Patrol Complete! ("1F 巡楼完毕 · 磁带已封存") + GI.Record1FClear
+    # Branch: MC >= 4 -> Patrol Complete! (1F -> Record1FClear; 6F -> CompleteTutorial, never mis-crediting 1F!)
     n_b4 = ed.add_branch_node()
     ctx._bp_wire(bel.find_else_pin(n_b3), bel.find_execute_pin(n_b4), "HMV.Br4")
     ctx._bp_wire(_math2(ed, bel, "GreaterEqual_IntInt", mc_now, "4", "HMV.GE4", ctx), bel.find_condition_pin(n_b4), "HMV.C4")
@@ -1141,24 +1868,38 @@ def _build_player_pawn_1f(
     ctx._bp_set_pin(n_scomp, "bPatrolComplete", "true")
     p_c4 = _play2d(ed, bel, bel.find_then_pin(n_scomp), "SignCheckSound", "1.0", "1.08", "HMV.C4S", ctx)
     t_g4, _f_g4, as_g4 = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, p_c4, "HMV.GI4", ctx)
+    n_b4_6f = ed.add_branch_node()
+    ctx._bp_wire(t_g4, bel.find_execute_pin(n_b4_6f), "HMV.Br4_6F")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIs6FPrologue")), bel.find_condition_pin(n_b4_6f), "HMV.C4_6F")
+    n_ct6 = ed.add_call_function_node(f"{gi_cls_path}.CompleteTutorial")
+    ctx._bp_wire(bel.find_then_pin(n_b4_6f), bel.find_execute_pin(n_ct6), "HMV.Rec6F")
+    ctx._bp_wire(as_g4, bel.find_self_pin(n_ct6), "HMV.Rec6FS")
     n_rc4 = ed.add_call_function_node(f"{gi_cls_path}.Record1FClear")
-    ctx._bp_wire(t_g4, bel.find_execute_pin(n_rc4), "HMV.RecClr")
+    ctx._bp_wire(bel.find_else_pin(n_b4_6f), bel.find_execute_pin(n_rc4), "HMV.RecClr")
     ctx._bp_wire(as_g4, bel.find_self_pin(n_rc4), "HMV.RecClrS")
 
-    # --- CE 4b: SkipTutorial (player pressed [K] or clicked Pause -> 跳过教程) ---
+    # --- CE 4b: SkipTutorial (player pressed [K] or clicked Pause -> 跳过教程; in 6F routes to L_1F_PTDemo!) ---
     n_bsk = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(ce["SkipTutorial"]), bel.find_execute_pin(n_bsk), "SkT.Br")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bTutorialActive")), bel.find_condition_pin(n_bsk), "SkT.C")
-    p_sk = bel.find_then_pin(n_bsk)
+    # Guard bStompResolvedRedLamp so BreakerSound ONLY fires if Red-Lamp was actually active when skipped!
+    n_sk_rla = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_bsk), bel.find_execute_pin(n_sk_rla), "SkT.BrRL")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bRedLampActive")), bel.find_condition_pin(n_sk_rla), "SkT.CRL")
+    n_sk_srr = ed.add_set_member_variable_node("bStompResolvedRedLamp")
+    ctx._bp_wire(bel.find_then_pin(n_sk_rla), bel.find_execute_pin(n_sk_srr), "SkT.SetSRR")
+    ctx._bp_set_pin(n_sk_srr, "bStompResolvedRedLamp", "true")
+    n_sk_ta0 = ed.add_set_member_variable_node("bTutorialActive")
+    ctx._bp_wire_all([bel.find_then_pin(n_sk_srr), bel.find_else_pin(n_sk_rla)], bel.find_execute_pin(n_sk_ta0), "SkT.TA0")
+    ctx._bp_set_pin(n_sk_ta0, "bTutorialActive", "false")
+    p_sk = bel.find_then_pin(n_sk_ta0)
     for vn, vv in (
-        ("bTutorialActive", "false"),
         ("TutorialStep", "0"),
         ("TutorialBannerTimer", "0.0"),
         ("bTutorialStep4RedActive", "false"),
         ("bTutorialStep5GhostActive", "false"),
         ("bRedLampActive", "false"),
         ("RedLampStage", "0"),
-        ("bStompResolvedRedLamp", "true"),
         ("bFlashlightOn", "true"),
         ("bStartWalkieFired", "false"),
         ("StartWalkieTimer", "2.0"),
@@ -1174,8 +1915,13 @@ def _build_player_pawn_1f(
     n_clr_tf = ed.add_call_function_node(f"{gi_cls_path}.ClearTutorialFlag")
     ctx._bp_wire(t_gsk, bel.find_execute_pin(n_clr_tf), "SkT.ClrGI")
     ctx._bp_wire(as_gsk, bel.find_self_pin(n_clr_tf), "SkT.ClrGIS")
+    # If skipping inside 6F Prologue -> cleanly transition via GI.GotoLoading("L_1F_PTDemo")!
+    n_sk_6f = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_clr_tf), bel.find_execute_pin(n_sk_6f), "SkT.Br6F")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIs6FPrologue")), bel.find_condition_pin(n_sk_6f), "SkT.C6F")
+    build_game_framework.wire_goto_loading(ed, bel, bel.find_then_pin(n_sk_6f), "L_1F_PTDemo", "SkT.To1F", ctx, gi_cls_path, as_gsk)
 
-    # --- CE 4c: CompleteTutorialGraduation (Step 5 completed -> persist TutorialCompleted & continue seamlessly!) ---
+    # --- CE 4c: CompleteTutorialGraduation (Step 5 completed -> unlock Lin Suqiu/Opera + persist TutorialCompleted!) ---
     p_gr = bel.find_then_pin(ce["CompleteTutorialGraduation"])
     for vn, vv in (
         ("bTutorialActive", "false"),
@@ -1183,6 +1929,7 @@ def _build_player_pawn_1f(
         ("TutorialBannerTimer", "5.5"),
         ("bTutorialStep4RedActive", "false"),
         ("bTutorialStep5GhostActive", "false"),
+        ("bLinSuqiuActive", "true"),
     ):
         ns = ed.add_set_member_variable_node(vn)
         ctx._bp_wire(p_gr, bel.find_execute_pin(ns), f"Grad.{vn}")
@@ -1219,12 +1966,45 @@ def _build_player_pawn_1f(
         ctx._bp_set_pin(n_swa0, "WalkieActiveTimer", "0.0")
         _play2d(ed, bel, bel.find_then_pin(n_swa0), "WalkieSquelchSound", "0.82", "1.04", f"{cname}.Snd", ctx)
 
-    # --- EventGraph 0: ReceiveBeginPlay -> ApplySettingsFromGI + GI.ApplyRetro540p + check GI.bStartInTutorialMode ---
+    # --- EventGraph 0: ReceiveBeginPlay -> cache spawn transform + detect bIs6FPrologue + ApplySettingsFromGI + tutorial ---
     n_bp = bel.create_entry_point(eg, "entry self.ReceiveBeginPlay", unreal.Vector2D(0, 0))
-    p_bp = _call_self("ApplySettingsFromGI", bel.find_then_pin(n_bp), "PBP")
+    n_bp_sloc = ed.add_set_member_variable_node("SpawnInitialLoc")
+    n_bp_syaw = ed.add_set_member_variable_node("SpawnInitialYaw")
+    n_bp_gl = ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")
+    n_bp_gr = ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorRotation")
+    n_bp_brk = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BreakRotator")
+    ctx._bp_wire(bel.find_result_pin(n_bp_gr), bel.find_input_pin(n_bp_brk, "InRot"), "PBP.BrkR")
+    ctx._bp_wire(bel.find_then_pin(n_bp), bel.find_execute_pin(n_bp_sloc), "PBP.SLoc")
+    ctx._bp_wire(bel.find_result_pin(n_bp_gl), bel.find_input_pin(n_bp_sloc, "SpawnInitialLoc"), "PBP.SLocV")
+    ctx._bp_wire(bel.find_then_pin(n_bp_sloc), bel.find_execute_pin(n_bp_syaw), "PBP.SYaw")
+    ctx._bp_wire(bel.find_output_pin(n_bp_brk, "Yaw"), bel.find_input_pin(n_bp_syaw, "SpawnInitialYaw"), "PBP.SYawV")
+    n_lvln = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetCurrentLevelName")
+    ctx._bp_wire(bel.find_then_pin(n_bp_syaw), bel.find_execute_pin(n_lvln), "PBP.LvlN")
+    ctx._bp_set_pin(n_lvln, "bRemovePrefixString", "true")
+    n_c6f = ed.add_call_function_node("/Script/Engine.KismetStringLibrary.Contains")
+    ctx._bp_wire(bel.find_result_pin(n_lvln), bel.find_input_pin(n_c6f, "SearchIn"), "PBP.C6FIn")
+    ctx._bp_set_pin(n_c6f, "Substring", "6F")
+    ctx._bp_set_pin(n_c6f, "bUseCase", "false")
+    n_s6f = ed.add_set_member_variable_node("bIs6FPrologue")
+    ctx._bp_wire(bel.find_then_pin(n_lvln), bel.find_execute_pin(n_s6f), "PBP.Set6F")
+    ctx._bp_wire(bel.find_result_pin(n_c6f), bel.find_input_pin(n_s6f, "bIs6FPrologue"), "PBP.Set6FV")
+    # Prime CamWorldLoc & CamWorldFwd on frame 0 so BeginOverlap 3D crosshair checks are accurate immediately!
+    n_bp_cl = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_GetComponentLocation")
+    n_bp_cf = ed.add_call_function_node("/Script/Engine.SceneComponent.GetForwardVector")
+    bp_cam = bel.find_result_pin(ed.add_get_member_variable_node("PT_Camera"))
+    ctx._bp_wire(bp_cam, bel.find_self_pin(n_bp_cl), "PBP.CamLS")
+    ctx._bp_wire(bp_cam, bel.find_self_pin(n_bp_cf), "PBP.CamFS")
+    n_bp_scl = ed.add_set_member_variable_node("CamWorldLoc")
+    n_bp_scf = ed.add_set_member_variable_node("CamWorldFwd")
+    ctx._bp_wire(bel.find_then_pin(n_s6f), bel.find_execute_pin(n_bp_scl), "PBP.SetCL")
+    ctx._bp_wire(bel.find_result_pin(n_bp_cl), bel.find_input_pin(n_bp_scl, "CamWorldLoc"), "PBP.SetCLV")
+    ctx._bp_wire(bel.find_then_pin(n_bp_scl), bel.find_execute_pin(n_bp_scf), "PBP.SetCF")
+    ctx._bp_wire(bel.find_result_pin(n_bp_cf), bel.find_input_pin(n_bp_scf, "CamWorldFwd"), "PBP.SetCFV")
+    p_bp = _call_self("ApplySettingsFromGI", bel.find_then_pin(n_bp_scf), "PBP")
     t_gbp, _f_gbp, as_gbp = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, p_bp, "PBP.GI", ctx)
     n_ar_bp = ed.add_call_function_node(f"{gi_cls_path}.ApplyRetro540p")
-    ctx._bp_wire(t_gbp, bel.find_execute_pin(n_ar_bp), "PBP.ApplyRetro")
+    begin_paths = arrival.begin(ctx, ed, bel, t_gbp, (gi_cls_path, as_gbp))
+    ctx._bp_wire_all(begin_paths, bel.find_execute_pin(n_ar_bp), "PBP.ApplyRetro")
     ctx._bp_wire(as_gbp, bel.find_self_pin(n_ar_bp), "PBP.GISelf")
 
     # If GI.bStartInTutorialMode == True -> start seamless 5-step diegetic tutorial (corridor starts dim, flashlight OFF!)
@@ -1247,6 +2027,27 @@ def _build_player_pawn_1f(
     p_tut0 = _call_self("SetFlashlightVisual", p_tut0, "PBP.TutFL")
     _play2d(ed, bel, p_tut0, "WalkieSquelchSound", "0.86", "1.0", "PBP.TutSnd", ctx)
 
+    # --- Input 0: Pure Horizontal WASD / Arrow Movement Intents (replaces DefaultPawn C++ pitch-projected bindings!) ---
+    for key_names, flag_var in (
+        (("entry Key|W", "entry Key|Up"), "bMoveFwd"),
+        (("entry Key|S", "entry Key|Down"), "bMoveBack"),
+        (("entry Key|A", "entry Key|Left"), "bMoveLeft"),
+        (("entry Key|D", "entry Key|Right"), "bMoveRight"),
+    ):
+        for kid in key_names:
+            kn = bel.create_entry_point(eg, kid, unreal.Vector2D(0, 0))
+            if hasattr(kn, "set_editor_property"):
+                try:
+                    kn.set_editor_property("consume_input", False)
+                except Exception:
+                    pass
+            ns1 = ed.add_set_member_variable_node(flag_var)
+            ns0 = ed.add_set_member_variable_node(flag_var)
+            ctx._bp_wire(bel.find_output_pin(kn, "Pressed"), bel.find_execute_pin(ns1), f"{kid}.P")
+            ctx._bp_set_pin(ns1, flag_var, "true")
+            ctx._bp_wire(bel.find_output_pin(kn, "Released"), bel.find_execute_pin(ns0), f"{kid}.R")
+            ctx._bp_set_pin(ns0, flag_var, "false")
+
     # Helper for alive check: !(bRuleFailed || bPatrolComplete)
     def _alive_cond(tag: str) -> Any:
         o = _math2(
@@ -1257,11 +2058,13 @@ def _build_player_pawn_1f(
         )
         return _not_b(ed, bel, o, f"{tag}.Alive", ctx)
 
+    exam = hm_inspection.Inspection(ctx, eg, ed, bel, _math2, _not_b, _clamp_f, exam_speed)
+    exam.inputs(_alive_cond("Inspect"))
     # --- Input 1: [F] Flashlight Toggle (inside wardrobe -> instant Breach Death!) ---
     n_kf = bel.create_entry_point(eg, "entry Key|F", unreal.Vector2D(0, 0))
     n_bf_al = ed.add_branch_node()
     ctx._bp_wire(bel.find_output_pin(n_kf, "Pressed"), bel.find_execute_pin(n_bf_al), "F.AliveBr")
-    ctx._bp_wire(_alive_cond("F"), bel.find_condition_pin(n_bf_al), "F.AliveC")
+    ctx._bp_wire(exam.normal(_alive_cond("F")), bel.find_condition_pin(n_bf_al), "F.AliveC")
     n_bf_wd = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_bf_al), bel.find_execute_pin(n_bf_wd), "F.WdBr")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bInWardrobe")), bel.find_condition_pin(n_bf_wd), "F.WdC")
@@ -1303,7 +2106,7 @@ def _build_player_pawn_1f(
     n_ktab = bel.create_entry_point(eg, "entry Key|Tab", unreal.Vector2D(0, 0))
     n_btab = ed.add_branch_node()
     ctx._bp_wire(bel.find_output_pin(n_ktab, "Pressed"), bel.find_execute_pin(n_btab), "Tab.Br")
-    ctx._bp_wire(_alive_cond("Tab"), bel.find_condition_pin(n_btab), "Tab.Al")
+    ctx._bp_wire(exam.normal(_alive_cond("Tab")), bel.find_condition_pin(n_btab), "Tab.Al")
     n_srl = ed.add_set_member_variable_node("bShowRules")
     n_stcb = ed.add_set_member_variable_node("bTutorialOpenedClipboard")
     ctx._bp_wire(bel.find_then_pin(n_btab), bel.find_execute_pin(n_srl), "Tab.Set")
@@ -1317,38 +2120,26 @@ def _build_player_pawn_1f(
     n_be_al = ed.add_branch_node()
     ctx._bp_wire(bel.find_output_pin(n_ke, "Pressed"), bel.find_execute_pin(n_be_al), "E.AlBr")
     ctx._bp_wire(_alive_cond("E"), bel.find_condition_pin(n_be_al), "E.AlC")
-    # If Dead or Patrol Complete -> [E] cleanly restarts L_1F_PTDemo!
-    # Restart goes through the phosphor curtain (GI.GotoLoading); no-GI fallback opens directly.
-    _tg_r, _fg_r, _as_g_r = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_else_pin(n_be_al), "E.RetryGI", ctx)
-    build_game_framework.wire_goto_loading(ed, bel, _tg_r, "L_1F_PTDemo", "E.Retry", ctx, gi_cls_path, _as_g_r)
-    n_reopen = ed.add_call_function_node("/Script/Engine.GameplayStatics.OpenLevel")
-    ctx._bp_wire(_fg_r, bel.find_execute_pin(n_reopen), "E.RetryNoGI")
-    ctx._bp_set_pin(n_reopen, "LevelName", "L_1F_PTDemo")
-    ctx._bp_set_pin(n_reopen, "bAbsolute", "true")
+    # If Dead or Patrol Complete -> [E] instantly retries active floor in-place (zero 15s map reload!)
+    _call_self("RetryCurrentFloorInPlace", bel.find_else_pin(n_be_al), "E.RetryFast")
 
-    # E-Branch 1: bInspectingNote -> close note & fire Call 3 (note_1) once!
+    # E-Branch 1: bInspectingNote -> close note (Call 3 fires cleanly on bInspectingNote falling edge in Tick for BOTH [E] & [Esc]!)
     n_be_nt = ed.add_branch_node()
-    ctx._bp_wire(bel.find_then_pin(n_be_al), bel.find_execute_pin(n_be_nt), "E.NtBr")
+    # A clipboard covers the dial. Never accept a hidden signature or a hidden rejection.
+    rules_open = bel.find_result_pin(ed.add_get_member_variable_node("bShowRules"))
+    behind_clip = ed.add_branch_node()
+    close_key, next_e = exam.branch([bel.find_then_pin(n_be_al)], exam.get("bInspectingKey"))
+    exam.set([close_key], bInspectingKey="false")
+    ctx._bp_wire(next_e, bel.find_execute_pin(behind_clip), "E.Clipboard")
+    ctx._bp_wire(rules_open, bel.find_condition_pin(behind_clip), "E.Rules")
+    ctx._bp_wire(bel.find_else_pin(behind_clip), bel.find_execute_pin(n_be_nt), "E.NtBr")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bInspectingNote")), bel.find_condition_pin(n_be_nt), "E.NtC")
     n_snt0 = ed.add_set_member_variable_node("bInspectingNote")
     ctx._bp_wire(bel.find_then_pin(n_be_nt), bel.find_execute_pin(n_snt0), "E.ClsNt")
     ctx._bp_set_pin(n_snt0, "bInspectingNote", "false")
-    p_ntf = _play2d(ed, bel, bel.find_then_pin(n_snt0), "PaperFlipSound", "0.78", "0.94", "E.NtFlip", ctx)
-    n_bnw = ed.add_branch_node()
-    ctx._bp_wire(p_ntf, bel.find_execute_pin(n_bnw), "E.NWBr")
-    ctx._bp_wire(_not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bNoteWalkieDone")), "E.NotNW", ctx), bel.find_condition_pin(n_bnw), "E.NWC")
-    n_snwd = ed.add_set_member_variable_node("bNoteWalkieDone")
-    n_sw3 = ed.add_set_member_variable_node("WalkieStage")
-    n_swt3 = ed.add_set_member_variable_node("WalkieActiveTimer")
-    ctx._bp_wire(bel.find_then_pin(n_bnw), bel.find_execute_pin(n_snwd), "E.NWD")
-    ctx._bp_set_pin(n_snwd, "bNoteWalkieDone", "true")
-    ctx._bp_wire(bel.find_then_pin(n_snwd), bel.find_execute_pin(n_sw3), "E.W3")
-    ctx._bp_set_pin(n_sw3, "WalkieStage", "3")
-    ctx._bp_wire(bel.find_then_pin(n_sw3), bel.find_execute_pin(n_swt3), "E.WT3")
-    ctx._bp_set_pin(n_swt3, "WalkieActiveTimer", "20.0")
-    _play2d(ed, bel, bel.find_then_pin(n_swt3), "WalkieSquelchSound", "0.85", "1.0", "E.W3S", ctx)
+    _play2d(ed, bel, bel.find_then_pin(n_snt0), "PaperFlipSound", "0.78", "0.94", "E.NtFlip", ctx)
 
-    # E-Branch 2: bInWardrobe -> exit wardrobe cleanly!
+    # E-Branch 2: bInWardrobe -> exit wardrobe cleanly & auto-restore flashlight (safe against Red-Lamp Stage 1)!
     n_be_wd = ed.add_branch_node()
     ctx._bp_wire(bel.find_else_pin(n_be_nt), bel.find_execute_pin(n_be_wd), "E.WdBr")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bInWardrobe")), bel.find_condition_pin(n_be_wd), "E.WdC")
@@ -1363,14 +2154,54 @@ def _build_player_pawn_1f(
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("ActiveWardrobeExitLoc")), bel.find_input_pin(n_tp_ex, "NewLocation"), "E.ExLoc")
     ctx._bp_set_pin(n_tp_ex, "bSweep", "false")
     ctx._bp_set_pin(n_tp_ex, "bTeleport", "true")
-    _play2d(ed, bel, bel.find_then_pin(n_tp_ex), "WardrobeToggleSound", "0.88", "0.96", "E.WdSnd", ctx)
+    p_wd_ex = _play2d(ed, bel, bel.find_then_pin(n_tp_ex), "WardrobeToggleSound", "0.88", "0.96", "E.WdSnd", ctx)
+    # Auto-restore flashlight if it was ON before entering wardrobe & battery > 0;
+    # during Red-Lamp Stage 1 keep flashlight OFF to avoid unfair instant death & show Toast 28!
+    want_fl_res = _math2(
+        ed, bel, "BooleanAND",
+        bel.find_result_pin(ed.add_get_member_variable_node("bFlashlightBeforeWardrobe")),
+        _math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("FlashlightBattery")), "0.0", "E.WdBatGT", ctx),
+        "E.WdWantFL", ctx,
+    )
+    n_bwd_res = ed.add_branch_node()
+    ctx._bp_wire(p_wd_ex, bel.find_execute_pin(n_bwd_res), "E.WdBrRes")
+    ctx._bp_wire(want_fl_res, bel.find_condition_pin(n_bwd_res), "E.WdCRes")
+    n_sfb_f = ed.add_set_member_variable_node("bFlashlightBeforeWardrobe")
+    ctx._bp_wire(bel.find_else_pin(n_bwd_res), bel.find_execute_pin(n_sfb_f), "E.WdFbF")
+    ctx._bp_set_pin(n_sfb_f, "bFlashlightBeforeWardrobe", "false")
+    n_sfb_t = ed.add_set_member_variable_node("bFlashlightBeforeWardrobe")
+    ctx._bp_wire(bel.find_then_pin(n_bwd_res), bel.find_execute_pin(n_sfb_t), "E.WdFbT")
+    ctx._bp_set_pin(n_sfb_t, "bFlashlightBeforeWardrobe", "false")
+    red_s1_ex = _math2(
+        ed, bel, "BooleanAND",
+        bel.find_result_pin(ed.add_get_member_variable_node("bRedLampActive")),
+        _math2(ed, bel, "EqualEqual_IntInt", bel.find_result_pin(ed.add_get_member_variable_node("RedLampStage")), "1", "E.WdRedEq1", ctx),
+        "E.WdRedS1", ctx,
+    )
+    n_bwd_red = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_sfb_t), bel.find_execute_pin(n_bwd_red), "E.WdBrRed")
+    ctx._bp_wire(red_s1_ex, bel.find_condition_pin(n_bwd_red), "E.WdCRed")
+    _set_toast_on_pawn(ed, bel, bel.find_then_pin(n_bwd_red), None, None, "28", "4.2", "E.WdT28", ctx)
+    n_swd_fl1 = ed.add_set_member_variable_node("bFlashlightOn")
+    ctx._bp_wire(bel.find_else_pin(n_bwd_red), bel.find_execute_pin(n_swd_fl1), "E.WdFLOn")
+    ctx._bp_set_pin(n_swd_fl1, "bFlashlightOn", "true")
+    p_wd_fv = _call_self("SetFlashlightVisual", bel.find_then_pin(n_swd_fl1), "E.WdFLVis")
+    _play2d(ed, bel, p_wd_fv, "FlashlightClickSound", "0.68", "1.02", "E.WdFLClk", ctx)
 
     # E-Branch 3: bInspectingMeter -> [E] = 正常表 · 签字核销! (Anomaly -> Rule 2 Death!)
     n_be_mt = ed.add_branch_node()
     ctx._bp_wire(bel.find_else_pin(n_be_wd), bel.find_execute_pin(n_be_mt), "E.MtBr")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bInspectingMeter")), bel.find_condition_pin(n_be_mt), "E.MtC")
     n_be_abn = ed.add_branch_node()
-    ctx._bp_wire(bel.find_then_pin(n_be_mt), bel.find_execute_pin(n_be_abn), "E.AbnBr")
+    # Opening and signing share E. Ignore the second edge of an opening double-tap.
+    confirm = ed.add_branch_node()
+    now = bel.find_result_pin(ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.GetGameTimeInSeconds"))
+    opened_at = bel.find_result_pin(ed.add_get_member_variable_node("MeterOpenedAt"))
+    age = _math2(ed, bel, "Subtract_DoubleDouble", now, opened_at, "E.Age", ctx)
+    ctx._bp_wire(bel.find_then_pin(n_be_mt), bel.find_execute_pin(confirm), "E.Confirm")
+    ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", age, "0.40", "E.Dwell", ctx),
+                 bel.find_condition_pin(confirm), "E.Ready")
+    ctx._bp_wire(bel.find_then_pin(confirm), bel.find_execute_pin(n_be_abn), "E.AbnBr")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("CurrentMeterIsAnomaly")), bel.find_condition_pin(n_be_abn), "E.AbnC")
     # Signed an Anomaly -> Tutorial Safety Shield (spark + Toast 21) vs Normal Instant Rule 2 Death!
     n_be_atut = ed.add_branch_node()
@@ -1429,19 +2260,28 @@ def _build_player_pawn_1f(
     n_gnt = ed.add_get_member_variable_node("NearTargetActor")
     n_vnt = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.IsValid")
     n_bnt = ed.add_branch_node()
-    ctx._bp_wire(bel.find_else_pin(n_be_mt), bel.find_execute_pin(n_bnt), "E.WldBr")
+    _call_self("RequestInteraction", bel.find_else_pin(n_be_mt), "E.Request")
+    ctx._bp_wire(bel.find_then_pin(ce["RequestInteraction"]), bel.find_execute_pin(n_bnt), "E.WldBr")
     ctx._bp_wire(bel.find_result_pin(n_gnt), bel.find_input_pin(n_vnt, "Object"), "E.WldV")
     ctx._bp_wire(bel.find_result_pin(n_vnt), bel.find_condition_pin(n_bnt), "E.WldC")
     n_sra = ed.add_set_member_variable_node("InteractRequestActor")
     n_srs = ed.add_set_member_variable_node("InteractRequestSeq")
     ctx._bp_wire(bel.find_then_pin(n_bnt), bel.find_execute_pin(n_sra), "E.SetRA")
     ctx._bp_wire(bel.find_result_pin(n_gnt), bel.find_input_pin(n_sra, "InteractRequestActor"), "E.RAV")
-    ctx._bp_wire(bel.find_then_pin(n_sra), bel.find_execute_pin(n_srs), "E.SetRS")
+    # Snapshot the view with the request: the door may consume it on a subsequent tick.
+    view = ed.add_call_function_node("/Script/Engine.SceneComponent.GetForwardVector")
+    cam = ed.add_get_member_variable_node("PT_Camera")
+    ctx._bp_wire(bel.find_result_pin(cam), bel.find_self_pin(view), "E.ViewCam")
+    sv = ed.add_set_member_variable_node("InteractView")
+    ctx._bp_wire(bel.find_then_pin(n_sra), bel.find_execute_pin(sv), "E.SetView")
+    ctx._bp_wire(bel.find_result_pin(view), bel.find_input_pin(sv, "InteractView"), "E.View")
+    ctx._bp_wire(bel.find_then_pin(sv), bel.find_execute_pin(n_srs), "E.SetRS")
     ctx._bp_wire(_math2(ed, bel, "Add_IntInt", bel.find_result_pin(ed.add_get_member_variable_node("InteractRequestSeq")), "1", "E.AddRS", ctx), bel.find_input_pin(n_srs, "InteractRequestSeq"), "E.RSV")
 
     # --- Input 5: [Q] Flag Anomaly / Reject Signature inside Meter Close-Up ---
     n_kq = bel.create_entry_point(eg, "entry Key|Q", unreal.Vector2D(0, 0))
-    n_bq_cond = _math2(ed, bel, "BooleanAND", _alive_cond("Q"), bel.find_result_pin(ed.add_get_member_variable_node("bInspectingMeter")), "Q.Cond", ctx)
+    can_reject = _math2(ed, bel, "BooleanAND", _alive_cond("Q"), _not_b(ed, bel, rules_open, "Q.Visible", ctx), "Q.Read", ctx)
+    n_bq_cond = _math2(ed, bel, "BooleanAND", can_reject, bel.find_result_pin(ed.add_get_member_variable_node("bInspectingMeter")), "Q.Cond", ctx)
     n_bq = ed.add_branch_node()
     ctx._bp_wire(bel.find_output_pin(n_kq, "Pressed"), bel.find_execute_pin(n_bq), "Q.Br")
     ctx._bp_wire(n_bq_cond, bel.find_condition_pin(n_bq), "Q.C")
@@ -1458,7 +2298,8 @@ def _build_player_pawn_1f(
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("RedPenSound")), bel.find_input_pin(n_qpen, "Sound"), "Q.PenS")
     ctx._bp_set_pin(n_qpen, "VolumeMultiplier", "0.95")
     # Unlock Anomaly102 (index 1) or Anomaly104 (index 3) in SG_XingfuliSave
-    t_gq, f_gq, as_gq = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_then_pin(n_qpen), "Q.GI", ctx)
+    reject_1f, reject_6f = _split_floor(ed, bel, bel.find_then_pin(n_qpen), "Q.GI.Floor", ctx)
+    t_gq, f_gq, as_gq = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, reject_1f, "Q.GI", ctx)
     n_bq1 = ed.add_branch_node()
     ctx._bp_wire(t_gq, bel.find_execute_pin(n_bq1), "Q.BrIdx1")
     ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", bel.find_result_pin(ed.add_get_member_variable_node("CurrentMeterIndex")), "1", "Q.Eq1", ctx), bel.find_condition_pin(n_bq1), "Q.CIdx1")
@@ -1470,7 +2311,7 @@ def _build_player_pawn_1f(
     ctx._bp_wire(as_gq, bel.find_self_pin(n_u104), "Q.U104S")
     n_qt2 = ed.add_set_member_variable_node("ActiveToastId")
     n_qtt2 = ed.add_set_member_variable_node("ToastTimer")
-    ctx._bp_wire_all([bel.find_then_pin(n_u102), bel.find_then_pin(n_u104), f_gq], bel.find_execute_pin(n_qt2), "Q.T2")
+    ctx._bp_wire_all([bel.find_then_pin(n_u102), bel.find_then_pin(n_u104), f_gq, reject_6f], bel.find_execute_pin(n_qt2), "Q.T2")
     ctx._bp_set_pin(n_qt2, "ActiveToastId", "2")
     ctx._bp_wire(bel.find_then_pin(n_qt2), bel.find_execute_pin(n_qtt2), "Q.TT2")
     ctx._bp_set_pin(n_qtt2, "ToastTimer", "3.8")
@@ -1492,6 +2333,9 @@ def _build_player_pawn_1f(
     ctx._bp_wire(bel.find_result_pin(n_gnk), bel.find_input_pin(n_vnk, "Object"), "R.VObj")
     n_br = ed.add_branch_node()
     ctx._bp_wire(bel.find_output_pin(n_kr, "Pressed"), bel.find_execute_pin(n_br), "R.Br")
+    for field in ("bShowRules", "bInspectingMeter", "bInspectingNote", "bInspectingKey"):
+        free = _not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node(field)), "R.Not."+field, ctx)
+        r_ok = _math2(ed, bel, "BooleanAND", r_ok, free, "R.Free."+field, ctx)
     ctx._bp_wire(r_ok, bel.find_condition_pin(n_br), "R.C")
     n_ska = ed.add_set_member_variable_node("KnockRequestActor")
     n_sks = ed.add_set_member_variable_node("KnockRequestSeq")
@@ -1505,12 +2349,22 @@ def _build_player_pawn_1f(
     ctx._bp_set_pin(n_r_cp, "CamImpulsePitch", "-1.6")
     ctx._bp_wire(bel.find_then_pin(n_r_cp), bel.find_execute_pin(n_r_cr), "R.CamR")
     ctx._bp_set_pin(n_r_cr, "CamImpulseRoll", "-1.2")
+    # Emit honest acoustic noise event for Lin Suqiu Hearing AI (door knock radius = 780cm)
+    n_rk_nl = ed.add_set_member_variable_node("LastNoiseLoc")
+    n_rk_nr = ed.add_set_member_variable_node("LastNoiseRadius")
+    n_rk_nt = ed.add_set_member_variable_node("LastNoiseTimer")
+    ctx._bp_wire(bel.find_then_pin(n_r_cr), bel.find_execute_pin(n_rk_nl), "R.NLoc")
+    ctx._bp_wire(bel.find_result_pin(ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")), bel.find_input_pin(n_rk_nl, "LastNoiseLoc"), "R.NLocV")
+    ctx._bp_wire(bel.find_then_pin(n_rk_nl), bel.find_execute_pin(n_rk_nr), "R.NRad")
+    ctx._bp_set_pin(n_rk_nr, "LastNoiseRadius", "780.0")
+    ctx._bp_wire(bel.find_then_pin(n_rk_nr), bel.find_execute_pin(n_rk_nt), "R.NTmr")
+    ctx._bp_set_pin(n_rk_nt, "LastNoiseTimer", "2.4")
 
     # --- Input 7: [SpaceBar] Dual Original Function (Wardrobe: Hold Breath | Corridor: Stomp Foot!) ---
     n_ksp = bel.create_entry_point(eg, "entry Key|SpaceBar", unreal.Vector2D(0, 0))
     n_bsp_al = ed.add_branch_node()
     ctx._bp_wire(bel.find_output_pin(n_ksp, "Pressed"), bel.find_execute_pin(n_bsp_al), "Sp.AlBr")
-    ctx._bp_wire(_alive_cond("Sp"), bel.find_condition_pin(n_bsp_al), "Sp.AlC")
+    ctx._bp_wire(exam.normal(_alive_cond("Sp")), bel.find_condition_pin(n_bsp_al), "Sp.AlC")
     n_bsp_wd = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_bsp_al), bel.find_execute_pin(n_bsp_wd), "Sp.WdBr")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bInWardrobe")), bel.find_condition_pin(n_bsp_wd), "Sp.WdC")
@@ -1536,7 +2390,17 @@ def _build_player_pawn_1f(
     ctx._bp_set_pin(n_st_cp, "CamImpulsePitch", "-3.4")
     ctx._bp_wire(bel.find_then_pin(n_st_cp), bel.find_execute_pin(n_st_cr), "Sp.CamR")
     ctx._bp_set_pin(n_st_cr, "CamImpulseRoll", "1.6")
-    p_stmp = _play2d(ed, bel, bel.find_then_pin(n_st_cr), "StompSound", "0.95", "1.0", "Sp.StmpS", ctx)
+    # Emit stomp noise event for Lin Suqiu Hearing AI (stomp radius = 820cm)
+    n_sp_nl = ed.add_set_member_variable_node("LastNoiseLoc")
+    n_sp_nr = ed.add_set_member_variable_node("LastNoiseRadius")
+    n_sp_nt = ed.add_set_member_variable_node("LastNoiseTimer")
+    ctx._bp_wire(bel.find_then_pin(n_st_cr), bel.find_execute_pin(n_sp_nl), "Sp.NLoc")
+    ctx._bp_wire(bel.find_result_pin(ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")), bel.find_input_pin(n_sp_nl, "LastNoiseLoc"), "Sp.NLocV")
+    ctx._bp_wire(bel.find_then_pin(n_sp_nl), bel.find_execute_pin(n_sp_nr), "Sp.NRad")
+    ctx._bp_set_pin(n_sp_nr, "LastNoiseRadius", "820.0")
+    ctx._bp_wire(bel.find_then_pin(n_sp_nr), bel.find_execute_pin(n_sp_nt), "Sp.NTmr")
+    ctx._bp_set_pin(n_sp_nt, "LastNoiseTimer", "2.2")
+    p_stmp = _play2d(ed, bel, bel.find_then_pin(n_sp_nt), "StompSound", "0.95", "1.0", "Sp.StmpS", ctx)
     n_brl2 = ed.add_branch_node()
     ctx._bp_wire(p_stmp, bel.find_execute_pin(n_brl2), "Sp.BrRL2")
     ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", bel.find_result_pin(ed.add_get_member_variable_node("RedLampStage")), "2", "Sp.Eq2", ctx), bel.find_condition_pin(n_brl2), "Sp.CRL2")
@@ -1546,7 +2410,6 @@ def _build_player_pawn_1f(
         ctx._bp_wire(p_rlc, bel.find_execute_pin(ns), f"Sp.{vn}")
         ctx._bp_set_pin(ns, vn, vv)
         p_rlc = bel.find_then_pin(ns)
-    _set_toast_on_pawn(ed, bel, p_rlc, None, None, "4", "4.8", "Sp.T4", ctx)
     # Released -> stop holding breath
     n_shb_rel = ed.add_set_member_variable_node("bHoldingBreath")
     ctx._bp_wire(bel.find_output_pin(n_ksp, "Released"), bel.find_execute_pin(n_shb_rel), "Sp.Rel")
@@ -1555,7 +2418,8 @@ def _build_player_pawn_1f(
     # --- Input 8: [1 / 2 / 3] CH-04 Non-Blocking Walkie-Talkie Choices ---
     for key_id, ev_n in (("entry Key|One", "TriggerWalkieReply1"), ("entry Key|Two", "TriggerWalkieReply2"), ("entry Key|Three", "TriggerWalkieReply3")):
         kn = bel.create_entry_point(eg, key_id, unreal.Vector2D(0, 0))
-        _call_self(ev_n, bel.find_output_pin(kn, "Pressed"), key_id)
+        reply, _ = exam.branch([bel.find_output_pin(kn, "Pressed")], exam.free)
+        _call_self(ev_n, reply, key_id)
 
     # --- Input 9: [M] Return to Main Menu on Death or Patrol Complete ---
     n_km = bel.create_entry_point(eg, "entry Key|M", unreal.Vector2D(0, 0))
@@ -1570,7 +2434,7 @@ def _build_player_pawn_1f(
     # --- EventGraph 10: ReceiveTick ---
     n_tick = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 0))
     dt_p = bel.find_output_pin(n_tick, "DeltaSeconds")
-    cur_t = [bel.find_then_pin(n_tick)]
+    cur_t = [arrival.tick(ctx, ed, bel, eg, build_game_framework, bel.find_then_pin(n_tick), gi_cls_path)]
 
     # 10a) Decay ToastTimer -> clear ActiveToastId
     n_gtt = ed.add_get_member_variable_node("ToastTimer")
@@ -1604,6 +2468,9 @@ def _build_player_pawn_1f(
     ctx._bp_set_pin(n_cts0, "TutorialStep", "0")
     cur_t = [bel.find_else_pin(n_btbt1), bel.find_else_pin(n_btbt2), bel.find_then_pin(n_cts0)]
 
+    # Do not expire a call while the item covers all three reply buttons.
+    radio_tick, radio_hidden = exam.branch(cur_t, exam.free)
+    cur_t = [radio_tick]
     # 10b) StartWalkieTimer -> fire Director He Call 1 (start) cleanly 3.5s after entering 1F!
     n_bsw = ed.add_branch_node()
     ctx._bp_wire_all(cur_t, bel.find_execute_pin(n_bsw), "Tk.SWBr")
@@ -1617,21 +2484,30 @@ def _build_player_pawn_1f(
     n_sf1 = ed.add_set_member_variable_node("bStartWalkieFired")
     n_sw1 = ed.add_set_member_variable_node("WalkieStage")
     n_swa1 = ed.add_set_member_variable_node("WalkieActiveTimer")
+    n_swm1 = ed.add_set_member_variable_node("WalkieMaxDuration")
     ctx._bp_wire(bel.find_then_pin(n_bsw2), bel.find_execute_pin(n_sf1), "Tk.SWF1")
     ctx._bp_set_pin(n_sf1, "bStartWalkieFired", "true")
     ctx._bp_wire(bel.find_then_pin(n_sf1), bel.find_execute_pin(n_sw1), "Tk.SW1")
     ctx._bp_set_pin(n_sw1, "WalkieStage", "1")
     ctx._bp_wire(bel.find_then_pin(n_sw1), bel.find_execute_pin(n_swa1), "Tk.SWA1")
-    ctx._bp_set_pin(n_swa1, "WalkieActiveTimer", "22.0")
-    p_sws = _play2d(ed, bel, bel.find_then_pin(n_swa1), "WalkieSquelchSound", "0.86", "1.0", "Tk.SWS", ctx)
+    ctx._bp_set_pin(n_swa1, "WalkieActiveTimer", "45.0")
+    ctx._bp_wire(bel.find_then_pin(n_swa1), bel.find_execute_pin(n_swm1), "Tk.SWM1")
+    ctx._bp_set_pin(n_swm1, "WalkieMaxDuration", "45.0")
+    p_sws = _play2d(ed, bel, bel.find_then_pin(n_swm1), "WalkieSquelchSound", "0.86", "1.0", "Tk.SWS", ctx)
     cur_t = [bel.find_else_pin(n_bsw), bel.find_else_pin(n_bsw2), p_sws]
 
-    # 10c) Decay WalkieActiveTimer & WalkieReplyTimer cleanly
+    # 10c) Decay WalkieActiveTimer (paused while reading rules/hiding/under taboo!) & WalkieReplyTimer cleanly
+    wk_busy1 = _math2(ed, bel, "BooleanOR", bel.find_result_pin(ed.add_get_member_variable_node("bShowRules")), bel.find_result_pin(ed.add_get_member_variable_node("bIsPaused")), "Tk.WkB1", ctx)
+    wk_busy2 = _math2(ed, bel, "BooleanOR", bel.find_result_pin(ed.add_get_member_variable_node("bInWardrobe")), bel.find_result_pin(ed.add_get_member_variable_node("bRedLampActive")), "Tk.WkB2", ctx)
+    wk_busy = _math2(ed, bel, "BooleanOR", _math2(ed, bel, "BooleanOR", wk_busy1, wk_busy2, "Tk.WkB12", ctx), bel.find_result_pin(ed.add_get_member_variable_node("bOperaActive")), "Tk.WkB", ctx)
+    wk_can_decay = _not_b(ed, bel, wk_busy, "Tk.WkCanD", ctx)
     for t_var, clr_var, ctag in (("WalkieActiveTimer", "WalkieStage", "WAct"), ("WalkieReplyTimer", "WalkieReplyId", "WRep")):
         ng = ed.add_get_member_variable_node(t_var)
         nb1 = ed.add_branch_node()
         ctx._bp_wire_all(cur_t, bel.find_execute_pin(nb1), f"Tk.{ctag}1")
-        ctx._bp_wire(_math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(ng), "0.0", f"Tk.{ctag}GT", ctx), bel.find_condition_pin(nb1), f"Tk.{ctag}1C")
+        gt0 = _math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(ng), "0.0", f"Tk.{ctag}GT", ctx)
+        cond_d = _math2(ed, bel, "BooleanAND", gt0, wk_can_decay, f"Tk.{ctag}And", ctx) if t_var == "WalkieActiveTimer" else gt0
+        ctx._bp_wire(cond_d, bel.find_condition_pin(nb1), f"Tk.{ctag}1C")
         ns = ed.add_set_member_variable_node(t_var)
         ctx._bp_wire(bel.find_then_pin(nb1), bel.find_execute_pin(ns), f"Tk.{ctag}S")
         ctx._bp_wire(_math2(ed, bel, "Subtract_DoubleDouble", bel.find_result_pin(ng), dt_p, f"Tk.{ctag}Sub", ctx), bel.find_input_pin(ns, t_var), f"Tk.{ctag}V")
@@ -1643,8 +2519,18 @@ def _build_player_pawn_1f(
         ctx._bp_set_pin(nc, clr_var, "0")
         cur_t = [bel.find_else_pin(nb1), bel.find_else_pin(nb2), bel.find_then_pin(nc)]
 
-    # 10d) Decay ArcFlashTimer, StompPulseTimer, HeartRatePulse
-    for tvar, rate, hi, dtag in (("ArcFlashTimer", "1.0", "5.0", "AF"), ("StompPulseTimer", "1.0", "1.0", "Stp"), ("HeartRatePulse", "0.24", "1.0", "HR")):
+    cur_t.append(radio_hidden)
+
+    # 10d) Decay ArcFlashTimer, StompPulseTimer, HeartRatePulse, PhotoShutterTimer, LastNoiseTimer, LowBatWarnTimer
+    for tvar, rate, hi, dtag in (
+        ("ArcFlashTimer", "1.0", "5.0", "AF"),
+        ("StompPulseTimer", "1.0", "1.0", "Stp"),
+        ("HeartRatePulse", "0.24", "1.0", "HR"),
+        ("PhotoShutterTimer", "1.0", "1.0", "PSh"),
+        ("RetryFadeTimer", "1.0", "1.0", "Rft"),
+        ("LastNoiseTimer", "1.0", "5.0", "NsT"),
+        ("LowBatWarnTimer", "1.0", "20.0", "LBW"),
+    ):
         ng = ed.add_get_member_variable_node(tvar)
         ns = ed.add_set_member_variable_node(tvar)
         ctx._bp_wire_all(cur_t, bel.find_execute_pin(ns), f"Tk.{dtag}")
@@ -1652,16 +2538,131 @@ def _build_player_pawn_1f(
         ctx._bp_wire(_clamp_f(ed, bel, sub_v, "0.0", hi, f"Tk.{dtag}Clp", ctx), bel.find_input_pin(ns, tvar), f"Tk.{dtag}V")
         cur_t = [bel.find_then_pin(ns)]
 
-    # 10e) Real Stamina + Exhaustion Hysteresis + Movement Speed Lock (Zero Stutter!)
+    # 10d2) Detect bInspectingNote falling edge -> fires CH-04 Call 3 (1F only!) whether closed by [E] OR [Esc]!
+    note_now_p = bel.find_result_pin(ed.add_get_member_variable_node("bInspectingNote"))
+    note_prev_p = bel.find_result_pin(ed.add_get_member_variable_node("bPrevInspectingNote"))
+    note_closed_edge = _math2(
+        ed, bel, "BooleanAND",
+        _math2(ed, bel, "BooleanAND", note_prev_p, _not_b(ed, bel, note_now_p, "Tk.NtOff", ctx), "Tk.NtEdge", ctx),
+        _math2(
+            ed, bel, "BooleanAND",
+            _not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bNoteWalkieDone")), "Tk.NotNWD", ctx),
+            _not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bIs6FPrologue")), "Tk.Not6FN", ctx),
+            "Tk.NtElig", ctx,
+        ),
+        "Tk.NtFire", ctx,
+    )
+    n_bnt_e = ed.add_branch_node()
+    ctx._bp_wire_all(cur_t, bel.find_execute_pin(n_bnt_e), "Tk.BrNtE")
+    ctx._bp_wire(note_closed_edge, bel.find_condition_pin(n_bnt_e), "Tk.CNtE")
+    n_snwd_t = ed.add_set_member_variable_node("bNoteWalkieDone")
+    n_sw3_t = ed.add_set_member_variable_node("WalkieStage")
+    n_swt3_t = ed.add_set_member_variable_node("WalkieActiveTimer")
+    n_swm3_t = ed.add_set_member_variable_node("WalkieMaxDuration")
+    ctx._bp_wire(bel.find_then_pin(n_bnt_e), bel.find_execute_pin(n_snwd_t), "Tk.NWD")
+    ctx._bp_set_pin(n_snwd_t, "bNoteWalkieDone", "true")
+    ctx._bp_wire(bel.find_then_pin(n_snwd_t), bel.find_execute_pin(n_sw3_t), "Tk.W3")
+    ctx._bp_set_pin(n_sw3_t, "WalkieStage", "3")
+    ctx._bp_wire(bel.find_then_pin(n_sw3_t), bel.find_execute_pin(n_swt3_t), "Tk.WT3")
+    ctx._bp_set_pin(n_swt3_t, "WalkieActiveTimer", "38.0")
+    ctx._bp_wire(bel.find_then_pin(n_swt3_t), bel.find_execute_pin(n_swm3_t), "Tk.WM3")
+    ctx._bp_set_pin(n_swm3_t, "WalkieMaxDuration", "38.0")
+    p_w3t = _play2d(ed, bel, bel.find_then_pin(n_swm3_t), "WalkieSquelchSound", "0.85", "1.0", "Tk.W3S", ctx)
+    n_spn = ed.add_set_member_variable_node("bPrevInspectingNote")
+    ctx._bp_wire_all([p_w3t, bel.find_else_pin(n_bnt_e)], bel.find_execute_pin(n_spn), "Tk.SetPN")
+    ctx._bp_wire(note_now_p, bel.find_input_pin(n_spn, "bPrevInspectingNote"), "Tk.SetPNV")
+    cur_t = [bel.find_then_pin(n_spn)]
+
+    # 10d3) Detect bInWardrobe transition edge -> hide/show HM_BodyMesh & PT_FPHandsMesh + Push/Pop SM_WardrobeMuffle + Breath audio!
+    wd_now_p = bel.find_result_pin(ed.add_get_member_variable_node("bInWardrobe"))
+    wd_prev_p = bel.find_result_pin(ed.add_get_member_variable_node("bPrevInWardrobe"))
+    n_bwd_chg = ed.add_branch_node()
+    ctx._bp_wire_all(cur_t, bel.find_execute_pin(n_bwd_chg), "Tk.BrWdChg")
+    ctx._bp_wire(_math2(ed, bel, "NotEqual_BoolBool", wd_now_p, wd_prev_p, "Tk.WdNeq", ctx), bel.find_condition_pin(n_bwd_chg), "Tk.CWdChg")
+    n_spwd = ed.add_set_member_variable_node("bPrevInWardrobe")
+    ctx._bp_wire(bel.find_then_pin(n_bwd_chg), bel.find_execute_pin(n_spwd), "Tk.SetPWd")
+    ctx._bp_wire(wd_now_p, bel.find_input_pin(n_spwd, "bPrevInWardrobe"), "Tk.SetPWdV")
+    rig_vis_p = _not_b(ed, bel, wd_now_p, "Tk.RigVis", ctx)
+    p_rv = bel.find_then_pin(n_spwd)
+    if hm_rig_info is not None:
+        for rig_c in (hm_player_rig.BODY_MESH_VAR, hm_player_rig.FP_SWAY_PIVOT_VAR):
+            n_rv = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
+            ctx._bp_wire(p_rv, bel.find_execute_pin(n_rv), f"Tk.RigV.{rig_c}")
+            ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node(rig_c)), bel.find_self_pin(n_rv), f"Tk.RigVS.{rig_c}")
+            ctx._bp_wire(rig_vis_p, bel.find_input_pin(n_rv, "bNewVisibility"), f"Tk.RigVV.{rig_c}")
+            ctx._bp_set_pin(n_rv, "bPropagateToChildren", "true")
+            p_rv = bel.find_then_pin(n_rv)
+    n_bwd_dir = ed.add_branch_node()
+    ctx._bp_wire(p_rv, bel.find_execute_pin(n_bwd_dir), "Tk.BrWdDir")
+    ctx._bp_wire(wd_now_p, bel.find_condition_pin(n_bwd_dir), "Tk.CWdDir")
+    # Entered wardrobe -> Push SM_WardrobeMuffle + FadeIn PT_WardrobeBreathAudio
+    n_pmix = ed.add_call_function_node("/Script/Engine.GameplayStatics.PushSoundMixModifier")
+    ctx._bp_wire(bel.find_then_pin(n_bwd_dir), bel.find_execute_pin(n_pmix), "Tk.PushMuf")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("WardrobeMuffleMix")), bel.find_input_pin(n_pmix, "InSoundMixModifier"), "Tk.PushMufV")
+    n_wfi = ed.add_call_function_node("/Script/Engine.AudioComponent.FadeIn")
+    ctx._bp_wire(bel.find_then_pin(n_pmix), bel.find_execute_pin(n_wfi), "Tk.BrFI")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("PT_WardrobeBreathAudio")), bel.find_self_pin(n_wfi), "Tk.BrFIS")
+    ctx._bp_set_pin(n_wfi, "FadeInDuration", "0.35")
+    ctx._bp_set_pin(n_wfi, "FadeVolumeLevel", "0.52")
+    # Exited wardrobe -> Pop SM_WardrobeMuffle + FadeOut PT_WardrobeBreathAudio + restore flashlight visibility state
+    n_qmix = ed.add_call_function_node("/Script/Engine.GameplayStatics.PopSoundMixModifier")
+    ctx._bp_wire(bel.find_else_pin(n_bwd_dir), bel.find_execute_pin(n_qmix), "Tk.PopMuf")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("WardrobeMuffleMix")), bel.find_input_pin(n_qmix, "InSoundMixModifier"), "Tk.PopMufV")
+    n_wfo = ed.add_call_function_node("/Script/Engine.AudioComponent.FadeOut")
+    ctx._bp_wire(bel.find_then_pin(n_qmix), bel.find_execute_pin(n_wfo), "Tk.BrFO")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("PT_WardrobeBreathAudio")), bel.find_self_pin(n_wfo), "Tk.BrFOS")
+    ctx._bp_set_pin(n_wfo, "FadeOutDuration", "0.30")
+    ctx._bp_set_pin(n_wfo, "FadeVolumeLevel", "0.0")
+    p_wout_fl = _call_self("SetFlashlightVisual", bel.find_then_pin(n_wfo), "Tk.WdOutFL")
+    cur_t = [bel.find_then_pin(n_wfi), p_wout_fl, bel.find_else_pin(n_bwd_chg)]
+
+    # 10e) Pure Yaw-Only Horizontal WASD Movement + Real Stamina + Exhaustion Hysteresis + Movement Lock!
     n_gvel = ed.add_call_function_node("/Script/Engine.Actor.GetVelocity")
     n_vsz = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.VSize")
     ctx._bp_wire(bel.find_result_pin(n_gvel), bel.find_input_pin(n_vsz, "A"), "Tk.Vel")
     spd_p = bel.find_result_pin(n_vsz)
 
-    # Movement locked when in wardrobe / inspecting meter / reading note / dead / complete
+    # Movement locked when in wardrobe / inspecting meter / reading note / dead / complete / paused
     l1 = _math2(ed, bel, "BooleanOR", bel.find_result_pin(ed.add_get_member_variable_node("bInWardrobe")), bel.find_result_pin(ed.add_get_member_variable_node("bInspectingMeter")), "Tk.L1", ctx)
-    l2 = _math2(ed, bel, "BooleanOR", l1, bel.find_result_pin(ed.add_get_member_variable_node("bInspectingNote")), "Tk.L2", ctx)
-    locked_p = _math2(ed, bel, "BooleanOR", l2, _not_b(ed, bel, _alive_cond("TkL"), "Tk.L3", ctx), "Tk.L4", ctx)
+    l2 = _math2(ed, bel, "BooleanOR", l1, exam.any, "Tk.L2", ctx)
+    l3 = _math2(ed, bel, "BooleanOR", l2, bel.find_result_pin(ed.add_get_member_variable_node("bIsPaused")), "Tk.L3p", ctx)
+    locked_p = _math2(ed, bel, "BooleanOR", l3, _not_b(ed, bel, _alive_cond("TkL"), "Tk.L3", ctx), "Tk.L4", ctx)
+
+    # Pure horizontal yaw movement (looking straight down at -75 deg during Opera Rule 4 keeps 100% walk speed!)
+    n_bmv_ok = ed.add_branch_node()
+    ctx._bp_wire_all(cur_t, bel.find_execute_pin(n_bmv_ok), "Tk.BrMvOk")
+    ctx._bp_wire(_not_b(ed, bel, locked_p, "Tk.NotLkMv", ctx), bel.find_condition_pin(n_bmv_ok), "Tk.CMvOk")
+    n_sf_f = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_sf_f, "A", "1.0")
+    ctx._bp_set_pin(n_sf_f, "B", "0.0")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bMoveFwd")), bel.find_input_pin(n_sf_f, "bPickA"), "Tk.MvF")
+    n_sf_b = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_sf_b, "A", "1.0")
+    ctx._bp_set_pin(n_sf_b, "B", "0.0")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bMoveBack")), bel.find_input_pin(n_sf_b, "bPickA"), "Tk.MvB")
+    n_sf_r = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_sf_r, "A", "1.0")
+    ctx._bp_set_pin(n_sf_r, "B", "0.0")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bMoveRight")), bel.find_input_pin(n_sf_r, "bPickA"), "Tk.MvR")
+    n_sf_l = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_sf_l, "A", "1.0")
+    ctx._bp_set_pin(n_sf_l, "B", "0.0")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bMoveLeft")), bel.find_input_pin(n_sf_l, "bPickA"), "Tk.MvL")
+    fwd_ax = _math2(ed, bel, "Subtract_DoubleDouble", bel.find_result_pin(n_sf_f), bel.find_result_pin(n_sf_b), "Tk.FwdAx", ctx)
+    rgt_ax = _math2(ed, bel, "Subtract_DoubleDouble", bel.find_result_pin(n_sf_r), bel.find_result_pin(n_sf_l), "Tk.RgtAx", ctx)
+    # Use Actor Forward/Right (Pawn rotates on Yaw only, Pitch=0 -> always perfectly horizontal!)
+    n_afwd = ed.add_call_function_node("/Script/Engine.Actor.GetActorForwardVector")
+    n_argt = ed.add_call_function_node("/Script/Engine.Actor.GetActorRightVector")
+    n_amf = ed.add_call_function_node("/Script/Engine.Pawn.AddMovementInput")
+    n_amr = ed.add_call_function_node("/Script/Engine.Pawn.AddMovementInput")
+    ctx._bp_wire(bel.find_then_pin(n_bmv_ok), bel.find_execute_pin(n_amf), "Tk.AMF")
+    ctx._bp_wire(bel.find_result_pin(n_afwd), bel.find_input_pin(n_amf, "WorldDirection"), "Tk.AMFD")
+    ctx._bp_wire(fwd_ax, bel.find_input_pin(n_amf, "ScaleValue"), "Tk.AMFS")
+    ctx._bp_wire(bel.find_then_pin(n_amf), bel.find_execute_pin(n_amr), "Tk.AMR")
+    ctx._bp_wire(bel.find_result_pin(n_argt), bel.find_input_pin(n_amr, "WorldDirection"), "Tk.AMRD")
+    ctx._bp_wire(rgt_ax, bel.find_input_pin(n_amr, "ScaleValue"), "Tk.AMRS")
+    cur_t = [bel.find_then_pin(n_amr), bel.find_else_pin(n_bmv_ok)]
+
     can_sprint_p = _math2(
         ed, bel, "BooleanAND",
         _math2(ed, bel, "BooleanAND", bel.find_result_pin(ed.add_get_member_variable_node("bWantsSprint")), _not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bStaminaExhausted")), "Tk.NotEx", ctx), "Tk.CS1", ctx),
@@ -1724,7 +2725,32 @@ def _build_player_pawn_1f(
     ctx._bp_set_pin(n_spd_w, "MaxSpeed", "172.0")
     cur_t = [bel.find_then_pin(n_spd0), bel.find_then_pin(n_spd_s), bel.find_then_pin(n_spd_w), bel.find_output_pin(n_cmv, "CastFailed")]
 
-    # 10f) Wardrobe Breath Drain / Regen
+    # 10e2) Edge-switch HM_BodyMesh walk/idle locomotion animation so looking down shows real stepping legs!
+    if hm_rig_info is not None:
+        want_walk = _math2(ed, bel, "BooleanAND", _not_b(ed, bel, locked_p, "Tk.WkNL", ctx), _math2(ed, bel, "Greater_DoubleDouble", spd_p, "35.0", "Tk.Wk35", ctx), "Tk.WantWk", ctx)
+        n_bwa_c = ed.add_branch_node()
+        ctx._bp_wire_all(cur_t, bel.find_execute_pin(n_bwa_c), "Tk.BrWkA")
+        ctx._bp_wire(_math2(ed, bel, "NotEqual_BoolBool", want_walk, bel.find_result_pin(ed.add_get_member_variable_node("bBodyWalkingAnim")), "Tk.WkNeq", ctx), bel.find_condition_pin(n_bwa_c), "Tk.CWkA")
+        n_sbwa = ed.add_set_member_variable_node("bBodyWalkingAnim")
+        ctx._bp_wire(bel.find_then_pin(n_bwa_c), bel.find_execute_pin(n_sbwa), "Tk.SetWkA")
+        ctx._bp_wire(want_walk, bel.find_input_pin(n_sbwa, "bBodyWalkingAnim"), "Tk.SetWkAV")
+        n_bwa_d = ed.add_branch_node()
+        ctx._bp_wire(bel.find_then_pin(n_sbwa), bel.find_execute_pin(n_bwa_d), "Tk.BrWkD")
+        ctx._bp_wire(want_walk, bel.find_condition_pin(n_bwa_d), "Tk.CWkD")
+        n_pl_wk = ed.add_call_function_node("/Script/Engine.SkeletalMeshComponent.PlayAnimation")
+        n_pl_id = ed.add_call_function_node("/Script/Engine.SkeletalMeshComponent.PlayAnimation")
+        body_comp_p = bel.find_result_pin(ed.add_get_member_variable_node(hm_player_rig.BODY_MESH_VAR))
+        ctx._bp_wire(bel.find_then_pin(n_bwa_d), bel.find_execute_pin(n_pl_wk), "Tk.PlayWk")
+        ctx._bp_wire(body_comp_p, bel.find_self_pin(n_pl_wk), "Tk.PlayWkS")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("BodyWalkAnim")), bel.find_input_pin(n_pl_wk, "NewAnimToPlay"), "Tk.PlayWkA")
+        ctx._bp_set_pin(n_pl_wk, "bLooping", "true")
+        ctx._bp_wire(bel.find_else_pin(n_bwa_d), bel.find_execute_pin(n_pl_id), "Tk.PlayId")
+        ctx._bp_wire(body_comp_p, bel.find_self_pin(n_pl_id), "Tk.PlayIdS")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("BodyIdleAnim")), bel.find_input_pin(n_pl_id, "NewAnimToPlay"), "Tk.PlayIdA")
+        ctx._bp_set_pin(n_pl_id, "bLooping", "true")
+        cur_t = [bel.find_then_pin(n_pl_wk), bel.find_then_pin(n_pl_id), bel.find_else_pin(n_bwa_c)]
+
+    # 10f) Wardrobe Breath Drain / Regen + Live PT_WardrobeBreathAudio Modulation (hushed when holding breath!)
     hold_b_p = _math2(ed, bel, "BooleanAND", bel.find_result_pin(ed.add_get_member_variable_node("bInWardrobe")), bel.find_result_pin(ed.add_get_member_variable_node("bHoldingBreath")), "Tk.HB", ctx)
     n_bhb = ed.add_branch_node()
     ctx._bp_wire_all(cur_t, bel.find_execute_pin(n_bhb), "Tk.BrHB")
@@ -1745,20 +2771,68 @@ def _build_player_pawn_1f(
     ctx._bp_wire(br_up, bel.find_input_pin(n_sbr_u, "BreathRemaining"), "Tk.BrUV")
     cur_t = [bel.find_then_pin(n_fhbo), bel.find_else_pin(n_bbr0), bel.find_then_pin(n_sbr_u)]
 
-    # 10g) Breathing + Walking Head-Bob + Stomp Thump + FP Hands Sway
+    # Modulate wardrobe breath audio when inside wardrobe (hushed 0.08 while holding breath, tense 0.56 when breathing!)
+    n_bwba = ed.add_branch_node()
+    ctx._bp_wire_all(cur_t, bel.find_execute_pin(n_bwba), "Tk.BrWba")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bInWardrobe")), bel.find_condition_pin(n_bwba), "Tk.CWba")
+    n_wvol = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_wvol, "A", "0.08")
+    ctx._bp_set_pin(n_wvol, "B", "0.56")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bHoldingBreath")), bel.find_input_pin(n_wvol, "bPickA"), "Tk.WbaP")
+    n_swbv = ed.add_call_function_node("/Script/Engine.AudioComponent.SetVolumeMultiplier")
+    ctx._bp_wire(bel.find_then_pin(n_bwba), bel.find_execute_pin(n_swbv), "Tk.SetWbv")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("PT_WardrobeBreathAudio")), bel.find_self_pin(n_swbv), "Tk.SetWbvS")
+    ctx._bp_wire(bel.find_result_pin(n_wvol), bel.find_input_pin(n_swbv, "NewVolumeMultiplier"), "Tk.SetWbvV")
+    cur_t = [bel.find_then_pin(n_swbv), bel.find_else_pin(n_bwba)]
+
+    # 10f2) Compute continuous non-numeric TensionLevel (0..1) from Ghost proximity, HeartRatePulse & active Taboos!
+    gd_p = bel.find_result_pin(ed.add_get_member_variable_node("GhostDistance"))
+    prox_raw = _math2(ed, bel, "Divide_DoubleDouble", _math2(ed, bel, "Subtract_DoubleDouble", "980.0", gd_p, "Tk.GDSub", ctx), "820.0", "Tk.GDDiv", ctx)
+    prox_p = _clamp_f(ed, bel, prox_raw, "0.0", "0.96", "Tk.GDClp", ctx)
+    taboo_ten = _math2(ed, bel, "BooleanOR", bel.find_result_pin(ed.add_get_member_variable_node("bRedLampActive")), bel.find_result_pin(ed.add_get_member_variable_node("bOperaActive")), "Tk.TabO", ctx)
+    n_tab_f = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_tab_f, "A", "0.78")
+    ctx._bp_set_pin(n_tab_f, "B", "0.0")
+    ctx._bp_wire(taboo_ten, bel.find_input_pin(n_tab_f, "bPickA"), "Tk.TabF")
+    ten_tgt = _math2(
+        ed, bel, "FMax",
+        _math2(ed, bel, "FMax", bel.find_result_pin(ed.add_get_member_variable_node("HeartRatePulse")), prox_p, "Tk.Ten1", ctx),
+        bel.find_result_pin(n_tab_f),
+        "Tk.TenTgt", ctx,
+    )
+    n_ten_fi = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FInterpTo")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("TensionLevel")), bel.find_input_pin(n_ten_fi, "Current"), "Tk.TenCur")
+    ctx._bp_wire(ten_tgt, bel.find_input_pin(n_ten_fi, "Target"), "Tk.TenT")
+    ctx._bp_wire(dt_p, bel.find_input_pin(n_ten_fi, "DeltaTime"), "Tk.TenDt")
+    ctx._bp_set_pin(n_ten_fi, "InterpSpeed", "2.8")
+    n_sten = ed.add_set_member_variable_node("TensionLevel")
+    ctx._bp_wire_all(cur_t, bel.find_execute_pin(n_sten), "Tk.SetTen")
+    ctx._bp_wire(bel.find_result_pin(n_ten_fi), bel.find_input_pin(n_sten, "TensionLevel"), "Tk.SetTenV")
+    ten_p = bel.find_output_pin(n_sten, "Output_Get")
+    cur_t = [bel.find_then_pin(n_sten)]
+
+    # 10g) Breathing (scales w/ Stamina exhaustion & Tension) + Walking Head-Bob + Stomp Thump + Flashlight Sway/Lag!
     t_sec = bel.find_result_pin(ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.GetGameTimeInSeconds"))
     mv_ratio = _clamp_f(ed, bel, _math2(ed, bel, "Divide_DoubleDouble", spd_p, "172.0", "Tk.MvDiv", ctx), "0.0", "1.6", "Tk.MvClp", ctx)
+    n_ex_amp = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_ex_amp, "A", "1.35")
+    ctx._bp_set_pin(n_ex_amp, "B", "0.68")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bStaminaExhausted")), bel.find_input_pin(n_ex_amp, "bPickA"), "Tk.ExAmp")
     n_sin_b = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
-    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_sec, "2.1", "Tk.TB", ctx), bel.find_input_pin(n_sin_b, "A"), "Tk.SinB")
-    br_z = _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_sin_b), "0.68", "Tk.BrZ", ctx)
+    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_sec, "2.2", "Tk.TB", ctx), bel.find_input_pin(n_sin_b, "A"), "Tk.SinB")
+    br_z = _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_sin_b), bel.find_result_pin(n_ex_amp), "Tk.BrZ", ctx)
     n_sin_w = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
     ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_sec, "9.2", "Tk.TW", ctx), bel.find_input_pin(n_sin_w, "A"), "Tk.SinW")
-    wk_z = _math2(ed, bel, "Multiply_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_sin_w), mv_ratio, "Tk.WkM", ctx), "2.1", "Tk.WkZ", ctx)
+    wk_z = _math2(ed, bel, "Multiply_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_sin_w), mv_ratio, "Tk.WkM", ctx), "2.05", "Tk.WkZ", ctx)
     stomp_z = _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("StompPulseTimer")), "-26.0", "Tk.StpZ", ctx)
     cam_z = _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Add_DoubleDouble", br_z, wk_z, "Tk.BW", ctx), stomp_z, "Tk.CamZ", ctx)
+    # Subtle stress lateral micro-drift on camera Y (diegetic sanity/stress feedback!)
+    n_sin_dr = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
+    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_sec, "1.35", "Tk.TDr", ctx), bel.find_input_pin(n_sin_dr, "A"), "Tk.SinDr")
+    cam_y = _math2(ed, bel, "Multiply_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_sin_dr), ten_p, "Tk.DrM", ctx), "0.85", "Tk.CamY", ctx)
     n_cvec = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.MakeVector")
     ctx._bp_set_pin(n_cvec, "X", "0.0")
-    ctx._bp_set_pin(n_cvec, "Y", "0.0")
+    ctx._bp_wire(cam_y, bel.find_input_pin(n_cvec, "Y"), "Tk.CVecY")
     ctx._bp_wire(cam_z, bel.find_input_pin(n_cvec, "Z"), "Tk.CVecZ")
     n_scam = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_SetRelativeLocation")
     ctx._bp_wire_all(cur_t, bel.find_execute_pin(n_scam), "Tk.CamBob")
@@ -1768,24 +2842,72 @@ def _build_player_pawn_1f(
     ctx._bp_set_pin(n_scam, "bTeleport", "true")
     after_bob = bel.find_then_pin(n_scam)
 
-    if char_meshes.get("SM_FP_Hands_Flashlight") is not None:
+    # Read PlayerController + MouseDelta once for both flashlight rotational lag and mouse look!
+    n_gpc = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerController")
+    ctx._bp_set_pin(n_gpc, "PlayerIndex", "0")
+    pc_p = bel.find_result_pin(n_gpc)
+    n_md = ed.add_call_function_node("/Script/Engine.PlayerController.GetInputMouseDelta")
+    ctx._bp_wire(pc_p, bel.find_self_pin(n_md), "Lk.MD")
+    mdx_p = bel.find_output_pin(n_md, "DeltaX")
+    mdy_p = bel.find_output_pin(n_md, "DeltaY")
+
+    if hm_rig_info is not None or char_meshes.get("SM_FP_Hands_Flashlight") is not None:
+        sway_base = [0.0, 0.0, 0.0] if hm_rig_info is not None else fp_offset
+        sway_comp_var = (hm_rig_info or {}).get("fp_sway_pivot_var", "PT_FPHandsMesh")
+        sway_comp_p = bel.find_result_pin(ed.add_get_member_variable_node(sway_comp_var))
+        # Damped rotational mouse-look lag + subtle tension hand tremor + sprint tuck pitch!
+        lag_ty = _clamp_f(ed, bel, _math2(ed, bel, "Multiply_DoubleDouble", mdx_p, "-0.65", "Sw.LY1", ctx), "-3.2", "3.2", "Sw.LYC", ctx)
+        lag_tp_m = _clamp_f(ed, bel, _math2(ed, bel, "Multiply_DoubleDouble", mdy_p, "-0.45", "Sw.LP1", ctx), "-2.2", "2.2", "Sw.LPC", ctx)
+        n_spr_tk = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+        ctx._bp_set_pin(n_spr_tk, "A", "-4.5")
+        ctx._bp_set_pin(n_spr_tk, "B", "0.0")
+        ctx._bp_wire(draining_st_p, bel.find_input_pin(n_spr_tk, "bPickA"), "Sw.SprTk")
+        lag_tp = _math2(ed, bel, "Add_DoubleDouble", lag_tp_m, bel.find_result_pin(n_spr_tk), "Sw.LPT", ctx)
+
+        n_ly_fi = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FInterpTo")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("SwayLagYaw")), bel.find_input_pin(n_ly_fi, "Current"), "Sw.LYCur")
+        ctx._bp_wire(lag_ty, bel.find_input_pin(n_ly_fi, "Target"), "Sw.LYTgt")
+        ctx._bp_wire(dt_p, bel.find_input_pin(n_ly_fi, "DeltaTime"), "Sw.LYDt")
+        ctx._bp_set_pin(n_ly_fi, "InterpSpeed", "9.5")
+        n_lp_fi = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FInterpTo")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("SwayLagPitch")), bel.find_input_pin(n_lp_fi, "Current"), "Sw.LPCur")
+        ctx._bp_wire(lag_tp, bel.find_input_pin(n_lp_fi, "Target"), "Sw.LPTgt")
+        ctx._bp_wire(dt_p, bel.find_input_pin(n_lp_fi, "DeltaTime"), "Sw.LPDt")
+        ctx._bp_set_pin(n_lp_fi, "InterpSpeed", "9.5")
+        n_sly = ed.add_set_member_variable_node("SwayLagYaw")
+        n_slp = ed.add_set_member_variable_node("SwayLagPitch")
+        ctx._bp_wire(after_bob, bel.find_execute_pin(n_sly), "Sw.SetLY")
+        ctx._bp_wire(bel.find_result_pin(n_ly_fi), bel.find_input_pin(n_sly, "SwayLagYaw"), "Sw.SetLYV")
+        ctx._bp_wire(bel.find_then_pin(n_sly), bel.find_execute_pin(n_slp), "Sw.SetLP")
+        ctx._bp_wire(bel.find_result_pin(n_lp_fi), bel.find_input_pin(n_slp, "SwayLagPitch"), "Sw.SetLPV")
+
+        # Subtle nervous hand tremor under high TensionLevel
+        n_sin_tr = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
+        ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_sec, "16.5", "Sw.TTr", ctx), bel.find_input_pin(n_sin_tr, "A"), "Sw.SinTr")
+        tr_amt = _math2(ed, bel, "Multiply_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_sin_tr), ten_p, "Sw.TrM", ctx), "0.35", "Sw.TrA", ctx)
+
         n_cos_s = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Cos")
         ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_sec, "4.6", "Tk.TSw", ctx), bel.find_input_pin(n_cos_s, "A"), "Tk.CosSw")
-        sw_y = _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_cos_s), mv_ratio, "Tk.SwM", ctx), "1.05", "Tk.SwY1", ctx), f"{fp_offset[1]:.3f}", "Tk.SwY", ctx)
-        sw_z = _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", cam_z, "0.42", "Tk.SwZ1", ctx), f"{fp_offset[2]:.3f}", "Tk.SwZ", ctx)
+        sw_y = _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_cos_s), mv_ratio, "Tk.SwM", ctx), "1.05", "Tk.SwY1", ctx), f"{sway_base[1]:.3f}", "Tk.SwY", ctx)
+        sw_z = _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", cam_z, "0.42", "Tk.SwZ1", ctx), f"{sway_base[2]:.3f}", "Tk.SwZ", ctx)
         n_fpv = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.MakeVector")
-        ctx._bp_set_pin(n_fpv, "X", f"{fp_offset[0]:.3f}")
+        ctx._bp_set_pin(n_fpv, "X", f"{sway_base[0]:.3f}")
         ctx._bp_wire(sw_y, bel.find_input_pin(n_fpv, "Y"), "Tk.FPVY")
         ctx._bp_wire(sw_z, bel.find_input_pin(n_fpv, "Z"), "Tk.FPVZ")
-        n_sfpm = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_SetRelativeLocation")
-        ctx._bp_wire(after_bob, bel.find_execute_pin(n_sfpm), "Tk.FPSway")
-        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("PT_FPHandsMesh")), bel.find_self_pin(n_sfpm), "Tk.FPMS")
+        n_fpr = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.MakeRotator")
+        ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", bel.find_output_pin(n_sly, "Output_Get"), "-0.45", "Sw.LRl", ctx), bel.find_input_pin(n_fpr, "Roll"), "Sw.FPRR")
+        ctx._bp_wire(_math2(ed, bel, "Add_DoubleDouble", bel.find_output_pin(n_slp, "Output_Get"), tr_amt, "Sw.FPPA", ctx), bel.find_input_pin(n_fpr, "Pitch"), "Sw.FPRP")
+        ctx._bp_wire(_math2(ed, bel, "Add_DoubleDouble", bel.find_output_pin(n_sly, "Output_Get"), tr_amt, "Sw.FPYA", ctx), bel.find_input_pin(n_fpr, "Yaw"), "Sw.FPRY")
+        n_sfpm = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_SetRelativeLocationAndRotation")
+        ctx._bp_wire(bel.find_then_pin(n_slp), bel.find_execute_pin(n_sfpm), "Tk.FPSway")
+        ctx._bp_wire(sway_comp_p, bel.find_self_pin(n_sfpm), "Tk.FPMS")
         ctx._bp_wire(bel.find_result_pin(n_fpv), bel.find_input_pin(n_sfpm, "NewLocation"), "Tk.FPML")
+        ctx._bp_wire(bel.find_result_pin(n_fpr), bel.find_input_pin(n_sfpm, "NewRotation"), "Tk.FPMR")
         ctx._bp_set_pin(n_sfpm, "bSweep", "false")
         ctx._bp_set_pin(n_sfpm, "bTeleport", "true")
         after_bob = bel.find_then_pin(n_sfpm)
 
-    # 10h) Flashlight Battery Drain + Depletion Toast + Low-Battery Flicker (<15%)
+    # 10h) Flashlight Battery Drain + Depletion Toast + Organic Low-Battery Flicker (<20%) + SFX_LowBattery_Warn (<15%)!
     n_bfl = ed.add_branch_node()
     ctx._bp_wire(after_bob, bel.find_execute_pin(n_bfl), "Tk.BrBat")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bFlashlightOn")), bel.find_condition_pin(n_bfl), "Tk.CBat")
@@ -1805,28 +2927,67 @@ def _build_player_pawn_1f(
     p_eo = _play2d(ed, bel, p_eo, "BatteryDepletedSound", "0.90", "1.0", "Tk.EmpSnd", ctx)
     p_eo = _set_toast_on_pawn(ed, bel, p_eo, None, None, "20", "4.5", "Tk.T20", ctx)
 
+    # Organic dual-frequency irregular flicker (<20%) instead of harsh 4.3Hz strobe + warm 3400K dying-bulb color shift!
     n_blow = ed.add_branch_node()
     ctx._bp_wire(bel.find_else_pin(n_bemp), bel.find_execute_pin(n_blow), "Tk.BrLow")
-    ctx._bp_wire(_math2(ed, bel, "Less_DoubleDouble", bat_cur, "15.0", "Tk.BLT15", ctx), bel.find_condition_pin(n_blow), "Tk.CLow")
-    n_sfk = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
-    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_sec, "27.0", "Tk.TFk", ctx), bel.find_input_pin(n_sfk, "A"), "Tk.SinFk")
-    fk_int = _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_sfk), "155.0", "Tk.FkA", ctx), "175.0", "Tk.FkV", ctx)
+    ctx._bp_wire(_math2(ed, bel, "Less_DoubleDouble", bat_cur, "20.0", "Tk.BLT20", ctx), bel.find_condition_pin(n_blow), "Tk.CLow")
+    n_sfk1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
+    n_sfk2 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
+    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_sec, "13.7", "Tk.TFk1", ctx), bel.find_input_pin(n_sfk1, "A"), "Tk.SinFk1")
+    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_sec, "29.3", "Tk.TFk2", ctx), bel.find_input_pin(n_sfk2, "A"), "Tk.SinFk2")
+    fk_prod = _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_sfk1), bel.find_result_pin(n_sfk2), "Tk.FkP", ctx)
+    fk_dip = _math2(ed, bel, "Greater_DoubleDouble", fk_prod, "0.68", "Tk.FkDip", ctx)
+    n_fk_sel = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_fk_sel, "A", "58.0")
+    ctx._bp_set_pin(n_fk_sel, "B", "168.0")
+    ctx._bp_wire(fk_dip, bel.find_input_pin(n_fk_sel, "bPickA"), "Tk.FkSel")
     n_gsp_f = ed.add_get_member_variable_node("PT_Flashlight")
     n_si_lo = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
-    n_si_ok = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
+    n_st_lo = ed.add_call_function_node("/Script/Engine.LightComponent.SetTemperature")
     ctx._bp_wire(bel.find_then_pin(n_blow), bel.find_execute_pin(n_si_lo), "Tk.LoInt")
     ctx._bp_wire(bel.find_result_pin(n_gsp_f), bel.find_self_pin(n_si_lo), "Tk.LoS")
-    ctx._bp_wire(fk_int, bel.find_input_pin(n_si_lo, "NewIntensity"), "Tk.LoV")
-    ctx._bp_wire(bel.find_else_pin(n_blow), bel.find_execute_pin(n_si_ok), "Tk.OkInt")
-    ctx._bp_wire(bel.find_result_pin(n_gsp_f), bel.find_self_pin(n_si_ok), "Tk.OkS")
-    ctx._bp_set_pin(n_si_ok, "NewIntensity", "340.0")
-    after_bat = [bel.find_else_pin(n_bfl), p_eo, bel.find_then_pin(n_si_lo), bel.find_then_pin(n_si_ok)]
+    ctx._bp_wire(bel.find_result_pin(n_fk_sel), bel.find_input_pin(n_si_lo, "NewIntensity"), "Tk.LoV")
+    ctx._bp_wire(bel.find_then_pin(n_si_lo), bel.find_execute_pin(n_st_lo), "Tk.LoTmp")
+    ctx._bp_wire(bel.find_result_pin(n_gsp_f), bel.find_self_pin(n_st_lo), "Tk.LoTmpS")
+    ctx._bp_set_pin(n_st_lo, "NewTemperature", "3600.0")
+    n_sp_lo1 = ed.add_set_member_variable_node("bPrevLowBattery")
+    ctx._bp_wire(bel.find_then_pin(n_st_lo), bel.find_execute_pin(n_sp_lo1), "Tk.SetPLo1")
+    ctx._bp_set_pin(n_sp_lo1, "bPrevLowBattery", "true")
+    # Periodic SFX_LowBattery_Warn chime every 14s when Battery < 15%
+    n_blbw = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_sp_lo1), bel.find_execute_pin(n_blbw), "Tk.BrLBW")
+    ctx._bp_wire(
+        _math2(
+            ed, bel, "BooleanAND",
+            _math2(ed, bel, "Less_DoubleDouble", bat_cur, "15.0", "Tk.BLT15", ctx),
+            _math2(ed, bel, "LessEqual_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("LowBatWarnTimer")), "0.0", "Tk.LBW0", ctx),
+            "Tk.LBWAnd", ctx,
+        ),
+        bel.find_condition_pin(n_blbw), "Tk.CLBW",
+    )
+    n_slbw = ed.add_set_member_variable_node("LowBatWarnTimer")
+    ctx._bp_wire(bel.find_then_pin(n_blbw), bel.find_execute_pin(n_slbw), "Tk.SetLBW")
+    ctx._bp_set_pin(n_slbw, "LowBatWarnTimer", "14.0")
+    p_lbw_s = _play2d(ed, bel, bel.find_then_pin(n_slbw), "LowBatteryWarnSound", "0.70", "1.0", "Tk.LBWS", ctx)
 
-    # 10i) Dynamic Heartbeat Audio (driven by GhostDistance from BP_LinSuqiuAI + HeartRatePulse!)
-    gd_p = bel.find_result_pin(ed.add_get_member_variable_node("GhostDistance"))
-    prox_raw = _math2(ed, bel, "Divide_DoubleDouble", _math2(ed, bel, "Subtract_DoubleDouble", "900.0", gd_p, "Tk.GDSub", ctx), "760.0", "Tk.GDDiv", ctx)
-    prox_p = _clamp_f(ed, bel, prox_raw, "0.0", "0.95", "Tk.GDClp", ctx)
-    ten_p = _math2(ed, bel, "FMax", bel.find_result_pin(ed.add_get_member_variable_node("HeartRatePulse")), prox_p, "Tk.Ten", ctx)
+    # Restore steady 220cd / 5200K ONLY on transition back above 20% (zero per-frame SetIntensity spam!)
+    n_bok_r = ed.add_branch_node()
+    ctx._bp_wire(bel.find_else_pin(n_blow), bel.find_execute_pin(n_bok_r), "Tk.BrOkR")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bPrevLowBattery")), bel.find_condition_pin(n_bok_r), "Tk.COkR")
+    n_si_ok = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
+    n_st_ok = ed.add_call_function_node("/Script/Engine.LightComponent.SetTemperature")
+    n_sp_lo0 = ed.add_set_member_variable_node("bPrevLowBattery")
+    ctx._bp_wire(bel.find_then_pin(n_bok_r), bel.find_execute_pin(n_si_ok), "Tk.OkInt")
+    ctx._bp_wire(bel.find_result_pin(n_gsp_f), bel.find_self_pin(n_si_ok), "Tk.OkS")
+    ctx._bp_set_pin(n_si_ok, "NewIntensity", "220.0")
+    ctx._bp_wire(bel.find_then_pin(n_si_ok), bel.find_execute_pin(n_st_ok), "Tk.OkTmp")
+    ctx._bp_wire(bel.find_result_pin(n_gsp_f), bel.find_self_pin(n_st_ok), "Tk.OkTmpS")
+    ctx._bp_set_pin(n_st_ok, "NewTemperature", "5200.0")
+    ctx._bp_wire(bel.find_then_pin(n_st_ok), bel.find_execute_pin(n_sp_lo0), "Tk.SetPLo0")
+    ctx._bp_set_pin(n_sp_lo0, "bPrevLowBattery", "false")
+    after_bat = [bel.find_else_pin(n_bfl), p_eo, p_lbw_s, bel.find_else_pin(n_blbw), bel.find_then_pin(n_sp_lo0), bel.find_else_pin(n_bok_r)]
+
+    # 10i) Dynamic Heartbeat Audio (driven continuously by TensionLevel!)
     n_ghba = ed.add_get_member_variable_node("PT_HeartbeatAudio")
     n_hbv = ed.add_call_function_node("/Script/Engine.AudioComponent.SetVolumeMultiplier")
     n_hbp = ed.add_call_function_node("/Script/Engine.AudioComponent.SetPitchMultiplier")
@@ -1835,7 +2996,7 @@ def _build_player_pawn_1f(
     ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", ten_p, "0.82", "Tk.Vol", ctx), bel.find_input_pin(n_hbv, "NewVolumeMultiplier"), "Tk.VolV")
     ctx._bp_wire(bel.find_then_pin(n_hbv), bel.find_execute_pin(n_hbp), "Tk.HBP")
     ctx._bp_wire(bel.find_result_pin(n_ghba), bel.find_self_pin(n_hbp), "Tk.HBPS")
-    ctx._bp_wire(_math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", ten_p, "0.40", "Tk.PM", ctx), "0.90", "Tk.Pit", ctx), bel.find_input_pin(n_hbp, "NewPitchMultiplier"), "Tk.PitV")
+    ctx._bp_wire(_math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", ten_p, "0.42", "Tk.PM", ctx), "0.88", "Tk.Pit", ctx), bel.find_input_pin(n_hbp, "NewPitchMultiplier"), "Tk.PitV")
 
     # 10j) Smoothed FPS estimator
     n_dt_mx = _math2(ed, bel, "FMax", dt_p, "0.001", "Tk.DtMx", ctx)
@@ -1848,7 +3009,7 @@ def _build_player_pawn_1f(
     ctx._bp_wire(bel.find_then_pin(n_hbp), bel.find_execute_pin(n_sfps), "Tk.SFps")
     ctx._bp_wire(bel.find_result_pin(n_lrp), bel.find_input_pin(n_sfps, "SmoothedFPS"), "Tk.SFpsV")
 
-    # 10j2) Synced Footstep Stride Audio (~155cm walk / ~185cm sprint, 0.92-1.08 pitch, alternating Concrete/Damp!)
+    # 10j2) Synced Footstep Stride Audio (3-variation Concrete/Damp/Creak + emits Sprint noise event for Lin Suqiu AI!)
     can_step = _math2(
         ed, bel, "BooleanAND",
         _math2(ed, bel, "BooleanAND", _not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bIsPaused")), "Fs.NotP", ctx), _not_b(ed, bel, locked_p, "Fs.NotLk", ctx), "Fs.A1", ctx),
@@ -1875,11 +3036,30 @@ def _build_player_pawn_1f(
     ctx._bp_wire(bel.find_then_pin(n_fs_acc), bel.find_execute_pin(n_bfs_hit), "Fs.BrHit")
     ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", bel.find_output_pin(n_fs_acc, "Output_Get"), bel.find_result_pin(n_strd), "Fs.GE", ctx), bel.find_condition_pin(n_bfs_hit), "Fs.CHit")
     n_fs_sub = ed.add_set_member_variable_node("FootstepDistAccum")
-    n_fs_tog = ed.add_set_member_variable_node("FootstepToggle")
+    n_fs_idx = ed.add_set_member_variable_node("FootstepStepIdx")
     ctx._bp_wire(bel.find_then_pin(n_bfs_hit), bel.find_execute_pin(n_fs_sub), "Fs.Sub")
     ctx._bp_wire(_math2(ed, bel, "Subtract_DoubleDouble", bel.find_output_pin(n_fs_acc, "Output_Get"), bel.find_result_pin(n_strd), "Fs.SubV", ctx), bel.find_input_pin(n_fs_sub, "FootstepDistAccum"), "Fs.SubIn")
-    ctx._bp_wire(bel.find_then_pin(n_fs_sub), bel.find_execute_pin(n_fs_tog), "Fs.Tog")
-    ctx._bp_wire(_not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("FootstepToggle")), "Fs.NotT", ctx), bel.find_input_pin(n_fs_tog, "FootstepToggle"), "Fs.TogV")
+    ctx._bp_wire(bel.find_then_pin(n_fs_sub), bel.find_execute_pin(n_fs_idx), "Fs.Idx")
+    ctx._bp_wire(
+        _math2(ed, bel, "Percent_IntInt", _math2(ed, bel, "Add_IntInt", bel.find_result_pin(ed.add_get_member_variable_node("FootstepStepIdx")), "1", "Fs.AddI", ctx), "3", "Fs.ModI", ctx),
+        bel.find_input_pin(n_fs_idx, "FootstepStepIdx"), "Fs.IdxV",
+    )
+    fidx_p = bel.find_output_pin(n_fs_idx, "Output_Get")
+    # Emit footstep noise event (700cm when sprinting, 340cm walking) for Lin Suqiu Hearing AI
+    n_fs_nl = ed.add_set_member_variable_node("LastNoiseLoc")
+    n_fs_nr = ed.add_set_member_variable_node("LastNoiseRadius")
+    n_fs_nt = ed.add_set_member_variable_node("LastNoiseTimer")
+    n_fs_rad = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_fs_rad, "A", "700.0")
+    ctx._bp_set_pin(n_fs_rad, "B", "340.0")
+    ctx._bp_wire(can_sprint_p, bel.find_input_pin(n_fs_rad, "bPickA"), "Fs.RadP")
+    ctx._bp_wire(bel.find_then_pin(n_fs_idx), bel.find_execute_pin(n_fs_nl), "Fs.NLoc")
+    ctx._bp_wire(bel.find_result_pin(ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")), bel.find_input_pin(n_fs_nl, "LastNoiseLoc"), "Fs.NLocV")
+    ctx._bp_wire(bel.find_then_pin(n_fs_nl), bel.find_execute_pin(n_fs_nr), "Fs.NRad")
+    ctx._bp_wire(bel.find_result_pin(n_fs_rad), bel.find_input_pin(n_fs_nr, "LastNoiseRadius"), "Fs.NRadV")
+    ctx._bp_wire(bel.find_then_pin(n_fs_nr), bel.find_execute_pin(n_fs_nt), "Fs.NTmr")
+    ctx._bp_set_pin(n_fs_nt, "LastNoiseTimer", "1.4")
+
     n_fvol = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
     ctx._bp_set_pin(n_fvol, "A", "0.66")
     ctx._bp_set_pin(n_fvol, "B", "0.42")
@@ -1887,66 +3067,69 @@ def _build_player_pawn_1f(
     n_fpit = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.RandomFloatInRange")
     ctx._bp_set_pin(n_fpit, "Min", "0.92")
     ctx._bp_set_pin(n_fpit, "Max", "1.08")
-    n_bfs_t = ed.add_branch_node()
-    ctx._bp_wire(bel.find_then_pin(n_fs_tog), bel.find_execute_pin(n_bfs_t), "Fs.BrT")
-    ctx._bp_wire(bel.find_output_pin(n_fs_tog, "Output_Get"), bel.find_condition_pin(n_bfs_t), "Fs.CT")
+    n_bfs_0 = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_fs_nt), bel.find_execute_pin(n_bfs_0), "Fs.Br0")
+    ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", fidx_p, "0", "Fs.Eq0", ctx), bel.find_condition_pin(n_bfs_0), "Fs.C0")
+    n_bfs_1 = ed.add_branch_node()
+    ctx._bp_wire(bel.find_else_pin(n_bfs_0), bel.find_execute_pin(n_bfs_1), "Fs.Br1")
+    ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", fidx_p, "1", "Fs.Eq1", ctx), bel.find_condition_pin(n_bfs_1), "Fs.C1")
     n_pl_fc = ed.add_call_function_node("/Script/Engine.GameplayStatics.PlaySound2D")
     n_pl_fd = ed.add_call_function_node("/Script/Engine.GameplayStatics.PlaySound2D")
+    n_pl_fk = ed.add_call_function_node("/Script/Engine.GameplayStatics.PlaySound2D")
     for br_in, pl_n, svar, ftag in (
-        (bel.find_then_pin(n_bfs_t), n_pl_fc, "FootstepConcreteSound", "FsC"),
-        (bel.find_else_pin(n_bfs_t), n_pl_fd, "FootstepDampSound", "FsD"),
+        (bel.find_then_pin(n_bfs_0), n_pl_fc, "FootstepConcreteSound", "FsC"),
+        (bel.find_then_pin(n_bfs_1), n_pl_fd, "FootstepDampSound", "FsD"),
+        (bel.find_else_pin(n_bfs_1), n_pl_fk, "FootstepCreakSound", "FsK"),
     ):
         ctx._bp_wire(br_in, bel.find_execute_pin(pl_n), f"{ftag}.Pl")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node(svar)), bel.find_input_pin(pl_n, "Sound"), f"{ftag}.Snd")
         ctx._bp_wire(bel.find_result_pin(n_fvol), bel.find_input_pin(pl_n, "VolumeMultiplier"), f"{ftag}.Vol")
         ctx._bp_wire(bel.find_result_pin(n_fpit), bel.find_input_pin(pl_n, "PitchMultiplier"), f"{ftag}.Pit")
-    after_fs = [bel.find_then_pin(n_fs_rst), bel.find_else_pin(n_bfs_hit), bel.find_then_pin(n_pl_fc), bel.find_then_pin(n_pl_fd)]
+    after_fs = [bel.find_then_pin(n_fs_rst), bel.find_else_pin(n_bfs_hit), bel.find_then_pin(n_pl_fc), bel.find_then_pin(n_pl_fd), bel.find_then_pin(n_pl_fk)]
 
-    # 10j3) Dynamic Horror Tension FOV Breathing / Narrowing (-2.5 deg in Red-Lamp / Lin Suqiu Pursuit + smooth return!)
+    # 10j3) Continuous Non-Numeric Stress FOV Tunneling (0..-3.8 deg * TensionLevel + subtle breathing + sprint +1.8 deg!)
     base_fov_p = bel.find_result_pin(ed.add_get_member_variable_node("FieldOfView"))
-    tense1 = _math2(ed, bel, "BooleanOR", bel.find_result_pin(ed.add_get_member_variable_node("bRedLampActive")), bel.find_result_pin(ed.add_get_member_variable_node("bOperaActive")), "Fov.T1", ctx)
-    tense2 = _math2(ed, bel, "BooleanOR", tense1, _math2(ed, bel, "Less_DoubleDouble", gd_p, "650.0", "Fov.GD650", ctx), "Fov.T2", ctx)
-    is_tense = _math2(ed, bel, "BooleanOR", tense2, _math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("HeartRatePulse")), "0.45", "Fov.HR45", ctx), "Fov.Tense", ctx)
     n_sin_fv = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
-    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_sec, "3.8", "Fov.TS", ctx), bel.find_input_pin(n_sin_fv, "A"), "Fov.Sin")
-    tense_fov = _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Subtract_DoubleDouble", base_fov_p, "2.5", "Fov.Sub25", ctx), _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_sin_fv), "0.42", "Fov.Bth", ctx), "Fov.TFov", ctx)
-    n_spr_fov = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
-    ctx._bp_wire(_math2(ed, bel, "Add_DoubleDouble", base_fov_p, "1.8", "Fov.SprA", ctx), bel.find_input_pin(n_spr_fov, "A"), "Fov.SprInA")
-    ctx._bp_wire(base_fov_p, bel.find_input_pin(n_spr_fov, "B"), "Fov.SprInB")
-    ctx._bp_wire(draining_st_p, bel.find_input_pin(n_spr_fov, "bPickA"), "Fov.SprP")
-    n_tgt_fov = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
-    ctx._bp_wire(tense_fov, bel.find_input_pin(n_tgt_fov, "A"), "Fov.TgtA")
-    ctx._bp_wire(bel.find_result_pin(n_spr_fov), bel.find_input_pin(n_tgt_fov, "B"), "Fov.TgtB")
-    ctx._bp_wire(is_tense, bel.find_input_pin(n_tgt_fov, "bPickA"), "Fov.TgtP")
+    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_sec, "3.6", "Fov.TS", ctx), bel.find_input_pin(n_sin_fv, "A"), "Fov.Sin")
+    ten_narrow = _math2(ed, bel, "Multiply_DoubleDouble", ten_p, "-3.6", "Fov.TN", ctx)
+    ten_breath = _math2(ed, bel, "Multiply_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_sin_fv), ten_p, "Fov.TBM", ctx), "0.48", "Fov.TB", ctx)
+    n_spr_off = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_spr_off, "A", "1.8")
+    ctx._bp_set_pin(n_spr_off, "B", "0.0")
+    ctx._bp_wire(draining_st_p, bel.find_input_pin(n_spr_off, "bPickA"), "Fov.SprP")
+    tgt_fov = _math2(
+        ed, bel, "Add_DoubleDouble",
+        _math2(ed, bel, "Add_DoubleDouble", base_fov_p, bel.find_result_pin(n_spr_off), "Fov.BSp", ctx),
+        _math2(ed, bel, "Add_DoubleDouble", ten_narrow, ten_breath, "Fov.TTot", ctx),
+        "Fov.Tgt", ctx,
+    )
     n_fint = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FInterpTo")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("CurrentDynamicFOV")), bel.find_input_pin(n_fint, "Current"), "Fov.ICur")
-    ctx._bp_wire(bel.find_result_pin(n_tgt_fov), bel.find_input_pin(n_fint, "Target"), "Fov.ITgt")
+    ctx._bp_wire(tgt_fov, bel.find_input_pin(n_fint, "Target"), "Fov.ITgt")
     ctx._bp_wire(dt_p, bel.find_input_pin(n_fint, "DeltaTime"), "Fov.IDt")
-    ctx._bp_set_pin(n_fint, "InterpSpeed", "4.5")
+    ctx._bp_set_pin(n_fint, "InterpSpeed", "4.2")
     n_sdfov_tk = ed.add_set_member_variable_node("CurrentDynamicFOV")
     n_cam_fov_tk = ed.add_call_function_node("/Script/Engine.CameraComponent.SetFieldOfView")
     ctx._bp_wire_all(after_fs, bel.find_execute_pin(n_sdfov_tk), "Fov.SetD")
     ctx._bp_wire(bel.find_result_pin(n_fint), bel.find_input_pin(n_sdfov_tk, "CurrentDynamicFOV"), "Fov.SetDV")
     ctx._bp_wire(bel.find_then_pin(n_sdfov_tk), bel.find_execute_pin(n_cam_fov_tk), "Fov.Apply")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("PT_Camera")), bel.find_self_pin(n_cam_fov_tk), "Fov.CamS")
-    ctx._bp_wire(bel.find_output_pin(n_sdfov_tk, "Output_Get"), bel.find_input_pin(n_cam_fov_tk, "InFieldOfView"), "Fov.CamV")
+    view_fov = exam.math("SelectFloat", A="70.0", B=bel.find_output_pin(n_sdfov_tk, "Output_Get"), bPickA=exam.any)
+    ctx._bp_wire(view_fov, bel.find_input_pin(n_cam_fov_tk, "InFieldOfView"), "Fov.CamV")
 
-    # 10k) Live Mouse Look (respects MouseSensitivity, InvertY, frozen when paused/reading/inspecting/ended, clamped inside wardrobe!)
-    look_blk1 = _math2(ed, bel, "BooleanOR", bel.find_result_pin(ed.add_get_member_variable_node("bIsPaused")), bel.find_result_pin(ed.add_get_member_variable_node("bInspectingNote")), "Lk.B1", ctx)
+    # 10k) Single-Source Live Mouse Look (respects MouseSensitivity, InvertY, clamps free-look pitch [-76,+78] & wardrobe peephole!)
+    look_blk1 = _math2(ed, bel, "BooleanOR", bel.find_result_pin(ed.add_get_member_variable_node("bIsPaused")), exam.any, "Lk.B1", ctx)
     look_blk2 = _math2(ed, bel, "BooleanOR", look_blk1, bel.find_result_pin(ed.add_get_member_variable_node("bInspectingMeter")), "Lk.B2", ctx)
     can_look = _math2(ed, bel, "BooleanAND", _not_b(ed, bel, look_blk2, "Lk.NotB", ctx), _alive_cond("Lk"), "Lk.Can", ctx)
     n_blk = ed.add_branch_node()
-    ctx._bp_wire(bel.find_then_pin(n_cam_fov_tk), bel.find_execute_pin(n_blk), "Tk.LkBr")
+    after_examine = exam.tick([bel.find_then_pin(n_cam_fov_tk)], dt_p, mdx_p, mdy_p,
+                              arms=(hm_rig_info or {}).get("fp_arms_var"))
+    ctx._bp_wire_all(after_examine, bel.find_execute_pin(n_blk), "Tk.LkBr")
     ctx._bp_wire(can_look, bel.find_condition_pin(n_blk), "Tk.LkC")
 
-    n_gpc = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerController")
-    ctx._bp_set_pin(n_gpc, "PlayerIndex", "0")
-    pc_p = bel.find_result_pin(n_gpc)
-    n_md = ed.add_call_function_node("/Script/Engine.PlayerController.GetInputMouseDelta")
-    ctx._bp_wire(pc_p, bel.find_self_pin(n_md), "Lk.MD")
     sens_p = bel.find_result_pin(ed.add_get_member_variable_node("MouseSensitivity"))
-    dyaw = _math2(ed, bel, "Multiply_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", bel.find_output_pin(n_md, "DeltaX"), "0.65", "Lk.Y1", ctx), sens_p, "Lk.Y2", ctx)
-    dpit = _math2(ed, bel, "Multiply_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", bel.find_output_pin(n_md, "DeltaY"), "0.65", "Lk.P1", ctx), sens_p, "Lk.P2", ctx)
+    dyaw = _math2(ed, bel, "Multiply_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", mdx_p, "0.65", "Lk.Y1", ctx), sens_p, "Lk.Y2", ctx)
+    dpit = _math2(ed, bel, "Multiply_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", mdy_p, "0.65", "Lk.P1", ctx), sens_p, "Lk.P2", ctx)
     dpit_neg = _math2(ed, bel, "Multiply_DoubleDouble", dpit, "-1.0", "Lk.PNeg", ctx)
 
     n_ay = ed.add_call_function_node("/Script/Engine.Pawn.AddControllerYawInput")
@@ -1962,17 +3145,19 @@ def _build_player_pawn_1f(
     ctx._bp_wire(bel.find_else_pin(n_binv), bel.find_execute_pin(n_apn), "Lk.P-")
     ctx._bp_wire(dpit_neg, bel.find_input_pin(n_apn, "Val"), "Lk.P-V")
 
-    # Clamp look angle inside wardrobe peephole (+/-24 deg yaw around ActiveWardrobePeekYaw, +/-18 deg pitch)
-    n_bwd_cl = ed.add_branch_node()
-    ctx._bp_wire_all([bel.find_then_pin(n_api), bel.find_then_pin(n_apn)], bel.find_execute_pin(n_bwd_cl), "Lk.WdClBr")
-    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bInWardrobe")), bel.find_condition_pin(n_bwd_cl), "Lk.WdClC")
+    # Clamp look angle: Wardrobe (+/-24 yaw, +/-18 pitch) OR Free-Look ([-76, +78] pitch -> clear shoes & Opera -22deg, zero neck clip!)
     n_gcr = ed.add_call_function_node("/Script/Engine.Controller.GetControlRotation")
     ctx._bp_wire(pc_p, bel.find_self_pin(n_gcr), "Lk.GCR")
     n_brk = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BreakRotator")
     ctx._bp_wire(bel.find_result_pin(n_gcr), bel.find_input_pin(n_brk, "InRot"), "Lk.Brk")
     n_npit = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.NormalizeAxis")
     ctx._bp_wire(bel.find_output_pin(n_brk, "Pitch"), bel.find_input_pin(n_npit, "Angle"), "Lk.NPit")
-    cpit = _clamp_f(ed, bel, bel.find_result_pin(n_npit), "-18.0", "18.0", "Lk.CPit", ctx)
+    npit_p = bel.find_result_pin(n_npit)
+    n_bwd_cl = ed.add_branch_node()
+    ctx._bp_wire_all([bel.find_then_pin(n_api), bel.find_then_pin(n_apn)], bel.find_execute_pin(n_bwd_cl), "Lk.WdClBr")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bInWardrobe")), bel.find_condition_pin(n_bwd_cl), "Lk.WdClC")
+    # Wardrobe clamp
+    cpit = _clamp_f(ed, bel, npit_p, "-18.0", "18.0", "Lk.CPit", ctx)
     pyaw = bel.find_result_pin(ed.add_get_member_variable_node("ActiveWardrobePeekYaw"))
     n_ndy = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.NormalizeAxis")
     ctx._bp_wire(_math2(ed, bel, "Subtract_DoubleDouble", bel.find_output_pin(n_brk, "Yaw"), pyaw, "Lk.YDiff", ctx), bel.find_input_pin(n_ndy, "Angle"), "Lk.NYaw")
@@ -1985,9 +3170,28 @@ def _build_player_pawn_1f(
     ctx._bp_wire(bel.find_then_pin(n_bwd_cl), bel.find_execute_pin(n_scr), "Lk.SCR")
     ctx._bp_wire(pc_p, bel.find_self_pin(n_scr), "Lk.SCRS")
     ctx._bp_wire(bel.find_result_pin(n_mrot), bel.find_input_pin(n_scr, "NewRotation"), "Lk.SCRV")
+    # Free-look pitch clamp [-76, +78] (only write if outside range so normal look has zero jitter)
+    out_range_p = _math2(
+        ed, bel, "BooleanOR",
+        _math2(ed, bel, "Less_DoubleDouble", npit_p, "-76.0", "Lk.PLt", ctx),
+        _math2(ed, bel, "Greater_DoubleDouble", npit_p, "78.0", "Lk.PGt", ctx),
+        "Lk.POut", ctx,
+    )
+    n_bfl_cl = ed.add_branch_node()
+    ctx._bp_wire(bel.find_else_pin(n_bwd_cl), bel.find_execute_pin(n_bfl_cl), "Lk.FlClBr")
+    ctx._bp_wire(out_range_p, bel.find_condition_pin(n_bfl_cl), "Lk.FlClC")
+    fcpit = _clamp_f(ed, bel, npit_p, "-76.0", "78.0", "Lk.FCPit", ctx)
+    n_mrot_f = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.MakeRotator")
+    ctx._bp_wire(bel.find_output_pin(n_brk, "Roll"), bel.find_input_pin(n_mrot_f, "Roll"), "Lk.FMR")
+    ctx._bp_wire(fcpit, bel.find_input_pin(n_mrot_f, "Pitch"), "Lk.FMP")
+    ctx._bp_wire(bel.find_output_pin(n_brk, "Yaw"), bel.find_input_pin(n_mrot_f, "Yaw"), "Lk.FMY")
+    n_scr_f = ed.add_call_function_node("/Script/Engine.Controller.SetControlRotation")
+    ctx._bp_wire(bel.find_then_pin(n_bfl_cl), bel.find_execute_pin(n_scr_f), "Lk.FSCR")
+    ctx._bp_wire(pc_p, bel.find_self_pin(n_scr_f), "Lk.FSCRS")
+    ctx._bp_wire(bel.find_result_pin(n_mrot_f), bel.find_input_pin(n_scr_f, "NewRotation"), "Lk.FSCRV")
 
     # 10l) Tactile Camera Impulse Spring (Stomp / Door Knock / Meter Arc Shock / Jumpscare pitch+roll punch & clean return!)
-    after_look = [bel.find_then_pin(n_scr), bel.find_else_pin(n_bwd_cl), bel.find_else_pin(n_blk)]
+    after_look = [bel.find_then_pin(n_scr), bel.find_then_pin(n_scr_f), bel.find_else_pin(n_bfl_cl), bel.find_else_pin(n_blk)]
     cip_p = bel.find_result_pin(ed.add_get_member_variable_node("CamImpulsePitch"))
     cir_p = bel.find_result_pin(ed.add_get_member_variable_node("CamImpulseRoll"))
     aip_p = bel.find_result_pin(ed.add_get_member_variable_node("AppliedImpulsePitch"))
@@ -2066,6 +3270,47 @@ def _build_player_pawn_1f(
     ctx._bp_wire(pc_p, bel.find_self_pin(n_scr_z), "Imp.ZSCRS")
     ctx._bp_wire(bel.find_result_pin(n_mrot_z), bel.find_input_pin(n_scr_z, "NewRotation"), "Imp.ZSCRV")
 
+    # 10m) Cache live PT_Camera world location & 3D forward vector for strict crosshair focus competition + self-heal stale scores!
+    after_imp = [bel.find_else_pin(n_bimp), bel.find_else_pin(n_b_z), bel.find_then_pin(n_scr_z)]
+    tk_cam = bel.find_result_pin(ed.add_get_member_variable_node("PT_Camera"))
+    n_tk_cl = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_GetComponentLocation")
+    n_tk_cf = ed.add_call_function_node("/Script/Engine.SceneComponent.GetForwardVector")
+    ctx._bp_wire(tk_cam, bel.find_self_pin(n_tk_cl), "Tk.CamLS")
+    ctx._bp_wire(tk_cam, bel.find_self_pin(n_tk_cf), "Tk.CamFS")
+    n_tk_scl = ed.add_set_member_variable_node("CamWorldLoc")
+    n_tk_scf = ed.add_set_member_variable_node("CamWorldFwd")
+    ctx._bp_wire_all(after_imp, bel.find_execute_pin(n_tk_scl), "Tk.SetCL")
+    ctx._bp_wire(bel.find_result_pin(n_tk_cl), bel.find_input_pin(n_tk_scl, "CamWorldLoc"), "Tk.SetCLV")
+    ctx._bp_wire(bel.find_then_pin(n_tk_scl), bel.find_execute_pin(n_tk_scf), "Tk.SetCF")
+    ctx._bp_wire(bel.find_result_pin(n_tk_cf), bel.find_input_pin(n_tk_scf, "CamWorldFwd"), "Tk.SetCFV")
+
+    n_v_nt = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.IsValid")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("NearTargetActor")), bel.find_input_pin(n_v_nt, "Object"), "Tk.VNT")
+    n_bnt_inv = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_tk_scf), bel.find_execute_pin(n_bnt_inv), "Tk.BrNTInv")
+    ctx._bp_wire(_not_b(ed, bel, bel.find_result_pin(n_v_nt), "Tk.NotNT", ctx), bel.find_condition_pin(n_bnt_inv), "Tk.CNTInv")
+    n_rst_nts = ed.add_set_member_variable_node("NearTargetScore")
+    n_rst_ntk = ed.add_set_member_variable_node("NearInteractKind")
+    n_rst_ntp = ed.add_set_member_variable_node("ActivePromptId")
+    ctx._bp_wire(bel.find_then_pin(n_bnt_inv), bel.find_execute_pin(n_rst_nts), "Tk.RstNTS")
+    ctx._bp_set_pin(n_rst_nts, "NearTargetScore", "-1.0")
+    ctx._bp_wire(bel.find_then_pin(n_rst_nts), bel.find_execute_pin(n_rst_ntk), "Tk.RstNTK")
+    ctx._bp_set_pin(n_rst_ntk, "NearInteractKind", "0")
+    ctx._bp_wire(bel.find_then_pin(n_rst_ntk), bel.find_execute_pin(n_rst_ntp), "Tk.RstNTP")
+    ctx._bp_set_pin(n_rst_ntp, "ActivePromptId", "0")
+
+    n_v_nk = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.IsValid")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("NearKnockDoorActor")), bel.find_input_pin(n_v_nk, "Object"), "Tk.VNK")
+    n_bnk_inv = ed.add_branch_node()
+    ctx._bp_wire_all([bel.find_then_pin(n_rst_ntp), bel.find_else_pin(n_bnt_inv)], bel.find_execute_pin(n_bnk_inv), "Tk.BrNKInv")
+    ctx._bp_wire(_not_b(ed, bel, bel.find_result_pin(n_v_nk), "Tk.NotNK", ctx), bel.find_condition_pin(n_bnk_inv), "Tk.CNKInv")
+    n_rst_nks = ed.add_set_member_variable_node("NearKnockScore")
+    n_rst_nkp = ed.add_set_member_variable_node("bKnockPromptActive")
+    ctx._bp_wire(bel.find_then_pin(n_bnk_inv), bel.find_execute_pin(n_rst_nks), "Tk.RstNKS")
+    ctx._bp_set_pin(n_rst_nks, "NearKnockScore", "-1.0")
+    ctx._bp_wire(bel.find_then_pin(n_rst_nks), bel.find_execute_pin(n_rst_nkp), "Tk.RstNKP")
+    ctx._bp_set_pin(n_rst_nkp, "bKnockPromptActive", "false")
+
     ctx._bp_assert_clean_compile(pawn_bp, "BP_PTPlayerPawn")
     ctx.asset_save_loaded(pawn_bp, only_if_is_dirty=False)
     return pawn_bp
@@ -2082,6 +3327,7 @@ def _build_door_1f_bp(
     pawn_cls_path: str,
     audio_map: Dict[str, Any],
     mi_lookup: Dict[str, Any],
+    blender_props: Optional[Dict[str, Any]] = None,
 ) -> Any:
     fac = unreal.BlueprintFactory()
     ctx.safe_set_prop(fac, "parent_class", unreal.Actor)
@@ -2091,6 +3337,12 @@ def _build_door_1f_bp(
 
     cube_sm = ctx.asset_load("/Engine/BasicShapes/Cube")
     cyl_sm = ctx.asset_load("/Engine/BasicShapes/Cylinder")
+    use_blender_doors = bool(
+        blender_props
+        and (blender_props.get("meshes") or {}).get(blender_1f_props.DOOR_WOOD_MESH_ID) is not None
+        and (blender_props.get("meshes") or {}).get(blender_1f_props.DOOR_IRON_MESH_ID) is not None
+    )
+    door_sms: Dict[str, Any] = {}
     sub_sys = ctx.get_subsystem("SubobjectDataSubsystem")
     sphere_comp = None
     if sub_sys is not None:
@@ -2101,9 +3353,30 @@ def _build_door_1f_bp(
             if hinge_obj is not None:
                 ctx.safe_set_prop(hinge_obj, "relative_location", unreal.Vector(0.0, 0.0, 0.0))
 
-            # Door Leaf attached to DoorHinge: 122cm wide (+X), 6cm thick (Y), 234cm tall (+Z), pivots cleanly at X=0!
+            # Door Leaf attached to DoorHinge: Blender 124x5x238cm hero door (pivot at hinge bottom 0,0,0!)
             _, leaf_c = ctx.add_blueprint_component(sub_sys, bp, hinge_h or root_h, unreal.StaticMeshComponent, "DoorLeafMesh")
-            if leaf_c is not None:
+            handle_comps: List[Any] = []
+            for hname, hy in (("HandleFront", 5.5), ("HandleBack", -5.5)):
+                _, hc = ctx.add_blueprint_component(sub_sys, bp, hinge_h or root_h, unreal.StaticMeshComponent, hname)
+                if hc is not None:
+                    if not use_blender_doors:
+                        if cyl_sm is not None:
+                            ctx.safe_set_prop(hc, "static_mesh", cyl_sm)
+                        ctx.safe_set_prop(hc, "relative_location", unreal.Vector(106.0, hy, 102.0))
+                        ctx.safe_set_prop(hc, "relative_rotation", unreal.Rotator(roll=90.0, pitch=0.0, yaw=0.0))
+                        ctx.safe_set_prop(hc, "relative_scale3d", unreal.Vector(0.06, 0.06, 0.09))
+                        ctx.safe_set_prop(hc, "cast_shadow", False)
+                        if hasattr(unreal, "CollisionEnabled"):
+                            hc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+                        if mi_lookup.get("MI_Brass_Hardware") is not None:
+                            hc.set_material(0, mi_lookup["MI_Brass_Hardware"])
+                    handle_comps.append(hc)
+
+            if use_blender_doors and blender_props is not None:
+                door_sms = blender_1f_props.apply_blender_door_to_bp_components(
+                    ctx, blender_props, leaf_c, handle_comps
+                )
+            elif leaf_c is not None:
                 if cube_sm is not None:
                     ctx.safe_set_prop(leaf_c, "static_mesh", cube_sm)
                 ctx.safe_set_prop(leaf_c, "relative_location", unreal.Vector(61.0, 0.0, 117.0))
@@ -2112,25 +3385,15 @@ def _build_door_1f_bp(
                 if mi_lookup.get("MI_Wood_AgedDoor") is not None:
                     leaf_c.set_material(0, mi_lookup["MI_Wood_AgedDoor"])
 
-            # Brass doorknob on BOTH sides of leaf (near latch edge X=106, Z=102)
-            for hname, hy in (("HandleFront", 5.5), ("HandleBack", -5.5)):
-                _, hc = ctx.add_blueprint_component(sub_sys, bp, hinge_h or root_h, unreal.StaticMeshComponent, hname)
-                if hc is not None:
-                    if cyl_sm is not None:
-                        ctx.safe_set_prop(hc, "static_mesh", cyl_sm)
-                    ctx.safe_set_prop(hc, "relative_location", unreal.Vector(106.0, hy, 102.0))
-                    ctx.safe_set_prop(hc, "relative_rotation", unreal.Rotator(roll=90.0, pitch=0.0, yaw=0.0))
-                    ctx.safe_set_prop(hc, "relative_scale3d", unreal.Vector(0.06, 0.06, 0.09))
-                    ctx.safe_set_prop(hc, "cast_shadow", False)
-                    if hasattr(unreal, "CollisionEnabled"):
-                        hc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-                    if mi_lookup.get("MI_Brass_Hardware") is not None:
-                        hc.set_material(0, mi_lookup["MI_Brass_Hardware"])
+            # True 3D aim/LOS center attached to DoorHinge so it follows the physical door leaf whether closed or open!
+            _, aim_c = ctx.add_blueprint_component(sub_sys, bp, hinge_h or root_h, unreal.SceneComponent, "AimAnchor")
+            if aim_c is not None:
+                ctx.safe_set_prop(aim_c, "relative_location", unreal.Vector(62.0, 0.0, 142.0))
 
             # Interaction TriggerSphere centered on door leaf midpoint
             _, sphere_comp = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SphereComponent, "TriggerSphere")
             if sphere_comp is not None:
-                ctx.safe_set_prop(sphere_comp, "relative_location", unreal.Vector(61.0, 0.0, 110.0))
+                ctx.safe_set_prop(sphere_comp, "relative_location", unreal.Vector(62.0, 0.0, 110.0))
                 ctx.safe_set_prop(sphere_comp, "sphere_radius", 165.0)
                 ctx.safe_set_prop(sphere_comp, "generate_overlap_events", True)
                 ctx.safe_set_prop(sphere_comp, "hidden_in_game", True)
@@ -2144,19 +3407,26 @@ def _build_door_1f_bp(
     t_float = bel.get_basic_type_by_name("float")
     t_sound = bel.get_object_reference_type(unreal.SoundBase)
     t_mat = bel.get_object_reference_type(unreal.MaterialInterface)
+    t_sm = bel.get_object_reference_type(unreal.StaticMesh)
 
     for vn, vt, vd, editable in (
         ("bIsOpen", t_bool, "false", True),
         ("bIsLocked", t_bool, "false", True),
+        ("bInitialLocked", t_bool, "false", False),
         ("bIsIronDoor", t_bool, "false", True),
+        ("bDoorSwinging", t_bool, "false", False),
         ("OpenDeltaYaw", t_float, "-96.257", True),
         ("CurrentYaw", t_float, "0.0", False),
         ("LastHandledSeq", t_int, "0", False),
+        ("LastResetSeq", t_int, "0", False),
         ("PromptId", t_int, "2", True),
         ("DoorCreakSound", t_sound, "", False),
+        ("DoorIronHingeSound", t_sound, "", False),
         ("DoorIronLatchSound", t_sound, "", False),
         ("DoorLockedSound", t_sound, "", False),
+        ("DoorLockedWoodSound", t_sound, "", False),
         ("UnlockPadlockSound", t_sound, "", False),
+        ("IronDoorMesh", t_sm, "", False),
         ("IronDoorMat", t_mat, "", False),
     ):
         ed.add_member_variable(vn, vt, vd)
@@ -2167,31 +3437,69 @@ def _build_door_1f_bp(
     cdo = unreal.get_default_object(bp.generated_class())
     for pn, ak in (
         ("DoorCreakSound", "SFX_Door_Creak"),
+        ("DoorIronHingeSound", "SFX_FireDoor_Hinge"),
         ("DoorIronLatchSound", "SFX_Door_Latch"),
         ("DoorLockedSound", "SFX_Door_LockedIron"),
+        ("DoorLockedWoodSound", "SFX_Door_LockedWood"),
         ("UnlockPadlockSound", "SFX_Unlock_Padlock"),
     ):
-        if audio_map.get(ak) is not None:
-            ctx.safe_set_prop(cdo, pn, audio_map[ak])
+        snd_o = audio_map.get(ak) or ctx.asset_load(f"{ctx.AUDIO_DEST_DIR}/{ak}")
+        if snd_o is not None:
+            ctx.safe_set_prop(cdo, pn, snd_o)
+    if door_sms.get("iron_mesh") is not None:
+        ctx.safe_set_prop(cdo, "IronDoorMesh", door_sms["iron_mesh"])
     if mi_lookup.get("MI_Metal_GreenPaintedRust") is not None:
         ctx.safe_set_prop(cdo, "IronDoorMat", mi_lookup["MI_Metal_GreenPaintedRust"])
 
-    # BeginPlay: apply iron material if bIsIronDoor == True
+    # ConstructionScript + BeginPlay: switch to Blender SM_Blender_Door_Iron_Leaf if bIsIronDoor == True
+    # (Wiring in UserConstructionScript ensures Editor viewport & HighResShot also show the iron door!)
+    if use_blender_doors and door_sms.get("iron_mesh") is not None:
+        ucs = bel.find_graph(bp, "UserConstructionScript") if hasattr(bel, "find_graph") else None
+        if ucs is None:
+            for g in (bel.list_graphs(bp) or []):
+                if g.get_name() == "UserConstructionScript":
+                    ucs = g
+                    break
+        if ucs is not None:
+            ued = bge.get_graph_editor(ucs)
+            entry_n = next(
+                (n for n in (ued.list_nodes_of_class(unreal.K2Node) or []) if n.get_class().get_name() == "K2Node_FunctionEntry"),
+                None,
+            )
+            if entry_n is not None:
+                u_bir = ued.add_branch_node()
+                ctx._bp_wire(bel.find_then_pin(entry_n), bel.find_execute_pin(u_bir), "DoorUCS.BrIr")
+                ctx._bp_wire(bel.find_result_pin(ued.add_get_member_variable_node("bIsIronDoor")), bel.find_condition_pin(u_bir), "DoorUCS.CIr")
+                u_ssm = ued.add_call_function_node("/Script/Engine.StaticMeshComponent.SetStaticMesh")
+                ctx._bp_wire(bel.find_then_pin(u_bir), bel.find_execute_pin(u_ssm), "DoorUCS.SetSM")
+                ctx._bp_wire(bel.find_result_pin(ued.add_get_member_variable_node("DoorLeafMesh")), bel.find_self_pin(u_ssm), "DoorUCS.LeafS")
+                ctx._bp_wire(bel.find_result_pin(ued.add_get_member_variable_node("IronDoorMesh")), bel.find_input_pin(u_ssm, "NewMesh"), "DoorUCS.IrSM")
+
+    # BeginPlay: cache bInitialLocked for instant in-place retry, then switch to Blender Iron mesh if bIsIronDoor!
     n_bp = bel.create_entry_point(eg, "entry self.ReceiveBeginPlay", unreal.Vector2D(0, 0))
+    n_sil = ed.add_set_member_variable_node("bInitialLocked")
+    ctx._bp_wire(bel.find_then_pin(n_bp), bel.find_execute_pin(n_sil), "Door.InitLk")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIsLocked")), bel.find_input_pin(n_sil, "bInitialLocked"), "Door.InitLkV")
     n_bir = ed.add_branch_node()
-    ctx._bp_wire(bel.find_then_pin(n_bp), bel.find_execute_pin(n_bir), "Door.BrIr")
+    ctx._bp_wire(bel.find_then_pin(n_sil), bel.find_execute_pin(n_bir), "Door.BrIr")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIsIronDoor")), bel.find_condition_pin(n_bir), "Door.CIr")
-    n_smat = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetMaterial")
-    ctx._bp_wire(bel.find_then_pin(n_bir), bel.find_execute_pin(n_smat), "Door.SetMat")
-    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("DoorLeafMesh")), bel.find_self_pin(n_smat), "Door.LeafS")
-    ctx._bp_set_pin(n_smat, "ElementIndex", "0")
-    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("IronDoorMat")), bel.find_input_pin(n_smat, "Material"), "Door.IrMat")
+    if use_blender_doors and door_sms.get("iron_mesh") is not None:
+        n_ssm = ed.add_call_function_node("/Script/Engine.StaticMeshComponent.SetStaticMesh")
+        ctx._bp_wire(bel.find_then_pin(n_bir), bel.find_execute_pin(n_ssm), "Door.SetSM")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("DoorLeafMesh")), bel.find_self_pin(n_ssm), "Door.LeafS")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("IronDoorMesh")), bel.find_input_pin(n_ssm, "NewMesh"), "Door.IrSM")
+    else:
+        n_smat = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetMaterial")
+        ctx._bp_wire(bel.find_then_pin(n_bir), bel.find_execute_pin(n_smat), "Door.SetMat")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("DoorLeafMesh")), bel.find_self_pin(n_smat), "Door.LeafS")
+        ctx._bp_set_pin(n_smat, "ElementIndex", "0")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("IronDoorMat")), bel.find_input_pin(n_smat, "Material"), "Door.IrMat")
 
     if sphere_comp is not None:
         _wire_pawn_overlap_register(
             eg, ed, bel, sphere_comp, pawn_cls_path, 2,
             bel.find_result_pin(ed.add_get_member_variable_node("PromptId")),
-            False, "DoorOv", ctx,
+            False, "DoorOv", ctx, claim_dot=0.78,
         )
 
     # Tick: check [E] interact request + smooth 90-deg swing FInterpTo!
@@ -2212,46 +3520,190 @@ def _build_door_1f_bp(
     ctx._bp_wire(bel.find_then_pin(n_blk), bel.find_execute_pin(n_bkey), "Door.BrKey")
     ctx._bp_wire(bel.find_result_pin(n_gkey), bel.find_condition_pin(n_bkey), "Door.CKey")
 
-    # Has Key -> unlock permanently, set PromptId=2, bIsOpen=True, play UnlockPadlockSound + Toast 8!
+    # Has Key -> unlock permanently, set PromptId=2 & Pawn.ActivePromptId=2 immediately, bIsOpen=True, spatial UnlockPadlockSound + Toast 8!
     n_sulk = ed.add_set_member_variable_node("bIsLocked")
     n_sp2 = ed.add_set_member_variable_node("PromptId")
+    n_spp2 = ed.add_set_member_variable_node("ActivePromptId", pawn_cls_path)
     n_sop1 = ed.add_set_member_variable_node("bIsOpen")
     ctx._bp_wire(bel.find_then_pin(n_bkey), bel.find_execute_pin(n_sulk), "Door.Ulk")
     ctx._bp_set_pin(n_sulk, "bIsLocked", "false")
     ctx._bp_wire(bel.find_then_pin(n_sulk), bel.find_execute_pin(n_sp2), "Door.P2")
     ctx._bp_set_pin(n_sp2, "PromptId", "2")
-    ctx._bp_wire(bel.find_then_pin(n_sp2), bel.find_execute_pin(n_sop1), "Door.Op1")
+    ctx._bp_wire(bel.find_then_pin(n_sp2), bel.find_execute_pin(n_spp2), "Door.PP2")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_spp2), "Door.PP2P")
+    ctx._bp_set_pin(n_spp2, "ActivePromptId", "2")
+    ctx._bp_wire(bel.find_then_pin(n_spp2), bel.find_execute_pin(n_sop1), "Door.Op1")
     ctx._bp_set_pin(n_sop1, "bIsOpen", "true")
-    p_ulk = _play2d(ed, bel, bel.find_then_pin(n_sop1), "UnlockPadlockSound", "0.95", "1.0", "Door.UlkS", ctx)
+    p_ulk = _play_at_loc(ed, bel, bel.find_then_pin(n_sop1), "UnlockPadlockSound", "0.95", "1.0", "Door.UlkS", ctx)
     p_ulk = _set_toast_on_pawn(ed, bel, p_ulk, as_p, pawn_cls_path, "8", "4.4", "Door.T8", ctx)
 
-    # No Key -> play DoorLockedSound + Toast 7 ("需要：物业工具房黄铜钥匙")
-    p_lkd = _play2d(ed, bel, bel.find_else_pin(n_bkey), "DoorLockedSound", "0.92", "1.0", "Door.LkS", ctx)
-    p_lkd = _set_toast_on_pawn(ed, bel, p_lkd, as_p, pawn_cls_path, "7", "4.4", "Door.T7", ctx)
+    # No Key -> spatial Iron vs Wood locked rattle + Toast 7 ("需要：物业工具房黄铜钥匙")
+    n_blks = ed.add_branch_node()
+    ctx._bp_wire(bel.find_else_pin(n_bkey), bel.find_execute_pin(n_blks), "Door.BrLkS")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIsIronDoor")), bel.find_condition_pin(n_blks), "Door.CLkS")
+    p_lki = _play_at_loc(ed, bel, bel.find_then_pin(n_blks), "DoorLockedSound", "0.92", "1.0", "Door.LkSI", ctx)
+    p_lkw = _play_at_loc(ed, bel, bel.find_else_pin(n_blks), "DoorLockedWoodSound", "0.92", "1.0", "Door.LkSW", ctx)
+    n_t7_id = ed.add_set_member_variable_node("ActiveToastId", pawn_cls_path)
+    n_t7_tm = ed.add_set_member_variable_node("ToastTimer", pawn_cls_path)
+    ctx._bp_wire_all([p_lki, p_lkw], bel.find_execute_pin(n_t7_id), "Door.T7Id")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_t7_id), "Door.T7IdP")
+    ctx._bp_set_pin(n_t7_id, "ActiveToastId", "7")
+    ctx._bp_wire(bel.find_then_pin(n_t7_id), bel.find_execute_pin(n_t7_tm), "Door.T7Tm")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_t7_tm), "Door.T7TmP")
+    ctx._bp_set_pin(n_t7_tm, "ToastTimer", "4.4")
+    p_lkd = bel.find_then_pin(n_t7_tm)
 
-    # Unlocked door -> toggle bIsOpen + play DoorCreakSound (or IronLatch)
+    # Unlocked door -> toggle bIsOpen + spatial FireDoorHinge (iron) or DoorCreak (wood)
     n_stog = ed.add_set_member_variable_node("bIsOpen")
     ctx._bp_wire(bel.find_else_pin(n_blk), bel.find_execute_pin(n_stog), "Door.Tog")
     ctx._bp_wire(_not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bIsOpen")), "Door.NotOp", ctx), bel.find_input_pin(n_stog, "bIsOpen"), "Door.TogV")
     n_bsnd = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_stog), bel.find_execute_pin(n_bsnd), "Door.BrSnd")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIsIronDoor")), bel.find_condition_pin(n_bsnd), "Door.CSnd")
-    p_si = _play2d(ed, bel, bel.find_then_pin(n_bsnd), "DoorIronLatchSound", "0.86", "1.0", "Door.IrS", ctx)
-    p_sw = _play2d(ed, bel, bel.find_else_pin(n_bsnd), "DoorCreakSound", "0.86", "1.0", "Door.WdS", ctx)
+    p_si = _play_at_loc(ed, bel, bel.find_then_pin(n_bsnd), "DoorIronHingeSound", "0.88", "1.0", "Door.IrS", ctx)
+    p_sw = _play_at_loc(ed, bel, bel.find_else_pin(n_bsnd), "DoorCreakSound", "0.86", "1.0", "Door.WdS", ctx)
 
-    # Smooth 90-deg swing FInterpTo every tick!
-    after_req = [p_ulk, p_lkd, p_si, p_sw] + no_trig_ps
+    # Local +X runs from hinge to latch. A positive yaw moves it towards local +Y.
+    # Determine push-away side primarily from the player's actual spatial side relative to AimAnchor
+    # (so close-range angled looks NEVER swing the door into the player's camera!); fall back to
+    # InteractView only when straddling the doorway center (|SideDot| < 10cm).
+    opened = ed.add_branch_node()
+    ctx._bp_wire_all([p_ulk, p_si, p_sw], bel.find_execute_pin(opened), "Door.Opened")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIsOpen")),
+                 bel.find_condition_pin(opened), "Door.IsOpening")
+    request_view = ed.add_get_member_variable_node("InteractView", pawn_cls_path)
+    ctx._bp_wire(as_p, bel.find_self_pin(request_view), "Door.ViewPawn")
+    normal = ed.add_call_function_node("/Script/Engine.Actor.GetActorRightVector")
+    n_d_ploc = ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_d_ploc), "Door.PLocS")
+    n_d_aloc = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_GetComponentLocation")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("AimAnchor")), bel.find_self_pin(n_d_aloc), "Door.ALocS")
+    n_d_sub = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Subtract_VectorVector")
+    ctx._bp_wire(bel.find_result_pin(n_d_ploc), bel.find_input_pin(n_d_sub, "A"), "Door.SideA")
+    ctx._bp_wire(bel.find_result_pin(n_d_aloc), bel.find_input_pin(n_d_sub, "B"), "Door.SideB")
+    side_dot = _math2(ed, bel, "Dot_VectorVector", bel.find_result_pin(n_d_sub),
+                      bel.find_result_pin(normal), "Door.SideDot", ctx)
+    n_abs_sd = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Abs")
+    ctx._bp_wire(side_dot, bel.find_input_pin(n_abs_sd, "A"), "Door.AbsSd")
+    use_side = _math2(ed, bel, "GreaterEqual_DoubleDouble", bel.find_result_pin(n_abs_sd), "10.0", "Door.UseSd", ctx)
+    side_plus = _math2(ed, bel, "Less_DoubleDouble", side_dot, "0.0", "Door.SdPlus", ctx)
+    dot = _math2(ed, bel, "Dot_VectorVector", bel.find_result_pin(request_view),
+                 bel.find_result_pin(normal), "Door.PushDot", ctx)
+    view_plus = _math2(ed, bel, "Greater_DoubleDouble", dot, "0.0", "Door.Face", ctx)
+    pick_plus = _math2(
+        ed, bel, "BooleanOR",
+        _math2(ed, bel, "BooleanAND", use_side, side_plus, "Door.Sp1", ctx),
+        _math2(ed, bel, "BooleanAND", _not_b(ed, bel, use_side, "Door.NotSd", ctx), view_plus, "Door.Sp2", ctx),
+        "Door.PickPlus", ctx,
+    )
+    mag = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Abs")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("OpenDeltaYaw")),
+                 bel.find_input_pin(mag, "A"), "Door.Travel")
+    angle = bel.find_result_pin(mag)
+    signed = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_wire(angle, bel.find_input_pin(signed, "A"), "Door.Plus")
+    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", angle, "-1.0", "Door.Neg", ctx),
+                 bel.find_input_pin(signed, "B"), "Door.Minus")
+    ctx._bp_wire(pick_plus, bel.find_input_pin(signed, "bPickA"), "Door.Side")
+    save_angle = ed.add_set_member_variable_node("OpenDeltaYaw")
+    ctx._bp_wire(bel.find_then_pin(opened), bel.find_execute_pin(save_angle), "Door.Latch")
+    ctx._bp_wire(bel.find_result_pin(signed), bel.find_input_pin(save_angle, "OpenDeltaYaw"), "Door.Target")
+
+    # Instant in-place floor retry reset check (no map unload!)
+    rst_door, no_rst_door = _wire_floor_reset_check(
+        ed, bel, [bel.find_then_pin(save_angle), bel.find_else_pin(opened), p_lkd] + no_trig_ps,
+        as_p, pawn_cls_path, "DoorRst", ctx,
+    )
+    n_dr_op = ed.add_set_member_variable_node("bIsOpen")
+    n_dr_cy = ed.add_set_member_variable_node("CurrentYaw")
+    n_dr_sw = ed.add_set_member_variable_node("bDoorSwinging")
+    n_dr_lk = ed.add_set_member_variable_node("bIsLocked")
+    n_dr_pr = ed.add_set_member_variable_node("PromptId")
+    n_dr_pr_sel = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectInt")
+    ctx._bp_set_pin(n_dr_pr_sel, "A", "3")
+    ctx._bp_set_pin(n_dr_pr_sel, "B", "2")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bInitialLocked")), bel.find_input_pin(n_dr_pr_sel, "bPickA"), "DoorRst.PrSel")
+    ctx._bp_wire(rst_door, bel.find_execute_pin(n_dr_op), "DoorRst.Op")
+    ctx._bp_set_pin(n_dr_op, "bIsOpen", "false")
+    ctx._bp_wire(bel.find_then_pin(n_dr_op), bel.find_execute_pin(n_dr_cy), "DoorRst.CY")
+    ctx._bp_set_pin(n_dr_cy, "CurrentYaw", "0.0")
+    ctx._bp_wire(bel.find_then_pin(n_dr_cy), bel.find_execute_pin(n_dr_sw), "DoorRst.Sw")
+    ctx._bp_set_pin(n_dr_sw, "bDoorSwinging", "false")
+    ctx._bp_wire(bel.find_then_pin(n_dr_sw), bel.find_execute_pin(n_dr_lk), "DoorRst.Lk")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bInitialLocked")), bel.find_input_pin(n_dr_lk, "bIsLocked"), "DoorRst.LkV")
+    ctx._bp_wire(bel.find_then_pin(n_dr_lk), bel.find_execute_pin(n_dr_pr), "DoorRst.Pr")
+    ctx._bp_wire(bel.find_result_pin(n_dr_pr_sel), bel.find_input_pin(n_dr_pr, "PromptId"), "DoorRst.PrV")
+    n_dr_rot = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_SetRelativeRotation")
+    ctx._bp_wire(bel.find_then_pin(n_dr_pr), bel.find_execute_pin(n_dr_rot), "DoorRst.Rot")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("DoorHinge")), bel.find_self_pin(n_dr_rot), "DoorRst.HngS")
+    ctx._bp_set_pin(n_dr_rot, "NewRotation", "(Pitch=0.0,Yaw=0.0,Roll=0.0)")
+    ctx._bp_set_pin(n_dr_rot, "bSweep", "false")
+    ctx._bp_set_pin(n_dr_rot, "bTeleport", "true")
+    n_dr_col = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetCollisionResponseToChannel")
+    ctx._bp_wire(bel.find_then_pin(n_dr_rot), bel.find_execute_pin(n_dr_col), "DoorRst.Col")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("DoorLeafMesh")), bel.find_self_pin(n_dr_col), "DoorRst.ColS")
+    ctx._bp_set_pin(n_dr_col, "Channel", "ECC_Pawn")
+    ctx._bp_set_pin(n_dr_col, "NewResponse", "ECR_Block")
+
+    # Live LOS/crosshair focus refresh when overlapping + dirty-gated smooth 90-deg swing + camera-clearance push-out!
+    after_req = _wire_tick_focus_refresh(
+        eg, ed, bel, [no_rst_door], as_p, pawn_cls_path, 2,
+        bel.find_result_pin(ed.add_get_member_variable_node("PromptId")), False, "DoorFoc", ctx,
+        claim_dot=0.78, keep_dot=0.65,
+    )
     n_sel = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("OpenDeltaYaw")), bel.find_input_pin(n_sel, "A"), "Door.TgtA")
     ctx._bp_set_pin(n_sel, "B", "0.0")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIsOpen")), bel.find_input_pin(n_sel, "bPickA"), "Door.PickA")
+    tgt_yaw_p = bel.find_result_pin(n_sel)
+    cur_yaw_p = bel.find_result_pin(ed.add_get_member_variable_node("CurrentYaw"))
+    n_yerr = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Abs")
+    ctx._bp_wire(_math2(ed, bel, "Subtract_DoubleDouble", cur_yaw_p, tgt_yaw_p, "Door.YDiff", ctx), bel.find_input_pin(n_yerr, "A"), "Door.YAbs")
+    yerr_p = bel.find_result_pin(n_yerr)
+
+    # Project pawn onto live DoorHinge local coordinates (u along leaf 0..124cm, v perpendicular to leaf face)
+    # to prevent close-range door leaf sweeps from clipping through the player's camera!
+    hinge_p = bel.find_result_pin(ed.add_get_member_variable_node("DoorHinge"))
+    n_hloc = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_GetComponentLocation")
+    n_hfwd = ed.add_call_function_node("/Script/Engine.SceneComponent.GetForwardVector")
+    n_hrgt = ed.add_call_function_node("/Script/Engine.SceneComponent.GetRightVector")
+    ctx._bp_wire(hinge_p, bel.find_self_pin(n_hloc), "Door.HLocS")
+    ctx._bp_wire(hinge_p, bel.find_self_pin(n_hfwd), "Door.HFwdS")
+    ctx._bp_wire(hinge_p, bel.find_self_pin(n_hrgt), "Door.HRgtS")
+    n_ploc_sw = ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_ploc_sw), "Door.SwPLocS")
+    n_rel_sw = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Subtract_VectorVector")
+    ctx._bp_wire(bel.find_result_pin(n_ploc_sw), bel.find_input_pin(n_rel_sw, "A"), "Door.RelA")
+    ctx._bp_wire(bel.find_result_pin(n_hloc), bel.find_input_pin(n_rel_sw, "B"), "Door.RelB")
+    leaf_u = _math2(ed, bel, "Dot_VectorVector", bel.find_result_pin(n_rel_sw), bel.find_result_pin(n_hfwd), "Door.LeafU", ctx)
+    leaf_v = _math2(ed, bel, "Dot_VectorVector", bel.find_result_pin(n_rel_sw), bel.find_result_pin(n_hrgt), "Door.LeafV", ctx)
+    n_abs_v = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Abs")
+    ctx._bp_wire(leaf_v, bel.find_input_pin(n_abs_v, "A"), "Door.AbsV")
+    abs_v_p = bel.find_result_pin(n_abs_v)
+    in_span_p = _math2(
+        ed, bel, "BooleanAND",
+        _math2(ed, bel, "Greater_DoubleDouble", leaf_u, "-24.0", "Door.UGT", ctx),
+        _math2(ed, bel, "Less_DoubleDouble", leaf_u, "148.0", "Door.ULT", ctx),
+        "Door.InSpan", ctx,
+    )
+    pawn_near_leaf_p = _math2(
+        ed, bel, "BooleanAND",
+        in_span_p,
+        _math2(ed, bel, "Less_DoubleDouble", abs_v_p, "35.0", "Door.VLT35", ctx),
+        "Door.NearLeaf", ctx,
+    )
+
+    # Only interpolate & set relative rotation while yaw_err > 0.25 (zero idle tick spam!)
+    n_bmv = ed.add_branch_node()
+    ctx._bp_wire_all(after_req, bel.find_execute_pin(n_bmv), "Door.BrMv")
+    ctx._bp_wire(_math2(ed, bel, "Greater_DoubleDouble", yerr_p, "0.25", "Door.MvGT", ctx), bel.find_condition_pin(n_bmv), "Door.CMv")
     n_fi = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FInterpTo")
-    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("CurrentYaw")), bel.find_input_pin(n_fi, "Current"), "Door.CurY")
-    ctx._bp_wire(bel.find_result_pin(n_sel), bel.find_input_pin(n_fi, "Target"), "Door.TgtY")
+    ctx._bp_wire(cur_yaw_p, bel.find_input_pin(n_fi, "Current"), "Door.CurY")
+    ctx._bp_wire(tgt_yaw_p, bel.find_input_pin(n_fi, "Target"), "Door.TgtY")
     ctx._bp_wire(dt_p, bel.find_input_pin(n_fi, "DeltaTime"), "Door.Dt")
     ctx._bp_set_pin(n_fi, "InterpSpeed", "6.2")
     n_scy = ed.add_set_member_variable_node("CurrentYaw")
-    ctx._bp_wire_all(after_req, bel.find_execute_pin(n_scy), "Door.SetCY")
+    ctx._bp_wire(bel.find_then_pin(n_bmv), bel.find_execute_pin(n_scy), "Door.SetCY")
     ctx._bp_wire(bel.find_result_pin(n_fi), bel.find_input_pin(n_scy, "CurrentYaw"), "Door.CYV")
     n_mr = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.MakeRotator")
     ctx._bp_set_pin(n_mr, "Roll", "0.0")
@@ -2259,10 +3711,66 @@ def _build_door_1f_bp(
     ctx._bp_wire(bel.find_output_pin(n_scy, "Output_Get"), bel.find_input_pin(n_mr, "Yaw"), "Door.MRY")
     n_sr = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_SetRelativeRotation")
     ctx._bp_wire(bel.find_then_pin(n_scy), bel.find_execute_pin(n_sr), "Door.SetRot")
-    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("DoorHinge")), bel.find_self_pin(n_sr), "Door.HngS")
+    ctx._bp_wire(hinge_p, bel.find_self_pin(n_sr), "Door.HngS")
     ctx._bp_wire(bel.find_result_pin(n_mr), bel.find_input_pin(n_sr, "NewRotation"), "Door.RotV")
     ctx._bp_set_pin(n_sr, "bSweep", "false")
     ctx._bp_set_pin(n_sr, "bTeleport", "true")
+
+    # Gentle swept horizontal push-out whenever a moving door leaf approaches within 35cm of player camera
+    # (uses bSweep=true so player slides along walls cleanly and NEVER clips into a door face or wall!).
+    n_bpush = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_sr), bel.find_execute_pin(n_bpush), "Door.BrPush")
+    ctx._bp_wire(pawn_near_leaf_p, bel.find_condition_pin(n_bpush), "Door.CPush")
+    n_psgn = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_psgn, "A", "1.0")
+    ctx._bp_set_pin(n_psgn, "B", "-1.0")
+    ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", leaf_v, "0.0", "Door.VPos", ctx), bel.find_input_pin(n_psgn, "bPickA"), "Door.PSgn")
+    # gap = 36.0 - abs_v_p = (-1.0 * abs_v_p) + 36.0 (keeps dynamic pin on A for 0 UE5 warnings!)
+    gap_p = _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", abs_v_p, "-1.0", "Door.NegV", ctx), "36.0", "Door.Gap", ctx)
+    max_step = _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", dt_p, "260.0", "Door.SpDt", ctx), "3.0", "Door.MaxSt", ctx)
+    push_step = _math2(ed, bel, "FMin", _math2(ed, bel, "FMax", gap_p, "2.5", "Door.GapMin", ctx), max_step, "Door.Step", ctx)
+    signed_step = _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_psgn), push_step, "Door.SStep", ctx)
+    n_pvec = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Multiply_VectorFloat")
+    ctx._bp_wire(bel.find_result_pin(n_hrgt), bel.find_input_pin(n_pvec, "A"), "Door.PVecA")
+    ctx._bp_wire(signed_step, bel.find_input_pin(n_pvec, "B"), "Door.PVecB")
+    n_new_pl = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Add_VectorVector")
+    ctx._bp_wire(bel.find_result_pin(n_ploc_sw), bel.find_input_pin(n_new_pl, "A"), "Door.NPlA")
+    ctx._bp_wire(bel.find_result_pin(n_pvec), bel.find_input_pin(n_new_pl, "B"), "Door.NPlB")
+    n_push_p = ed.add_call_function_node("/Script/Engine.Actor.K2_SetActorLocation")
+    ctx._bp_wire(bel.find_then_pin(n_bpush), bel.find_execute_pin(n_push_p), "Door.PushP")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_push_p), "Door.PushPS")
+    ctx._bp_wire(bel.find_result_pin(n_new_pl), bel.find_input_pin(n_push_p, "NewLocation"), "Door.PushPV")
+    ctx._bp_set_pin(n_push_p, "bSweep", "true")
+    ctx._bp_set_pin(n_push_p, "bTeleport", "false")
+
+    # Edge-triggered anti-pin collision toggle: ignore ECC_Pawn mid-swing (>2.5 deg) OR while overlapping leaf,
+    # restore ECR_Block only once settled AND player is safely clear!
+    want_sw = _math2(
+        ed, bel, "BooleanOR",
+        _math2(ed, bel, "Greater_DoubleDouble", yerr_p, "2.5", "Door.SwGT", ctx),
+        pawn_near_leaf_p,
+        "Door.WantSw", ctx,
+    )
+    prev_sw = bel.find_result_pin(ed.add_get_member_variable_node("bDoorSwinging"))
+    n_bsw_ch = ed.add_branch_node()
+    ctx._bp_wire_all([bel.find_then_pin(n_push_p), bel.find_else_pin(n_bpush), bel.find_else_pin(n_bmv)], bel.find_execute_pin(n_bsw_ch), "Door.BrSwCh")
+    ctx._bp_wire(_math2(ed, bel, "NotEqual_BoolBool", want_sw, prev_sw, "Door.SwNeq", ctx), bel.find_condition_pin(n_bsw_ch), "Door.CSwCh")
+    n_ssw = ed.add_set_member_variable_node("bDoorSwinging")
+    ctx._bp_wire(bel.find_then_pin(n_bsw_ch), bel.find_execute_pin(n_ssw), "Door.SetSw")
+    ctx._bp_wire(want_sw, bel.find_input_pin(n_ssw, "bDoorSwinging"), "Door.SetSwV")
+    n_bsw_dir = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_ssw), bel.find_execute_pin(n_bsw_dir), "Door.BrSwD")
+    ctx._bp_wire(want_sw, bel.find_condition_pin(n_bsw_dir), "Door.CSwD")
+    n_cig = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetCollisionResponseToChannel")
+    ctx._bp_wire(bel.find_then_pin(n_bsw_dir), bel.find_execute_pin(n_cig), "Door.ColIg")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("DoorLeafMesh")), bel.find_self_pin(n_cig), "Door.ColIgS")
+    ctx._bp_set_pin(n_cig, "Channel", "ECC_Pawn")
+    ctx._bp_set_pin(n_cig, "NewResponse", "ECR_Ignore")
+    n_cbl = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetCollisionResponseToChannel")
+    ctx._bp_wire(bel.find_else_pin(n_bsw_dir), bel.find_execute_pin(n_cbl), "Door.ColBl")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("DoorLeafMesh")), bel.find_self_pin(n_cbl), "Door.ColBlS")
+    ctx._bp_set_pin(n_cbl, "Channel", "ECC_Pawn")
+    ctx._bp_set_pin(n_cbl, "NewResponse", "ECR_Block")
 
     ctx._bp_assert_clean_compile(bp, "BP_Door_1F")
     ctx.asset_save_loaded(bp, only_if_is_dirty=False)
@@ -2295,46 +3803,36 @@ def _build_key_pickup_1f_bp(
         handles = list(sub_sys.k2_gather_subobject_data_for_blueprint(bp))
         if handles:
             root_h = handles[0]
-            # Modeled brass key + red tape tag + gentle warm gleam light
-            _, bow = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.StaticMeshComponent, "KeyBow")
-            if bow is not None:
-                if cyl_sm is not None:
-                    ctx.safe_set_prop(bow, "static_mesh", cyl_sm)
-                ctx.safe_set_prop(bow, "relative_location", unreal.Vector(0.0, -5.0, 2.0))
-                ctx.safe_set_prop(bow, "relative_scale3d", unreal.Vector(0.08, 0.08, 0.018))
-                ctx.safe_set_prop(bow, "cast_shadow", False)
-                if mi_lookup.get("MI_Brass_Hardware") is not None:
-                    bow.set_material(0, mi_lookup["MI_Brass_Hardware"])
-            _, shaft = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.StaticMeshComponent, "KeyShaft")
-            if shaft is not None:
-                if cube_sm is not None:
-                    ctx.safe_set_prop(shaft, "static_mesh", cube_sm)
-                ctx.safe_set_prop(shaft, "relative_location", unreal.Vector(0.0, 5.0, 2.0))
-                ctx.safe_set_prop(shaft, "relative_scale3d", unreal.Vector(0.025, 0.14, 0.015))
-                ctx.safe_set_prop(shaft, "cast_shadow", False)
-                if mi_lookup.get("MI_Brass_Hardware") is not None:
-                    shaft.set_material(0, mi_lookup["MI_Brass_Hardware"])
+            # The pickup and close-up share the licensed mesh, with a larger world silhouette.
+            _, key_mesh = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.StaticMeshComponent, "KeyBow")
+            ctx.safe_set_prop(key_mesh, "static_mesh", hm_inspection.require(ctx, hm_inspection.OLD_KEY))
+            ctx.safe_set_prop(key_mesh, "relative_location", unreal.Vector(0, 1.8, 2))
+            ctx.safe_set_prop(key_mesh, "relative_scale3d", unreal.Vector(2.35, 2.35, 2.35))
+            ctx.safe_set_prop(key_mesh, "cast_shadow", False)
+            key_mesh.set_collision_profile_name("NoCollision")
             _, tag_c = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.StaticMeshComponent, "RedTapeTag")
-            if tag_c is not None:
-                if cube_sm is not None:
-                    ctx.safe_set_prop(tag_c, "static_mesh", cube_sm)
-                ctx.safe_set_prop(tag_c, "relative_location", unreal.Vector(0.0, -10.0, 2.2))
-                ctx.safe_set_prop(tag_c, "relative_scale3d", unreal.Vector(0.07, 0.05, 0.012))
-                ctx.safe_set_prop(tag_c, "cast_shadow", False)
-                if mi_lookup.get("MI_Breaker_Indicator_Red") is not None:
-                    tag_c.set_material(0, mi_lookup["MI_Breaker_Indicator_Red"])
+            ctx.safe_set_prop(tag_c, "static_mesh", cube_sm)
+            ctx.safe_set_prop(tag_c, "relative_location", unreal.Vector(0, -9.5, 2.2))
+            ctx.safe_set_prop(tag_c, "relative_scale3d", unreal.Vector(.041, .08, .004))
+            ctx.safe_set_prop(tag_c, "cast_shadow", False)
+            tag_c.set_collision_profile_name("NoCollision")
+            tag_c.set_material(0, hm_inspection.require(ctx, "/Game/Materials/BlenderProps_1F/MI_Blender_MeterBox_WireRed"))
             _, gl = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.PointLightComponent, "KeyGleam")
             if gl is not None:
                 ctx.safe_set_prop(gl, "relative_location", unreal.Vector(0.0, 0.0, 14.0))
                 if hasattr(unreal, "LightUnits"):
                     ctx.safe_set_prop(gl, "intensity_units", unreal.LightUnits.CANDELAS)
-                ctx.safe_set_prop(gl, "intensity", 5.5)
-                ctx.safe_set_prop(gl, "light_color", ctx.make_rgb_color(255, 214, 118))
-                ctx.safe_set_prop(gl, "attenuation_radius", 95.0)
+                ctx.safe_set_prop(gl, "intensity", 8.5)
+                ctx.safe_set_prop(gl, "light_color", ctx.make_rgb_color(255, 218, 126))
+                ctx.safe_set_prop(gl, "attenuation_radius", 110.0)
                 ctx.safe_set_prop(gl, "cast_shadows", False)
+            _, aim_c = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SceneComponent, "AimAnchor")
+            if aim_c is not None:
+                ctx.safe_set_prop(aim_c, "relative_location", unreal.Vector(0.0, 0.0, 14.0))
             _, sphere_comp = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SphereComponent, "TriggerSphere")
             if sphere_comp is not None:
-                ctx.safe_set_prop(sphere_comp, "sphere_radius", 150.0)
+                ctx.safe_set_prop(sphere_comp, "relative_location", unreal.Vector(0.0, 0.0, 40.0))
+                ctx.safe_set_prop(sphere_comp, "sphere_radius", 165.0)
                 ctx.safe_set_prop(sphere_comp, "generate_overlap_events", True)
                 ctx.safe_set_prop(sphere_comp, "hidden_in_game", True)
                 if hasattr(sphere_comp, "set_collision_profile_name"):
@@ -2347,6 +3845,7 @@ def _build_key_pickup_1f_bp(
     t_sound = bel.get_object_reference_type(unreal.SoundBase)
     ed.add_member_variable("bCollected", t_bool, "false")
     ed.add_member_variable("LastHandledSeq", t_int, "0")
+    ed.add_member_variable("LastResetSeq", t_int, "0")
     ed.add_member_variable("PickupSound", t_sound, "")
     bel.compile_blueprint(bp)
 
@@ -2355,35 +3854,71 @@ def _build_key_pickup_1f_bp(
         ctx.safe_set_prop(cdo, "PickupSound", audio_map["SFX_Key_Pickup"])
 
     if sphere_comp is not None:
-        _wire_pawn_overlap_register(eg, ed, bel, sphere_comp, pawn_cls_path, 3, 4, False, "KeyOv", ctx, guard_var="bCollected")
+        _wire_pawn_overlap_register(
+            eg, ed, bel, sphere_comp, pawn_cls_path, 3, 4, False, "KeyOv", ctx,
+            guard_var="bCollected", claim_dot=0.72,
+        )
 
     n_tk = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 0))
     n_bnc = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_tk), bel.find_execute_pin(n_bnc), "Key.BrC")
     ctx._bp_wire(_not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bCollected")), "Key.NotC", ctx), bel.find_condition_pin(n_bnc), "Key.CC")
-    trig_p, _no_ps, as_p = _wire_tick_request_check(
+    # While collected, watch Pawn.FloorResetSeq so instant in-place retry restores this key cleanly!
+    n_kgp_r = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerPawn")
+    ctx._bp_set_pin(n_kgp_r, "PlayerIndex", "0")
+    n_kcp_r = bel.create_node_from_reference(eg, f"cast {pawn_cls_path}", unreal.Vector2D(0, -180))
+    ctx._bp_wire(bel.find_else_pin(n_bnc), bel.find_execute_pin(n_kcp_r), "KeyRst.Cast")
+    ctx._bp_wire(bel.find_result_pin(n_kgp_r), bel.find_input_pin(n_kcp_r, "Object"), "KeyRst.Obj")
+    rst_k, _no_rst_k = _wire_floor_reset_check(ed, bel, bel.find_then_pin(n_kcp_r), ctx._bp_cast_obj_pin(n_kcp_r), pawn_cls_path, "KeyRst", ctx)
+    n_kr_c0 = ed.add_set_member_variable_node("bCollected")
+    n_kr_sh = ed.add_call_function_node("/Script/Engine.Actor.SetActorHiddenInGame")
+    n_kr_gl = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
+    n_kr_co = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetCollisionEnabled")
+    ctx._bp_wire(rst_k, bel.find_execute_pin(n_kr_c0), "KeyRst.C0")
+    ctx._bp_set_pin(n_kr_c0, "bCollected", "false")
+    ctx._bp_wire(bel.find_then_pin(n_kr_c0), bel.find_execute_pin(n_kr_sh), "KeyRst.Show")
+    ctx._bp_set_pin(n_kr_sh, "bNewHidden", "false")
+    ctx._bp_wire(bel.find_then_pin(n_kr_sh), bel.find_execute_pin(n_kr_gl), "KeyRst.Glm")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("KeyGleam")), bel.find_self_pin(n_kr_gl), "KeyRst.GlmS")
+    ctx._bp_set_pin(n_kr_gl, "bNewVisibility", "true")
+    ctx._bp_wire(bel.find_then_pin(n_kr_gl), bel.find_execute_pin(n_kr_co), "KeyRst.Col")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("TriggerSphere")), bel.find_self_pin(n_kr_co), "KeyRst.ColS")
+    ctx._bp_set_pin(n_kr_co, "NewType", "QueryOnly")
+
+    trig_p, no_ps, as_p = _wire_tick_request_check(
         eg, ed, bel, bel.find_then_pin(n_bnc), pawn_cls_path,
         "InteractRequestActor", "InteractRequestSeq", "LastHandledSeq", "KeyReq", ctx,
     )
+    # Keep LastResetSeq synced while uncollected so a later pickup isn't undone on the next frame
+    _k_rst_u, k_no_rst_u = _wire_floor_reset_check(ed, bel, no_ps, as_p, pawn_cls_path, "KeySync", ctx)
+    _wire_tick_focus_refresh(
+        eg, ed, bel, [_k_rst_u, k_no_rst_u], as_p, pawn_cls_path, 3, 4, False, "KeyFoc", ctx,
+        guard_var="bCollected", claim_dot=0.72, keep_dot=0.62,
+    )
     n_scol = ed.add_set_member_variable_node("bCollected")
     n_spkey = ed.add_set_member_variable_node("bHasToolRoomKey", pawn_cls_path)
-    n_sp0 = ed.add_set_member_variable_node("ActivePromptId", pawn_cls_path)
     n_hid = ed.add_call_function_node("/Script/Engine.Actor.SetActorHiddenInGame")
     n_offl = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
+    n_offc = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetCollisionEnabled")
     ctx._bp_wire(trig_p, bel.find_execute_pin(n_scol), "Key.Col")
     ctx._bp_set_pin(n_scol, "bCollected", "true")
     ctx._bp_wire(bel.find_then_pin(n_scol), bel.find_execute_pin(n_spkey), "Key.Give")
     ctx._bp_wire(as_p, bel.find_self_pin(n_spkey), "Key.GiveP")
     ctx._bp_set_pin(n_spkey, "bHasToolRoomKey", "true")
-    ctx._bp_wire(bel.find_then_pin(n_spkey), bel.find_execute_pin(n_sp0), "Key.ClrP")
-    ctx._bp_wire(as_p, bel.find_self_pin(n_sp0), "Key.ClrPP")
-    ctx._bp_set_pin(n_sp0, "ActivePromptId", "0")
-    ctx._bp_wire(bel.find_then_pin(n_sp0), bel.find_execute_pin(n_hid), "Key.Hide")
+    inspect = ed.add_set_member_variable_node("bInspectingKey", pawn_cls_path)
+    ctx._bp_wire(bel.find_then_pin(n_spkey), bel.find_execute_pin(inspect), "Key.Examine")
+    ctx._bp_wire(as_p, bel.find_self_pin(inspect), "Key.ExaminePawn")
+    ctx._bp_set_pin(inspect, "bInspectingKey", "true")
+    p_kclr = _wire_clear_pawn_focus(ed, bel, bel.find_then_pin(inspect), as_p, pawn_cls_path, False, "Key.Clr", ctx)
+    ctx._bp_wire(p_kclr, bel.find_execute_pin(n_hid), "Key.Hide")
     ctx._bp_set_pin(n_hid, "bNewHidden", "true")
     ctx._bp_wire(bel.find_then_pin(n_hid), bel.find_execute_pin(n_offl), "Key.OffL")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("KeyGleam")), bel.find_self_pin(n_offl), "Key.GlmS")
     ctx._bp_set_pin(n_offl, "bNewVisibility", "false")
-    p_ks = _play2d(ed, bel, bel.find_then_pin(n_offl), "PickupSound", "0.95", "1.0", "Key.Snd", ctx)
+    ctx._bp_wire(bel.find_then_pin(n_offl), bel.find_execute_pin(n_offc), "Key.OffC")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("TriggerSphere")), bel.find_self_pin(n_offc), "Key.OffCS")
+    ctx._bp_set_pin(n_offc, "NewType", "NoCollision")
+    p_ks = _play2d(ed, bel, bel.find_then_pin(n_offc), "PickupSound", "0.95", "1.0", "Key.Snd", ctx)
     _set_toast_on_pawn(ed, bel, p_ks, as_p, pawn_cls_path, "9", "4.8", "Key.T9", ctx)
 
     ctx._bp_assert_clean_compile(bp, "BP_KeyPickup_1F")
@@ -2432,13 +3967,19 @@ def _build_battery_pickup_1f_bp(
                 ctx.safe_set_prop(gl, "relative_location", unreal.Vector(0.0, 0.0, 14.0))
                 if hasattr(unreal, "LightUnits"):
                     ctx.safe_set_prop(gl, "intensity_units", unreal.LightUnits.CANDELAS)
-                ctx.safe_set_prop(gl, "intensity", 3.5)
-                ctx.safe_set_prop(gl, "light_color", ctx.make_rgb_color(246, 206, 128))
-                ctx.safe_set_prop(gl, "attenuation_radius", 75.0)
+                ctx.safe_set_prop(gl, "intensity", 7.5)
+                ctx.safe_set_prop(gl, "light_color", ctx.make_rgb_color(250, 212, 134))
+                ctx.safe_set_prop(gl, "attenuation_radius", 110.0)
                 ctx.safe_set_prop(gl, "cast_shadows", False)
+            # LOS & 3D look-down anchor at battery cell center +14cm (clears floor & low table ledges cleanly!)
+            _, aim_c = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SceneComponent, "AimAnchor")
+            if aim_c is not None:
+                ctx.safe_set_prop(aim_c, "relative_location", unreal.Vector(0.0, 0.0, 14.0))
+            # Lifted TriggerSphere (0,0,75) radius 185cm -> smooth ~1.6m+ horizontal pickup reach without crouching!
             _, sphere_comp = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SphereComponent, "TriggerSphere")
             if sphere_comp is not None:
-                ctx.safe_set_prop(sphere_comp, "sphere_radius", 145.0)
+                ctx.safe_set_prop(sphere_comp, "relative_location", unreal.Vector(0.0, 0.0, 75.0))
+                ctx.safe_set_prop(sphere_comp, "sphere_radius", 185.0)
                 ctx.safe_set_prop(sphere_comp, "generate_overlap_events", True)
                 ctx.safe_set_prop(sphere_comp, "hidden_in_game", True)
                 if hasattr(sphere_comp, "set_collision_profile_name"):
@@ -2451,6 +3992,7 @@ def _build_battery_pickup_1f_bp(
     t_sound = bel.get_object_reference_type(unreal.SoundBase)
     ed.add_member_variable("bCollected", t_bool, "false")
     ed.add_member_variable("LastHandledSeq", t_int, "0")
+    ed.add_member_variable("LastResetSeq", t_int, "0")
     ed.add_member_variable("PickupSound", t_sound, "")
     bel.compile_blueprint(bp)
 
@@ -2459,37 +4001,68 @@ def _build_battery_pickup_1f_bp(
         ctx.safe_set_prop(cdo, "PickupSound", audio_map["SFX_Battery_Pickup"])
 
     if sphere_comp is not None:
-        _wire_pawn_overlap_register(eg, ed, bel, sphere_comp, pawn_cls_path, 4, 5, False, "BatOv", ctx, guard_var="bCollected")
+        _wire_pawn_overlap_register(
+            eg, ed, bel, sphere_comp, pawn_cls_path, 4, 5, False, "BatOv", ctx,
+            guard_var="bCollected", claim_dot=0.72,
+        )
 
     n_tk = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 0))
     n_bnc = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_tk), bel.find_execute_pin(n_bnc), "Bat.BrC")
     ctx._bp_wire(_not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bCollected")), "Bat.NotC", ctx), bel.find_condition_pin(n_bnc), "Bat.CC")
-    trig_p, _no_ps, as_p = _wire_tick_request_check(
+    # While collected, watch Pawn.FloorResetSeq so instant in-place retry restores this battery cleanly!
+    n_bgp_r = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerPawn")
+    ctx._bp_set_pin(n_bgp_r, "PlayerIndex", "0")
+    n_bcp_r = bel.create_node_from_reference(eg, f"cast {pawn_cls_path}", unreal.Vector2D(0, -180))
+    ctx._bp_wire(bel.find_else_pin(n_bnc), bel.find_execute_pin(n_bcp_r), "BatRst.Cast")
+    ctx._bp_wire(bel.find_result_pin(n_bgp_r), bel.find_input_pin(n_bcp_r, "Object"), "BatRst.Obj")
+    rst_b, _no_rst_b = _wire_floor_reset_check(ed, bel, bel.find_then_pin(n_bcp_r), ctx._bp_cast_obj_pin(n_bcp_r), pawn_cls_path, "BatRst", ctx)
+    n_br_c0 = ed.add_set_member_variable_node("bCollected")
+    n_br_sh = ed.add_call_function_node("/Script/Engine.Actor.SetActorHiddenInGame")
+    n_br_gl = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
+    n_br_co = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetCollisionEnabled")
+    ctx._bp_wire(rst_b, bel.find_execute_pin(n_br_c0), "BatRst.C0")
+    ctx._bp_set_pin(n_br_c0, "bCollected", "false")
+    ctx._bp_wire(bel.find_then_pin(n_br_c0), bel.find_execute_pin(n_br_sh), "BatRst.Show")
+    ctx._bp_set_pin(n_br_sh, "bNewHidden", "false")
+    ctx._bp_wire(bel.find_then_pin(n_br_sh), bel.find_execute_pin(n_br_gl), "BatRst.Glm")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("BatGleam")), bel.find_self_pin(n_br_gl), "BatRst.GlmS")
+    ctx._bp_set_pin(n_br_gl, "bNewVisibility", "true")
+    ctx._bp_wire(bel.find_then_pin(n_br_gl), bel.find_execute_pin(n_br_co), "BatRst.Col")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("TriggerSphere")), bel.find_self_pin(n_br_co), "BatRst.ColS")
+    ctx._bp_set_pin(n_br_co, "NewType", "QueryOnly")
+
+    trig_p, no_ps, as_p = _wire_tick_request_check(
         eg, ed, bel, bel.find_then_pin(n_bnc), pawn_cls_path,
         "InteractRequestActor", "InteractRequestSeq", "LastHandledSeq", "BatReq", ctx,
+    )
+    _b_rst_u, b_no_rst_u = _wire_floor_reset_check(ed, bel, no_ps, as_p, pawn_cls_path, "BatSync", ctx)
+    _wire_tick_focus_refresh(
+        eg, ed, bel, [_b_rst_u, b_no_rst_u], as_p, pawn_cls_path, 4, 5, False, "BatFoc", ctx,
+        guard_var="bCollected", claim_dot=0.72, keep_dot=0.62,
     )
     n_scol = ed.add_set_member_variable_node("bCollected")
     n_gbat = ed.add_get_member_variable_node("FlashlightBattery", pawn_cls_path)
     ctx._bp_wire(as_p, bel.find_self_pin(n_gbat), "Bat.Get")
     n_sbat = ed.add_set_member_variable_node("FlashlightBattery", pawn_cls_path)
-    n_sp0 = ed.add_set_member_variable_node("ActivePromptId", pawn_cls_path)
     n_hid = ed.add_call_function_node("/Script/Engine.Actor.SetActorHiddenInGame")
     n_offl = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
+    n_offc = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetCollisionEnabled")
     ctx._bp_wire(trig_p, bel.find_execute_pin(n_scol), "Bat.Col")
     ctx._bp_set_pin(n_scol, "bCollected", "true")
     ctx._bp_wire(bel.find_then_pin(n_scol), bel.find_execute_pin(n_sbat), "Bat.Add35")
     ctx._bp_wire(as_p, bel.find_self_pin(n_sbat), "Bat.AddP")
     ctx._bp_wire(_clamp_f(ed, bel, _math2(ed, bel, "Add_DoubleDouble", bel.find_result_pin(n_gbat), "35.0", "Bat.Plus", ctx), "0.0", "100.0", "Bat.Clp", ctx), bel.find_input_pin(n_sbat, "FlashlightBattery"), "Bat.Val")
-    ctx._bp_wire(bel.find_then_pin(n_sbat), bel.find_execute_pin(n_sp0), "Bat.ClrP")
-    ctx._bp_wire(as_p, bel.find_self_pin(n_sp0), "Bat.ClrPP")
-    ctx._bp_set_pin(n_sp0, "ActivePromptId", "0")
-    ctx._bp_wire(bel.find_then_pin(n_sp0), bel.find_execute_pin(n_hid), "Bat.Hide")
+    p_bclr = _wire_clear_pawn_focus(ed, bel, bel.find_then_pin(n_sbat), as_p, pawn_cls_path, False, "Bat.Clr", ctx)
+    ctx._bp_wire(p_bclr, bel.find_execute_pin(n_hid), "Bat.Hide")
     ctx._bp_set_pin(n_hid, "bNewHidden", "true")
     ctx._bp_wire(bel.find_then_pin(n_hid), bel.find_execute_pin(n_offl), "Bat.OffL")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("BatGleam")), bel.find_self_pin(n_offl), "Bat.GlmS")
     ctx._bp_set_pin(n_offl, "bNewVisibility", "false")
-    p_bs = _play2d(ed, bel, bel.find_then_pin(n_offl), "PickupSound", "0.90", "1.0", "Bat.Snd", ctx)
+    ctx._bp_wire(bel.find_then_pin(n_offl), bel.find_execute_pin(n_offc), "Bat.OffC")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("TriggerSphere")), bel.find_self_pin(n_offc), "Bat.OffCS")
+    ctx._bp_set_pin(n_offc, "NewType", "NoCollision")
+    p_bs = _play2d(ed, bel, bel.find_then_pin(n_offc), "PickupSound", "0.90", "1.0", "Bat.Snd", ctx)
     _set_toast_on_pawn(ed, bel, p_bs, as_p, pawn_cls_path, "10", "3.6", "Bat.T10", ctx)
 
     ctx._bp_assert_clean_compile(bp, "BP_BatteryPickup_1F")
@@ -2542,8 +4115,12 @@ def _build_story_note_1f_bp(
                 ctx.safe_set_prop(gl, "light_color", ctx.make_rgb_color(255, 224, 158))
                 ctx.safe_set_prop(gl, "attenuation_radius", 110.0)
                 ctx.safe_set_prop(gl, "cast_shadows", False)
+            _, aim_c = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SceneComponent, "AimAnchor")
+            if aim_c is not None:
+                ctx.safe_set_prop(aim_c, "relative_location", unreal.Vector(0.0, 0.0, 16.0))
             _, sphere_comp = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SphereComponent, "TriggerSphere")
             if sphere_comp is not None:
+                ctx.safe_set_prop(sphere_comp, "relative_location", unreal.Vector(0.0, 0.0, 40.0))
                 ctx.safe_set_prop(sphere_comp, "sphere_radius", 155.0)
                 ctx.safe_set_prop(sphere_comp, "generate_overlap_events", True)
                 ctx.safe_set_prop(sphere_comp, "hidden_in_game", True)
@@ -2563,12 +4140,16 @@ def _build_story_note_1f_bp(
         ctx.safe_set_prop(cdo, "PaperSound", audio_map["SFX_Paper_Flip"])
 
     if sphere_comp is not None:
-        _wire_pawn_overlap_register(eg, ed, bel, sphere_comp, pawn_cls_path, 5, 6, False, "NoteOv", ctx)
+        _wire_pawn_overlap_register(eg, ed, bel, sphere_comp, pawn_cls_path, 5, 6, False, "NoteOv", ctx, claim_dot=0.78)
 
     n_tk = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 0))
-    trig_p, _no_ps, as_p = _wire_tick_request_check(
+    trig_p, no_ps, as_p = _wire_tick_request_check(
         eg, ed, bel, bel.find_then_pin(n_tk), pawn_cls_path,
         "InteractRequestActor", "InteractRequestSeq", "LastHandledSeq", "NoteReq", ctx,
+    )
+    _wire_tick_focus_refresh(
+        eg, ed, bel, no_ps, as_p, pawn_cls_path, 5, 6, False, "NoteFoc", ctx,
+        claim_dot=0.78, keep_dot=0.65,
     )
     n_sin = ed.add_set_member_variable_node("bInspectingNote", pawn_cls_path)
     n_scn = ed.add_set_member_variable_node("bCollectedNote1F", pawn_cls_path)
@@ -2580,7 +4161,8 @@ def _build_story_note_1f_bp(
     ctx._bp_set_pin(n_scn, "bCollectedNote1F", "true")
     p_ns = _play2d(ed, bel, bel.find_then_pin(n_scn), "PaperSound", "0.90", "1.0", "Note.Snd", ctx)
     p_nt = _set_toast_on_pawn(ed, bel, p_ns, as_p, pawn_cls_path, "11", "4.2", "Note.T11", ctx)
-    t_gi, _f_gi, as_gi = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, p_nt, "Note.GI", ctx)
+    note_1f, _ = _split_floor(ed, bel, p_nt, "Note.GI.Floor", ctx, as_p, pawn_cls_path)
+    t_gi, _f_gi, as_gi = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, note_1f, "Note.GI", ctx)
     n_rn = ed.add_call_function_node(f"{gi_cls_path}.RecordNote1F")
     ctx._bp_wire(t_gi, bel.find_execute_pin(n_rn), "Note.Rec")
     ctx._bp_wire(as_gi, bel.find_self_pin(n_rn), "Note.RecS")
@@ -2601,6 +4183,7 @@ def _build_meter_box_1f_bp(
     pawn_cls_path: str,
     audio_map: Dict[str, Any],
     mi_lookup: Dict[str, Any],
+    blender_props: Optional[Dict[str, Any]] = None,
 ) -> Any:
     fac = unreal.BlueprintFactory()
     ctx.safe_set_prop(fac, "parent_class", unreal.Actor)
@@ -2610,6 +4193,9 @@ def _build_meter_box_1f_bp(
 
     cube_sm = ctx.asset_load("/Engine/BasicShapes/Cube")
     sph_sm = ctx.asset_load("/Engine/BasicShapes/Sphere")
+    use_blender_meter = bool(
+        blender_props and (blender_props.get("meshes") or {}).get(blender_1f_props.METER_BOX_MESH_ID) is not None
+    )
     sub_sys = ctx.get_subsystem("SubobjectDataSubsystem")
     sphere_comp = None
     if sub_sys is not None:
@@ -2618,32 +4204,8 @@ def _build_meter_box_1f_bp(
             root_h = handles[0]
             # Aged 1999 painted green iron meter box mounted on wall (faces local +X into corridor/room)
             _, box_c = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.StaticMeshComponent, "MeterCabinetMesh")
-            if box_c is not None:
-                if cube_sm is not None:
-                    ctx.safe_set_prop(box_c, "static_mesh", cube_sm)
-                ctx.safe_set_prop(box_c, "relative_location", unreal.Vector(0.0, 0.0, 0.0))
-                ctx.safe_set_prop(box_c, "relative_scale3d", unreal.Vector(0.18, 0.52, 0.64))
-                ctx.safe_set_prop(box_c, "cast_shadow", True)
-                if mi_lookup.get("MI_Metal_GreenPaintedRust") is not None:
-                    box_c.set_material(0, mi_lookup["MI_Metal_GreenPaintedRust"])
             _, glass_c = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.StaticMeshComponent, "MeterGlassWindow")
-            if glass_c is not None:
-                if cube_sm is not None:
-                    ctx.safe_set_prop(glass_c, "static_mesh", cube_sm)
-                ctx.safe_set_prop(glass_c, "relative_location", unreal.Vector(9.2, 0.0, 8.0))
-                ctx.safe_set_prop(glass_c, "relative_scale3d", unreal.Vector(0.02, 0.36, 0.28))
-                ctx.safe_set_prop(glass_c, "cast_shadow", False)
-                if mi_lookup.get("MI_Exterior_WindowDark") is not None:
-                    glass_c.set_material(0, mi_lookup["MI_Exterior_WindowDark"])
             _, led_c = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.StaticMeshComponent, "StatusLedMesh")
-            if led_c is not None:
-                if sph_sm is not None:
-                    ctx.safe_set_prop(led_c, "static_mesh", sph_sm)
-                ctx.safe_set_prop(led_c, "relative_location", unreal.Vector(9.6, 14.0, -16.0))
-                ctx.safe_set_prop(led_c, "relative_scale3d", unreal.Vector(0.045, 0.045, 0.045))
-                ctx.safe_set_prop(led_c, "cast_shadow", False)
-                if mi_lookup.get("MI_Breaker_Indicator_Red") is not None:
-                    led_c.set_material(0, mi_lookup["MI_Breaker_Indicator_Red"])
             _, spk_l = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.PointLightComponent, "SparkLight")
             if spk_l is not None:
                 ctx.safe_set_prop(spk_l, "relative_location", unreal.Vector(18.0, 0.0, 6.0))
@@ -2653,8 +4215,65 @@ def _build_meter_box_1f_bp(
                     ctx.safe_set_prop(spk_l, "intensity_units", unreal.LightUnits.CANDELAS)
                 ctx.safe_set_prop(spk_l, "intensity", 0.0)
                 ctx.safe_set_prop(spk_l, "light_color", ctx.make_rgb_color(134, 214, 255))
-                ctx.safe_set_prop(spk_l, "attenuation_radius", 380.0)
+                ctx.safe_set_prop(spk_l, "attenuation_radius", 180.0)
                 ctx.safe_set_prop(spk_l, "cast_shadows", False)
+
+            if use_blender_meter and blender_props is not None:
+                blender_1f_props.apply_blender_meterbox_to_bp_components(
+                    ctx, blender_props, box_c, glass_c, led_c, spk_l
+                )
+                if spk_l is not None:
+                    ctx.safe_set_prop(spk_l, "attenuation_radius", 180.0)
+                    ctx.safe_set_prop(spk_l, "cast_shadows", False)
+            else:
+                if box_c is not None:
+                    if cube_sm is not None:
+                        ctx.safe_set_prop(box_c, "static_mesh", cube_sm)
+                    ctx.safe_set_prop(box_c, "relative_location", unreal.Vector(0.0, 0.0, 0.0))
+                    ctx.safe_set_prop(box_c, "relative_scale3d", unreal.Vector(0.18, 0.52, 0.64))
+                    ctx.safe_set_prop(box_c, "cast_shadow", True)
+                    if mi_lookup.get("MI_Metal_GreenPaintedRust") is not None:
+                        box_c.set_material(0, mi_lookup["MI_Metal_GreenPaintedRust"])
+                if glass_c is not None:
+                    if cube_sm is not None:
+                        ctx.safe_set_prop(glass_c, "static_mesh", cube_sm)
+                    ctx.safe_set_prop(glass_c, "relative_location", unreal.Vector(9.2, 0.0, 8.0))
+                    ctx.safe_set_prop(glass_c, "relative_scale3d", unreal.Vector(0.02, 0.36, 0.28))
+                    ctx.safe_set_prop(glass_c, "cast_shadow", False)
+                    if mi_lookup.get("MI_Exterior_WindowDark") is not None:
+                        glass_c.set_material(0, mi_lookup["MI_Exterior_WindowDark"])
+                if led_c is not None:
+                    if sph_sm is not None:
+                        ctx.safe_set_prop(led_c, "static_mesh", sph_sm)
+                    ctx.safe_set_prop(led_c, "relative_location", unreal.Vector(9.6, 14.0, -16.0))
+                    ctx.safe_set_prop(led_c, "relative_scale3d", unreal.Vector(0.045, 0.045, 0.045))
+                    ctx.safe_set_prop(led_c, "cast_shadow", False)
+                    if mi_lookup.get("MI_Breaker_Indicator_Red") is not None:
+                        led_c.set_material(0, mi_lookup["MI_Breaker_Indicator_Red"])
+
+            # Spatialized 3D abnormal electric buzz on unverified anomaly meters (real Flow Music loop!)
+            _, hum_a = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.AudioComponent, "AnomalyHumAudio")
+            if hum_a is not None:
+                ctx.safe_set_prop(hum_a, "relative_location", unreal.Vector(14.0, 0.0, 0.0))
+                hum_wav = audio_map.get("AMB_FluorescentHum_Loop") or ctx.asset_load(f"{ctx.AUDIO_DEST_DIR}/AMB_FluorescentHum_Loop")
+                if hum_wav is not None:
+                    ctx.safe_set_prop(hum_a, "sound", hum_wav)
+                ctx.safe_set_prop(hum_a, "volume_multiplier", 0.40)
+                ctx.safe_set_prop(hum_a, "pitch_multiplier", 1.42)
+                ctx.safe_set_prop(hum_a, "auto_activate", False)
+                ctx.safe_set_prop(hum_a, "allow_spatialization", True)
+                ctx.safe_set_prop(hum_a, "override_attenuation", True)
+                att_ov = ctx.safe_get_prop(hum_a, "attenuation_overrides")
+                if att_ov is not None:
+                    ctx.safe_set_prop(att_ov, "spatialize", True)
+                    ctx.safe_set_prop(att_ov, "falloff_distance", 460.0)
+                    ctx.safe_set_prop(hum_a, "attenuation_overrides", att_ov)
+
+            # True 3D aim/LOS anchor on cabinet front face (eye height, clear of backing wall!)
+            _, aim_c = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SceneComponent, "AimAnchor")
+            if aim_c is not None:
+                ctx.safe_set_prop(aim_c, "relative_location", unreal.Vector(12.0, 0.0, 2.0))
+
             _, sphere_comp = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SphereComponent, "TriggerSphere")
             if sphere_comp is not None:
                 ctx.safe_set_prop(sphere_comp, "relative_location", unreal.Vector(58.0, 0.0, -34.0))
@@ -2673,10 +4292,19 @@ def _build_meter_box_1f_bp(
     for vn, vt, vd, edbl in (
         ("MeterIndex", t_int, "0", True),
         ("bIsAnomaly", t_bool, "false", True),
+        ("bReverseDisc", t_bool, "false", True),
         ("bLocalDone", t_bool, "false", False),
+        ("PrevSparkState", t_int, "0", False),
+        ("bPrevArcWindow", t_bool, "false", False),
+        ("bPrevLedHidden", t_bool, "false", False),
+        ("bAnomalyHumPlaying", t_bool, "false", False),
         ("LastHandledSeq", t_int, "0", False),
+        ("LastResetSeq", t_int, "0", False),
         ("OpenSound", t_sound, "", False),
+        ("CarbonRadioSound", t_sound, "", False),
+        ("ArcCueSound", t_sound, "", False),
         ("DoneLedMat", t_mat, "", False),
+        ("AnomalyLedMat", t_mat, "", False),
     ):
         ed.add_member_variable(vn, vt, vd)
         if edbl:
@@ -2684,13 +4312,54 @@ def _build_meter_box_1f_bp(
     bel.compile_blueprint(bp)
 
     cdo = unreal.get_default_object(bp.generated_class())
-    if audio_map.get("SFX_Flashlight_Click") is not None:
-        ctx.safe_set_prop(cdo, "OpenSound", audio_map["SFX_Flashlight_Click"])
+    latch_snd = audio_map.get("SFX_Door_Latch") or ctx.asset_load(f"{ctx.AUDIO_DEST_DIR}/SFX_Door_Latch") or audio_map.get("SFX_Flashlight_Click")
+    if latch_snd is not None:
+        ctx.safe_set_prop(cdo, "OpenSound", latch_snd)
+    if audio_map.get("SFX_Walkie_Squelch") is not None:
+        ctx.safe_set_prop(cdo, "CarbonRadioSound", audio_map["SFX_Walkie_Squelch"])
+    arc_snd = audio_map.get("SFX_Meter_ArcJolt") or ctx.asset_load(f"{ctx.AUDIO_DEST_DIR}/SFX_Meter_ArcJolt")
+    if arc_snd is not None:
+        ctx.safe_set_prop(cdo, "ArcCueSound", arc_snd)
     if mi_lookup.get("MI_Breaker_Indicator_Green") is not None:
         ctx.safe_set_prop(cdo, "DoneLedMat", mi_lookup["MI_Breaker_Indicator_Green"])
+    if mi_lookup.get("MI_Breaker_Indicator_Red") is not None:
+        ctx.safe_set_prop(cdo, "AnomalyLedMat", mi_lookup["MI_Breaker_Indicator_Red"])
+
+    # BeginPlay: Anomaly meter boxes start emitting eerie low-volume spatialized electric hum & red warning LED!
+    n_mbp = bel.create_entry_point(eg, "entry self.ReceiveBeginPlay", unreal.Vector2D(0, -260))
+    n_mbp_abn = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_mbp), bel.find_execute_pin(n_mbp_abn), "MetBP.BrAbn")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIsAnomaly")), bel.find_condition_pin(n_mbp_abn), "MetBP.CAbn")
+    n_mbp_vmat = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.IsValid")
+    n_mbp_amat = ed.add_get_member_variable_node("AnomalyLedMat")
+    ctx._bp_wire(bel.find_result_pin(n_mbp_amat), bel.find_input_pin(n_mbp_vmat, "Object"), "MetBP.VM")
+    n_mbp_bmat = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_mbp_abn), bel.find_execute_pin(n_mbp_bmat), "MetBP.BrVM")
+    ctx._bp_wire(bel.find_result_pin(n_mbp_vmat), bel.find_condition_pin(n_mbp_bmat), "MetBP.CVM")
+    n_mbp_smat = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetMaterial")
+    ctx._bp_wire(bel.find_then_pin(n_mbp_bmat), bel.find_execute_pin(n_mbp_smat), "MetBP.SetAM")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("StatusLedMesh")), bel.find_self_pin(n_mbp_smat), "MetBP.LedS")
+    ctx._bp_set_pin(n_mbp_smat, "ElementIndex", "0")
+    ctx._bp_wire(bel.find_result_pin(n_mbp_amat), bel.find_input_pin(n_mbp_smat, "Material"), "MetBP.LedM")
+    n_mbp_hum = ed.add_call_function_node("/Script/Engine.AudioComponent.Play")
+    ctx._bp_wire_all([bel.find_then_pin(n_mbp_smat), bel.find_else_pin(n_mbp_bmat)], bel.find_execute_pin(n_mbp_hum), "MetBP.HumPl")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("AnomalyHumAudio")), bel.find_self_pin(n_mbp_hum), "MetBP.HumS")
+    ctx._bp_set_pin(n_mbp_hum, "StartTime", "0.0")
+    n_mbp_shp = ed.add_set_member_variable_node("bAnomalyHumPlaying")
+    ctx._bp_wire(bel.find_then_pin(n_mbp_hum), bel.find_execute_pin(n_mbp_shp), "MetBP.SetHP")
+    ctx._bp_set_pin(n_mbp_shp, "bAnomalyHumPlaying", "true")
+
+    # Dynamic prompt id: 8 ("已核验") once bLocalDone, else 1 ("查验电表")
+    n_met_pr = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectInt")
+    ctx._bp_set_pin(n_met_pr, "A", "8")
+    ctx._bp_set_pin(n_met_pr, "B", "1")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bLocalDone")), bel.find_input_pin(n_met_pr, "bPickA"), "Met.PrSel")
+    met_prompt_p = bel.find_result_pin(n_met_pr)
 
     if sphere_comp is not None:
-        _bov_out, eov_out = _wire_pawn_overlap_register(eg, ed, bel, sphere_comp, pawn_cls_path, 1, 1, False, "MetOv", ctx)
+        _bov_out, eov_out = _wire_pawn_overlap_register(
+            eg, ed, bel, sphere_comp, pawn_cls_path, 1, met_prompt_p, False, "MetOv", ctx, claim_dot=0.78,
+        )
         # On EndOverlap, also close meter close-up if open!
         n_gp_e = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerPawn")
         ctx._bp_set_pin(n_gp_e, "PlayerIndex", "0")
@@ -2702,7 +4371,7 @@ def _build_meter_box_1f_bp(
         ctx._bp_wire(ctx._bp_cast_obj_pin(n_cp_e), bel.find_self_pin(n_clsi), "MetEov.ClsP")
         ctx._bp_set_pin(n_clsi, "bInspectingMeter", "false")
 
-    # Tick: handle [E] open meter close-up + sync green LED when MeterDone_{i} is true + spark flash on ArcFlashTimer!
+    # Tick: handle [E] open meter close-up + sync green LED & stop hum when done + anomaly periodic micro-arc / warning LED blink!
     n_tk = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 0))
     trig_p, no_ps, as_p = _wire_tick_request_check(
         eg, ed, bel, bel.find_then_pin(n_tk), pawn_cls_path,
@@ -2719,9 +4388,29 @@ def _build_meter_box_1f_bp(
     is_done_p = _math2(ed, bel, "BooleanOR", _math2(ed, bel, "BooleanOR", done_checks[0], done_checks[1], "Met.O1", ctx), _math2(ed, bel, "BooleanOR", done_checks[2], done_checks[3], "Met.O2", ctx), "Met.IsD", ctx)
 
     n_bd = ed.add_branch_node()
-    ctx._bp_wire(trig_p, bel.find_execute_pin(n_bd), "Met.BrD")
+    # Lock the final meter even if the blackout is still queued behind another taboo.
+    def read_patrol(name):
+        getter = ed.add_get_member_variable_node(name, pawn_cls_path)
+        ctx._bp_wire(as_p, bel.find_self_pin(getter), "Met.Read."+name)
+        return bel.find_result_pin(getter)
+    count = read_patrol("MetersChecked")
+    final = _math2(ed, bel, "EqualEqual_IntInt", count, "3", "Met.Final", ctx)
+    pending = _math2(ed, bel, "BooleanAND", final,
+                     _not_b(ed, bel, read_patrol("bBlackoutDone"), "Met.Pending", ctx), "Met.Lock", ctx)
+    # During the guided drill the first meter is the only one required. Its director
+    # takes over until graduation, so the third-meter trigger cannot be lost.
+    drill = _math2(ed, bel, "BooleanAND", read_patrol("bTutorialActive"),
+                   _math2(ed, bel, "Greater_IntInt", count, "0", "Met.HasFirst", ctx), "Met.Drill", ctx)
+    drill_branch = ed.add_branch_node()
+    ctx._bp_wire(trig_p, bel.find_execute_pin(drill_branch), "Met.DrillBr")
+    ctx._bp_wire(drill, bel.find_condition_pin(drill_branch), "Met.DrillC")
+    gate = ed.add_branch_node()
+    ctx._bp_wire(bel.find_else_pin(drill_branch), bel.find_execute_pin(gate), "Met.Gate")
+    ctx._bp_wire(pending, bel.find_condition_pin(gate), "Met.PendingC")
+    _set_toast_on_pawn(ed, bel, bel.find_then_pin(gate), as_p, pawn_cls_path, "4", "2.0", "Met.VerifyDoor", ctx)
+    ctx._bp_wire(bel.find_else_pin(gate), bel.find_execute_pin(n_bd), "Met.BrD")
     ctx._bp_wire(is_done_p, bel.find_condition_pin(n_bd), "Met.CD")
-    # Not done yet -> open meter close-up!
+    # Not done yet -> open the meter and copy its verified inspection state.
     n_scmi = ed.add_set_member_variable_node("CurrentMeterIndex", pawn_cls_path)
     n_scma = ed.add_set_member_variable_node("CurrentMeterIsAnomaly", pawn_cls_path)
     n_sinsp = ed.add_set_member_variable_node("bInspectingMeter", pawn_cls_path)
@@ -2731,10 +4420,38 @@ def _build_meter_box_1f_bp(
     ctx._bp_wire(bel.find_then_pin(n_scmi), bel.find_execute_pin(n_scma), "Met.SetA")
     ctx._bp_wire(as_p, bel.find_self_pin(n_scma), "Met.SetAP")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIsAnomaly")), bel.find_input_pin(n_scma, "CurrentMeterIsAnomaly"), "Met.AV")
-    ctx._bp_wire(bel.find_then_pin(n_scma), bel.find_execute_pin(n_sinsp), "Met.Open")
+    reverse = bel.find_result_pin(ed.add_get_member_variable_node("bReverseDisc"))
+    set_reverse = ed.add_set_member_variable_node("bCurrentMeterReverse", pawn_cls_path)
+    ctx._bp_wire(bel.find_then_pin(n_scma), bel.find_execute_pin(set_reverse), "Met.SetReverse")
+    ctx._bp_wire(as_p, bel.find_self_pin(set_reverse), "Met.ReverseP")
+    ctx._bp_wire(reverse, bel.find_input_pin(set_reverse, "bCurrentMeterReverse"), "Met.ReverseV")
+    stamp = ed.add_set_member_variable_node("MeterOpenedAt", pawn_cls_path)
+    now = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.GetGameTimeInSeconds")
+    ctx._bp_wire(bel.find_then_pin(set_reverse), bel.find_execute_pin(stamp), "Met.Time")
+    ctx._bp_wire(as_p, bel.find_self_pin(stamp), "Met.TimeP")
+    ctx._bp_wire(bel.find_result_pin(now), bel.find_input_pin(stamp, "MeterOpenedAt"), "Met.TimeV")
+    ctx._bp_wire(bel.find_then_pin(stamp), bel.find_execute_pin(n_sinsp), "Met.Open")
     ctx._bp_wire(as_p, bel.find_self_pin(n_sinsp), "Met.OpenP")
     ctx._bp_set_pin(n_sinsp, "bInspectingMeter", "true")
-    p_op = _play2d(ed, bel, bel.find_then_pin(n_sinsp), "OpenSound", "0.75", "1.14", "Met.OpS", ctx)
+    p_op = _play_at_loc(ed, bel, bel.find_then_pin(n_sinsp), "OpenSound", "0.75", "1.14", "Met.OpS", ctx)
+
+    # The first sight of the carbon copy, even if it is the last meter of the shift.
+    skip_call = _math2(ed, bel, "BooleanOR", read_patrol("bIs6FPrologue"),
+                       read_patrol("bCarbonCallFired"), "Met.SkipCarbon", ctx)
+    offer_call = _math2(ed, bel, "BooleanAND", reverse, _not_b(ed, bel, skip_call, "Met.New", ctx),
+                        "Met.Offer", ctx)
+    call = ed.add_branch_node()
+    ctx._bp_wire(p_op, bel.find_execute_pin(call), "Met.Call")
+    ctx._bp_wire(offer_call, bel.find_condition_pin(call), "Met.CallC")
+    call_pin = bel.find_then_pin(call)
+    for field, value in (("bCarbonCallFired", "true"), ("bStartWalkieFired", "true"),
+                         ("WalkieStage", "4"), ("WalkieActiveTimer", "45.0"), ("WalkieMaxDuration", "45.0"), ("WalkieReplyId", "0")):
+        setter = ed.add_set_member_variable_node(field, pawn_cls_path)
+        ctx._bp_wire(call_pin, bel.find_execute_pin(setter), "Met.Call."+field)
+        ctx._bp_wire(as_p, bel.find_self_pin(setter), "Met.CallP."+field)
+        ctx._bp_set_pin(setter, field, value)
+        call_pin = bel.find_then_pin(setter)
+    call_pin = _play2d(ed, bel, call_pin, "CarbonRadioSound", "0.78", "1.0", "Met.Radio", ctx)
 
     # Already done -> show prompt 8 ("已完成核验归档")
     n_sp8 = ed.add_set_member_variable_node("ActivePromptId", pawn_cls_path)
@@ -2742,35 +4459,171 @@ def _build_meter_box_1f_bp(
     ctx._bp_wire(as_p, bel.find_self_pin(n_sp8), "Met.DoneP8P")
     ctx._bp_set_pin(n_sp8, "ActivePromptId", "8")
 
-    # Sync green LED once done + electric arc SparkLight when ArcFlashTimer > 0
-    after_m = [p_op, bel.find_then_pin(n_sp8)] + no_ps
+    # Instant in-place floor retry reset check on meter box (restores red LED, spark state & anomaly hum!)
+    rst_m, no_rst_m = _wire_floor_reset_check(ed, bel, no_ps, as_p, pawn_cls_path, "MetRst", ctx)
+    p_mr = rst_m
+    for vn, vv in (("bLocalDone", "false"), ("PrevSparkState", "0"), ("bPrevArcWindow", "false"), ("bPrevLedHidden", "false")):
+        ns = ed.add_set_member_variable_node(vn)
+        ctx._bp_wire(p_mr, bel.find_execute_pin(ns), f"MetRst.{vn}")
+        ctx._bp_set_pin(ns, vn, vv)
+        p_mr = bel.find_then_pin(ns)
+    n_mr_sp = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
+    ctx._bp_wire(p_mr, bel.find_execute_pin(n_mr_sp), "MetRst.Spk0")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("SparkLight")), bel.find_self_pin(n_mr_sp), "MetRst.Spk0S")
+    ctx._bp_set_pin(n_mr_sp, "NewIntensity", "0.0")
+    n_mr_lv = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
+    ctx._bp_wire(bel.find_then_pin(n_mr_sp), bel.find_execute_pin(n_mr_lv), "MetRst.LedV")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("StatusLedMesh")), bel.find_self_pin(n_mr_lv), "MetRst.LedVS")
+    ctx._bp_set_pin(n_mr_lv, "bNewVisibility", "true")
+    n_mr_lm = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetMaterial")
+    ctx._bp_wire(bel.find_then_pin(n_mr_lv), bel.find_execute_pin(n_mr_lm), "MetRst.LedM")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("StatusLedMesh")), bel.find_self_pin(n_mr_lm), "MetRst.LedMS")
+    ctx._bp_set_pin(n_mr_lm, "ElementIndex", "0")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("AnomalyLedMat")), bel.find_input_pin(n_mr_lm, "Material"), "MetRst.LedMV")
+    n_mr_ba = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_mr_lm), bel.find_execute_pin(n_mr_ba), "MetRst.BrAbn")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIsAnomaly")), bel.find_condition_pin(n_mr_ba), "MetRst.CAbn")
+    n_mr_hp = ed.add_call_function_node("/Script/Engine.AudioComponent.Play")
+    n_mr_sh1 = ed.add_set_member_variable_node("bAnomalyHumPlaying")
+    ctx._bp_wire(bel.find_then_pin(n_mr_ba), bel.find_execute_pin(n_mr_hp), "MetRst.HumPl")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("AnomalyHumAudio")), bel.find_self_pin(n_mr_hp), "MetRst.HumPlS")
+    ctx._bp_set_pin(n_mr_hp, "StartTime", "0.0")
+    ctx._bp_wire(bel.find_then_pin(n_mr_hp), bel.find_execute_pin(n_mr_sh1), "MetRst.HP1")
+    ctx._bp_set_pin(n_mr_sh1, "bAnomalyHumPlaying", "true")
+
+    # Strict 3D aim/LOS live focus refresh
+    after_m = _wire_tick_focus_refresh(
+        eg, ed, bel, [call_pin, bel.find_else_pin(call), bel.find_then_pin(n_sp8), no_rst_m],
+        as_p, pawn_cls_path, 1, met_prompt_p, False, "MetFoc", ctx,
+        claim_dot=0.78, keep_dot=0.65,
+    )
+
+    # Sync green LED & stop anomaly hum once verified!
     n_bld = ed.add_branch_node()
     ctx._bp_wire_all(after_m, bel.find_execute_pin(n_bld), "Met.BrLed")
     ctx._bp_wire(_math2(ed, bel, "BooleanAND", is_done_p, _not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bLocalDone")), "Met.NotLD", ctx), "Met.LedC", ctx), bel.find_condition_pin(n_bld), "Met.LedCond")
     n_sld = ed.add_set_member_variable_node("bLocalDone")
+    n_lv_on = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
     n_smat = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetMaterial")
+    n_splh0 = ed.add_set_member_variable_node("bPrevLedHidden")
     ctx._bp_wire(bel.find_then_pin(n_bld), bel.find_execute_pin(n_sld), "Met.SetLD")
     ctx._bp_set_pin(n_sld, "bLocalDone", "true")
-    ctx._bp_wire(bel.find_then_pin(n_sld), bel.find_execute_pin(n_smat), "Met.SetMat")
+    ctx._bp_wire(bel.find_then_pin(n_sld), bel.find_execute_pin(n_lv_on), "Met.LedVis1")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("StatusLedMesh")), bel.find_self_pin(n_lv_on), "Met.LedVis1S")
+    ctx._bp_set_pin(n_lv_on, "bNewVisibility", "true")
+    ctx._bp_wire(bel.find_then_pin(n_lv_on), bel.find_execute_pin(n_smat), "Met.SetMat")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("StatusLedMesh")), bel.find_self_pin(n_smat), "Met.LedS")
     ctx._bp_set_pin(n_smat, "ElementIndex", "0")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("DoneLedMat")), bel.find_input_pin(n_smat, "Material"), "Met.LedM")
+    ctx._bp_wire(bel.find_then_pin(n_smat), bel.find_execute_pin(n_splh0), "Met.ClrLH")
+    ctx._bp_set_pin(n_splh0, "bPrevLedHidden", "false")
+    n_bhstp = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_splh0), bel.find_execute_pin(n_bhstp), "Met.BrHStp")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bAnomalyHumPlaying")), bel.find_condition_pin(n_bhstp), "Met.CHStp")
+    n_ah_stp = ed.add_call_function_node("/Script/Engine.AudioComponent.Stop")
+    n_sah0 = ed.add_set_member_variable_node("bAnomalyHumPlaying")
+    ctx._bp_wire(bel.find_then_pin(n_bhstp), bel.find_execute_pin(n_ah_stp), "Met.HumStp")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("AnomalyHumAudio")), bel.find_self_pin(n_ah_stp), "Met.HumStpS")
+    ctx._bp_wire(bel.find_then_pin(n_ah_stp), bel.find_execute_pin(n_sah0), "Met.SetHP0")
+    ctx._bp_set_pin(n_sah0, "bAnomalyHumPlaying", "false")
+    after_done_sync = [bel.find_then_pin(n_sah0), bel.find_else_pin(n_bhstp), bel.find_else_pin(n_bld)]
 
-    # SparkLight flicker if Anomaly & Pawn.ArcFlashTimer > 0
+    # Dirty-gated 3D Anomaly Clues (ZERO per-frame setter spam on normal/done meters!):
+    #   - Every ~2.92s (phase-offset by MeterIndex), unverified anomaly meters stutter subtle blue-white micro-arcs (48cd / 180cm)
+    #     + 3D spatialized SFX_Meter_ArcJolt (vol 0.24) + erratic red warning LED blink!
+    #   - Wrong-sign ArcFlashTimer > 0 overrides SparkLight to dramatic 320cd shock flash!
+    is_abn_p = bel.find_result_pin(ed.add_get_member_variable_node("bIsAnomaly"))
+    abn_live_p = _math2(
+        ed, bel, "BooleanAND",
+        is_abn_p,
+        _not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bLocalDone")), "Met.AbnNotD", ctx),
+        "Met.AbnLive", ctx,
+    )
+    t_now_m = bel.find_result_pin(ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.GetGameTimeInSeconds"))
+    n_mi_d = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Conv_IntToDouble")
+    ctx._bp_wire(mi_p, bel.find_input_pin(n_mi_d, "InInt"), "Met.MiD")
+    t_ph = _math2(ed, bel, "Add_DoubleDouble", t_now_m, _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_mi_d), "1.17", "Met.PhOff", ctx), "Met.TPh", ctx)
+    n_swin = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
+    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_ph, "2.15", "Met.WFrq", ctx), bel.find_input_pin(n_swin, "A"), "Met.SinW")
+    # Only a runaway disc arcs. On a forged slip the hum is the only warning.
+    live_fault = _math2(ed, bel, "BooleanAND", abn_live_p, _not_b(ed, bel, reverse, "Met.NoRev", ctx), "Met.LiveFault", ctx)
+    arc_win_p = _math2(ed, bel, "BooleanAND", live_fault, _math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(n_swin), "0.88", "Met.WHi", ctx), "Met.ArcWin", ctx)
+    n_sfst = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
+    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_ph, "21.0", "Met.FFrq", ctx), bel.find_input_pin(n_sfst, "A"), "Met.SinF")
+    idle_spk_p = _math2(ed, bel, "BooleanAND", arc_win_p, _math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(n_sfst), "0.15", "Met.FHi", ctx), "Met.IdSpk", ctx)
+
     n_gaf = ed.add_get_member_variable_node("ArcFlashTimer", pawn_cls_path)
     ctx._bp_wire(as_p, bel.find_self_pin(n_gaf), "Met.GAF")
-    n_bspk = ed.add_branch_node()
-    ctx._bp_wire_all([bel.find_then_pin(n_smat), bel.find_else_pin(n_bld)], bel.find_execute_pin(n_bspk), "Met.BrSpk")
-    ctx._bp_wire(_math2(ed, bel, "BooleanAND", bel.find_result_pin(ed.add_get_member_variable_node("bIsAnomaly")), _math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(n_gaf), "0.0", "Met.AFGT", ctx), "Met.SpkA", ctx), bel.find_condition_pin(n_bspk), "Met.SpkC")
-    n_gspk = ed.add_get_member_variable_node("SparkLight")
-    n_s1 = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
-    n_s0 = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
-    ctx._bp_wire(bel.find_then_pin(n_bspk), bel.find_execute_pin(n_s1), "Met.Spk1")
-    ctx._bp_wire(bel.find_result_pin(n_gspk), bel.find_self_pin(n_s1), "Met.Spk1S")
-    ctx._bp_set_pin(n_s1, "NewIntensity", "320.0")
-    ctx._bp_wire(bel.find_else_pin(n_bspk), bel.find_execute_pin(n_s0), "Met.Spk0")
-    ctx._bp_wire(bel.find_result_pin(n_gspk), bel.find_self_pin(n_s0), "Met.Spk0S")
-    ctx._bp_set_pin(n_s0, "NewIntensity", "0.0")
+    shock_spk_p = _math2(
+        ed, bel, "BooleanAND",
+        is_abn_p,
+        _math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(n_gaf), "0.0", "Met.AFGT", ctx),
+        "Met.ShkSpk", ctx,
+    )
+    n_sel_s1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectInt")
+    ctx._bp_set_pin(n_sel_s1, "A", "1")
+    ctx._bp_set_pin(n_sel_s1, "B", "0")
+    ctx._bp_wire(idle_spk_p, bel.find_input_pin(n_sel_s1, "bPickA"), "Met.SelS1")
+    n_sel_s2 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectInt")
+    ctx._bp_set_pin(n_sel_s2, "A", "2")
+    ctx._bp_wire(bel.find_result_pin(n_sel_s1), bel.find_input_pin(n_sel_s2, "B"), "Met.SelS2B")
+    ctx._bp_wire(shock_spk_p, bel.find_input_pin(n_sel_s2, "bPickA"), "Met.SelS2")
+    want_spk_st = bel.find_result_pin(n_sel_s2)
+
+    n_bspk_ch = ed.add_branch_node()
+    ctx._bp_wire_all(after_done_sync, bel.find_execute_pin(n_bspk_ch), "Met.BrSpkCh")
+    ctx._bp_wire(
+        _math2(ed, bel, "NotEqual_IntInt", want_spk_st, bel.find_result_pin(ed.add_get_member_variable_node("PrevSparkState")), "Met.SpkNeq", ctx),
+        bel.find_condition_pin(n_bspk_ch), "Met.CSpkCh",
+    )
+    n_sspk = ed.add_set_member_variable_node("PrevSparkState")
+    ctx._bp_wire(bel.find_then_pin(n_bspk_ch), bel.find_execute_pin(n_sspk), "Met.SetSpk")
+    ctx._bp_wire(want_spk_st, bel.find_input_pin(n_sspk, "PrevSparkState"), "Met.SetSpkV")
+    n_int1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_int1, "A", "48.0")
+    ctx._bp_set_pin(n_int1, "B", "0.0")
+    ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", want_spk_st, "1", "Met.EqS1", ctx), bel.find_input_pin(n_int1, "bPickA"), "Met.Int1P")
+    n_int2 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_int2, "A", "320.0")
+    ctx._bp_wire(bel.find_result_pin(n_int1), bel.find_input_pin(n_int2, "B"), "Met.Int2B")
+    ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", want_spk_st, "2", "Met.EqS2", ctx), bel.find_input_pin(n_int2, "bPickA"), "Met.Int2P")
+    n_s_int = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
+    ctx._bp_wire(bel.find_then_pin(n_sspk), bel.find_execute_pin(n_s_int), "Met.SpkSet")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("SparkLight")), bel.find_self_pin(n_s_int), "Met.SpkSetS")
+    ctx._bp_wire(bel.find_result_pin(n_int2), bel.find_input_pin(n_s_int, "NewIntensity"), "Met.SpkSetV")
+
+    # Rising-edge 3D spatial electric arc crackle on each micro-arc window!
+    n_bawc = ed.add_branch_node()
+    ctx._bp_wire_all([bel.find_then_pin(n_s_int), bel.find_else_pin(n_bspk_ch)], bel.find_execute_pin(n_bawc), "Met.BrAWC")
+    ctx._bp_wire(
+        _math2(ed, bel, "NotEqual_BoolBool", arc_win_p, bel.find_result_pin(ed.add_get_member_variable_node("bPrevArcWindow")), "Met.AWNeq", ctx),
+        bel.find_condition_pin(n_bawc), "Met.CAWC",
+    )
+    n_saw = ed.add_set_member_variable_node("bPrevArcWindow")
+    ctx._bp_wire(bel.find_then_pin(n_bawc), bel.find_execute_pin(n_saw), "Met.SetAW")
+    ctx._bp_wire(arc_win_p, bel.find_input_pin(n_saw, "bPrevArcWindow"), "Met.SetAWV")
+    n_baw_on = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_saw), bel.find_execute_pin(n_baw_on), "Met.BrAWOn")
+    ctx._bp_wire(arc_win_p, bel.find_condition_pin(n_baw_on), "Met.CAWOn")
+    p_arc3d = _play_at_loc(ed, bel, bel.find_then_pin(n_baw_on), "ArcCueSound", "0.24", "1.22", "Met.Arc3D", ctx)
+
+    # Dirty-gated erratic red warning LED blink on unverified anomaly meters!
+    n_sled = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
+    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_ph, "6.8", "Met.LFrq", ctx), bel.find_input_pin(n_sled, "A"), "Met.SinL")
+    want_lhide = _math2(ed, bel, "BooleanAND", abn_live_p, _math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(n_sled), "0.55", "Met.LHi", ctx), "Met.LHide", ctx)
+    n_blhc = ed.add_branch_node()
+    ctx._bp_wire_all([p_arc3d, bel.find_else_pin(n_baw_on), bel.find_else_pin(n_bawc)], bel.find_execute_pin(n_blhc), "Met.BrLHC")
+    ctx._bp_wire(
+        _math2(ed, bel, "NotEqual_BoolBool", want_lhide, bel.find_result_pin(ed.add_get_member_variable_node("bPrevLedHidden")), "Met.LHNeq", ctx),
+        bel.find_condition_pin(n_blhc), "Met.CLHC",
+    )
+    n_slh = ed.add_set_member_variable_node("bPrevLedHidden")
+    ctx._bp_wire(bel.find_then_pin(n_blhc), bel.find_execute_pin(n_slh), "Met.SetLH")
+    ctx._bp_wire(want_lhide, bel.find_input_pin(n_slh, "bPrevLedHidden"), "Met.SetLHV")
+    n_slv = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
+    ctx._bp_wire(bel.find_then_pin(n_slh), bel.find_execute_pin(n_slv), "Met.LedBlk")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("StatusLedMesh")), bel.find_self_pin(n_slv), "Met.LedBlkS")
+    ctx._bp_wire(_not_b(ed, bel, want_lhide, "Met.LedVis", ctx), bel.find_input_pin(n_slv, "bNewVisibility"), "Met.LedBlkV")
 
     ctx._bp_assert_clean_compile(bp, "BP_MeterBox_1F")
     ctx.asset_save_loaded(bp, only_if_is_dirty=False)
@@ -2787,7 +4640,7 @@ def _build_wardrobe_1f_bp(
     bge: Any,
     pawn_cls_path: str,
     audio_map: Dict[str, Any],
-    mi_lookup: Dict[str, Any],
+    meshes: Dict[str, Any],
 ) -> Any:
     fac = unreal.BlueprintFactory()
     ctx.safe_set_prop(fac, "parent_class", unreal.Actor)
@@ -2802,29 +4655,36 @@ def _build_wardrobe_1f_bp(
         handles = list(sub_sys.k2_gather_subobject_data_for_blueprint(bp))
         if handles:
             root_h = handles[0]
-            # Hollow 1999 wooden wardrobe shell (back, left, right, top, slatted front doors leaving interior clear for player!)
-            # Local +X faces room/corridor! Width(Y)=104cm, Depth(X)=72cm, Height(Z)=206cm
-            parts = [
-                ("WardrobeBack", (-34.0, 0.0, 103.0), (0.04, 1.04, 2.06)),
-                ("WardrobeLeft", (0.0, -50.0, 103.0), (0.72, 0.04, 2.06)),
-                ("WardrobeRight", (0.0, 50.0, 103.0), (0.72, 0.04, 2.06)),
-                ("WardrobeTop", (0.0, 0.0, 204.0), (0.74, 1.06, 0.05)),
-                ("WardrobeDoorL", (34.0, -25.0, 103.0), (0.03, 0.48, 2.00)),
-                ("WardrobeDoorR", (34.0, 25.0, 103.0), (0.03, 0.48, 2.00)),
-            ]
-            for pname, ploc, pscl in parts:
-                _, pc = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.StaticMeshComponent, pname)
-                if pc is not None:
-                    if cube_sm is not None:
-                        ctx.safe_set_prop(pc, "static_mesh", cube_sm)
-                    ctx.safe_set_prop(pc, "relative_location", unreal.Vector(*ploc))
-                    ctx.safe_set_prop(pc, "relative_scale3d", unreal.Vector(*pscl))
-                    ctx.safe_set_prop(pc, "cast_shadow", True)
-                    if pname.startswith("WardrobeDoor") and hasattr(unreal, "CollisionEnabled"):
-                        # Keep doors non-blocking inside so player teleports cleanly inside without snagging
-                        pc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-                    if mi_lookup.get("MI_Wood_AgedDoor") is not None:
-                        pc.set_material(0, mi_lookup["MI_Wood_AgedDoor"])
+            # All three Blender meshes share the same floor pivot, facing local +X.
+            for part, suffix in (("WardrobeBody", "Body"), ("WoodLeft", "Left"), ("WoodRight", "Right")):
+                _, pc = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.StaticMeshComponent, part)
+                ctx.safe_set_prop(pc, "static_mesh", meshes["SM_Blender_Wardrobe_" + suffix])
+                pc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+                ctx.safe_set_prop(pc, "cast_shadow", True)
+                ctx.safe_set_prop(pc, "generate_overlap_events", False)
+
+            # Hollow collision remains independent of trim and knobs. Never use a convex
+            # hull over the whole body: it would fill the hiding space.
+            for name, loc, size in (
+                ("WardrobeBack", (-32, 0, 104), (4, 104, 208)),
+                ("WardrobeLeft", (0, -50, 104), (68, 4, 208)),
+                ("WardrobeRight", (0, 50, 104), (68, 4, 208)),
+                ("WardrobeTop", (0, 0, 206), (68, 104, 4)),
+                ("WardrobeDoorL", (32, 24, 100), (4, 48, 200)),
+                ("WardrobeDoorR", (32, -24, 100), (4, 48, 200)),
+            ):
+                _, pc = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.StaticMeshComponent, name)
+                ctx.safe_set_prop(pc, "static_mesh", cube_sm)
+                ctx.safe_set_prop(pc, "relative_location", unreal.Vector(*loc))
+                ctx.safe_set_prop(pc, "relative_scale3d", unreal.Vector(*(v / 100 for v in size)))
+                ctx.safe_set_prop(pc, "cast_shadow", False)
+                ctx.safe_set_prop(pc, "visible", False)
+                ctx.safe_set_prop(pc, "hidden_in_game", True)
+
+            # True 3D aim/LOS anchor 4cm in front of wardrobe doors (upper chest height, clear of doors & TriggerSphere!)
+            _, aim_c = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SceneComponent, "AimAnchor")
+            if aim_c is not None:
+                ctx.safe_set_prop(aim_c, "relative_location", unreal.Vector(36.0, 0.0, 138.0))
 
             _, sphere_comp = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SphereComponent, "TriggerSphere")
             if sphere_comp is not None:
@@ -2837,6 +4697,7 @@ def _build_wardrobe_1f_bp(
 
     eg = bel.find_event_graph(bp)
     ed = bge.get_graph_editor(eg)
+    t_bool = bel.get_basic_type_by_name("bool")
     t_int = bel.get_basic_type_by_name("int")
     t_float = bel.get_basic_type_by_name("float")
     t_vec = bel.get_struct_type(unreal.Vector.static_struct())
@@ -2846,6 +4707,7 @@ def _build_wardrobe_1f_bp(
         ("ExitWorldLoc", t_vec, "(X=0.0,Y=0.0,Z=160.0)", True),
         ("PeekYawDeg", t_float, "0.0", True),
         ("LastHandledSeq", t_int, "0", False),
+        ("bPrevInsideThis", t_bool, "false", False),
         ("ToggleSound", t_sound, "", False),
     ):
         ed.add_member_variable(vn, vt, vd)
@@ -2858,12 +4720,12 @@ def _build_wardrobe_1f_bp(
         ctx.safe_set_prop(cdo, "ToggleSound", audio_map["SFX_Wardrobe_Toggle"])
 
     if sphere_comp is not None:
-        _wire_pawn_overlap_register(eg, ed, bel, sphere_comp, pawn_cls_path, 6, 7, False, "WdOv", ctx)
+        _wire_pawn_overlap_register(eg, ed, bel, sphere_comp, pawn_cls_path, 6, 7, False, "WdOv", ctx, claim_dot=0.78)
 
     # Tick:
-    # 1) Hide THIS wardrobe's solid 3D front doors while player is hiding inside it so the 2D slatted peephole
-    #    overlay (T_HUD_WardrobeSlits) has an unobstructed real 3D view of Lin Suqiu outside!
-    # 2) Handle [E] enter wardrobe -> auto turn OFF flashlight, set peek yaw, teleport inside!
+    # 1) Edge-triggered front door & trim visibility + solid collision toggle (0 per-frame idle calls!)
+    # 2) Handle [E] enter wardrobe -> disable doors immediately (zero 1-frame pop), auto turn OFF flashlight, set peek yaw, teleport inside!
+    # 3) Live LOS/crosshair focus refresh when overlapping.
     n_tk = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 0))
     n_gp_v = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerPawn")
     ctx._bp_set_pin(n_gp_v, "PlayerIndex", "0")
@@ -2885,22 +4747,68 @@ def _build_wardrobe_1f_bp(
         _math2(ed, bel, "Less_DoubleDouble", bel.find_result_pin(n_vdist), "15.0", "Wd.VisLT", ctx),
         "Wd.VisIn", ctx,
     )
+    prev_in = bel.find_result_pin(ed.add_get_member_variable_node("bPrevInsideThis"))
+    n_bvis_ch = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_cp_v), bel.find_execute_pin(n_bvis_ch), "Wd.VisBrCh")
+    ctx._bp_wire(_math2(ed, bel, "NotEqual_BoolBool", this_inside, prev_in, "Wd.VisNeq", ctx), bel.find_condition_pin(n_bvis_ch), "Wd.VisCCh")
+    n_spin = ed.add_set_member_variable_node("bPrevInsideThis")
+    ctx._bp_wire(bel.find_then_pin(n_bvis_ch), bel.find_execute_pin(n_spin), "Wd.SetPrevIn")
+    ctx._bp_wire(this_inside, bel.find_input_pin(n_spin, "bPrevInsideThis"), "Wd.SetPrevInV")
     show_doors = _not_b(ed, bel, this_inside, "Wd.VisShow", ctx)
-    n_vdl = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
-    n_vdr = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
-    ctx._bp_wire(bel.find_then_pin(n_cp_v), bel.find_execute_pin(n_vdl), "Wd.VisL")
-    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("WardrobeDoorL")), bel.find_self_pin(n_vdl), "Wd.VisLS")
-    ctx._bp_wire(show_doors, bel.find_input_pin(n_vdl, "bNewVisibility"), "Wd.VisLV")
-    ctx._bp_set_pin(n_vdl, "bPropagateToChildren", "false")
-    ctx._bp_wire(bel.find_then_pin(n_vdl), bel.find_execute_pin(n_vdr), "Wd.VisR")
-    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("WardrobeDoorR")), bel.find_self_pin(n_vdr), "Wd.VisRS")
-    ctx._bp_wire(show_doors, bel.find_input_pin(n_vdr, "bNewVisibility"), "Wd.VisRV")
-    ctx._bp_set_pin(n_vdr, "bPropagateToChildren", "false")
+    p_vis = bel.find_then_pin(n_spin)
+    for cname in ("WoodLeft", "WoodRight"):
+        nv = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
+        ctx._bp_wire(p_vis, bel.find_execute_pin(nv), f"Wd.Vis.{cname}")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node(cname)), bel.find_self_pin(nv), f"Wd.VisS.{cname}")
+        ctx._bp_wire(show_doors, bel.find_input_pin(nv, "bNewVisibility"), f"Wd.VisV.{cname}")
+        ctx._bp_set_pin(nv, "bPropagateToChildren", "false")
+        p_vis = bel.find_then_pin(nv)
+    # Toggle solid collision on WardrobeDoorL / WardrobeDoorR cleanly on edge (blocking when outside, NoCollision when inside!)
+    n_bcol = ed.add_branch_node()
+    ctx._bp_wire(p_vis, bel.find_execute_pin(n_bcol), "Wd.BrCol")
+    ctx._bp_wire(show_doors, bel.find_condition_pin(n_bcol), "Wd.CCol")
+    p_c1 = bel.find_then_pin(n_bcol)
+    for cname in ("WardrobeDoorL", "WardrobeDoorR"):
+        nc = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetCollisionEnabled")
+        ctx._bp_wire(p_c1, bel.find_execute_pin(nc), f"Wd.ColOn.{cname}")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node(cname)), bel.find_self_pin(nc), f"Wd.ColOnS.{cname}")
+        ctx._bp_set_pin(nc, "NewType", "QueryAndPhysics")
+        p_c1 = bel.find_then_pin(nc)
+    p_c0 = bel.find_else_pin(n_bcol)
+    for cname in ("WardrobeDoorL", "WardrobeDoorR"):
+        nc = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetCollisionEnabled")
+        ctx._bp_wire(p_c0, bel.find_execute_pin(nc), f"Wd.ColOff.{cname}")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node(cname)), bel.find_self_pin(nc), f"Wd.ColOffS.{cname}")
+        ctx._bp_set_pin(nc, "NewType", "NoCollision")
+        p_c0 = bel.find_then_pin(nc)
 
-    trig_p, _no_ps, as_p = _wire_tick_request_check(
-        eg, ed, bel, bel.find_then_pin(n_vdr), pawn_cls_path,
-        "InteractRequestActor", "InteractRequestSeq", "LastHandledSeq", "WdReq", ctx,
+    # Check [E] interact request using already-cast Pawn (zero duplicate Cast!)
+    n_gra = ed.add_get_member_variable_node("InteractRequestActor", pawn_cls_path)
+    n_grs = ed.add_get_member_variable_node("InteractRequestSeq", pawn_cls_path)
+    ctx._bp_wire(as_pv, bel.find_self_pin(n_gra), "WdReq.GRA")
+    ctx._bp_wire(as_pv, bel.find_self_pin(n_grs), "WdReq.GRS")
+    n_gown = ed.add_call_function_node("/Script/Engine.ActorComponent.GetOwner")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("TriggerSphere")), bel.find_self_pin(n_gown), "WdReq.Own")
+    n_eqa = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_ObjectObject")
+    ctx._bp_wire(bel.find_result_pin(n_gra), bel.find_input_pin(n_eqa, "A"), "WdReq.EqA")
+    ctx._bp_wire(bel.find_result_pin(n_gown), bel.find_input_pin(n_eqa, "B"), "WdReq.EqSelf")
+    n_neq = _math2(ed, bel, "NotEqual_IntInt", bel.find_result_pin(n_grs), bel.find_result_pin(ed.add_get_member_variable_node("LastHandledSeq")), "WdReq.Neq", ctx)
+    n_breq = ed.add_branch_node()
+    ctx._bp_wire_all([p_c1, p_c0, bel.find_else_pin(n_bvis_ch)], bel.find_execute_pin(n_breq), "WdReq.Br")
+    ctx._bp_wire(_math2(ed, bel, "BooleanAND", bel.find_result_pin(n_eqa), n_neq, "WdReq.And", ctx), bel.find_condition_pin(n_breq), "WdReq.Cond")
+    _wire_tick_focus_refresh(
+        eg, ed, bel, [bel.find_else_pin(n_breq)], as_pv, pawn_cls_path, 6, 7, False, "WdFoc", ctx,
+        claim_dot=0.78, keep_dot=0.65,
     )
+    n_sls = ed.add_set_member_variable_node("LastHandledSeq")
+    n_cra = ed.add_set_member_variable_node("InteractRequestActor", pawn_cls_path)
+    ctx._bp_wire(bel.find_then_pin(n_breq), bel.find_execute_pin(n_sls), "WdReq.SetLS")
+    ctx._bp_wire(bel.find_result_pin(n_grs), bel.find_input_pin(n_sls, "LastHandledSeq"), "WdReq.LSV")
+    ctx._bp_wire(bel.find_then_pin(n_sls), bel.find_execute_pin(n_cra), "WdReq.ClrRA")
+    ctx._bp_wire(as_pv, bel.find_self_pin(n_cra), "WdReq.ClrRAP")
+    trig_p = bel.find_then_pin(n_cra)
+    as_p = as_pv
+
     n_giw = ed.add_get_member_variable_node("bInWardrobe", pawn_cls_path)
     ctx._bp_wire(as_p, bel.find_self_pin(n_giw), "Wd.GIW")
     n_bnot = ed.add_branch_node()
@@ -2908,6 +4816,25 @@ def _build_wardrobe_1f_bp(
     ctx._bp_wire(_not_b(ed, bel, bel.find_result_pin(n_giw), "Wd.NotIn", ctx), bel.find_condition_pin(n_bnot), "Wd.CIn")
 
     p_cur = bel.find_then_pin(n_bnot)
+    # Immediately hide/disable doors & mark bPrevInsideThis=true so there is ZERO 1-frame door pop or collision snag!
+    n_spit1 = ed.add_set_member_variable_node("bPrevInsideThis")
+    ctx._bp_wire(p_cur, bel.find_execute_pin(n_spit1), "Wd.EntPrev")
+    ctx._bp_set_pin(n_spit1, "bPrevInsideThis", "true")
+    p_cur = bel.find_then_pin(n_spit1)
+    for cname in ("WoodLeft", "WoodRight"):
+        nv = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
+        ctx._bp_wire(p_cur, bel.find_execute_pin(nv), f"Wd.EntVis.{cname}")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node(cname)), bel.find_self_pin(nv), f"Wd.EntVisS.{cname}")
+        ctx._bp_set_pin(nv, "bNewVisibility", "false")
+        ctx._bp_set_pin(nv, "bPropagateToChildren", "false")
+        p_cur = bel.find_then_pin(nv)
+    for cname in ("WardrobeDoorL", "WardrobeDoorR"):
+        nc = ed.add_call_function_node("/Script/Engine.PrimitiveComponent.SetCollisionEnabled")
+        ctx._bp_wire(p_cur, bel.find_execute_pin(nc), f"Wd.EntCol.{cname}")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node(cname)), bel.find_self_pin(nc), f"Wd.EntColS.{cname}")
+        ctx._bp_set_pin(nc, "NewType", "NoCollision")
+        p_cur = bel.find_then_pin(nc)
+
     for pvar, src_var in (
         ("ActiveWardrobeInsideLoc", "InsideWorldLoc"),
         ("ActiveWardrobeExitLoc", "ExitWorldLoc"),
@@ -2918,6 +4845,18 @@ def _build_wardrobe_1f_bp(
         ctx._bp_wire(as_p, bel.find_self_pin(ns), f"Wd.{pvar}.P")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node(src_var)), bel.find_input_pin(ns, pvar), f"Wd.{pvar}.V")
         p_cur = bel.find_then_pin(ns)
+
+    # Record flashlight state BEFORE forcing flashlight OFF so exiting wardrobe auto-restores cleanly!
+    n_gfl_wd = ed.add_get_member_variable_node("bFlashlightOn", pawn_cls_path)
+    ctx._bp_wire(as_p, bel.find_self_pin(n_gfl_wd), "Wd.GFL")
+    n_sfbw = ed.add_set_member_variable_node("bFlashlightBeforeWardrobe", pawn_cls_path)
+    ctx._bp_wire(p_cur, bel.find_execute_pin(n_sfbw), "Wd.SetFBW")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_sfbw), "Wd.SetFBWP")
+    ctx._bp_wire(bel.find_result_pin(n_gfl_wd), bel.find_input_pin(n_sfbw, "bFlashlightBeforeWardrobe"), "Wd.SetFBWV")
+    p_cur = bel.find_then_pin(n_sfbw)
+
+    # Clear active world focus on entering wardrobe
+    p_cur = _wire_clear_pawn_focus(ed, bel, p_cur, as_p, pawn_cls_path, False, "Wd.EntClr", ctx)
 
     for pvar, lit in (("bInWardrobe", "true"), ("bHoldingBreath", "false"), ("bFlashlightOn", "false"), ("bInspectingMeter", "false"), ("bInspectingNote", "false")):
         ns = ed.add_set_member_variable_node(pvar, pawn_cls_path)
@@ -2948,7 +4887,14 @@ def _build_wardrobe_1f_bp(
     ctx._bp_wire(bel.find_then_pin(n_tp), bel.find_execute_pin(n_scr), "Wd.Rot")
     ctx._bp_wire(bel.find_result_pin(n_gpc), bel.find_self_pin(n_scr), "Wd.RotPC")
     ctx._bp_wire(bel.find_result_pin(n_mrot), bel.find_input_pin(n_scr, "NewRotation"), "Wd.RotV")
-    _play2d(ed, bel, bel.find_then_pin(n_scr), "ToggleSound", "0.90", "1.0", "Wd.Snd", ctx)
+    p_wdsnd = _play_at_loc(ed, bel, bel.find_then_pin(n_scr), "ToggleSound", "0.90", "1.0", "Wd.Snd", ctx)
+    # Notify player via Toast 27 when flashlight was auto-switched off on wardrobe entry!
+    n_gfbw_t = ed.add_get_member_variable_node("bFlashlightBeforeWardrobe", pawn_cls_path)
+    ctx._bp_wire(as_p, bel.find_self_pin(n_gfbw_t), "Wd.GFBW")
+    n_bt27 = ed.add_branch_node()
+    ctx._bp_wire(p_wdsnd, bel.find_execute_pin(n_bt27), "Wd.BrT27")
+    ctx._bp_wire(bel.find_result_pin(n_gfbw_t), bel.find_condition_pin(n_bt27), "Wd.CT27")
+    _set_toast_on_pawn(ed, bel, bel.find_then_pin(n_bt27), as_p, pawn_cls_path, "27", "3.8", "Wd.T27", ctx)
 
     ctx._bp_assert_clean_compile(bp, "BP_Wardrobe_1F")
     ctx.asset_save_loaded(bp, only_if_is_dirty=False)
@@ -2985,7 +4931,7 @@ def _build_knock_door_1f_bp(
             if bulb is not None:
                 if sph_sm is not None:
                     ctx.safe_set_prop(bulb, "static_mesh", sph_sm)
-                ctx.safe_set_prop(bulb, "relative_location", unreal.Vector(14.0, 0.0, 242.0))
+                ctx.safe_set_prop(bulb, "relative_location", unreal.Vector(14.0, 0.0, 254.0))
                 ctx.safe_set_prop(bulb, "relative_scale3d", unreal.Vector(0.08, 0.08, 0.08))
                 ctx.safe_set_prop(bulb, "cast_shadow", False)
                 ctx.safe_set_prop(bulb, "visible", False)
@@ -2993,7 +4939,7 @@ def _build_knock_door_1f_bp(
                     bulb.set_material(0, mi_lookup["MI_Breaker_Indicator_Red"])
             _, rlight = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.PointLightComponent, "BlackoutRedLight")
             if rlight is not None:
-                ctx.safe_set_prop(rlight, "relative_location", unreal.Vector(34.0, 0.0, 236.0))
+                ctx.safe_set_prop(rlight, "relative_location", unreal.Vector(34.0, 0.0, 250.0))
                 if hasattr(unreal, "ComponentMobility"):
                     ctx.safe_set_prop(rlight, "mobility", unreal.ComponentMobility.MOVABLE)
                 if hasattr(unreal, "LightUnits"):
@@ -3003,6 +4949,10 @@ def _build_knock_door_1f_bp(
                 ctx.safe_set_prop(rlight, "attenuation_radius", 340.0)
                 ctx.safe_set_prop(rlight, "cast_shadows", False)
                 ctx.safe_set_prop(rlight, "volumetric_scattering_intensity", 2.4)
+            # True 3D aim/LOS anchor 14cm in front of resident door surface (clear of backing wall & iron door static mesh!)
+            _, aim_c = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SceneComponent, "AimAnchor")
+            if aim_c is not None:
+                ctx.safe_set_prop(aim_c, "relative_location", unreal.Vector(14.0, 0.0, 140.0))
             _, sphere_comp = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SphereComponent, "TriggerSphere")
             if sphere_comp is not None:
                 ctx.safe_set_prop(sphere_comp, "relative_location", unreal.Vector(64.0, 0.0, 120.0))
@@ -3019,6 +4969,7 @@ def _build_knock_door_1f_bp(
     t_sound = bel.get_object_reference_type(unreal.SoundBase)
     for vn, vt, vd, edbl in (
         ("bIsBlackoutTarget", t_bool, "false", True),
+        ("bPrevShowRed", t_bool, "false", False),
         ("FakeReactionIndex", t_int, "0", True),
         ("LastKnockSeq", t_int, "0", False),
         ("KnockSound", t_sound, "", False),
@@ -3046,7 +4997,7 @@ def _build_knock_door_1f_bp(
             ctx.safe_set_prop(cdo, pn, audio_map[ak])
 
     if sphere_comp is not None:
-        _wire_pawn_overlap_register(eg, ed, bel, sphere_comp, pawn_cls_path, 7, 0, True, "KnkOv", ctx)
+        _wire_pawn_overlap_register(eg, ed, bel, sphere_comp, pawn_cls_path, 7, 0, True, "KnkOv", ctx, claim_dot=0.78)
 
     # Tick: update Blackout Red Indicator Light + handle [R] 3x knock request!
     n_tk = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 0))
@@ -3060,16 +5011,16 @@ def _build_knock_door_1f_bp(
     ctx._bp_wire(as_p, bel.find_self_pin(n_gbo), "Knk.GBO")
     show_red = _math2(ed, bel, "BooleanAND", bel.find_result_pin(n_gbo), bel.find_result_pin(ed.add_get_member_variable_node("bIsBlackoutTarget")), "Knk.ShowR", ctx)
 
-    # Play 3 rhythmic knocks (0.0s, +0.26s, +0.26s) then evaluate Blackout vs Fake Door reaction!
-    p_k1 = _play2d(ed, bel, trig_p, "KnockSound", "0.95", "1.0", "Knk.K1", ctx)
+    # Play 3 rhythmic spatialized knocks (0.0s, +0.26s, +0.26s) then evaluate Blackout vs Fake Door reaction!
+    p_k1 = _play_at_loc(ed, bel, trig_p, "KnockSound", "0.95", "1.0", "Knk.K1", ctx)
     n_d1 = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.Delay")
     ctx._bp_wire(p_k1, bel.find_execute_pin(n_d1), "Knk.D1")
     ctx._bp_set_pin(n_d1, "Duration", "0.26")
-    p_k2 = _play2d(ed, bel, bel.find_then_pin(n_d1), "KnockSound", "0.95", "0.98", "Knk.K2", ctx)
+    p_k2 = _play_at_loc(ed, bel, bel.find_then_pin(n_d1), "KnockSound", "0.95", "0.98", "Knk.K2", ctx)
     n_d2 = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.Delay")
     ctx._bp_wire(p_k2, bel.find_execute_pin(n_d2), "Knk.D2")
     ctx._bp_set_pin(n_d2, "Duration", "0.26")
-    p_k3 = _play2d(ed, bel, bel.find_then_pin(n_d2), "KnockSound", "0.95", "0.96", "Knk.K3", ctx)
+    p_k3 = _play_at_loc(ed, bel, bel.find_then_pin(n_d2), "KnockSound", "0.95", "0.96", "Knk.K3", ctx)
     n_d3 = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.Delay")
     ctx._bp_wire(p_k3, bel.find_execute_pin(n_d3), "Knk.D3")
     ctx._bp_set_pin(n_d3, "Duration", "0.42")
@@ -3079,11 +5030,11 @@ def _build_knock_door_1f_bp(
     ctx._bp_wire(bel.find_then_pin(n_d3), bel.find_execute_pin(n_bbo), "Knk.BrBO")
     ctx._bp_wire(bel.find_result_pin(n_gbo), bel.find_condition_pin(n_bbo), "Knk.CBO")
 
-    # Blackout Active: Target door -> eerie old cough + clear blackout + Toast 6! Else -> Rule 5 Death!
+    # Blackout Active: Target door -> eerie old cough behind door (3D spatial) + clear blackout! Else -> Rule 5 Death!
     n_btgt = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_bbo), bel.find_execute_pin(n_btgt), "Knk.BrTgt")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bIsBlackoutTarget")), bel.find_condition_pin(n_btgt), "Knk.CTgt")
-    p_cgh = _play2d(ed, bel, bel.find_then_pin(n_btgt), "CoughSound", "1.0", "0.96", "Knk.Cough", ctx)
+    p_cgh = _play_at_loc(ed, bel, bel.find_then_pin(n_btgt), "CoughSound", "1.0", "0.96", "Knk.Cough", ctx)
     n_sbo0 = ed.add_set_member_variable_node("bBlackoutActive", pawn_cls_path)
     n_sbod = ed.add_set_member_variable_node("bBlackoutDone", pawn_cls_path)
     ctx._bp_wire(p_cgh, bel.find_execute_pin(n_sbo0), "Knk.ClrBO")
@@ -3092,10 +5043,9 @@ def _build_knock_door_1f_bp(
     ctx._bp_wire(bel.find_then_pin(n_sbo0), bel.find_execute_pin(n_sbod), "Knk.DoneBO")
     ctx._bp_wire(as_p, bel.find_self_pin(n_sbod), "Knk.DoneBOP")
     ctx._bp_set_pin(n_sbod, "bBlackoutDone", "true")
-    _set_toast_on_pawn(ed, bel, bel.find_then_pin(n_sbod), as_p, pawn_cls_path, "6", "5.0", "Knk.T6", ctx)
 
-    # Wrong door during blackout -> violent door thud + DeathCauseId=5 + TriggerDeath!
-    p_wth = _play2d(ed, bel, bel.find_else_pin(n_btgt), "DoorThudSound", "1.0", "0.90", "Knk.WThud", ctx)
+    # Wrong door during blackout -> violent spatial door thud + DeathCauseId=5 + TriggerDeath!
+    p_wth = _play_at_loc(ed, bel, bel.find_else_pin(n_btgt), "DoorThudSound", "1.0", "0.90", "Knk.WThud", ctx)
     n_sdc5 = ed.add_set_member_variable_node("DeathCauseId", pawn_cls_path)
     n_td5 = ed.add_call_function_node(f"{pawn_cls_path}.TriggerDeath")
     ctx._bp_wire(p_wth, bel.find_execute_pin(n_sdc5), "Knk.DC5")
@@ -3104,33 +5054,45 @@ def _build_knock_door_1f_bp(
     ctx._bp_wire(bel.find_then_pin(n_sdc5), bel.find_execute_pin(n_td5), "Knk.TD5")
     ctx._bp_wire(as_p, bel.find_self_pin(n_td5), "Knk.TD5P")
 
-    # Normal exploration knock -> eerie cycling fake door reaction (knock-back / scratch / radio cutoff / thud / deadbolt)!
+    # Normal exploration knock -> eerie cycling spatial fake door reaction (knock-back / scratch / radio cutoff / thud / deadbolt)!
     idx_p = bel.find_result_pin(ed.add_get_member_variable_node("FakeReactionIndex"))
     cur_f = [bel.find_else_pin(n_bbo)]
     fake_specs = [
-        (0, "KnockSound", "0.78", "13"),
-        (1, "ScratchSound", "1.0", "14"),
-        (2, "RadioCutoffSound", "1.0", "17"),
-        (3, "DoorThudSound", "0.95", "18"),
-        (4, "DeadboltSound", "1.0", "19"),
+        (0, "KnockSound", "0.78"),
+        (1, "ScratchSound", "1.0"),
+        (2, "RadioCutoffSound", "1.0"),
+        (3, "DoorThudSound", "0.95"),
+        (4, "DeadboltSound", "1.0"),
     ]
     fake_done: List[Any] = []
-    for fid, snd_v, pit, tid in fake_specs:
+    for fid, snd_v, pit in fake_specs:
         nb = ed.add_branch_node()
         ctx._bp_wire_all(cur_f, bel.find_execute_pin(nb), f"Knk.FBr{fid}")
         ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", idx_p, str(fid), f"Knk.FEq{fid}", ctx), bel.find_condition_pin(nb), f"Knk.FC{fid}")
-        ps = _play2d(ed, bel, bel.find_then_pin(nb), snd_v, "0.95", pit, f"Knk.FS{fid}", ctx)
-        pt = _set_toast_on_pawn(ed, bel, ps, as_p, pawn_cls_path, tid, "4.6", f"Knk.FT{fid}", ctx)
-        fake_done.append(pt)
+        ps = _play_at_loc(ed, bel, bel.find_then_pin(nb), snd_v, "0.95", pit, f"Knk.FS{fid}", ctx)
+        fake_done.append(ps)
         cur_f = [bel.find_else_pin(nb)]
     fake_done.extend(cur_f)
     n_sfi = ed.add_set_member_variable_node("FakeReactionIndex")
     ctx._bp_wire_all(fake_done, bel.find_execute_pin(n_sfi), "Knk.IncFI")
     ctx._bp_wire(_math2(ed, bel, "Percent_IntInt", _math2(ed, bel, "Add_IntInt", idx_p, "1", "Knk.AddFI", ctx), "5", "Knk.ModFI", ctx), bel.find_input_pin(n_sfi, "FakeReactionIndex"), "Knk.FIV")
 
-    # Update Blackout indicator visibility/intensity on non-triggered tick path
+    # Live focus refresh + dirty-gated Blackout indicator visibility/intensity (zero per-frame idle calls!)
+    knk_after_foc = _wire_tick_focus_refresh(
+        eg, ed, bel, no_ps, as_p, pawn_cls_path, 7, 0, True, "KnkFoc", ctx,
+        claim_dot=0.78, keep_dot=0.65,
+    )
+    n_bsr_ch = ed.add_branch_node()
+    ctx._bp_wire_all(knk_after_foc, bel.find_execute_pin(n_bsr_ch), "Knk.BrSRCh")
+    ctx._bp_wire(
+        _math2(ed, bel, "NotEqual_BoolBool", show_red, bel.find_result_pin(ed.add_get_member_variable_node("bPrevShowRed")), "Knk.SRNeq", ctx),
+        bel.find_condition_pin(n_bsr_ch), "Knk.CSRCh",
+    )
+    n_spsr = ed.add_set_member_variable_node("bPrevShowRed")
+    ctx._bp_wire(bel.find_then_pin(n_bsr_ch), bel.find_execute_pin(n_spsr), "Knk.SetPSR")
+    ctx._bp_wire(show_red, bel.find_input_pin(n_spsr, "bPrevShowRed"), "Knk.SetPSRV")
     n_bsr = ed.add_branch_node()
-    ctx._bp_wire_all(no_ps, bel.find_execute_pin(n_bsr), "Knk.BrSR")
+    ctx._bp_wire(bel.find_then_pin(n_spsr), bel.find_execute_pin(n_bsr), "Knk.BrSR")
     ctx._bp_wire(show_red, bel.find_condition_pin(n_bsr), "Knk.CSR")
     n_v1 = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
     n_i1 = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
@@ -3140,6 +5102,9 @@ def _build_knock_door_1f_bp(
     ctx._bp_wire(bel.find_then_pin(n_v1), bel.find_execute_pin(n_i1), "Knk.I1")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("BlackoutRedLight")), bel.find_self_pin(n_i1), "Knk.I1S")
     ctx._bp_set_pin(n_i1, "NewIntensity", "56.0")
+    # One quiet knock from the marked door on the rising edge, never a global cue.
+    # The marker stays visible if the sound was missed. A cough is reserved for success.
+    _play_at_loc(ed, bel, bel.find_then_pin(n_i1), "KnockSound", "0.88", "0.76", "Knk.Beacon", ctx)
 
     n_v0 = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
     n_i0 = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
@@ -3156,7 +5121,7 @@ def _build_knock_door_1f_bp(
 
 
 # ---------------------------------------------------------------------------
-# 4i. BP_LinSuqiuAI (True Grounded Z=0 Patrol, Safety Period, Chase, 4.2s Wardrobe Sniff!)
+# 4i. BP_LinSuqiuAI (SkeletalMesh Grounded Z=0 Patrol, 6-State Anim, Smooth Turn, Micro-Twitch & Footsteps!)
 # ---------------------------------------------------------------------------
 def _build_lin_suqiu_ai_bp(
     ctx: Any,
@@ -3167,6 +5132,7 @@ def _build_lin_suqiu_ai_bp(
     gi_cls_path: str,
     audio_map: Dict[str, Any],
     char_meshes: Dict[str, Any],
+    char_assets: Optional[Dict[str, Any]] = None,
 ) -> Any:
     fac = unreal.BlueprintFactory()
     ctx.safe_set_prop(fac, "parent_class", unreal.Actor)
@@ -3174,48 +5140,102 @@ def _build_lin_suqiu_ai_bp(
     if bp is None:
         return None
 
+    char_sk = (char_assets or {}).get("skeletal_meshes", {})
+    char_anims = (char_assets or {}).get("anims", {})
+    char_mesh_dir = getattr(ctx, "CHAR_MESH_DEST_DIR", "/Game/Meshes/Characters")
+    sk_mesh = char_sk.get("SK_Ghost_LinSuqiu") or ctx.asset_load(f"{char_mesh_dir}/SK_Ghost_LinSuqiu")
+    anim_clips: Dict[str, Any] = {}
+    for prop_name, anim_name in (
+        ("AnimIdleTwitch", "AS_Lin_IdleTwitch"),
+        ("AnimPatrolWalk", "AS_Lin_PatrolWalk"),
+        ("AnimAlertStalk", "AS_Lin_AlertStalk"),
+        ("AnimChaseLunge", "AS_Lin_ChaseLunge"),
+        ("AnimWardrobeSniff", "AS_Lin_WardrobeSniff"),
+        ("AnimRetreatWalk", "AS_Lin_RetreatWalk"),
+    ):
+        clip = char_anims.get(anim_name) or ctx.asset_load(f"{char_mesh_dir}/Anims/{anim_name}")
+        if clip is not None:
+            anim_clips[prop_name] = clip
+
     sub_sys = ctx.get_subsystem("SubobjectDataSubsystem")
     if sub_sys is not None:
         handles = list(sub_sys.k2_gather_subobject_data_for_blueprint(bp))
         if handles:
             root_h = handles[0]
-            ghost_sm = char_meshes.get("SM_Ghost_LinSuqiu")
-            _, gmesh = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.StaticMeshComponent, "GhostMesh")
+            _, gmesh = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.SkeletalMeshComponent, "GhostMesh")
             if gmesh is not None:
-                if ghost_sm is not None:
-                    ctx.safe_set_prop(gmesh, "static_mesh", ghost_sm)
+                if sk_mesh is not None:
+                    ctx.safe_set_prop(gmesh, "skeletal_mesh_asset", sk_mesh)
+                    if hasattr(gmesh, "set_skeletal_mesh_asset"):
+                        try:
+                            gmesh.set_skeletal_mesh_asset(sk_mesh)
+                        except Exception:
+                            pass
+                if hasattr(unreal, "AnimationMode"):
+                    ctx.safe_set_prop(gmesh, "animation_mode", unreal.AnimationMode.ANIMATION_SINGLE_NODE)
+                idle_clip = anim_clips.get("AnimIdleTwitch")
+                if idle_clip is not None:
+                    anim_data = ctx.safe_get_prop(gmesh, "animation_data")
+                    if anim_data is not None:
+                        ctx.safe_set_prop(anim_data, "anim_to_play", idle_clip)
+                        ctx.safe_set_prop(anim_data, "saved_looping", True)
+                        ctx.safe_set_prop(anim_data, "saved_playing", True)
+                        ctx.safe_set_prop(anim_data, "saved_position", 0.0)
+                        ctx.safe_set_prop(anim_data, "saved_play_rate", 1.0)
+                        ctx.safe_set_prop(gmesh, "animation_data", anim_data)
+                ctx.safe_set_prop(gmesh, "component_use_fixed_skel_bounds", True)
+                ctx.safe_set_prop(gmesh, "bounds_scale", 1.25)
+                ctx.safe_set_prop(gmesh, "enable_update_rate_optimizations", True)
+                ctx.safe_set_prop(gmesh, "skip_kinematic_update_when_interpolating", True)
+                ctx.safe_set_prop(gmesh, "skip_bounds_update_when_interpolating", True)
+                ctx.safe_set_prop(gmesh, "per_bone_motion_blur", False)
+                ctx.safe_set_prop(gmesh, "disable_cloth_simulation", True)
+                ctx.safe_set_prop(gmesh, "disable_morph_target", True)
+                if hasattr(unreal, "VisibilityBasedAnimTickOption"):
+                    ctx.safe_set_prop(
+                        gmesh,
+                        "visibility_based_anim_tick_option",
+                        unreal.VisibilityBasedAnimTickOption.ONLY_TICK_POSE_WHEN_RENDERED,
+                    )
                 ctx.safe_set_prop(gmesh, "relative_location", unreal.Vector(0.0, 0.0, 0.0))
+                ctx.safe_set_prop(gmesh, "relative_rotation", unreal.Rotator(roll=0.0, pitch=0.0, yaw=0.0))
                 ctx.safe_set_prop(gmesh, "cast_shadow", True)
                 ctx.safe_set_prop(gmesh, "generate_overlap_events", False)
-                if hasattr(unreal, "CollisionEnabled"):
+                if hasattr(unreal, "CollisionEnabled") and hasattr(gmesh, "set_collision_enabled"):
                     gmesh.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
 
-            # Subtle eerie cyan moonlight rim light on Lin Suqiu so her silhouette reads chillingly in 540p!
+            # Subtle rear-top moonlight silhouette rim on Lin Suqiu (calibrated 2.0cd / 170cm -> zero corridor wash!)
             _, gl = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.PointLightComponent, "GhostRimLight")
             if gl is not None:
-                ctx.safe_set_prop(gl, "relative_location", unreal.Vector(28.0, 0.0, 148.0))
+                ctx.safe_set_prop(gl, "relative_location", unreal.Vector(-24.0, 0.0, 178.0))
                 if hasattr(unreal, "ComponentMobility"):
                     ctx.safe_set_prop(gl, "mobility", unreal.ComponentMobility.MOVABLE)
                 if hasattr(unreal, "LightUnits"):
                     ctx.safe_set_prop(gl, "intensity_units", unreal.LightUnits.CANDELAS)
-                ctx.safe_set_prop(gl, "intensity", 7.5)
+                ctx.safe_set_prop(gl, "intensity", 2.0)
                 ctx.safe_set_prop(gl, "light_color", ctx.make_rgb_color(132, 184, 242))
-                ctx.safe_set_prop(gl, "attenuation_radius", 210.0)
+                ctx.safe_set_prop(gl, "attenuation_radius", 170.0)
                 ctx.safe_set_prop(gl, "cast_shadows", False)
 
             _, whisp = ctx.add_blueprint_component(sub_sys, bp, root_h, unreal.AudioComponent, "GhostWhisperAudio")
             if whisp is not None:
                 if audio_map.get("SFX_Ghost_Whisper") is not None:
                     ctx.safe_set_prop(whisp, "sound", audio_map["SFX_Ghost_Whisper"])
-                ctx.safe_set_prop(whisp, "volume_multiplier", 0.55)
+                ctx.safe_set_prop(whisp, "volume_multiplier", 0.72)
+                ctx.safe_set_prop(whisp, "pitch_multiplier", 0.95)
                 ctx.safe_set_prop(whisp, "auto_activate", False)
                 ctx.safe_set_prop(whisp, "allow_spatialization", True)
-                ctx.safe_set_prop(whisp, "override_attenuation", True)
-                att = ctx.safe_get_prop(whisp, "attenuation_overrides")
-                if att is not None:
-                    ctx.safe_set_prop(att, "spatialize", True)
-                    ctx.safe_set_prop(att, "falloff_distance", 950.0)
-                    ctx.safe_set_prop(whisp, "attenuation_overrides", att)
+                att_ghost = ctx.asset_load(audio_mix_director.ATT_GHOST_SPATIAL_PATH)
+                if att_ghost is not None:
+                    ctx.safe_set_prop(whisp, "override_attenuation", False)
+                    ctx.safe_set_prop(whisp, "attenuation_settings", att_ghost)
+                else:
+                    ctx.safe_set_prop(whisp, "override_attenuation", True)
+                    att = ctx.safe_get_prop(whisp, "attenuation_overrides")
+                    if att is not None:
+                        ctx.safe_set_prop(att, "spatialize", True)
+                        ctx.safe_set_prop(att, "falloff_distance", 950.0)
+                        ctx.safe_set_prop(whisp, "attenuation_overrides", att)
 
     eg = bel.find_event_graph(bp)
     ed = bge.get_graph_editor(eg)
@@ -3224,15 +5244,30 @@ def _build_lin_suqiu_ai_bp(
     t_float = bel.get_basic_type_by_name("float")
     t_vec = bel.get_struct_type(unreal.Vector.static_struct())
     t_sound = bel.get_object_reference_type(unreal.SoundBase)
+    t_att = bel.get_object_reference_type(unreal.SoundAttenuation)
+    t_conc = bel.get_object_reference_type(unreal.SoundConcurrency)
+    t_anim = bel.get_object_reference_type(unreal.AnimationAsset)
 
-    # AIState: 0=Dormant (Exploration Safety Period), 1=Patrol, 2=Chase, 3=WardrobeSniff, 4=Retreat
+    # AIState: 0=Dormant (Exploration Safety Period), 1=Patrol/Investigate, 2=Chase, 3=WardrobeSniff, 4=Retreat
     for vn, vt, vd, edbl in (
-        ("AIState", t_int, "0", False),
+        ("AIState", t_int, "0", True),
         ("WaypointIdx", t_int, "0", False),
+        ("LastResetSeq", t_int, "0", False),
+        ("InitialLoc", t_vec, "(X=0.0,Y=-860.0,Z=0.0)", False),
+        ("InitialYaw", t_float, "90.0", False),
+        ("SuspicionMeter", t_float, "0.0", True),
+        ("ReliefCooldown", t_float, "0.0", True),
+        ("ChaseLoseTimer", t_float, "0.0", True),
         ("SniffTimer", t_float, "0.0", False),
         ("UnheldBreathSec", t_float, "0.0", False),
         ("RetreatTimer", t_float, "0.0", False),
-        ("bArchiveUnlocked", t_bool, "false", False),
+        ("bSniffSoundPlayed", t_bool, "false", False),
+        ("bFirstGhostWarningShown", t_bool, "false", False),
+        ("bSuspicionAlertPlayed", t_bool, "false", False),
+        ("bWasAlerting", t_bool, "false", True),
+        ("bHasInvestigate", t_bool, "false", False),
+        ("InvestigateLoc", t_vec, "(X=0.0,Y=0.0,Z=0.0)", False),
+        ("LastKnownLoc", t_vec, "(X=0.0,Y=0.0,Z=0.0)", False),
         ("WP0", t_vec, "(X=0.0,Y=-1280.0,Z=0.0)", True),
         ("WP1", t_vec, "(X=0.0,Y=0.0,Z=0.0)", True),
         ("WP2", t_vec, "(X=0.0,Y=1280.0,Z=0.0)", True),
@@ -3241,6 +5276,30 @@ def _build_lin_suqiu_ai_bp(
         ("SpotStingSound", t_sound, "", False),
         ("SniffSound", t_sound, "", False),
         ("BreachSound", t_sound, "", False),
+        ("GhostFootstepSound", t_sound, "", False),
+        ("GhostFootstepAttenuation", t_att, "", False),
+        ("GhostFootstepConcurrency", t_conc, "", False),
+        # 6-State Skeletal Animation clips (AS_Lin_*)
+        ("AnimIdleTwitch", t_anim, "", False),
+        ("AnimPatrolWalk", t_anim, "", False),
+        ("AnimAlertStalk", t_anim, "", False),
+        ("AnimChaseLunge", t_anim, "", False),
+        ("AnimWardrobeSniff", t_anim, "", False),
+        ("AnimRetreatWalk", t_anim, "", False),
+        # Animation state machine, patrol hesitation pause, micro-twitch & footstep/whisper state
+        ("CurrentAnimState", t_int, "0", True),
+        ("LastAnimState", t_int, "-1", False),
+        ("PatrolPauseCooldown", t_float, "9.0", False),
+        ("PatrolPauseRemain", t_float, "0.0", False),
+        ("TwitchCooldown", t_float, "3.2", False),
+        ("TwitchRemain", t_float, "0.0", False),
+        ("bTwitchActive", t_bool, "false", False),
+        ("TwitchPlayRate", t_float, "1.0", False),
+        ("DesiredPlayRate", t_float, "1.0", False),
+        ("AppliedPlayRate", t_float, "1.0", False),
+        ("CurrentMoveSpeed", t_float, "0.0", False),
+        ("GhostStepAccum", t_float, "0.0", False),
+        ("LastWhisperTier", t_int, "-1", False),
     ):
         ed.add_member_variable(vn, vt, vd)
         if edbl:
@@ -3255,20 +5314,57 @@ def _build_lin_suqiu_ai_bp(
     ):
         if audio_map.get(ak) is not None:
             ctx.safe_set_prop(cdo, pn, audio_map[ak])
+    step_snd = (
+        audio_map.get("SFX_Footstep_Concrete")
+        or ctx.asset_load(f"{ctx.AUDIO_DEST_DIR}/SFX_Footstep_Concrete")
+        or audio_map.get("SFX_Footstep_Damp")
+        or ctx.asset_load(f"{ctx.AUDIO_DEST_DIR}/SFX_Footstep_Damp")
+    )
+    if step_snd is not None:
+        ctx.safe_set_prop(cdo, "GhostFootstepSound", step_snd)
+    step_att = ctx.asset_load(audio_mix_director.ATT_GHOST_SPATIAL_PATH)
+    if step_att is not None:
+        ctx.safe_set_prop(cdo, "GhostFootstepAttenuation", step_att)
+    step_conc = (
+        ctx.asset_load(audio_mix_director.CONC_HORROR_VOICE_PATH)
+        or ctx.asset_load(audio_mix_director.CONC_FOOTSTEP_PATH)
+    )
+    if step_conc is not None:
+        ctx.safe_set_prop(cdo, "GhostFootstepConcurrency", step_conc)
+    for prop_name, clip in anim_clips.items():
+        ctx.safe_set_prop(cdo, prop_name, clip)
 
-    # BeginPlay: hide mesh & rim light during Exploration Safety Period (stays visible in Editor Capture Hero Shot 1!)
+    # BeginPlay: cache initial spawn transform for instant retry, then hide mesh & rim light during safety period!
     n_bp = bel.create_entry_point(eg, "entry self.ReceiveBeginPlay", unreal.Vector2D(0, 0))
+    n_bp_loc = ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")
+    n_bp_rot = ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorRotation")
+    n_bp_brk = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BreakRotator")
+    ctx._bp_wire(bel.find_result_pin(n_bp_rot), bel.find_input_pin(n_bp_brk, "InRot"), "AI.InitBrkR")
+    n_siloc = ed.add_set_member_variable_node("InitialLoc")
+    n_siyaw = ed.add_set_member_variable_node("InitialYaw")
+    ctx._bp_wire(bel.find_then_pin(n_bp), bel.find_execute_pin(n_siloc), "AI.InitLoc")
+    ctx._bp_wire(bel.find_result_pin(n_bp_loc), bel.find_input_pin(n_siloc, "InitialLoc"), "AI.InitLocV")
+    ctx._bp_wire(bel.find_then_pin(n_siloc), bel.find_execute_pin(n_siyaw), "AI.InitYaw")
+    ctx._bp_wire(bel.find_output_pin(n_bp_brk, "Yaw"), bel.find_input_pin(n_siyaw, "InitialYaw"), "AI.InitYawV")
     n_hg = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
     n_hl = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
-    ctx._bp_wire(bel.find_then_pin(n_bp), bel.find_execute_pin(n_hg), "AI.HideM")
+    ctx._bp_wire(bel.find_then_pin(n_siyaw), bel.find_execute_pin(n_hg), "AI.HideM")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostMesh")), bel.find_self_pin(n_hg), "AI.HideMS")
     ctx._bp_set_pin(n_hg, "bNewVisibility", "false")
     ctx._bp_wire(bel.find_then_pin(n_hg), bel.find_execute_pin(n_hl), "AI.HideL")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostRimLight")), bel.find_self_pin(n_hl), "AI.HideLS")
     ctx._bp_set_pin(n_hl, "bNewVisibility", "false")
 
-    # Helper to glide grounded (Z=0) toward target_vec at speed_str & face movement direction!
-    def _move_grounded_toward(in_exec: Any, target_vec_pin: Any, speed_str: str, dt_pin: Any, tag: str) -> Any:
+    # Helper to glide grounded (Z=0) toward target_vec at speed_str & smoothly RInterpTo yaw toward movement direction!
+    def _move_grounded_toward(
+        in_exec: Any,
+        target_vec_pin: Any,
+        speed_str: str,
+        dt_pin: Any,
+        tag: str,
+        turn_rate_str: str = "4.8",
+        play_rate_str: str = "1.0",
+    ) -> Any:
         n_my = ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")
         n_b1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BreakVector")
         ctx._bp_wire(target_vec_pin, bel.find_input_pin(n_b1, "InVec"), f"{tag}.BrkT")
@@ -3282,10 +5378,23 @@ def _build_lin_suqiu_ai_bp(
         ctx._bp_wire(dt_pin, bel.find_input_pin(n_vi, "DeltaTime"), f"{tag}.Dt")
         ctx._bp_set_pin(n_vi, "InterpSpeed", speed_str)
         n_sl = ed.add_call_function_node("/Script/Engine.Actor.K2_SetActorLocation")
-        ctx._bp_wire(in_exec, bel.find_execute_pin(n_sl), f"{tag}.SL")
+        ctx._bp_wire_all(in_exec if isinstance(in_exec, list) else [in_exec], bel.find_execute_pin(n_sl), f"{tag}.SL")
         ctx._bp_wire(bel.find_result_pin(n_vi), bel.find_input_pin(n_sl, "NewLocation"), f"{tag}.SLV")
         ctx._bp_set_pin(n_sl, "bSweep", "false")
         ctx._bp_set_pin(n_sl, "bTeleport", "true")
+        n_sms = ed.add_set_member_variable_node("CurrentMoveSpeed")
+        n_spr = ed.add_set_member_variable_node("DesiredPlayRate")
+        ctx._bp_wire(bel.find_then_pin(n_sl), bel.find_execute_pin(n_sms), f"{tag}.SMS")
+        ctx._bp_set_pin(n_sms, "CurrentMoveSpeed", speed_str)
+        ctx._bp_wire(bel.find_then_pin(n_sms), bel.find_execute_pin(n_spr), f"{tag}.SPR")
+        ctx._bp_set_pin(n_spr, "DesiredPlayRate", play_rate_str)
+        # Smooth yaw turn via RInterpTo (guarded by Dist2D > 5cm so stopping at target never snaps yaw to 0!)
+        n_md = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Vector_Distance2D")
+        ctx._bp_wire(bel.find_result_pin(n_my), bel.find_input_pin(n_md, "V1"), f"{tag}.MD1")
+        ctx._bp_wire(bel.find_result_pin(n_flat), bel.find_input_pin(n_md, "V2"), f"{tag}.MD2")
+        n_btrn = ed.add_branch_node()
+        ctx._bp_wire(bel.find_then_pin(n_spr), bel.find_execute_pin(n_btrn), f"{tag}.BrTrn")
+        ctx._bp_wire(_math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(n_md), "5.0", f"{tag}.MDGT", ctx), bel.find_condition_pin(n_btrn), f"{tag}.CTrn")
         n_la = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FindLookAtRotation")
         ctx._bp_wire(bel.find_result_pin(n_my), bel.find_input_pin(n_la, "Start"), f"{tag}.LA1")
         ctx._bp_wire(bel.find_result_pin(n_flat), bel.find_input_pin(n_la, "Target"), f"{tag}.LA2")
@@ -3295,11 +5404,53 @@ def _build_lin_suqiu_ai_bp(
         ctx._bp_set_pin(n_mr, "Roll", "0.0")
         ctx._bp_set_pin(n_mr, "Pitch", "0.0")
         ctx._bp_wire(bel.find_output_pin(n_br, "Yaw"), bel.find_input_pin(n_mr, "Yaw"), f"{tag}.Yaw")
+        n_cur_r = ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorRotation")
+        n_ri = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.RInterpTo")
+        ctx._bp_wire(bel.find_result_pin(n_cur_r), bel.find_input_pin(n_ri, "Current"), f"{tag}.RICur")
+        ctx._bp_wire(bel.find_result_pin(n_mr), bel.find_input_pin(n_ri, "Target"), f"{tag}.RITgt")
+        ctx._bp_wire(dt_pin, bel.find_input_pin(n_ri, "DeltaTime"), f"{tag}.RIDt")
+        ctx._bp_set_pin(n_ri, "InterpSpeed", turn_rate_str)
         n_sr = ed.add_call_function_node("/Script/Engine.Actor.K2_SetActorRotation")
-        ctx._bp_wire(bel.find_then_pin(n_sl), bel.find_execute_pin(n_sr), f"{tag}.SR")
-        ctx._bp_wire(bel.find_result_pin(n_mr), bel.find_input_pin(n_sr, "NewRotation"), f"{tag}.SRV")
+        ctx._bp_wire(bel.find_then_pin(n_btrn), bel.find_execute_pin(n_sr), f"{tag}.SR")
+        ctx._bp_wire(bel.find_result_pin(n_ri), bel.find_input_pin(n_sr, "NewRotation"), f"{tag}.SRV")
         ctx._bp_set_pin(n_sr, "bTeleportPhysics", "true")
-        return bel.find_then_pin(n_sr)
+        return [bel.find_then_pin(n_sr), bel.find_else_pin(n_btrn)]
+
+    def _face_target_smooth(
+        in_exec: Any,
+        target_vec_pin: Any,
+        dt_pin: Any,
+        turn_rate_str: str,
+        tag: str,
+    ) -> List[Any]:
+        """Smoothly turn yaw toward target_vec_pin via RInterpTo without translating feet."""
+        n_my = ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")
+        n_md = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Vector_Distance2D")
+        ctx._bp_wire(bel.find_result_pin(n_my), bel.find_input_pin(n_md, "V1"), f"{tag}.MD1")
+        ctx._bp_wire(target_vec_pin, bel.find_input_pin(n_md, "V2"), f"{tag}.MD2")
+        n_btrn = ed.add_branch_node()
+        ctx._bp_wire(in_exec, bel.find_execute_pin(n_btrn), f"{tag}.BrTrn")
+        ctx._bp_wire(_math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(n_md), "5.0", f"{tag}.MDGT", ctx), bel.find_condition_pin(n_btrn), f"{tag}.CTrn")
+        n_la = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FindLookAtRotation")
+        ctx._bp_wire(bel.find_result_pin(n_my), bel.find_input_pin(n_la, "Start"), f"{tag}.LA1")
+        ctx._bp_wire(target_vec_pin, bel.find_input_pin(n_la, "Target"), f"{tag}.LA2")
+        n_br = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BreakRotator")
+        ctx._bp_wire(bel.find_result_pin(n_la), bel.find_input_pin(n_br, "InRot"), f"{tag}.BrkR")
+        n_mr = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.MakeRotator")
+        ctx._bp_set_pin(n_mr, "Roll", "0.0")
+        ctx._bp_set_pin(n_mr, "Pitch", "0.0")
+        ctx._bp_wire(bel.find_output_pin(n_br, "Yaw"), bel.find_input_pin(n_mr, "Yaw"), f"{tag}.Yaw")
+        n_cur_r = ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorRotation")
+        n_ri = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.RInterpTo")
+        ctx._bp_wire(bel.find_result_pin(n_cur_r), bel.find_input_pin(n_ri, "Current"), f"{tag}.RICur")
+        ctx._bp_wire(bel.find_result_pin(n_mr), bel.find_input_pin(n_ri, "Target"), f"{tag}.RITgt")
+        ctx._bp_wire(dt_pin, bel.find_input_pin(n_ri, "DeltaTime"), f"{tag}.RIDt")
+        ctx._bp_set_pin(n_ri, "InterpSpeed", turn_rate_str)
+        n_sr = ed.add_call_function_node("/Script/Engine.Actor.K2_SetActorRotation")
+        ctx._bp_wire(bel.find_then_pin(n_btrn), bel.find_execute_pin(n_sr), f"{tag}.SR")
+        ctx._bp_wire(bel.find_result_pin(n_ri), bel.find_input_pin(n_sr, "NewRotation"), f"{tag}.SRV")
+        ctx._bp_set_pin(n_sr, "bTeleportPhysics", "true")
+        return [bel.find_then_pin(n_sr), bel.find_else_pin(n_btrn)]
 
     # ReceiveTick: Full State Machine (0 Dormant -> 1 Patrol -> 2 Chase -> 3 WardrobeSniff -> 4 Retreat)
     n_tk = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 0))
@@ -3311,14 +5462,105 @@ def _build_lin_suqiu_ai_bp(
     ctx._bp_wire(bel.find_result_pin(n_gp), bel.find_input_pin(n_cp, "Object"), "AI.PObj")
     as_p = ctx._bp_cast_obj_pin(n_cp)
 
-    # Pause AI if player dead or patrol complete
+    # Instant in-place floor retry reset check!
+    rst_ai, no_rst_ai = _wire_floor_reset_check(ed, bel, bel.find_then_pin(n_cp), as_p, pawn_cls_path, "AI.Rst", ctx)
+    p_ar = rst_ai
+    for vn, vv in (
+        ("AIState", "0"),
+        ("WaypointIdx", "0"),
+        ("SuspicionMeter", "0.0"),
+        ("ReliefCooldown", "0.0"),
+        ("ChaseLoseTimer", "0.0"),
+        ("SniffTimer", "0.0"),
+        ("UnheldBreathSec", "0.0"),
+        ("RetreatTimer", "0.0"),
+        ("bSniffSoundPlayed", "false"),
+        ("bFirstGhostWarningShown", "false"),
+        ("bSuspicionAlertPlayed", "false"),
+        ("bWasAlerting", "false"),
+        ("bHasInvestigate", "false"),
+        ("LastAnimState", "-1"),
+        ("CurrentAnimState", "0"),
+        ("PatrolPauseCooldown", "9.0"),
+        ("PatrolPauseRemain", "0.0"),
+        ("TwitchCooldown", "3.2"),
+        ("TwitchRemain", "0.0"),
+        ("bTwitchActive", "false"),
+        ("TwitchPlayRate", "1.0"),
+        ("DesiredPlayRate", "1.0"),
+        ("AppliedPlayRate", "1.0"),
+        ("CurrentMoveSpeed", "0.0"),
+        ("GhostStepAccum", "0.0"),
+        ("LastWhisperTier", "-1"),
+    ):
+        ns = ed.add_set_member_variable_node(vn)
+        ctx._bp_wire(p_ar, bel.find_execute_pin(ns), f"AI.Rst.{vn}")
+        ctx._bp_set_pin(ns, vn, vv)
+        p_ar = bel.find_then_pin(ns)
+    n_ar_mrot = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_SetRelativeRotation")
+    n_ar_mpr = ed.add_call_function_node("/Script/Engine.SkeletalMeshComponent.SetPlayRate")
+    n_ar_hm = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
+    n_ar_hl = ed.add_call_function_node("/Script/Engine.SceneComponent.SetVisibility")
+    n_ar_ws = ed.add_call_function_node("/Script/Engine.AudioComponent.Stop")
+    n_ar_wv = ed.add_call_function_node("/Script/Engine.AudioComponent.SetVolumeMultiplier")
+    n_ar_wp = ed.add_call_function_node("/Script/Engine.AudioComponent.SetPitchMultiplier")
+    ctx._bp_wire(p_ar, bel.find_execute_pin(n_ar_mrot), "AI.Rst.MRot")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostMesh")), bel.find_self_pin(n_ar_mrot), "AI.Rst.MRotS")
+    ctx._bp_set_pin(n_ar_mrot, "NewRotation", "(Pitch=0.0,Yaw=0.0,Roll=0.0)")
+    ctx._bp_set_pin(n_ar_mrot, "bSweep", "false")
+    ctx._bp_set_pin(n_ar_mrot, "bTeleport", "true")
+    ctx._bp_wire(bel.find_then_pin(n_ar_mrot), bel.find_execute_pin(n_ar_mpr), "AI.Rst.MPR")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostMesh")), bel.find_self_pin(n_ar_mpr), "AI.Rst.MPRS")
+    ctx._bp_set_pin(n_ar_mpr, "Rate", "1.0")
+    ctx._bp_wire(bel.find_then_pin(n_ar_mpr), bel.find_execute_pin(n_ar_hm), "AI.Rst.HM")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostMesh")), bel.find_self_pin(n_ar_hm), "AI.Rst.HMS")
+    ctx._bp_set_pin(n_ar_hm, "bNewVisibility", "false")
+    ctx._bp_wire(bel.find_then_pin(n_ar_hm), bel.find_execute_pin(n_ar_hl), "AI.Rst.HL")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostRimLight")), bel.find_self_pin(n_ar_hl), "AI.Rst.HLS")
+    ctx._bp_set_pin(n_ar_hl, "bNewVisibility", "false")
+    ctx._bp_wire(bel.find_then_pin(n_ar_hl), bel.find_execute_pin(n_ar_ws), "AI.Rst.WS")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostWhisperAudio")), bel.find_self_pin(n_ar_ws), "AI.Rst.WSS")
+    ctx._bp_wire(bel.find_then_pin(n_ar_ws), bel.find_execute_pin(n_ar_wv), "AI.Rst.WV")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostWhisperAudio")), bel.find_self_pin(n_ar_wv), "AI.Rst.WVS")
+    ctx._bp_set_pin(n_ar_wv, "NewVolumeMultiplier", "0.72")
+    ctx._bp_wire(bel.find_then_pin(n_ar_wv), bel.find_execute_pin(n_ar_wp), "AI.Rst.WP")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostWhisperAudio")), bel.find_self_pin(n_ar_wp), "AI.Rst.WPS")
+    ctx._bp_set_pin(n_ar_wp, "NewPitchMultiplier", "0.95")
+    n_ar_tp = ed.add_call_function_node("/Script/Engine.Actor.K2_SetActorLocation")
+    ctx._bp_wire(bel.find_then_pin(n_ar_wp), bel.find_execute_pin(n_ar_tp), "AI.Rst.Tp")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("InitialLoc")), bel.find_input_pin(n_ar_tp, "NewLocation"), "AI.Rst.TpV")
+    ctx._bp_set_pin(n_ar_tp, "bSweep", "false")
+    ctx._bp_set_pin(n_ar_tp, "bTeleport", "true")
+    n_ar_mr = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.MakeRotator")
+    ctx._bp_set_pin(n_ar_mr, "Roll", "0.0")
+    ctx._bp_set_pin(n_ar_mr, "Pitch", "0.0")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("InitialYaw")), bel.find_input_pin(n_ar_mr, "Yaw"), "AI.Rst.RYaw")
+    n_ar_rot = ed.add_call_function_node("/Script/Engine.Actor.K2_SetActorRotation")
+    ctx._bp_wire(bel.find_then_pin(n_ar_tp), bel.find_execute_pin(n_ar_rot), "AI.Rst.Rot")
+    ctx._bp_wire(bel.find_result_pin(n_ar_mr), bel.find_input_pin(n_ar_rot, "NewRotation"), "AI.Rst.RotV")
+    ctx._bp_set_pin(n_ar_rot, "bTeleportPhysics", "true")
+
+    # Pause AI if player dead or patrol complete (and clear GhostAlertLevel cleanly)
     p_fail = ed.add_get_member_variable_node("bRuleFailed", pawn_cls_path)
     p_comp = ed.add_get_member_variable_node("bPatrolComplete", pawn_cls_path)
     ctx._bp_wire(as_p, bel.find_self_pin(p_fail), "AI.PF")
     ctx._bp_wire(as_p, bel.find_self_pin(p_comp), "AI.PC")
     n_bal = ed.add_branch_node()
-    ctx._bp_wire(bel.find_then_pin(n_cp), bel.find_execute_pin(n_bal), "AI.BrAl")
+    ctx._bp_wire(no_rst_ai, bel.find_execute_pin(n_bal), "AI.BrAl")
     ctx._bp_wire(_not_b(ed, bel, _math2(ed, bel, "BooleanOR", bel.find_result_pin(p_fail), bel.find_result_pin(p_comp), "AI.End", ctx), "AI.Al", ctx), bel.find_condition_pin(n_bal), "AI.CAl")
+    n_gal_end = ed.add_set_member_variable_node("GhostAlertLevel", pawn_cls_path)
+    ctx._bp_wire(bel.find_else_pin(n_bal), bel.find_execute_pin(n_gal_end), "AI.GalEnd")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_gal_end), "AI.GalEndP")
+    ctx._bp_set_pin(n_gal_end, "GhostAlertLevel", "0")
+    n_wa_end = ed.add_set_member_variable_node("bWasAlerting")
+    ctx._bp_wire(bel.find_then_pin(n_gal_end), bel.find_execute_pin(n_wa_end), "AI.WaEnd")
+    ctx._bp_set_pin(n_wa_end, "bWasAlerting", "false")
+    n_lwt_end = ed.add_set_member_variable_node("LastWhisperTier")
+    ctx._bp_wire(bel.find_then_pin(n_wa_end), bel.find_execute_pin(n_lwt_end), "AI.LwtEnd")
+    ctx._bp_set_pin(n_lwt_end, "LastWhisperTier", "-1")
+    n_ws_end = ed.add_call_function_node("/Script/Engine.AudioComponent.Stop")
+    ctx._bp_wire(bel.find_then_pin(n_lwt_end), bel.find_execute_pin(n_ws_end), "AI.WsEnd")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostWhisperAudio")), bel.find_self_pin(n_ws_end), "AI.WsEndS")
 
     # Compute 2D distance to player & update Pawn.GhostDistance (when active)
     n_ploc = ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")
@@ -3349,7 +5591,60 @@ def _build_lin_suqiu_ai_bp(
     n_wp_pl = ed.add_call_function_node("/Script/Engine.AudioComponent.Play")
     ctx._bp_wire(bel.find_then_pin(n_bwk), bel.find_execute_pin(n_s1), "AI.Wk1")
     ctx._bp_set_pin(n_s1, "AIState", "1")
-    ctx._bp_wire(bel.find_then_pin(n_s1), bel.find_execute_pin(n_smv), "AI.ShowM")
+    # Normal first wake (non-Tutorial Step 5): grant 12s ReliefCooldown grace & relocate to farthest waypoint if < 1100cm!
+    n_bwk_norm = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_s1), bel.find_execute_pin(n_bwk_norm), "AI.BrWkN")
+    ctx._bp_wire(_not_b(ed, bel, bel.find_result_pin(n_gt5), "AI.NotT5Wk", ctx), bel.find_condition_pin(n_bwk_norm), "AI.CWkN")
+    n_src_wk = ed.add_set_member_variable_node("ReliefCooldown")
+    ctx._bp_wire(bel.find_then_pin(n_bwk_norm), bel.find_execute_pin(n_src_wk), "AI.WkRC")
+    ctx._bp_set_pin(n_src_wk, "ReliefCooldown", "12.0")
+    n_bwk_far = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_src_wk), bel.find_execute_pin(n_bwk_far), "AI.BrWkFar")
+    ctx._bp_wire(_math2(ed, bel, "Less_DoubleDouble", dist_p, "1100.0", "AI.WkLT1100", ctx), bel.find_condition_pin(n_bwk_far), "AI.CWkFar")
+    # Pure farthest-waypoint selector across WP0..WP4 so she never spawns behind the player's neck!
+    best_wp_p = bel.find_result_pin(ed.add_get_member_variable_node("WP0"))
+    n_wd0 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Vector_Distance2D")
+    ctx._bp_wire(best_wp_p, bel.find_input_pin(n_wd0, "V1"), "AI.FWP0A")
+    ctx._bp_wire(bel.find_result_pin(n_ploc), bel.find_input_pin(n_wd0, "V2"), "AI.FWP0B")
+    best_d_p = bel.find_result_pin(n_wd0)
+    best_idx_p: Any = "0"
+    for wi in (1, 2, 3, 4):
+        wpi_p = bel.find_result_pin(ed.add_get_member_variable_node(f"WP{wi}"))
+        n_wdi = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Vector_Distance2D")
+        ctx._bp_wire(wpi_p, bel.find_input_pin(n_wdi, "V1"), f"AI.FWP{wi}A")
+        ctx._bp_wire(bel.find_result_pin(n_ploc), bel.find_input_pin(n_wdi, "V2"), f"AI.FWP{wi}B")
+        wdi_p = bel.find_result_pin(n_wdi)
+        pick_wi = _math2(ed, bel, "Greater_DoubleDouble", wdi_p, best_d_p, f"AI.FWP{wi}Gt", ctx)
+        n_sv_w = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectVector")
+        ctx._bp_wire(wpi_p, bel.find_input_pin(n_sv_w, "A"), f"AI.FWP{wi}VA")
+        ctx._bp_wire(best_wp_p, bel.find_input_pin(n_sv_w, "B"), f"AI.FWP{wi}VB")
+        ctx._bp_wire(pick_wi, bel.find_input_pin(n_sv_w, "bPickA"), f"AI.FWP{wi}VP")
+        best_wp_p = bel.find_result_pin(n_sv_w)
+        n_sf_w = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+        ctx._bp_wire(wdi_p, bel.find_input_pin(n_sf_w, "A"), f"AI.FWP{wi}FA")
+        ctx._bp_wire(best_d_p, bel.find_input_pin(n_sf_w, "B"), f"AI.FWP{wi}FB")
+        ctx._bp_wire(pick_wi, bel.find_input_pin(n_sf_w, "bPickA"), f"AI.FWP{wi}FP")
+        best_d_p = bel.find_result_pin(n_sf_w)
+        n_si_w = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectInt")
+        ctx._bp_set_pin(n_si_w, "A", str(wi))
+        if isinstance(best_idx_p, str):
+            ctx._bp_set_pin(n_si_w, "B", best_idx_p)
+        else:
+            ctx._bp_wire(best_idx_p, bel.find_input_pin(n_si_w, "B"), f"AI.FWP{wi}IB")
+        ctx._bp_wire(pick_wi, bel.find_input_pin(n_si_w, "bPickA"), f"AI.FWP{wi}IP")
+        best_idx_p = bel.find_result_pin(n_si_w)
+    n_tp_wk = ed.add_call_function_node("/Script/Engine.Actor.K2_SetActorLocation")
+    ctx._bp_wire(bel.find_then_pin(n_bwk_far), bel.find_execute_pin(n_tp_wk), "AI.WkTp")
+    ctx._bp_wire(best_wp_p, bel.find_input_pin(n_tp_wk, "NewLocation"), "AI.WkTpV")
+    ctx._bp_set_pin(n_tp_wk, "bSweep", "false")
+    ctx._bp_set_pin(n_tp_wk, "bTeleport", "true")
+    n_swpi_wk = ed.add_set_member_variable_node("WaypointIdx")
+    ctx._bp_wire(bel.find_then_pin(n_tp_wk), bel.find_execute_pin(n_swpi_wk), "AI.WkWP")
+    ctx._bp_wire(
+        _math2(ed, bel, "Percent_IntInt", _math2(ed, bel, "Add_IntInt", best_idx_p, "1", "AI.WkWPAdd", ctx), "5", "AI.WkWPMod", ctx),
+        bel.find_input_pin(n_swpi_wk, "WaypointIdx"), "AI.WkWPV",
+    )
+    ctx._bp_wire_all([bel.find_then_pin(n_swpi_wk), bel.find_else_pin(n_bwk_far), bel.find_else_pin(n_bwk_norm)], bel.find_execute_pin(n_smv), "AI.ShowM")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostMesh")), bel.find_self_pin(n_smv), "AI.ShowMS")
     ctx._bp_set_pin(n_smv, "bNewVisibility", "true")
     ctx._bp_wire(bel.find_then_pin(n_smv), bel.find_execute_pin(n_slv), "AI.ShowL")
@@ -3358,29 +5653,66 @@ def _build_lin_suqiu_ai_bp(
     ctx._bp_wire(bel.find_then_pin(n_slv), bel.find_execute_pin(n_wp_pl), "AI.Whisp")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostWhisperAudio")), bel.find_self_pin(n_wp_pl), "AI.WhispS")
     ctx._bp_set_pin(n_wp_pl, "StartTime", "0.0")
-    t_gig, _f_gig, as_gig = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_then_pin(n_wp_pl), "AI.GIG", ctx)
+    ghost_1f, _ = _split_floor(ed, bel, bel.find_then_pin(n_wp_pl), "AI.GIG.Floor", ctx, as_p, pawn_cls_path)
+    t_gig, _f_gig, as_gig = build_game_framework._wire_cast_gi(eg, ed, bel, gi_cls_path, ghost_1f, "AI.GIG", ctx)
     n_ugh = ed.add_call_function_node(f"{gi_cls_path}.UnlockGhost1F")
     ctx._bp_wire(t_gig, bel.find_execute_pin(n_ugh), "AI.UGh")
     ctx._bp_wire(as_gig, bel.find_self_pin(n_ugh), "AI.UGhS")
 
-    # Active (State >= 1): push live GhostDistance to Pawn for dynamic Heartbeat!
+    # Active (State >= 1): push live GhostDistance + decay ReliefCooldown + subtle eerie hover breath on GhostMesh!
     n_sgd = ed.add_set_member_variable_node("GhostDistance", pawn_cls_path)
     ctx._bp_wire(bel.find_else_pin(n_bs0), bel.find_execute_pin(n_sgd), "AI.SetGD")
     ctx._bp_wire(as_p, bel.find_self_pin(n_sgd), "AI.SetGDP")
     ctx._bp_wire(dist_p, bel.find_input_pin(n_sgd, "GhostDistance"), "AI.GDV")
 
-    # Fetch Tutorial Step 5 flag + Player in Wardrobe flag once for States 1/2/3!
+    n_src = ed.add_set_member_variable_node("ReliefCooldown")
+    ctx._bp_wire(bel.find_then_pin(n_sgd), bel.find_execute_pin(n_src), "AI.DecRC")
+    n_rc_max = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FMax")
+    ctx._bp_wire(_math2(ed, bel, "Subtract_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("ReliefCooldown")), dt_p, "AI.SubRC", ctx), bel.find_input_pin(n_rc_max, "A"), "AI.RCMaxA")
+    ctx._bp_set_pin(n_rc_max, "B", "0.0")
+    ctx._bp_wire(bel.find_result_pin(n_rc_max), bel.find_input_pin(n_src, "ReliefCooldown"), "AI.RCV")
+    rc_now = bel.find_output_pin(n_src, "Output_Get")
+
+    # Grounded SkeletalMesh: hover float removed so feet stay strictly planted at Z=0!
+    # Reset per-frame movement speed & base play rate before state machine runs.
+    gt_ai = bel.find_result_pin(ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.GetGameTimeInSeconds"))
+    n_cms0 = ed.add_set_member_variable_node("CurrentMoveSpeed")
+    n_dpr1 = ed.add_set_member_variable_node("DesiredPlayRate")
+    ctx._bp_wire(bel.find_then_pin(n_src), bel.find_execute_pin(n_cms0), "AI.Cms0")
+    ctx._bp_set_pin(n_cms0, "CurrentMoveSpeed", "0.0")
+    ctx._bp_wire(bel.find_then_pin(n_cms0), bel.find_execute_pin(n_dpr1), "AI.Dpr1")
+    ctx._bp_set_pin(n_dpr1, "DesiredPlayRate", "1.0")
+
+    # Fetch Tutorial Step 5 flag, Player Wardrobe flag, and Taboo Fairness Hold (RedLamp Stage 1 OR Opera active!)
     n_pt5 = ed.add_get_member_variable_node("bTutorialStep5GhostActive", pawn_cls_path)
     ctx._bp_wire(as_p, bel.find_self_pin(n_pt5), "AI.PT5")
     is_t5_p = bel.find_result_pin(n_pt5)
     n_p_tut = ed.add_get_member_variable_node("bTutorialActive", pawn_cls_path)
     ctx._bp_wire(as_p, bel.find_self_pin(n_p_tut), "AI.PTut")
     is_tut_p = bel.find_result_pin(n_p_tut)
+    n_prla = ed.add_get_member_variable_node("bRedLampActive", pawn_cls_path)
+    n_prls = ed.add_get_member_variable_node("RedLampStage", pawn_cls_path)
+    n_popa = ed.add_get_member_variable_node("bOperaActive", pawn_cls_path)
+    ctx._bp_wire(as_p, bel.find_self_pin(n_prla), "AI.PRLA")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_prls), "AI.PRLS")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_popa), "AI.POPA")
+    taboo_hold_p = _math2(
+        ed, bel, "BooleanOR",
+        _math2(ed, bel, "BooleanAND", bel.find_result_pin(n_prla), _math2(ed, bel, "EqualEqual_IntInt", bel.find_result_pin(n_prls), "1", "AI.RLS1", ctx), "AI.RLHold", ctx),
+        bel.find_result_pin(n_popa),
+        "AI.TabHold", ctx,
+    )
+    n_pfl = ed.add_get_member_variable_node("bFlashlightOn", pawn_cls_path)
+    n_pwd = ed.add_get_member_variable_node("bInWardrobe", pawn_cls_path)
+    n_pnt = ed.add_get_member_variable_node("LastNoiseTimer", pawn_cls_path)
+    n_pnr = ed.add_get_member_variable_node("LastNoiseRadius", pawn_cls_path)
+    n_pnl = ed.add_get_member_variable_node("LastNoiseLoc", pawn_cls_path)
+    for gn, gtag in ((n_pfl, "PFL"), (n_pwd, "PWD"), (n_pnt, "PNT"), (n_pnr, "PNR"), (n_pnl, "PNL")):
+        ctx._bp_wire(as_p, bel.find_self_pin(gn), f"AI.{gtag}")
 
     # Current waypoint vector lookup (WP0..WP4)
     wp_idx = bel.find_result_pin(ed.add_get_member_variable_node("WaypointIdx"))
     def _select_wp(tag: str) -> Any:
-        # Chain SelectVector for WP0..WP4
         cur_v = bel.find_result_pin(ed.add_get_member_variable_node("WP4"))
         for i in (3, 2, 1, 0):
             nsv = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectVector")
@@ -3390,11 +5722,105 @@ def _build_lin_suqiu_ai_bp(
             cur_v = bel.find_result_pin(nsv)
         return cur_v
 
-    # State 1: Patrol along corridor waypoints (145 cm/s) + Detect Player (or immediate slow Tutorial Step 5 approach!)
+    # Single-writer live 3-tier threat signal on Pawn.GhostAlertLevel with hysteresis + unified safe-clear toast!
+    #   0 = Safe / Retreat / Far patrol (>=880cm hysteresis exit & low suspicion)
+    #   1 = Warning (ochre banner: approaching <820cm or Suspicion>=0.35, re-triggers on EVERY approach, even through closed doors!)
+    #   2 = Danger (red banner: active State 2 chase)
+    #   3 = Sniff Danger (red banner: State 3 outside wardrobe -> hold Space)
+    susp_pre_p = bel.find_result_pin(ed.add_get_member_variable_node("SuspicionMeter"))
+    was_al_p = bel.find_result_pin(ed.add_get_member_variable_node("bWasAlerting"))
+    n_wd_th = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_wd_th, "A", "880.0")
+    ctx._bp_set_pin(n_wd_th, "B", "820.0")
+    ctx._bp_wire(was_al_p, bel.find_input_pin(n_wd_th, "bPickA"), "AI.WDThP")
+    n_ws_th = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_ws_th, "A", "0.25")
+    ctx._bp_set_pin(n_ws_th, "B", "0.35")
+    ctx._bp_wire(was_al_p, bel.find_input_pin(n_ws_th, "bPickA"), "AI.WSThP")
+    s1_warn_p = _math2(
+        ed, bel, "BooleanAND",
+        _math2(ed, bel, "BooleanAND", _math2(ed, bel, "EqualEqual_IntInt", st_p, "1", "AI.WSt1", ctx), _not_b(ed, bel, is_t5_p, "AI.WNotT5", ctx), "AI.WElig", ctx),
+        _math2(ed, bel, "BooleanOR", _math2(ed, bel, "Less_DoubleDouble", dist_p, bel.find_result_pin(n_wd_th), "AI.WDist", ctx), _math2(ed, bel, "GreaterEqual_DoubleDouble", susp_pre_p, bel.find_result_pin(n_ws_th), "AI.WSusp", ctx), "AI.WProx", ctx),
+        "AI.S1Warn", ctx,
+    )
+    s2_dang_p = _math2(ed, bel, "BooleanAND", _math2(ed, bel, "EqualEqual_IntInt", st_p, "2", "AI.DSt2", ctx), _not_b(ed, bel, is_t5_p, "AI.DNotT5", ctx), "AI.S2Dang", ctx)
+    s3_snif_p = _math2(
+        ed, bel, "BooleanAND",
+        _math2(ed, bel, "EqualEqual_IntInt", st_p, "3", "AI.SSt3", ctx),
+        _math2(ed, bel, "BooleanOR", _not_b(ed, bel, is_t5_p, "AI.SNotT5", ctx), bel.find_result_pin(n_pwd), "AI.SElig", ctx),
+        "AI.S3Snif", ctx,
+    )
+    n_glv1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectInt")
+    ctx._bp_set_pin(n_glv1, "A", "1")
+    ctx._bp_set_pin(n_glv1, "B", "0")
+    ctx._bp_wire(s1_warn_p, bel.find_input_pin(n_glv1, "bPickA"), "AI.Glv1P")
+    n_glv2 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectInt")
+    ctx._bp_set_pin(n_glv2, "A", "2")
+    ctx._bp_wire(bel.find_result_pin(n_glv1), bel.find_input_pin(n_glv2, "B"), "AI.Glv2B")
+    ctx._bp_wire(s2_dang_p, bel.find_input_pin(n_glv2, "bPickA"), "AI.Glv2P")
+    n_glv3 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectInt")
+    ctx._bp_set_pin(n_glv3, "A", "3")
+    ctx._bp_wire(bel.find_result_pin(n_glv2), bel.find_input_pin(n_glv3, "B"), "AI.Glv3B")
+    ctx._bp_wire(s3_snif_p, bel.find_input_pin(n_glv3, "bPickA"), "AI.Glv3P")
+    n_sgal = ed.add_set_member_variable_node("GhostAlertLevel", pawn_cls_path)
+    ctx._bp_wire(bel.find_then_pin(n_dpr1), bel.find_execute_pin(n_sgal), "AI.SetGAL")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_sgal), "AI.SetGALP")
+    ctx._bp_wire(bel.find_result_pin(n_glv3), bel.find_input_pin(n_sgal, "GhostAlertLevel"), "AI.SetGALV")
+
+    # Unified safe-clear transition: ONLY fire Toast 30 (corridor safe) or Toast 31 (wardrobe safe to exit)
+    # when GhostAlertLevel genuinely drops from >0 back to 0 (guarantees warning/danger & safe-clear NEVER conflict!).
+    n_bgal_pos = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_sgal), bel.find_execute_pin(n_bgal_pos), "AI.BrGalPos")
+    ctx._bp_wire(_math2(ed, bel, "Greater_IntInt", bel.find_result_pin(n_glv3), "0", "AI.GalGT0", ctx), bel.find_condition_pin(n_bgal_pos), "AI.CGalPos")
+    n_swa_t = ed.add_set_member_variable_node("bWasAlerting")
+    ctx._bp_wire(bel.find_then_pin(n_bgal_pos), bel.find_execute_pin(n_swa_t), "AI.SetWaT")
+    ctx._bp_set_pin(n_swa_t, "bWasAlerting", "true")
+    n_bwas_al = ed.add_branch_node()
+    ctx._bp_wire(bel.find_else_pin(n_bgal_pos), bel.find_execute_pin(n_bwas_al), "AI.BrWasAl")
+    ctx._bp_wire(was_al_p, bel.find_condition_pin(n_bwas_al), "AI.CWasAl")
+    n_swa_f = ed.add_set_member_variable_node("bWasAlerting")
+    ctx._bp_wire(bel.find_then_pin(n_bwas_al), bel.find_execute_pin(n_swa_f), "AI.SetWaF")
+    ctx._bp_set_pin(n_swa_f, "bWasAlerting", "false")
+    n_bclr_el = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_swa_f), bel.find_execute_pin(n_bclr_el), "AI.BrClrEl")
+    ctx._bp_wire(
+        _math2(ed, bel, "BooleanOR", _not_b(ed, bel, is_t5_p, "AI.ClrNotT5", ctx), bel.find_result_pin(n_pwd), "AI.ClrElig", ctx),
+        bel.find_condition_pin(n_bclr_el), "AI.CClrEl",
+    )
+    n_bclr_wd = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_bclr_el), bel.find_execute_pin(n_bclr_wd), "AI.BrClrWd")
+    ctx._bp_wire(bel.find_result_pin(n_pwd), bel.find_condition_pin(n_bclr_wd), "AI.CClrWd")
+    p_clr_t31 = _set_toast_on_pawn(ed, bel, bel.find_then_pin(n_bclr_wd), as_p, pawn_cls_path, "31", "4.5", "AI.ClrT31", ctx)
+    p_clr_t30 = _set_toast_on_pawn(ed, bel, bel.find_else_pin(n_bclr_wd), as_p, pawn_cls_path, "30", "3.8", "AI.ClrT30", ctx)
+
+    # Somatic proximity & suspicion warning: push Pawn.HeartRatePulse when approaching < 750cm or Suspicion >= 0.40!
+    prox_hr_p = _clamp_f(ed, bel, _math2(ed, bel, "Divide_DoubleDouble", _math2(ed, bel, "Subtract_DoubleDouble", "750.0", dist_p, "AI.HRSub", ctx), "550.0", "AI.HRDiv", ctx), "0.0", "0.90", "AI.HRClp", ctx)
+    susp_hr_p = _clamp_f(ed, bel, _math2(ed, bel, "Multiply_DoubleDouble", susp_pre_p, "0.85", "AI.SHRM", ctx), "0.0", "0.85", "AI.SHRClp", ctx)
+    boost_hr_p = _math2(ed, bel, "FMax", prox_hr_p, susp_hr_p, "AI.BHR", ctx)
+    need_phr = _math2(
+        ed, bel, "BooleanOR",
+        _math2(ed, bel, "Less_DoubleDouble", dist_p, "750.0", "AI.HRLT750", ctx),
+        _math2(ed, bel, "GreaterEqual_DoubleDouble", susp_pre_p, "0.40", "AI.HRGE40", ctx),
+        "AI.NeedHR", ctx,
+    )
+    n_bphr = ed.add_branch_node()
+    ctx._bp_wire_all(
+        [bel.find_then_pin(n_swa_t), bel.find_else_pin(n_bwas_al), bel.find_else_pin(n_bclr_el), p_clr_t31, p_clr_t30],
+        bel.find_execute_pin(n_bphr), "AI.BrPHR",
+    )
+    ctx._bp_wire(need_phr, bel.find_condition_pin(n_bphr), "AI.CPHR")
+    n_gphr = ed.add_get_member_variable_node("HeartRatePulse", pawn_cls_path)
+    ctx._bp_wire(as_p, bel.find_self_pin(n_gphr), "AI.GPHR")
+    n_sphr = ed.add_set_member_variable_node("HeartRatePulse", pawn_cls_path)
+    ctx._bp_wire(bel.find_then_pin(n_bphr), bel.find_execute_pin(n_sphr), "AI.SPHR")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_sphr), "AI.SPHRP")
+    ctx._bp_wire(_math2(ed, bel, "FMax", bel.find_result_pin(n_gphr), boost_hr_p, "AI.PHRMx", ctx), bel.find_input_pin(n_sphr, "HeartRatePulse"), "AI.SPHRV")
+
+    # State 1: Patrol / Acoustic Investigate + Honest Dual-Sense Perception (Cone + Wall LOS + Hearing + Fair Suspicion Ramp!)
     n_bs1 = ed.add_branch_node()
-    ctx._bp_wire(bel.find_then_pin(n_sgd), bel.find_execute_pin(n_bs1), "AI.BrS1")
+    ctx._bp_wire_all([bel.find_then_pin(n_sphr), bel.find_else_pin(n_bphr)], bel.find_execute_pin(n_bs1), "AI.BrS1")
     ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", st_p, "1", "AI.Eq1", ctx), bel.find_condition_pin(n_bs1), "AI.CS1")
-    # In Tutorial Step 5, walk slowly down corridor toward player (or into State 3 immediately if already hidden!)
+    # Tutorial Step 5 bypasses Patrol -> slow guided corridor approach
     n_bs1_t5 = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_bs1), bel.find_execute_pin(n_bs1_t5), "AI.S1T5Br")
     ctx._bp_wire(is_t5_p, bel.find_condition_pin(n_bs1_t5), "AI.S1T5C")
@@ -3402,76 +5828,362 @@ def _build_lin_suqiu_ai_bp(
     ctx._bp_wire(bel.find_then_pin(n_bs1_t5), bel.find_execute_pin(n_s2_t5), "AI.T5To2")
     ctx._bp_set_pin(n_s2_t5, "AIState", "2")
 
+    # Patrol movement: investigate LastNoiseLoc (168 cm/s) if bHasInvestigate, else patrol WP0..WP4 (145 cm/s)
+    # with calm-patrol hesitation pauses (0.85..1.35s every 7.5..12.5s) where she stops & listens in IdleTwitch!
+    n_binv_mv = ed.add_branch_node()
+    ctx._bp_wire(bel.find_else_pin(n_bs1_t5), bel.find_execute_pin(n_binv_mv), "AI.BrInvMv")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bHasInvestigate")), bel.find_condition_pin(n_binv_mv), "AI.CInvMv")
+    n_clr_pp_inv = ed.add_set_member_variable_node("PatrolPauseRemain")
+    ctx._bp_wire(bel.find_then_pin(n_binv_mv), bel.find_execute_pin(n_clr_pp_inv), "AI.InvClrPP")
+    ctx._bp_set_pin(n_clr_pp_inv, "PatrolPauseRemain", "0.0")
+    inv_loc_p = bel.find_result_pin(ed.add_get_member_variable_node("InvestigateLoc"))
+    p_inv_mv = _move_grounded_toward(bel.find_then_pin(n_clr_pp_inv), inv_loc_p, "168.0", dt_p, "AI.InvMv", turn_rate_str="4.8", play_rate_str="1.0")
+    n_inv_d = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Vector_Distance2D")
+    ctx._bp_wire(bel.find_result_pin(ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")), bel.find_input_pin(n_inv_d, "V1"), "AI.InvD1")
+    ctx._bp_wire(inv_loc_p, bel.find_input_pin(n_inv_d, "V2"), "AI.InvD2")
+    n_binv_ar = ed.add_branch_node()
+    ctx._bp_wire_all(p_inv_mv, bel.find_execute_pin(n_binv_ar), "AI.BrInvAr")
+    ctx._bp_wire(_math2(ed, bel, "Less_DoubleDouble", bel.find_result_pin(n_inv_d), "115.0", "AI.InvLT", ctx), bel.find_condition_pin(n_binv_ar), "AI.CInvAr")
+    n_cinv = ed.add_set_member_variable_node("bHasInvestigate")
+    ctx._bp_wire(bel.find_then_pin(n_binv_ar), bel.find_execute_pin(n_cinv), "AI.ClrInv")
+    ctx._bp_set_pin(n_cinv, "bHasInvestigate", "false")
+
+    # Calm patrol check (Suspicion < 0.25 && !bHasInvestigate && !is_t5_p): irregular hesitation pauses!
+    n_bcalm = ed.add_branch_node()
+    ctx._bp_wire(bel.find_else_pin(n_binv_mv), bel.find_execute_pin(n_bcalm), "AI.BrCalm")
+    ctx._bp_wire(_math2(ed, bel, "Less_DoubleDouble", susp_pre_p, "0.25", "AI.CalmLT", ctx), bel.find_condition_pin(n_bcalm), "AI.CCalm")
+    n_clr_pp_al = ed.add_set_member_variable_node("PatrolPauseRemain")
+    ctx._bp_wire(bel.find_else_pin(n_bcalm), bel.find_execute_pin(n_clr_pp_al), "AI.AlClrPP")
+    ctx._bp_set_pin(n_clr_pp_al, "PatrolPauseRemain", "0.0")
+
+    n_bpin = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_bcalm), bel.find_execute_pin(n_bpin), "AI.BrPPIn")
+    ctx._bp_wire(_math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("PatrolPauseRemain")), "0.0", "AI.PPGT0", ctx), bel.find_condition_pin(n_bpin), "AI.CPPIn")
+    n_spp_dec = ed.add_set_member_variable_node("PatrolPauseRemain")
+    ctx._bp_wire(bel.find_then_pin(n_bpin), bel.find_execute_pin(n_spp_dec), "AI.PPDec")
+    ctx._bp_wire(
+        _math2(ed, bel, "FMax", _math2(ed, bel, "Subtract_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("PatrolPauseRemain")), dt_p, "AI.PPSub", ctx), "0.0", "AI.PPMx", ctx),
+        bel.find_input_pin(n_spp_dec, "PatrolPauseRemain"), "AI.PPDecV",
+    )
+
+    n_spcd_dec = ed.add_set_member_variable_node("PatrolPauseCooldown")
+    ctx._bp_wire(bel.find_else_pin(n_bpin), bel.find_execute_pin(n_spcd_dec), "AI.PPCDDec")
+    ctx._bp_wire(
+        _math2(ed, bel, "Subtract_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("PatrolPauseCooldown")), dt_p, "AI.PPCDSub", ctx),
+        bel.find_input_pin(n_spcd_dec, "PatrolPauseCooldown"), "AI.PPCDV",
+    )
+    n_bpptrig = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_spcd_dec), bel.find_execute_pin(n_bpptrig), "AI.BrPPTrig")
+    ctx._bp_wire(_math2(ed, bel, "LessEqual_DoubleDouble", bel.find_output_pin(n_spcd_dec, "Output_Get"), "0.0", "AI.PPCDLE", ctx), bel.find_condition_pin(n_bpptrig), "AI.CPPTrig")
+    # Deterministic irrational hash of world time & location -> PatrolPauseRemain [0.85..1.35s], PatrolPauseCooldown [7.5..12.5s]
+    n_pp_brk = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BreakVector")
+    ctx._bp_wire(bel.find_result_pin(n_mloc), bel.find_input_pin(n_pp_brk, "InVec"), "AI.PPBrk")
+    pp_seed = _math2(
+        ed, bel, "Add_DoubleDouble",
+        _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", gt_ai, "11.37", "AI.PPT", ctx), _math2(ed, bel, "Multiply_DoubleDouble", bel.find_output_pin(n_pp_brk, "X"), "0.017", "AI.PPX", ctx), "AI.PPSTX", ctx),
+        _math2(ed, bel, "Multiply_DoubleDouble", bel.find_output_pin(n_pp_brk, "Y"), "0.023", "AI.PPY", ctx),
+        "AI.PPSeed", ctx,
+    )
+    n_pp_s1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
+    ctx._bp_wire(pp_seed, bel.find_input_pin(n_pp_s1, "A"), "AI.PPS1")
+    n_pp_a1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Abs")
+    ctx._bp_wire(bel.find_result_pin(n_pp_s1), bel.find_input_pin(n_pp_a1, "A"), "AI.PPA1")
+    n_pp_lr1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Lerp")
+    ctx._bp_set_pin(n_pp_lr1, "A", "0.85")
+    ctx._bp_set_pin(n_pp_lr1, "B", "1.35")
+    ctx._bp_wire(bel.find_result_pin(n_pp_a1), bel.find_input_pin(n_pp_lr1, "Alpha"), "AI.PPLr1")
+
+    n_pp_c2 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Cos")
+    ctx._bp_wire(_math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", pp_seed, "1.618", "AI.PPGM", ctx), "0.43", "AI.PPGA", ctx), bel.find_input_pin(n_pp_c2, "A"), "AI.PPC2")
+    n_pp_a2 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Abs")
+    ctx._bp_wire(bel.find_result_pin(n_pp_c2), bel.find_input_pin(n_pp_a2, "A"), "AI.PPA2")
+    n_pp_lr2 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Lerp")
+    ctx._bp_set_pin(n_pp_lr2, "A", "7.5")
+    ctx._bp_set_pin(n_pp_lr2, "B", "12.5")
+    ctx._bp_wire(bel.find_result_pin(n_pp_a2), bel.find_input_pin(n_pp_lr2, "Alpha"), "AI.PPLr2")
+
+    n_spp_set = ed.add_set_member_variable_node("PatrolPauseRemain")
+    n_spcd_set = ed.add_set_member_variable_node("PatrolPauseCooldown")
+    ctx._bp_wire(bel.find_then_pin(n_bpptrig), bel.find_execute_pin(n_spp_set), "AI.PPSet")
+    ctx._bp_wire(bel.find_result_pin(n_pp_lr1), bel.find_input_pin(n_spp_set, "PatrolPauseRemain"), "AI.PPSetV")
+    ctx._bp_wire(bel.find_then_pin(n_spp_set), bel.find_execute_pin(n_spcd_set), "AI.PPCDSet")
+    ctx._bp_wire(bel.find_result_pin(n_pp_lr2), bel.find_input_pin(n_spcd_set, "PatrolPauseCooldown"), "AI.PPCDSetV")
+
     wp_vec = _select_wp("AI.Pat")
-    p_pat = _move_grounded_toward(bel.find_else_pin(n_bs1_t5), wp_vec, "145.0", dt_p, "AI.PatMv")
-    # Advance waypoint if within 75cm
+    p_pat = _move_grounded_toward([bel.find_else_pin(n_bpptrig), bel.find_then_pin(n_clr_pp_al)], wp_vec, "145.0", dt_p, "AI.PatMv", turn_rate_str="4.8", play_rate_str="1.0")
     n_wpd = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Vector_Distance2D")
     ctx._bp_wire(bel.find_result_pin(ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")), bel.find_input_pin(n_wpd, "V1"), "AI.WPD1")
     ctx._bp_wire(wp_vec, bel.find_input_pin(n_wpd, "V2"), "AI.WPD2")
     n_bwp = ed.add_branch_node()
-    ctx._bp_wire(p_pat, bel.find_execute_pin(n_bwp), "AI.BrWP")
+    ctx._bp_wire_all(p_pat, bel.find_execute_pin(n_bwp), "AI.BrWP")
     ctx._bp_wire(_math2(ed, bel, "Less_DoubleDouble", bel.find_result_pin(n_wpd), "75.0", "AI.WPLT", ctx), bel.find_condition_pin(n_bwp), "AI.CWP")
     n_swpi = ed.add_set_member_variable_node("WaypointIdx")
     ctx._bp_wire(bel.find_then_pin(n_bwp), bel.find_execute_pin(n_swpi), "AI.IncWP")
     ctx._bp_wire(_math2(ed, bel, "Percent_IntInt", _math2(ed, bel, "Add_IntInt", wp_idx, "1", "AI.AddWP", ctx), "5", "AI.ModWP", ctx), bel.find_input_pin(n_swpi, "WaypointIdx"), "AI.WPV")
+    after_pat_mv = [
+        bel.find_then_pin(n_cinv),
+        bel.find_else_pin(n_binv_ar),
+        bel.find_then_pin(n_spp_dec),
+        bel.find_then_pin(n_spcd_set),
+        bel.find_then_pin(n_swpi),
+        bel.find_else_pin(n_bwp),
+    ]
 
-    # Detection check (not in wardrobe & dist < detectRadius)
-    n_pfl = ed.add_get_member_variable_node("bFlashlightOn", pawn_cls_path)
-    n_pwd = ed.add_get_member_variable_node("bInWardrobe", pawn_cls_path)
-    ctx._bp_wire(as_p, bel.find_self_pin(n_pfl), "AI.PFL")
-    ctx._bp_wire(as_p, bel.find_self_pin(n_pwd), "AI.PWD")
-    n_pv = ed.add_call_function_node("/Script/Engine.Actor.GetVelocity")
-    ctx._bp_wire(as_p, bel.find_self_pin(n_pv), "AI.PV")
-    n_pspd = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.VSize")
-    ctx._bp_wire(bel.find_result_pin(n_pv), bel.find_input_pin(n_pspd, "A"), "AI.PSpd")
-    loud_p = _math2(ed, bel, "BooleanOR", bel.find_result_pin(n_pfl), _math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(n_pspd), "210.0", "AI.Spr", ctx), "AI.Loud", ctx)
-    n_drad = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
-    ctx._bp_set_pin(n_drad, "A", "740.0")
-    ctx._bp_set_pin(n_drad, "B", "420.0")
-    ctx._bp_wire(loud_p, bel.find_input_pin(n_drad, "bPickA"), "AI.RadP")
-    det_c = _math2(ed, bel, "BooleanAND", _not_b(ed, bel, bel.find_result_pin(n_pwd), "AI.NotWd", ctx), _math2(ed, bel, "Less_DoubleDouble", dist_p, bel.find_result_pin(n_drad), "AI.DLT", ctx), "AI.Det", ctx)
+    # Honest Hearing Check: !taboo_hold && !bInWardrobe && Pawn.LastNoiseTimer > 0 && Dist2D(AI, LastNoiseLoc) < LastNoiseRadius
+    not_tab_hold = _not_b(ed, bel, taboo_hold_p, "AI.NotTHP", ctx)
+    n_ndist = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Vector_Distance2D")
+    ctx._bp_wire(bel.find_result_pin(n_mloc), bel.find_input_pin(n_ndist, "V1"), "AI.ND1")
+    ctx._bp_wire(bel.find_result_pin(n_pnl), bel.find_input_pin(n_ndist, "V2"), "AI.ND2")
+    heard_p = _math2(
+        ed, bel, "BooleanAND",
+        _math2(
+            ed, bel, "BooleanAND",
+            _math2(ed, bel, "BooleanAND", _not_b(ed, bel, bel.find_result_pin(n_pwd), "AI.HNotWd", ctx), not_tab_hold, "AI.HC0", ctx),
+            _math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(n_pnt), "0.0", "AI.HGT", ctx),
+            "AI.HC1", ctx,
+        ),
+        _math2(ed, bel, "Less_DoubleDouble", bel.find_result_pin(n_ndist), bel.find_result_pin(n_pnr), "AI.HDLT", ctx),
+        "AI.Heard", ctx,
+    )
+    n_bhrd = ed.add_branch_node()
+    ctx._bp_wire_all(after_pat_mv, bel.find_execute_pin(n_bhrd), "AI.BrHrd")
+    ctx._bp_wire(heard_p, bel.find_condition_pin(n_bhrd), "AI.CHrd")
+    n_sinvl = ed.add_set_member_variable_node("InvestigateLoc")
+    n_shinv = ed.add_set_member_variable_node("bHasInvestigate")
+    ctx._bp_wire(bel.find_then_pin(n_bhrd), bel.find_execute_pin(n_sinvl), "AI.SetInvL")
+    ctx._bp_wire(bel.find_result_pin(n_pnl), bel.find_input_pin(n_sinvl, "InvestigateLoc"), "AI.InvLV")
+    ctx._bp_wire(bel.find_then_pin(n_sinvl), bel.find_execute_pin(n_shinv), "AI.SetHInv")
+    ctx._bp_set_pin(n_shinv, "bHasInvestigate", "true")
+
+    # Honest Sight Check (Cone + Range + Wall LineTraceSingle -> zero seeing through walls!)
+    n_srad = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_srad, "A", "780.0")
+    ctx._bp_set_pin(n_srad, "B", "440.0")
+    ctx._bp_wire(bel.find_result_pin(n_pfl), bel.find_input_pin(n_srad, "bPickA"), "AI.SRadP")
+    # Forward view cone (Dot > 0.20, ~+/-78 deg) OR very close bump (<210cm)
+    ai_los_s, ai_los_e = _make_chest_los_pair(ed, bel, bel.find_result_pin(n_ploc), bel.find_result_pin(n_mloc), "AI.SightRay", ctx)
+    # Note: ai_los_s is Pawn chest, ai_los_e is AI chest -> swap for AI->Pawn direction!
+    n_afwd = ed.add_call_function_node("/Script/Engine.Actor.GetActorForwardVector")
+    n_sdir = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.GetDirectionUnitVector")
+    ctx._bp_wire(ai_los_e, bel.find_input_pin(n_sdir, "From"), "AI.SF")
+    ctx._bp_wire(ai_los_s, bel.find_input_pin(n_sdir, "To"), "AI.ST")
+    n_sdot = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Dot_VectorVector")
+    ctx._bp_wire(bel.find_result_pin(n_afwd), bel.find_input_pin(n_sdot, "A"), "AI.SDotA")
+    ctx._bp_wire(bel.find_result_pin(n_sdir), bel.find_input_pin(n_sdot, "B"), "AI.SDotB")
+    in_cone = _math2(
+        ed, bel, "BooleanOR",
+        _math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(n_sdot), "0.20", "AI.SCone", ctx),
+        _math2(ed, bel, "Less_DoubleDouble", dist_p, "210.0", "AI.SBump", ctx),
+        "AI.InCone", ctx,
+    )
+    sight_pre = _math2(
+        ed, bel, "BooleanAND",
+        _math2(
+            ed, bel, "BooleanAND",
+            _math2(ed, bel, "BooleanAND", _not_b(ed, bel, bel.find_result_pin(n_pwd), "AI.SNotWd", ctx), not_tab_hold, "AI.SC0", ctx),
+            _math2(ed, bel, "Less_DoubleDouble", dist_p, bel.find_result_pin(n_srad), "AI.SDLT", ctx),
+            "AI.SC1", ctx,
+        ),
+        in_cone, "AI.SightPre", ctx,
+    )
+    n_bspr = ed.add_branch_node()
+    ctx._bp_wire_all([bel.find_then_pin(n_shinv), bel.find_else_pin(n_bhrd)], bel.find_execute_pin(n_bspr), "AI.BrSPre")
+    ctx._bp_wire(sight_pre, bel.find_condition_pin(n_bspr), "AI.CSPre")
+    after_slt, sight_los = _wire_pawn_los_check(ed, bel, bel.find_then_pin(n_bspr), ai_los_e, ai_los_s, as_p, "AI.SightLOS", ctx)
+    n_bslos = ed.add_branch_node()
+    ctx._bp_wire(after_slt, bel.find_execute_pin(n_bslos), "AI.BrSLOS")
+    ctx._bp_wire(sight_los, bel.find_condition_pin(n_bslos), "AI.CSLOS")
+
+    # Suspicion Ramp (fair 1.7-2.6s reaction window; buffered x0.55 while reading walkie/meter/note/clipboard!):
+    #   Sight: +0.58/s w/ flashlight, +0.38/s dark (x0.55 while reading); Hearing: +0.36/s (x0.55 while reading); else decay -0.35/s
+    n_pwk_s = ed.add_get_member_variable_node("WalkieStage", pawn_cls_path)
+    n_pim_s = ed.add_get_member_variable_node("bInspectingMeter", pawn_cls_path)
+    n_pin_s = ed.add_get_member_variable_node("bInspectingNote", pawn_cls_path)
+    n_psr_s = ed.add_get_member_variable_node("bShowRules", pawn_cls_path)
+    for gn, gtag in ((n_pwk_s, "PWk"), (n_pim_s, "PIm"), (n_pin_s, "PIn"), (n_psr_s, "PSr")):
+        ctx._bp_wire(as_p, bel.find_self_pin(gn), f"AI.{gtag}")
+    is_reading_p = _math2(
+        ed, bel, "BooleanOR",
+        _math2(ed, bel, "BooleanOR", _math2(ed, bel, "Greater_IntInt", bel.find_result_pin(n_pwk_s), "0", "AI.WkGT0", ctx), bel.find_result_pin(n_pim_s), "AI.Rd1", ctx),
+        _math2(ed, bel, "BooleanOR", bel.find_result_pin(n_pin_s), bel.find_result_pin(n_psr_s), "AI.Rd2", ctx),
+        "AI.IsRd", ctx,
+    )
+    n_rmult = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_rmult, "A", "0.55")
+    ctx._bp_set_pin(n_rmult, "B", "1.0")
+    ctx._bp_wire(is_reading_p, bel.find_input_pin(n_rmult, "bPickA"), "AI.RMultP")
+    rmult_p = bel.find_result_pin(n_rmult)
+
+    # Honor Rule 4 ("别抬头，她认脸"): looking down (Pitch <= -22deg) while keeping >=240cm clearance
+    # sharply reduces patrol recognition speed (x0.22), making low-gaze / light-off evasion viable!
+    n_gpc_ld = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerController")
+    ctx._bp_set_pin(n_gpc_ld, "PlayerIndex", "0")
+    n_gcr_ld = ed.add_call_function_node("/Script/Engine.Controller.GetControlRotation")
+    ctx._bp_wire(bel.find_result_pin(n_gpc_ld), bel.find_self_pin(n_gcr_ld), "AI.LDGCR")
+    n_brk_ld = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BreakRotator")
+    ctx._bp_wire(bel.find_result_pin(n_gcr_ld), bel.find_input_pin(n_brk_ld, "InRot"), "AI.LDBrk")
+    n_np_ld = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.NormalizeAxis")
+    ctx._bp_wire(bel.find_output_pin(n_brk_ld, "Pitch"), bel.find_input_pin(n_np_ld, "Angle"), "AI.LDNP")
+    is_ld_evade = _math2(
+        ed, bel, "BooleanAND",
+        _math2(ed, bel, "LessEqual_DoubleDouble", bel.find_result_pin(n_np_ld), "-22.0", "AI.LDPit", ctx),
+        _math2(ed, bel, "GreaterEqual_DoubleDouble", dist_p, "240.0", "AI.LDDist", ctx),
+        "AI.LDEvade", ctx,
+    )
+    n_ldmult = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_ldmult, "A", "0.22")
+    ctx._bp_set_pin(n_ldmult, "B", "1.0")
+    ctx._bp_wire(is_ld_evade, bel.find_input_pin(n_ldmult, "bPickA"), "AI.LDMultP")
+
+    susp_cur = bel.find_result_pin(ed.add_get_member_variable_node("SuspicionMeter"))
+    n_srate = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_srate, "A", "0.58")
+    ctx._bp_set_pin(n_srate, "B", "0.38")
+    ctx._bp_wire(bel.find_result_pin(n_pfl), bel.find_input_pin(n_srate, "bPickA"), "AI.SRateP")
+    eff_srate = _math2(
+        ed, bel, "Multiply_DoubleDouble",
+        _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_srate), rmult_p, "AI.EffSR0", ctx),
+        bel.find_result_pin(n_ldmult),
+        "AI.EffSR", ctx,
+    )
+    n_slkl1 = ed.add_set_member_variable_node("LastKnownLoc")
+    n_ssu_s = ed.add_set_member_variable_node("SuspicionMeter")
+    ctx._bp_wire(bel.find_then_pin(n_bslos), bel.find_execute_pin(n_slkl1), "AI.SLKL1")
+    ctx._bp_wire(bel.find_result_pin(n_ploc), bel.find_input_pin(n_slkl1, "LastKnownLoc"), "AI.SLKL1V")
+    ctx._bp_wire(bel.find_then_pin(n_slkl1), bel.find_execute_pin(n_ssu_s), "AI.SuspS")
+    ctx._bp_wire(
+        _clamp_f(ed, bel, _math2(ed, bel, "Add_DoubleDouble", susp_cur, _math2(ed, bel, "Multiply_DoubleDouble", dt_p, eff_srate, "AI.SDt", ctx), "AI.SAdd", ctx), "0.0", "1.0", "AI.SClp", ctx),
+        bel.find_input_pin(n_ssu_s, "SuspicionMeter"), "AI.SuspSV",
+    )
+
+    # Not seen directly -> if heard_p (+0.36/s * read_mult), else decay (-0.35/s)
+    n_bsh = ed.add_branch_node()
+    ctx._bp_wire_all([bel.find_else_pin(n_bspr), bel.find_else_pin(n_bslos)], bel.find_execute_pin(n_bsh), "AI.BrSH")
+    ctx._bp_wire(heard_p, bel.find_condition_pin(n_bsh), "AI.CSH")
+    eff_hrate = _math2(ed, bel, "Multiply_DoubleDouble", "0.36", rmult_p, "AI.EffHR", ctx)
+    n_ssu_h = ed.add_set_member_variable_node("SuspicionMeter")
+    ctx._bp_wire(bel.find_then_pin(n_bsh), bel.find_execute_pin(n_ssu_h), "AI.SuspH")
+    ctx._bp_wire(
+        _clamp_f(ed, bel, _math2(ed, bel, "Add_DoubleDouble", susp_cur, _math2(ed, bel, "Multiply_DoubleDouble", dt_p, eff_hrate, "AI.HDt", ctx), "AI.HAdd", ctx), "0.0", "1.0", "AI.HClp", ctx),
+        bel.find_input_pin(n_ssu_h, "SuspicionMeter"), "AI.SuspHV",
+    )
+    n_ssu_d = ed.add_set_member_variable_node("SuspicionMeter")
+    ctx._bp_wire(bel.find_else_pin(n_bsh), bel.find_execute_pin(n_ssu_d), "AI.SuspD")
+    ctx._bp_wire(
+        _clamp_f(ed, bel, _math2(ed, bel, "Subtract_DoubleDouble", susp_cur, _math2(ed, bel, "Multiply_DoubleDouble", dt_p, "0.35", "AI.DDt", ctx), "AI.DSub", ctx), "0.0", "1.0", "AI.DClp", ctx),
+        bel.find_input_pin(n_ssu_d, "SuspicionMeter"), "AI.SuspDV",
+    )
+
+    # Spatial 3D directional alert cue when SuspicionMeter crosses 0.50 (reset when decaying < 0.20)!
+    susp_now = bel.find_result_pin(ed.add_get_member_variable_node("SuspicionMeter"))
+    n_bal_rst = ed.add_branch_node()
+    ctx._bp_wire_all([bel.find_then_pin(n_ssu_s), bel.find_then_pin(n_ssu_h), bel.find_then_pin(n_ssu_d)], bel.find_execute_pin(n_bal_rst), "AI.BrAlRst")
+    ctx._bp_wire(
+        _math2(ed, bel, "BooleanAND", _math2(ed, bel, "Less_DoubleDouble", susp_now, "0.20", "AI.AlLT20", ctx), bel.find_result_pin(ed.add_get_member_variable_node("bSuspicionAlertPlayed")), "AI.AlRstC", ctx),
+        bel.find_condition_pin(n_bal_rst), "AI.CAlRst",
+    )
+    n_sal0 = ed.add_set_member_variable_node("bSuspicionAlertPlayed")
+    ctx._bp_wire(bel.find_then_pin(n_bal_rst), bel.find_execute_pin(n_sal0), "AI.Al0")
+    ctx._bp_set_pin(n_sal0, "bSuspicionAlertPlayed", "false")
+
+    alert_cond = _math2(
+        ed, bel, "BooleanAND",
+        _math2(ed, bel, "BooleanAND", _math2(ed, bel, "GreaterEqual_DoubleDouble", susp_now, "0.50", "AI.AlGE50", ctx), _not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bSuspicionAlertPlayed")), "AI.NotAlP", ctx), "AI.AlC1", ctx),
+        _not_b(ed, bel, taboo_hold_p, "AI.AlNotTH", ctx),
+        "AI.AlCond", ctx,
+    )
+    n_bal_cue = ed.add_branch_node()
+    ctx._bp_wire_all([bel.find_then_pin(n_sal0), bel.find_else_pin(n_bal_rst)], bel.find_execute_pin(n_bal_cue), "AI.BrAlCue")
+    ctx._bp_wire(alert_cond, bel.find_condition_pin(n_bal_cue), "AI.CAlCue")
+    n_sal1 = ed.add_set_member_variable_node("bSuspicionAlertPlayed")
+    ctx._bp_wire(bel.find_then_pin(n_bal_cue), bel.find_execute_pin(n_sal1), "AI.Al1")
+    ctx._bp_set_pin(n_sal1, "bSuspicionAlertPlayed", "true")
+    p_al3d = _play_at_loc(ed, bel, bel.find_then_pin(n_sal1), "SniffSound", "0.68", "0.90", "AI.Alert3D", ctx)
+
+    # Escalate to Chase (State 2) ONLY when SuspicionMeter >= 1.0 && ReliefCooldown <= 0 && !taboo_hold!
+    esc_cond = _math2(
+        ed, bel, "BooleanAND",
+        _math2(ed, bel, "BooleanAND", _math2(ed, bel, "GreaterEqual_DoubleDouble", susp_now, "1.0", "AI.Susp1", ctx), _math2(ed, bel, "LessEqual_DoubleDouble", rc_now, "0.0", "AI.RC0", ctx), "AI.Esc1", ctx),
+        _not_b(ed, bel, taboo_hold_p, "AI.NotTH", ctx), "AI.Esc", ctx,
+    )
     n_bdet = ed.add_branch_node()
-    ctx._bp_wire_all([bel.find_then_pin(n_swpi), bel.find_else_pin(n_bwp)], bel.find_execute_pin(n_bdet), "AI.BrDet")
-    ctx._bp_wire(det_c, bel.find_condition_pin(n_bdet), "AI.CDet")
+    ctx._bp_wire_all([p_al3d, bel.find_else_pin(n_bal_cue)], bel.find_execute_pin(n_bdet), "AI.BrDet")
+    ctx._bp_wire(esc_cond, bel.find_condition_pin(n_bdet), "AI.CDet")
     n_s2 = ed.add_set_member_variable_node("AIState")
+    n_ssu0 = ed.add_set_member_variable_node("SuspicionMeter")
+    n_sal0_ch = ed.add_set_member_variable_node("bSuspicionAlertPlayed")
+    n_sclt0 = ed.add_set_member_variable_node("ChaseLoseTimer")
+    n_chinv0 = ed.add_set_member_variable_node("bHasInvestigate")
     ctx._bp_wire(bel.find_then_pin(n_bdet), bel.find_execute_pin(n_s2), "AI.ToChase")
     ctx._bp_set_pin(n_s2, "AIState", "2")
-    _play2d(ed, bel, bel.find_then_pin(n_s2), "SpotStingSound", "0.95", "1.0", "AI.SpotS", ctx)
+    ctx._bp_wire(bel.find_then_pin(n_s2), bel.find_execute_pin(n_ssu0), "AI.S2Su0")
+    ctx._bp_set_pin(n_ssu0, "SuspicionMeter", "0.0")
+    ctx._bp_wire(bel.find_then_pin(n_ssu0), bel.find_execute_pin(n_sal0_ch), "AI.S2Al0")
+    ctx._bp_set_pin(n_sal0_ch, "bSuspicionAlertPlayed", "false")
+    ctx._bp_wire(bel.find_then_pin(n_sal0_ch), bel.find_execute_pin(n_sclt0), "AI.S2LT0")
+    ctx._bp_set_pin(n_sclt0, "ChaseLoseTimer", "0.0")
+    ctx._bp_wire(bel.find_then_pin(n_sclt0), bel.find_execute_pin(n_chinv0), "AI.S2Inv0")
+    ctx._bp_set_pin(n_chinv0, "bHasInvestigate", "false")
+    n_chpp0 = ed.add_set_member_variable_node("PatrolPauseRemain")
+    ctx._bp_wire(bel.find_then_pin(n_chinv0), bel.find_execute_pin(n_chpp0), "AI.S2PP0")
+    ctx._bp_set_pin(n_chpp0, "PatrolPauseRemain", "0.0")
+    p_spot_s = _play2d(ed, bel, bel.find_then_pin(n_chpp0), "SpotStingSound", "0.95", "1.0", "AI.SpotS", ctx)
 
-    # State 2: Chase player (242 cm/s) -> If player hides in Wardrobe -> State 3 (Sniff)! If Dist < 120 -> Catch Death! If Dist > 1450 -> Patrol!
+    # State 2: Chase player (wall-LOS gated -> follows LastKnownLoc around corners instead of phasing walls, holds during Red-Lamp/Opera!)
     n_bs2 = ed.add_branch_node()
     ctx._bp_wire(bel.find_else_pin(n_bs1), bel.find_execute_pin(n_bs2), "AI.BrS2")
     ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", st_p, "2", "AI.Eq2", ctx), bel.find_condition_pin(n_bs2), "AI.CS2")
     n_bc_wd = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_bs2), bel.find_execute_pin(n_bc_wd), "AI.C2Wd")
     ctx._bp_wire(bel.find_result_pin(n_pwd), bel.find_condition_pin(n_bc_wd), "AI.C2WdC")
-    # Enter State 3: WardrobeSniff!
+    # Enter State 3: WardrobeSniff! (Spatialized SniffSound plays ONLY once she actually arrives <190cm outside wardrobe!)
     n_s3 = ed.add_set_member_variable_node("AIState")
     n_sn0 = ed.add_set_member_variable_node("SniffTimer")
     n_uh0 = ed.add_set_member_variable_node("UnheldBreathSec")
+    n_ssp0 = ed.add_set_member_variable_node("bSniffSoundPlayed")
     ctx._bp_wire(bel.find_then_pin(n_bc_wd), bel.find_execute_pin(n_s3), "AI.ToSnf")
     ctx._bp_set_pin(n_s3, "AIState", "3")
     ctx._bp_wire(bel.find_then_pin(n_s3), bel.find_execute_pin(n_sn0), "AI.Sn0")
     ctx._bp_set_pin(n_sn0, "SniffTimer", "0.0")
     ctx._bp_wire(bel.find_then_pin(n_sn0), bel.find_execute_pin(n_uh0), "AI.Uh0")
     ctx._bp_set_pin(n_uh0, "UnheldBreathSec", "0.0")
-    _play2d(ed, bel, bel.find_then_pin(n_uh0), "SniffSound", "0.95", "1.0", "AI.SnfS", ctx)
+    ctx._bp_wire(bel.find_then_pin(n_uh0), bel.find_execute_pin(n_ssp0), "AI.Ssp0")
+    ctx._bp_set_pin(n_ssp0, "bSniffSoundPlayed", "false")
 
-    # Chase movement (slow ominous 118 cm/s walk in Tutorial Step 5 vs 242 cm/s real chase!)
+    # Chase movement: Tutorial Step 5 slow 118cm/s vs Real Chase (Taboo Hold pause if RedLamp Stage 1 / Opera & dist < 500cm!)
     n_ch_t5 = ed.add_branch_node()
     ctx._bp_wire(bel.find_else_pin(n_bc_wd), bel.find_execute_pin(n_ch_t5), "AI.ChT5Br")
     ctx._bp_wire(is_t5_p, bel.find_condition_pin(n_ch_t5), "AI.ChT5C")
-    p_ch_t5 = _move_grounded_toward(bel.find_then_pin(n_ch_t5), bel.find_result_pin(n_ploc), "118.0", dt_p, "AI.T5Mv")
-    # In Tutorial Step 5, if she gets within 240cm before player hides -> non-lethal Safety Shield warning (Toast 24)!
+    p_ch_t5 = _move_grounded_toward(bel.find_then_pin(n_ch_t5), bel.find_result_pin(n_ploc), "118.0", dt_p, "AI.T5Mv", turn_rate_str="8.5", play_rate_str="0.55")
     n_bt5_w = ed.add_branch_node()
-    ctx._bp_wire(p_ch_t5, bel.find_execute_pin(n_bt5_w), "AI.T5WBr")
+    ctx._bp_wire_all(p_ch_t5, bel.find_execute_pin(n_bt5_w), "AI.T5WBr")
     ctx._bp_wire(_math2(ed, bel, "Less_DoubleDouble", dist_p, "240.0", "AI.T5WD", ctx), bel.find_condition_pin(n_bt5_w), "AI.T5WC")
-    _set_toast_on_pawn(ed, bel, bel.find_then_pin(n_bt5_w), as_p, pawn_cls_path, "24", "3.6", "AI.T24", ctx)
+    p_t24_ch = _set_toast_on_pawn(ed, bel, bel.find_then_pin(n_bt5_w), as_p, pawn_cls_path, "24", "3.6", "AI.T24", ctx)
 
-    p_ch = _move_grounded_toward(bel.find_else_pin(n_ch_t5), bel.find_result_pin(n_ploc), "242.0", dt_p, "AI.ChMv")
+    # Taboo Fairness Hold: never cheap-shot player while Red-Lamp freeze or Opera look-down is active!
+    n_bth = ed.add_branch_node()
+    ctx._bp_wire(bel.find_else_pin(n_ch_t5), bel.find_execute_pin(n_bth), "AI.BrTH")
+    ctx._bp_wire(_math2(ed, bel, "BooleanAND", taboo_hold_p, _math2(ed, bel, "Less_DoubleDouble", dist_p, "500.0", "AI.TH500", ctx), "AI.THCond", ctx), bel.find_condition_pin(n_bth), "AI.CTH")
+
+    # Real Chase LOS Check: direct pursuit on clear LOS, LastKnownLoc pursuit when wall blocks LOS!
+    ch_los_s, ch_los_e = _make_chest_los_pair(ed, bel, bel.find_result_pin(n_ploc), bel.find_result_pin(n_mloc), "AI.ChRay", ctx)
+    after_clt, ch_los = _wire_pawn_los_check(ed, bel, bel.find_else_pin(n_bth), ch_los_e, ch_los_s, as_p, "AI.ChLOS", ctx)
+    n_bclos = ed.add_branch_node()
+    ctx._bp_wire(after_clt, bel.find_execute_pin(n_bclos), "AI.BrCLOS")
+    ctx._bp_wire(ch_los, bel.find_condition_pin(n_bclos), "AI.CCLOS")
+
+    # Clear LOS -> update LastKnownLoc, reset ChaseLoseTimer, glide 238cm/s toward player!
+    n_slkl2 = ed.add_set_member_variable_node("LastKnownLoc")
+    n_sclt_r = ed.add_set_member_variable_node("ChaseLoseTimer")
+    ctx._bp_wire(bel.find_then_pin(n_bclos), bel.find_execute_pin(n_slkl2), "AI.ChLKL")
+    ctx._bp_wire(bel.find_result_pin(n_ploc), bel.find_input_pin(n_slkl2, "LastKnownLoc"), "AI.ChLKLV")
+    ctx._bp_wire(bel.find_then_pin(n_slkl2), bel.find_execute_pin(n_sclt_r), "AI.ChLT0")
+    ctx._bp_set_pin(n_sclt_r, "ChaseLoseTimer", "0.0")
+    p_ch = _move_grounded_toward(bel.find_then_pin(n_sclt_r), bel.find_result_pin(n_ploc), "238.0", dt_p, "AI.ChMv", turn_rate_str="8.5", play_rate_str="1.0")
+    # Catch ONLY when clear LOS & dist < 118cm (impossible to get killed through a wall!)
     n_bc_cat = ed.add_branch_node()
-    ctx._bp_wire(p_ch, bel.find_execute_pin(n_bc_cat), "AI.BrCat")
-    ctx._bp_wire(_math2(ed, bel, "Less_DoubleDouble", dist_p, "120.0", "AI.CatD", ctx), bel.find_condition_pin(n_bc_cat), "AI.CCat")
+    ctx._bp_wire_all(p_ch, bel.find_execute_pin(n_bc_cat), "AI.BrCat")
+    ctx._bp_wire(_math2(ed, bel, "Less_DoubleDouble", dist_p, "118.0", "AI.CatD", ctx), bel.find_condition_pin(n_bc_cat), "AI.CCat")
     n_sdc1 = ed.add_set_member_variable_node("DeathCauseId", pawn_cls_path)
     n_td1 = ed.add_call_function_node(f"{pawn_cls_path}.TriggerDeath")
     ctx._bp_wire(bel.find_then_pin(n_bc_cat), bel.find_execute_pin(n_sdc1), "AI.DC1")
@@ -3479,13 +6191,32 @@ def _build_lin_suqiu_ai_bp(
     ctx._bp_set_pin(n_sdc1, "DeathCauseId", "1")
     ctx._bp_wire(bel.find_then_pin(n_sdc1), bel.find_execute_pin(n_td1), "AI.TD1")
     ctx._bp_wire(as_p, bel.find_self_pin(n_td1), "AI.TD1P")
-    # Escaped far (>1450cm) -> return to Patrol!
+
+    # Wall blocked LOS -> increment ChaseLoseTimer & glide toward LastKnownLoc (around corner, no wall-clipping!)
+    n_sclt_i = ed.add_set_member_variable_node("ChaseLoseTimer")
+    ctx._bp_wire(bel.find_else_pin(n_bclos), bel.find_execute_pin(n_sclt_i), "AI.ChLTInc")
+    ctx._bp_wire(_math2(ed, bel, "Add_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("ChaseLoseTimer")), dt_p, "AI.ChLTAdd", ctx), bel.find_input_pin(n_sclt_i, "ChaseLoseTimer"), "AI.ChLTV")
+    p_ch_lkl = _move_grounded_toward(bel.find_then_pin(n_sclt_i), bel.find_result_pin(ed.add_get_member_variable_node("LastKnownLoc")), "212.0", dt_p, "AI.ChLklMv", turn_rate_str="8.5", play_rate_str="0.90")
+
+    # Escaped far (>1450cm) OR lost LOS for >= 4.5s -> return to Patrol with 8s ReliefCooldown!
+    esc_cond2 = _math2(
+        ed, bel, "BooleanOR",
+        _math2(ed, bel, "Greater_DoubleDouble", dist_p, "1450.0", "AI.EscD", ctx),
+        _math2(ed, bel, "GreaterEqual_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("ChaseLoseTimer")), "4.5", "AI.EscLT", ctx),
+        "AI.EscOr", ctx,
+    )
     n_bc_esc = ed.add_branch_node()
-    ctx._bp_wire(bel.find_else_pin(n_bc_cat), bel.find_execute_pin(n_bc_esc), "AI.BrEsc")
-    ctx._bp_wire(_math2(ed, bel, "Greater_DoubleDouble", dist_p, "1450.0", "AI.EscD", ctx), bel.find_condition_pin(n_bc_esc), "AI.CEsc")
+    ctx._bp_wire_all([bel.find_else_pin(n_bc_cat)] + p_ch_lkl, bel.find_execute_pin(n_bc_esc), "AI.BrEsc")
+    ctx._bp_wire(esc_cond2, bel.find_condition_pin(n_bc_esc), "AI.CEsc")
     n_s1b = ed.add_set_member_variable_node("AIState")
+    n_src_e = ed.add_set_member_variable_node("ReliefCooldown")
+    n_ssp_e = ed.add_set_member_variable_node("SuspicionMeter")
     ctx._bp_wire(bel.find_then_pin(n_bc_esc), bel.find_execute_pin(n_s1b), "AI.BackPat")
     ctx._bp_set_pin(n_s1b, "AIState", "1")
+    ctx._bp_wire(bel.find_then_pin(n_s1b), bel.find_execute_pin(n_src_e), "AI.EscRC")
+    ctx._bp_set_pin(n_src_e, "ReliefCooldown", "8.0")
+    ctx._bp_wire(bel.find_then_pin(n_src_e), bel.find_execute_pin(n_ssp_e), "AI.EscSusp0")
+    ctx._bp_set_pin(n_ssp_e, "SuspicionMeter", "0.0")
 
     # State 3: WardrobeSniff (~4.2s right outside wardrobe door; hold [Space] to survive!)
     n_bs3 = ed.add_branch_node()
@@ -3493,30 +6224,39 @@ def _build_lin_suqiu_ai_bp(
     ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", st_p, "3", "AI.Eq3", ctx), bel.find_condition_pin(n_bs3), "AI.CS3")
     n_wex = ed.add_get_member_variable_node("ActiveWardrobeExitLoc", pawn_cls_path)
     ctx._bp_wire(as_p, bel.find_self_pin(n_wex), "AI.WEx")
-    p_snmv = _move_grounded_toward(bel.find_then_pin(n_bs3), bel.find_result_pin(n_wex), "210.0", dt_p, "AI.SnMv")
     # If player exited early -> immediately resume Chase!
     n_bs3_in = ed.add_branch_node()
-    ctx._bp_wire(p_snmv, bel.find_execute_pin(n_bs3_in), "AI.S3In")
+    ctx._bp_wire(bel.find_then_pin(n_bs3), bel.find_execute_pin(n_bs3_in), "AI.S3In")
     ctx._bp_wire(bel.find_result_pin(n_pwd), bel.find_condition_pin(n_bs3_in), "AI.S3InC")
     n_s2b = ed.add_set_member_variable_node("AIState")
     ctx._bp_wire(bel.find_else_pin(n_bs3_in), bel.find_execute_pin(n_s2b), "AI.S3Ch")
     ctx._bp_set_pin(n_s2b, "AIState", "2")
-    # Check if close to wardrobe (< 180cm) to start breath test!
+    # Check if close to wardrobe (< 190cm): >=190 approaches urgently at 210cm/s, <190 plants feet & faces wardrobe slats!
     n_sn_d = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Vector_Distance2D")
     ctx._bp_wire(bel.find_result_pin(ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")), bel.find_input_pin(n_sn_d, "V1"), "AI.SnD1")
     ctx._bp_wire(bel.find_result_pin(n_wex), bel.find_input_pin(n_sn_d, "V2"), "AI.SnD2")
     n_bsn_cl = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_bs3_in), bel.find_execute_pin(n_bsn_cl), "AI.BrSnCl")
-    ctx._bp_wire(_math2(ed, bel, "Less_DoubleDouble", bel.find_result_pin(n_sn_d), "185.0", "AI.SnCl", ctx), bel.find_condition_pin(n_bsn_cl), "AI.CSnCl")
+    ctx._bp_wire(_math2(ed, bel, "Less_DoubleDouble", bel.find_result_pin(n_sn_d), "190.0", "AI.SnCl", ctx), bel.find_condition_pin(n_bsn_cl), "AI.CSnCl")
+    p_snmv = _move_grounded_toward(bel.find_else_pin(n_bsn_cl), bel.find_result_pin(n_wex), "210.0", dt_p, "AI.SnMv", turn_rate_str="8.5", play_rate_str="0.88")
+    p_sn_face = _face_target_smooth(bel.find_then_pin(n_bsn_cl), bel.find_result_pin(n_ploc), dt_p, "8.5", "AI.SnFace")
+    # Spatialized SniffSound once on arrival right outside the slats!
+    n_bssp = ed.add_branch_node()
+    ctx._bp_wire_all(p_sn_face, bel.find_execute_pin(n_bssp), "AI.BrSsp")
+    ctx._bp_wire(_not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bSniffSoundPlayed")), "AI.NotSsp", ctx), bel.find_condition_pin(n_bssp), "AI.CSsp")
+    n_sssp1 = ed.add_set_member_variable_node("bSniffSoundPlayed")
+    ctx._bp_wire(bel.find_then_pin(n_bssp), bel.find_execute_pin(n_sssp1), "AI.Ssp1")
+    ctx._bp_set_pin(n_sssp1, "bSniffSoundPlayed", "true")
+    p_snfs = _play_at_loc(ed, bel, bel.find_then_pin(n_sssp1), "SniffSound", "0.96", "1.0", "AI.SnfS", ctx)
     # Increment SniffTimer + set Pawn.HeartRatePulse = 0.96
     n_ssn = ed.add_set_member_variable_node("SniffTimer")
-    ctx._bp_wire(bel.find_then_pin(n_bsn_cl), bel.find_execute_pin(n_ssn), "AI.IncSn")
+    ctx._bp_wire_all([p_snfs, bel.find_else_pin(n_bssp)], bel.find_execute_pin(n_ssn), "AI.IncSn")
     ctx._bp_wire(_math2(ed, bel, "Add_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("SniffTimer")), dt_p, "AI.AddSn", ctx), bel.find_input_pin(n_ssn, "SniffTimer"), "AI.SnV")
     n_shr = ed.add_set_member_variable_node("HeartRatePulse", pawn_cls_path)
     ctx._bp_wire(bel.find_then_pin(n_ssn), bel.find_execute_pin(n_shr), "AI.SnHR")
     ctx._bp_wire(as_p, bel.find_self_pin(n_shr), "AI.SnHRP")
     ctx._bp_set_pin(n_shr, "HeartRatePulse", "0.96")
-    # Breath test (after 0.85s grace): if !bHoldingBreath -> Tutorial gives non-lethal warning (Toast 24); Normal -> Breach Death!
+    # Breath test (after 0.85s grace): if !bHoldingBreath -> Tutorial warns (Toast 24) / Normal ramps UnheldBreathSec; else decays UnheldBreathSec fairly!
     n_phb = ed.add_get_member_variable_node("bHoldingBreath", pawn_cls_path)
     ctx._bp_wire(as_p, bel.find_self_pin(n_phb), "AI.PHB")
     need_br = _math2(ed, bel, "BooleanAND", _math2(ed, bel, "Greater_DoubleDouble", bel.find_output_pin(n_ssn, "Output_Get"), "0.85", "AI.SnGr", ctx), _not_b(ed, bel, bel.find_result_pin(n_phb), "AI.NotHB", ctx), "AI.NeedB", ctx)
@@ -3526,15 +6266,14 @@ def _build_lin_suqiu_ai_bp(
     n_buh_t = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_buh), bel.find_execute_pin(n_buh_t), "AI.BrUhT")
     ctx._bp_wire(is_tut_p, bel.find_condition_pin(n_buh_t), "AI.CUhT")
-    # Tutorial Safety Shield: warn to hold [Space] without killing!
     p_uht = _set_toast_on_pawn(ed, bel, bel.find_then_pin(n_buh_t), as_p, pawn_cls_path, "24", "2.6", "AI.T24S", ctx)
     n_suh = ed.add_set_member_variable_node("UnheldBreathSec")
     ctx._bp_wire(bel.find_else_pin(n_buh_t), bel.find_execute_pin(n_suh), "AI.IncUh")
     ctx._bp_wire(_math2(ed, bel, "Add_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("UnheldBreathSec")), dt_p, "AI.AddUh", ctx), bel.find_input_pin(n_suh, "UnheldBreathSec"), "AI.UhV")
     n_bbrch = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_suh), bel.find_execute_pin(n_bbrch), "AI.BrBrch")
-    ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", bel.find_output_pin(n_suh, "Output_Get"), "0.65", "AI.UhGE", ctx), bel.find_condition_pin(n_bbrch), "AI.CBrch")
-    p_brs = _play2d(ed, bel, bel.find_then_pin(n_bbrch), "BreachSound", "1.0", "0.90", "AI.BrchS", ctx)
+    ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", bel.find_output_pin(n_suh, "Output_Get"), "0.72", "AI.UhGE", ctx), bel.find_condition_pin(n_bbrch), "AI.CBrch")
+    p_brs = _play_at_loc(ed, bel, bel.find_then_pin(n_bbrch), "BreachSound", "1.0", "0.90", "AI.BrchS", ctx)
     n_sdc4 = ed.add_set_member_variable_node("DeathCauseId", pawn_cls_path)
     n_td4 = ed.add_call_function_node(f"{pawn_cls_path}.TriggerDeath")
     ctx._bp_wire(p_brs, bel.find_execute_pin(n_sdc4), "AI.DC4")
@@ -3542,30 +6281,42 @@ def _build_lin_suqiu_ai_bp(
     ctx._bp_set_pin(n_sdc4, "DeathCauseId", "4")
     ctx._bp_wire(bel.find_then_pin(n_sdc4), bel.find_execute_pin(n_td4), "AI.TD4")
     ctx._bp_wire(as_p, bel.find_self_pin(n_td4), "AI.TD4P")
-    # Survived sniffing (3.5s in Tutorial Step 5, 4.2s in Normal Patrol)! -> Retreat (State 4) + signal bTutorialGhostRetreated + Toast 12!
+    # Compliant (holding breath or grace) -> smoothly decay UnheldBreathSec!
+    n_suh_d = ed.add_set_member_variable_node("UnheldBreathSec")
+    ctx._bp_wire(bel.find_else_pin(n_buh), bel.find_execute_pin(n_suh_d), "AI.DecUh")
+    n_uh_mx = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FMax")
+    ctx._bp_wire(_math2(ed, bel, "Subtract_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("UnheldBreathSec")), _math2(ed, bel, "Multiply_DoubleDouble", dt_p, "1.2", "AI.UhDt", ctx), "AI.UhSub", ctx), bel.find_input_pin(n_uh_mx, "A"), "AI.UhMxA")
+    ctx._bp_set_pin(n_uh_mx, "B", "0.0")
+    ctx._bp_wire(bel.find_result_pin(n_uh_mx), bel.find_input_pin(n_suh_d, "UnheldBreathSec"), "AI.UhDV")
+    # Survived sniffing (3.5s Tutorial Step 5, 4.2s Normal) -> Retreat (State 4) + 14s ReliefCooldown!
     n_sn_dur = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
     ctx._bp_set_pin(n_sn_dur, "A", "3.5")
     ctx._bp_set_pin(n_sn_dur, "B", "4.2")
     ctx._bp_wire(is_t5_p, bel.find_input_pin(n_sn_dur, "bPickA"), "AI.SnDurP")
     n_bsurv = ed.add_branch_node()
-    ctx._bp_wire_all([bel.find_else_pin(n_buh), p_uht, bel.find_else_pin(n_bbrch)], bel.find_execute_pin(n_bsurv), "AI.BrSurv")
+    ctx._bp_wire_all([bel.find_then_pin(n_suh_d), p_uht, bel.find_else_pin(n_bbrch)], bel.find_execute_pin(n_bsurv), "AI.BrSurv")
     ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", bel.find_output_pin(n_ssn, "Output_Get"), bel.find_result_pin(n_sn_dur), "AI.SnGE", ctx), bel.find_condition_pin(n_bsurv), "AI.CSurv")
     n_s4 = ed.add_set_member_variable_node("AIState")
     n_srt = ed.add_set_member_variable_node("RetreatTimer")
+    n_src_s = ed.add_set_member_variable_node("ReliefCooldown")
     n_stgr = ed.add_set_member_variable_node("bTutorialGhostRetreated", pawn_cls_path)
     ctx._bp_wire(bel.find_then_pin(n_bsurv), bel.find_execute_pin(n_s4), "AI.ToRet")
     ctx._bp_set_pin(n_s4, "AIState", "4")
     ctx._bp_wire(bel.find_then_pin(n_s4), bel.find_execute_pin(n_srt), "AI.SetRT")
-    ctx._bp_set_pin(n_srt, "RetreatTimer", "6.5")
-    ctx._bp_wire(bel.find_then_pin(n_srt), bel.find_execute_pin(n_stgr), "AI.SetTGR")
+    ctx._bp_set_pin(n_srt, "RetreatTimer", "9.5")
+    ctx._bp_wire(bel.find_then_pin(n_srt), bel.find_execute_pin(n_src_s), "AI.SetRCS")
+    ctx._bp_set_pin(n_src_s, "ReliefCooldown", "14.0")
+    ctx._bp_wire(bel.find_then_pin(n_src_s), bel.find_execute_pin(n_stgr), "AI.SetTGR")
     ctx._bp_wire(as_p, bel.find_self_pin(n_stgr), "AI.SetTGRP")
     ctx._bp_wire(is_t5_p, bel.find_input_pin(n_stgr, "bTutorialGhostRetreated"), "AI.SetTGRV")
-    _set_toast_on_pawn(ed, bel, bel.find_then_pin(n_stgr), as_p, pawn_cls_path, "12", "4.8", "AI.T12", ctx)
+    n_ssp_r = ed.add_set_member_variable_node("SuspicionMeter")
+    ctx._bp_wire(bel.find_then_pin(n_stgr), bel.find_execute_pin(n_ssp_r), "AI.RetSusp0")
+    ctx._bp_set_pin(n_ssp_r, "SuspicionMeter", "0.0")
 
-    # State 4: Retreat to WP4 for 6.5s then resume Patrol (State 1)!
-    p_ret = _move_grounded_toward(bel.find_else_pin(n_bs3), bel.find_result_pin(ed.add_get_member_variable_node("WP4")), "215.0", dt_p, "AI.RetMv")
+    # State 4: Retreat to WP4 for 9.5s then resume Patrol (State 1)!
+    p_ret = _move_grounded_toward(bel.find_else_pin(n_bs3), bel.find_result_pin(ed.add_get_member_variable_node("WP4")), "215.0", dt_p, "AI.RetMv", turn_rate_str="4.8", play_rate_str="1.0")
     n_srt2 = ed.add_set_member_variable_node("RetreatTimer")
-    ctx._bp_wire(p_ret, bel.find_execute_pin(n_srt2), "AI.DecRT")
+    ctx._bp_wire_all(p_ret, bel.find_execute_pin(n_srt2), "AI.DecRT")
     ctx._bp_wire(_math2(ed, bel, "Subtract_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("RetreatTimer")), dt_p, "AI.SubRT", ctx), bel.find_input_pin(n_srt2, "RetreatTimer"), "AI.RTV")
     n_bret = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_srt2), bel.find_execute_pin(n_bret), "AI.BrRet")
@@ -3574,13 +6325,431 @@ def _build_lin_suqiu_ai_bp(
     ctx._bp_wire(bel.find_then_pin(n_bret), bel.find_execute_pin(n_s1r), "AI.RetToPat")
     ctx._bp_set_pin(n_s1r, "AIState", "1")
 
+    # ------------------------------------------------------------------
+    # Converged Post-State Visuals & Spatial Audio:
+    #   1) 6-State Edge-Triggered Skeletal Animation State Machine + Speed-Matched SetPlayRate
+    #   2) Restrained Non-Periodic Micro-Twitch Overlay (cant + 0.22x/1.85x glitch, clean restore)
+    #   3) Stride-Matched Spatial Ghost Footsteps (ATT_Ghost_Spatial + CONC_HorrorVoice_Limit)
+    #   4) Threat-Modulated GhostWhisperAudio Pitch & Volume
+    # ------------------------------------------------------------------
+    active_end_execs: List[Any] = [
+        bel.find_then_pin(n_s2_t5),
+        bel.find_else_pin(n_bdet),
+        p_spot_s,
+        bel.find_then_pin(n_ssp0),
+        bel.find_else_pin(n_bt5_w),
+        p_t24_ch,
+        bel.find_then_pin(n_bth),
+        bel.find_else_pin(n_bc_esc),
+        bel.find_then_pin(n_ssp_e),
+        bel.find_then_pin(n_s2b),
+        bel.find_else_pin(n_bsurv),
+        bel.find_then_pin(n_ssp_r),
+        bel.find_else_pin(n_bret),
+        bel.find_then_pin(n_s1r),
+    ] + p_snmv
+
+    st_now = bel.find_result_pin(ed.add_get_member_variable_node("AIState"))
+    has_inv_now = bel.find_result_pin(ed.add_get_member_variable_node("bHasInvestigate"))
+    susp_post = bel.find_result_pin(ed.add_get_member_variable_node("SuspicionMeter"))
+    pause_post = bel.find_result_pin(ed.add_get_member_variable_node("PatrolPauseRemain"))
+    n_mloc_post = ed.add_call_function_node("/Script/Engine.Actor.K2_GetActorLocation")
+    mloc_post = bel.find_result_pin(n_mloc_post)
+    n_dist_post = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Vector_Distance2D")
+    ctx._bp_wire(mloc_post, bel.find_input_pin(n_dist_post, "V1"), "AI.AnimD1")
+    ctx._bp_wire(bel.find_result_pin(n_ploc), bel.find_input_pin(n_dist_post, "V2"), "AI.AnimD2")
+    dist_post = bel.find_result_pin(n_dist_post)
+    n_wex_post = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Vector_Distance2D")
+    ctx._bp_wire(mloc_post, bel.find_input_pin(n_wex_post, "V1"), "AI.AnimWD1")
+    ctx._bp_wire(bel.find_result_pin(n_wex), bel.find_input_pin(n_wex_post, "V2"), "AI.AnimWD2")
+    wex_post = bel.find_result_pin(n_wex_post)
+
+    # 1) Compute DesiredAnimState (0=IdleTwitch, 1=PatrolWalk, 2=AlertStalk, 3=ChaseLunge, 4=WardrobeSniff, 5=RetreatWalk)
+    is_st1_p = _math2(ed, bel, "EqualEqual_IntInt", st_now, "1", "AI.AnS1", ctx)
+    is_st2_p = _math2(ed, bel, "EqualEqual_IntInt", st_now, "2", "AI.AnS2", ctx)
+    is_st3_p = _math2(ed, bel, "EqualEqual_IntInt", st_now, "3", "AI.AnS3", ctx)
+    is_st4_p = _math2(ed, bel, "EqualEqual_IntInt", st_now, "4", "AI.AnS4", ctx)
+    is_taboo_frozen = _math2(
+        ed, bel, "BooleanAND",
+        _math2(ed, bel, "BooleanAND", is_st2_p, taboo_hold_p, "AI.AnTF1", ctx),
+        _math2(ed, bel, "BooleanAND", _math2(ed, bel, "Less_DoubleDouble", dist_post, "500.0", "AI.AnTFD", ctx), _not_b(ed, bel, is_t5_p, "AI.AnTFNT5", ctx), "AI.AnTF2", ctx),
+        "AI.AnTF", ctx,
+    )
+    is_alert_an = _math2(
+        ed, bel, "BooleanAND",
+        is_st1_p,
+        _math2(ed, bel, "BooleanOR", has_inv_now, _math2(ed, bel, "GreaterEqual_DoubleDouble", susp_post, "0.35", "AI.AnAlS", ctx), "AI.AnAlOr", ctx),
+        "AI.AnAl", ctx,
+    )
+    is_patrol_an = _math2(
+        ed, bel, "BooleanAND",
+        _math2(ed, bel, "BooleanAND", is_st1_p, _not_b(ed, bel, is_alert_an, "AI.AnNotAl", ctx), "AI.AnPt1", ctx),
+        _math2(ed, bel, "LessEqual_DoubleDouble", pause_post, "0.0", "AI.AnNoPP", ctx),
+        "AI.AnPt", ctx,
+    )
+    is_chase_an = _math2(
+        ed, bel, "BooleanOR",
+        _math2(ed, bel, "BooleanAND", is_st2_p, _not_b(ed, bel, is_taboo_frozen, "AI.AnNotTF", ctx), "AI.AnCh1", ctx),
+        _math2(ed, bel, "BooleanAND", is_st3_p, _math2(ed, bel, "GreaterEqual_DoubleDouble", wex_post, "190.0", "AI.AnWGE", ctx), "AI.AnCh2", ctx),
+        "AI.AnCh", ctx,
+    )
+    is_sniff_an = _math2(
+        ed, bel, "BooleanAND",
+        is_st3_p,
+        _math2(ed, bel, "Less_DoubleDouble", wex_post, "190.0", "AI.AnWLT", ctx),
+        "AI.AnSn", ctx,
+    )
+
+    def _sel_int(a_val: str, b_val: Any, pick_a: Any, tag_si: str) -> Any:
+        nsi = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectInt")
+        ctx._bp_set_pin(nsi, "A", a_val)
+        if isinstance(b_val, str):
+            ctx._bp_set_pin(nsi, "B", b_val)
+        else:
+            ctx._bp_wire(b_val, bel.find_input_pin(nsi, "B"), f"{tag_si}.B")
+        ctx._bp_wire(pick_a, bel.find_input_pin(nsi, "bPickA"), f"{tag_si}.P")
+        return bel.find_result_pin(nsi)
+
+    des_anim = _sel_int("5", "0", is_st4_p, "AI.DesAn5")
+    des_anim = _sel_int("4", des_anim, is_sniff_an, "AI.DesAn4")
+    des_anim = _sel_int("3", des_anim, is_chase_an, "AI.DesAn3")
+    des_anim = _sel_int("2", des_anim, is_alert_an, "AI.DesAn2")
+    des_anim = _sel_int("1", des_anim, is_patrol_an, "AI.DesAn1")
+
+    # Edge-triggered PlayAnimation: only switch animation clip when DesiredAnimState != LastAnimState!
+    n_ban_chg = ed.add_branch_node()
+    ctx._bp_wire_all(active_end_execs, bel.find_execute_pin(n_ban_chg), "AI.AnBrChg")
+    ctx._bp_wire(
+        _math2(ed, bel, "NotEqual_IntInt", des_anim, bel.find_result_pin(ed.add_get_member_variable_node("LastAnimState")), "AI.AnNeq", ctx),
+        bel.find_condition_pin(n_ban_chg), "AI.AnCChg",
+    )
+    n_slas = ed.add_set_member_variable_node("LastAnimState")
+    n_scas = ed.add_set_member_variable_node("CurrentAnimState")
+    n_sapr_inv = ed.add_set_member_variable_node("AppliedPlayRate")
+    ctx._bp_wire(bel.find_then_pin(n_ban_chg), bel.find_execute_pin(n_slas), "AI.SetLAS")
+    ctx._bp_wire(des_anim, bel.find_input_pin(n_slas, "LastAnimState"), "AI.SetLASV")
+    ctx._bp_wire(bel.find_then_pin(n_slas), bel.find_execute_pin(n_scas), "AI.SetCAS")
+    ctx._bp_wire(des_anim, bel.find_input_pin(n_scas, "CurrentAnimState"), "AI.SetCASV")
+    ctx._bp_wire(bel.find_then_pin(n_scas), bel.find_execute_pin(n_sapr_inv), "AI.InvAPR")
+    ctx._bp_set_pin(n_sapr_inv, "AppliedPlayRate", "-1.0")
+
+    def _play_anim_if_valid(in_ex: Any, anim_var: str, tag_pa: str) -> List[Any]:
+        ng_a = ed.add_get_member_variable_node(anim_var)
+        nv_a = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.IsValid")
+        nb_a = ed.add_branch_node()
+        np_a = ed.add_call_function_node("/Script/Engine.SkeletalMeshComponent.PlayAnimation")
+        ctx._bp_wire(in_ex, bel.find_execute_pin(nb_a), f"{tag_pa}.Br")
+        ctx._bp_wire(bel.find_result_pin(ng_a), bel.find_input_pin(nv_a, "Object"), f"{tag_pa}.V")
+        ctx._bp_wire(bel.find_result_pin(nv_a), bel.find_condition_pin(nb_a), f"{tag_pa}.C")
+        ctx._bp_wire(bel.find_then_pin(nb_a), bel.find_execute_pin(np_a), f"{tag_pa}.Pl")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostMesh")), bel.find_self_pin(np_a), f"{tag_pa}.Self")
+        ctx._bp_wire(bel.find_result_pin(ng_a), bel.find_input_pin(np_a, "NewAnimToPlay"), f"{tag_pa}.Anim")
+        ctx._bp_set_pin(np_a, "bLooping", "true")
+        return [bel.find_then_pin(np_a), bel.find_else_pin(nb_a)]
+
+    anim_done_execs: List[Any] = [bel.find_else_pin(n_ban_chg)]
+    anim_dispatch_cur = bel.find_then_pin(n_sapr_inv)
+    for st_idx, anim_var in (
+        (0, "AnimIdleTwitch"),
+        (1, "AnimPatrolWalk"),
+        (2, "AnimAlertStalk"),
+        (3, "AnimChaseLunge"),
+        (4, "AnimWardrobeSniff"),
+    ):
+        nb_ad = ed.add_branch_node()
+        ctx._bp_wire(anim_dispatch_cur, bel.find_execute_pin(nb_ad), f"AI.AnDisp{st_idx}")
+        ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", des_anim, str(st_idx), f"AI.AnEq{st_idx}", ctx), bel.find_condition_pin(nb_ad), f"AI.AnC{st_idx}")
+        anim_done_execs.extend(_play_anim_if_valid(bel.find_then_pin(nb_ad), anim_var, f"AI.PlayAn{st_idx}"))
+        anim_dispatch_cur = bel.find_else_pin(nb_ad)
+    anim_done_execs.extend(_play_anim_if_valid(anim_dispatch_cur, "AnimRetreatWalk", "AI.PlayAn5"))
+
+    # 2) Restrained Non-Periodic Micro-Twitch Overlay (irregular interval + 0.08..0.14s cant + 0.22x/1.85x glitch!)
+    is_hi_tens = _math2(
+        ed, bel, "BooleanOR",
+        _math2(ed, bel, "BooleanOR", is_alert_an, is_chase_an, "AI.TwHT1", ctx),
+        _math2(ed, bel, "BooleanOR", is_sniff_an, is_taboo_frozen, "AI.TwHT2", ctx),
+        "AI.TwHT", ctx,
+    )
+    n_btw_in = ed.add_branch_node()
+    ctx._bp_wire_all(anim_done_execs, bel.find_execute_pin(n_btw_in), "AI.TwBrIn")
+    ctx._bp_wire(
+        _math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("TwitchRemain")), "0.0", "AI.TwRemGT", ctx),
+        bel.find_condition_pin(n_btw_in), "AI.TwCIn",
+    )
+    # Mid-twitch -> count down TwitchRemain; restore (0,0,0) & DesiredPlayRate once expired (dirty-gated via bTwitchActive!)
+    n_stwr_dec = ed.add_set_member_variable_node("TwitchRemain")
+    ctx._bp_wire(bel.find_then_pin(n_btw_in), bel.find_execute_pin(n_stwr_dec), "AI.TwDec")
+    ctx._bp_wire(
+        _math2(ed, bel, "Subtract_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("TwitchRemain")), dt_p, "AI.TwSub", ctx),
+        bel.find_input_pin(n_stwr_dec, "TwitchRemain"), "AI.TwDecV",
+    )
+    n_btw_end = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_stwr_dec), bel.find_execute_pin(n_btw_end), "AI.TwBrEnd")
+    ctx._bp_wire(_math2(ed, bel, "LessEqual_DoubleDouble", bel.find_output_pin(n_stwr_dec, "Output_Get"), "0.0", "AI.TwLE0", ctx), bel.find_condition_pin(n_btw_end), "AI.TwCEnd")
+    n_stwr_0 = ed.add_set_member_variable_node("TwitchRemain")
+    ctx._bp_wire(bel.find_then_pin(n_btw_end), bel.find_execute_pin(n_stwr_0), "AI.TwRem0")
+    ctx._bp_set_pin(n_stwr_0, "TwitchRemain", "0.0")
+    n_btw_rst = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_stwr_0), bel.find_execute_pin(n_btw_rst), "AI.TwBrRst")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bTwitchActive")), bel.find_condition_pin(n_btw_rst), "AI.TwCRst")
+    n_stwa_0 = ed.add_set_member_variable_node("bTwitchActive")
+    n_tw_rot0 = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_SetRelativeRotation")
+    n_tw_apr0 = ed.add_set_member_variable_node("AppliedPlayRate")
+    ctx._bp_wire(bel.find_then_pin(n_btw_rst), bel.find_execute_pin(n_stwa_0), "AI.TwAct0")
+    ctx._bp_set_pin(n_stwa_0, "bTwitchActive", "false")
+    ctx._bp_wire(bel.find_then_pin(n_stwa_0), bel.find_execute_pin(n_tw_rot0), "AI.TwRot0")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostMesh")), bel.find_self_pin(n_tw_rot0), "AI.TwRot0S")
+    ctx._bp_set_pin(n_tw_rot0, "NewRotation", "(Pitch=0.0,Yaw=0.0,Roll=0.0)")
+    ctx._bp_set_pin(n_tw_rot0, "bSweep", "false")
+    ctx._bp_set_pin(n_tw_rot0, "bTeleport", "true")
+    ctx._bp_wire(bel.find_then_pin(n_tw_rot0), bel.find_execute_pin(n_tw_apr0), "AI.TwAPR0")
+    ctx._bp_set_pin(n_tw_apr0, "AppliedPlayRate", "-1.0")
+
+    # Idle between twitches -> decrement TwitchCooldown; fire restrained impulse when <= 0
+    n_stwcd_dec = ed.add_set_member_variable_node("TwitchCooldown")
+    ctx._bp_wire(bel.find_else_pin(n_btw_in), bel.find_execute_pin(n_stwcd_dec), "AI.TwCdDec")
+    ctx._bp_wire(
+        _math2(ed, bel, "Subtract_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("TwitchCooldown")), dt_p, "AI.TwCdSub", ctx),
+        bel.find_input_pin(n_stwcd_dec, "TwitchCooldown"), "AI.TwCdDecV",
+    )
+    n_btw_fire = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_stwcd_dec), bel.find_execute_pin(n_btw_fire), "AI.TwBrFire")
+    ctx._bp_wire(_math2(ed, bel, "LessEqual_DoubleDouble", bel.find_output_pin(n_stwcd_dec, "Output_Get"), "0.0", "AI.TwCdLE", ctx), bel.find_condition_pin(n_btw_fire), "AI.TwCFire")
+
+    n_tw_brk = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BreakVector")
+    ctx._bp_wire(mloc_post, bel.find_input_pin(n_tw_brk, "InVec"), "AI.TwBrk")
+    tw_x = bel.find_output_pin(n_tw_brk, "X")
+    tw_y = bel.find_output_pin(n_tw_brk, "Y")
+
+    def _tw_sin(arg_p: Any, t_s: str) -> Any:
+        ns_t = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
+        ctx._bp_wire(arg_p, bel.find_input_pin(ns_t, "A"), t_s)
+        return bel.find_result_pin(ns_t)
+
+    def _tw_cos(arg_p: Any, t_s: str) -> Any:
+        nc_t = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Cos")
+        ctx._bp_wire(arg_p, bel.find_input_pin(nc_t, "A"), t_s)
+        return bel.find_result_pin(nc_t)
+
+    def _tw_signed_deg(s_pin: Any, lo_s: str, hi_s: str, t_s: str) -> Any:
+        na_t = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Abs")
+        ctx._bp_wire(s_pin, bel.find_input_pin(na_t, "A"), f"{t_s}.Abs")
+        nl_t = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Lerp")
+        ctx._bp_set_pin(nl_t, "A", lo_s)
+        ctx._bp_set_pin(nl_t, "B", hi_s)
+        ctx._bp_wire(bel.find_result_pin(na_t), bel.find_input_pin(nl_t, "Alpha"), f"{t_s}.Lr")
+        nsg_t = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+        ctx._bp_set_pin(nsg_t, "A", "1.0")
+        ctx._bp_set_pin(nsg_t, "B", "-1.0")
+        ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", s_pin, "0.0", f"{t_s}.GE", ctx), bel.find_input_pin(nsg_t, "bPickA"), f"{t_s}.Sg")
+        return _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(nsg_t), bel.find_result_pin(nl_t), f"{t_s}.Mul", ctx)
+
+    s0_tw = _tw_sin(_math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", gt_ai, "13.7", "AI.TwT0", ctx), _math2(ed, bel, "Multiply_DoubleDouble", tw_x, "0.03", "AI.TwX0", ctx), "AI.TwA0", ctx), "AI.TwS0")
+    s1_tw = _tw_sin(_math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", gt_ai, "29.3", "AI.TwT1", ctx), _math2(ed, bel, "Multiply_DoubleDouble", tw_y, "0.041", "AI.TwY1", ctx), "AI.TwA1a", ctx), "1.7", "AI.TwA1", ctx), "AI.TwS1")
+    s2_tw = _tw_cos(_math2(ed, bel, "Subtract_DoubleDouble", _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", gt_ai, "19.1", "AI.TwT2", ctx), _math2(ed, bel, "Multiply_DoubleDouble", tw_x, "0.023", "AI.TwX2", ctx), "AI.TwA2a", ctx), _math2(ed, bel, "Multiply_DoubleDouble", tw_y, "0.019", "AI.TwY2", ctx), "AI.TwA2", ctx), "AI.TwS2")
+    s3_tw = _tw_sin(_math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", gt_ai, "7.3", "AI.TwT3", ctx), _math2(ed, bel, "Multiply_DoubleDouble", tw_y, "0.057", "AI.TwY3", ctx), "AI.TwA3a", ctx), "2.9", "AI.TwA3", ctx), "AI.TwS3")
+
+    n_tw_lo = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_tw_lo, "A", "1.1")
+    ctx._bp_set_pin(n_tw_lo, "B", "2.6")
+    ctx._bp_wire(is_hi_tens, bel.find_input_pin(n_tw_lo, "bPickA"), "AI.TwLoP")
+    n_tw_hi = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_tw_hi, "A", "2.6")
+    ctx._bp_set_pin(n_tw_hi, "B", "5.6")
+    ctx._bp_wire(is_hi_tens, bel.find_input_pin(n_tw_hi, "bPickA"), "AI.TwHiP")
+    u_tw_cd = _math2(ed, bel, "Multiply_DoubleDouble", _math2(ed, bel, "Add_DoubleDouble", s0_tw, "1.0", "AI.TwU0", ctx), "0.5", "AI.TwU0H", ctx)
+    n_tw_ncd = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Lerp")
+    ctx._bp_wire(bel.find_result_pin(n_tw_lo), bel.find_input_pin(n_tw_ncd, "A"), "AI.TwCdA")
+    ctx._bp_wire(bel.find_result_pin(n_tw_hi), bel.find_input_pin(n_tw_ncd, "B"), "AI.TwCdB")
+    ctx._bp_wire(u_tw_cd, bel.find_input_pin(n_tw_ncd, "Alpha"), "AI.TwCdAl")
+
+    u_tw_dur = _math2(ed, bel, "Multiply_DoubleDouble", _math2(ed, bel, "Add_DoubleDouble", s3_tw, "1.0", "AI.TwU3", ctx), "0.5", "AI.TwU3H", ctx)
+    n_tw_dur = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Lerp")
+    ctx._bp_set_pin(n_tw_dur, "A", "0.08")
+    ctx._bp_set_pin(n_tw_dur, "B", "0.14")
+    ctx._bp_wire(u_tw_dur, bel.find_input_pin(n_tw_dur, "Alpha"), "AI.TwDurAl")
+
+    n_tw_mr = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.MakeRotator")
+    ctx._bp_wire(_tw_signed_deg(s0_tw, "4.0", "7.5", "AI.TwR"), bel.find_input_pin(n_tw_mr, "Roll"), "AI.TwMRR")
+    ctx._bp_wire(_tw_signed_deg(s1_tw, "2.0", "4.0", "AI.TwP"), bel.find_input_pin(n_tw_mr, "Pitch"), "AI.TwMRP")
+    ctx._bp_wire(_tw_signed_deg(s2_tw, "4.0", "8.0", "AI.TwY"), bel.find_input_pin(n_tw_mr, "Yaw"), "AI.TwMRY")
+
+    n_tw_pr = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_tw_pr, "A", "0.22")
+    ctx._bp_set_pin(n_tw_pr, "B", "1.85")
+    ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", s3_tw, "0.0", "AI.TwPRGE", ctx), bel.find_input_pin(n_tw_pr, "bPickA"), "AI.TwPRP")
+
+    n_tw_scd = ed.add_set_member_variable_node("TwitchCooldown")
+    n_tw_srm = ed.add_set_member_variable_node("TwitchRemain")
+    n_tw_spr = ed.add_set_member_variable_node("TwitchPlayRate")
+    n_tw_sa1 = ed.add_set_member_variable_node("bTwitchActive")
+    n_tw_rot = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_SetRelativeRotation")
+    n_tw_ap1 = ed.add_set_member_variable_node("AppliedPlayRate")
+    ctx._bp_wire(bel.find_then_pin(n_btw_fire), bel.find_execute_pin(n_tw_scd), "AI.TwSCD")
+    ctx._bp_wire(bel.find_result_pin(n_tw_ncd), bel.find_input_pin(n_tw_scd, "TwitchCooldown"), "AI.TwSCDV")
+    ctx._bp_wire(bel.find_then_pin(n_tw_scd), bel.find_execute_pin(n_tw_srm), "AI.TwSRM")
+    ctx._bp_wire(bel.find_result_pin(n_tw_dur), bel.find_input_pin(n_tw_srm, "TwitchRemain"), "AI.TwSRMV")
+    ctx._bp_wire(bel.find_then_pin(n_tw_srm), bel.find_execute_pin(n_tw_spr), "AI.TwSPR")
+    ctx._bp_wire(bel.find_result_pin(n_tw_pr), bel.find_input_pin(n_tw_spr, "TwitchPlayRate"), "AI.TwSPRV")
+    ctx._bp_wire(bel.find_then_pin(n_tw_spr), bel.find_execute_pin(n_tw_sa1), "AI.TwSA1")
+    ctx._bp_set_pin(n_tw_sa1, "bTwitchActive", "true")
+    ctx._bp_wire(bel.find_then_pin(n_tw_sa1), bel.find_execute_pin(n_tw_rot), "AI.TwRot")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostMesh")), bel.find_self_pin(n_tw_rot), "AI.TwRotS")
+    ctx._bp_wire(bel.find_result_pin(n_tw_mr), bel.find_input_pin(n_tw_rot, "NewRotation"), "AI.TwRotV")
+    ctx._bp_set_pin(n_tw_rot, "bSweep", "false")
+    ctx._bp_set_pin(n_tw_rot, "bTeleport", "true")
+    ctx._bp_wire(bel.find_then_pin(n_tw_rot), bel.find_execute_pin(n_tw_ap1), "AI.TwAP1")
+    ctx._bp_set_pin(n_tw_ap1, "AppliedPlayRate", "-1.0")
+
+    after_tw_execs: List[Any] = [
+        bel.find_else_pin(n_btw_end),
+        bel.find_else_pin(n_btw_rst),
+        bel.find_then_pin(n_tw_apr0),
+        bel.find_else_pin(n_btw_fire),
+        bel.find_then_pin(n_tw_ap1),
+    ]
+
+    # 2b) Dirty-gated SetPlayRate applier (applies TwitchPlayRate while glitching, else speed-matched DesiredPlayRate!)
+    n_tgt_pr = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("TwitchPlayRate")), bel.find_input_pin(n_tgt_pr, "A"), "AI.PrA")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("DesiredPlayRate")), bel.find_input_pin(n_tgt_pr, "B"), "AI.PrB")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bTwitchActive")), bel.find_input_pin(n_tgt_pr, "bPickA"), "AI.PrP")
+    tgt_pr_p = bel.find_result_pin(n_tgt_pr)
+    n_pr_abs = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Abs")
+    ctx._bp_wire(_math2(ed, bel, "Subtract_DoubleDouble", tgt_pr_p, bel.find_result_pin(ed.add_get_member_variable_node("AppliedPlayRate")), "AI.PrSub", ctx), bel.find_input_pin(n_pr_abs, "A"), "AI.PrAbs")
+    n_bpr_dty = ed.add_branch_node()
+    ctx._bp_wire_all(after_tw_execs, bel.find_execute_pin(n_bpr_dty), "AI.BrPrDty")
+    ctx._bp_wire(_math2(ed, bel, "Greater_DoubleDouble", bel.find_result_pin(n_pr_abs), "0.01", "AI.PrGt", ctx), bel.find_condition_pin(n_bpr_dty), "AI.CPrDty")
+    n_sapr_set = ed.add_set_member_variable_node("AppliedPlayRate")
+    n_sk_spr = ed.add_call_function_node("/Script/Engine.SkeletalMeshComponent.SetPlayRate")
+    ctx._bp_wire(bel.find_then_pin(n_bpr_dty), bel.find_execute_pin(n_sapr_set), "AI.SetAPR")
+    ctx._bp_wire(tgt_pr_p, bel.find_input_pin(n_sapr_set, "AppliedPlayRate"), "AI.SetAPRV")
+    ctx._bp_wire(bel.find_then_pin(n_sapr_set), bel.find_execute_pin(n_sk_spr), "AI.CallSPR")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostMesh")), bel.find_self_pin(n_sk_spr), "AI.CallSPRS")
+    ctx._bp_wire(tgt_pr_p, bel.find_input_pin(n_sk_spr, "Rate"), "AI.CallSPRV")
+
+    # 3) Stride-Matched Spatial Ghost Footsteps (ONLY while actually moving; ATT_Ghost_Spatial + CONC_HorrorVoice_Limit!)
+    cur_spd_p = bel.find_result_pin(ed.add_get_member_variable_node("CurrentMoveSpeed"))
+    n_bfmv = ed.add_branch_node()
+    ctx._bp_wire_all([bel.find_then_pin(n_sk_spr), bel.find_else_pin(n_bpr_dty)], bel.find_execute_pin(n_bfmv), "AI.FsBrMv")
+    ctx._bp_wire(_math2(ed, bel, "Greater_DoubleDouble", cur_spd_p, "1.0", "AI.FsGt1", ctx), bel.find_condition_pin(n_bfmv), "AI.FsCMv")
+    n_sfs_acc = ed.add_set_member_variable_node("GhostStepAccum")
+    ctx._bp_wire(bel.find_then_pin(n_bfmv), bel.find_execute_pin(n_sfs_acc), "AI.FsAcc")
+    ctx._bp_wire(
+        _math2(ed, bel, "Add_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("GhostStepAccum")), _math2(ed, bel, "Multiply_DoubleDouble", dt_p, cur_spd_p, "AI.FsMul", ctx), "AI.FsAdd", ctx),
+        bel.find_input_pin(n_sfs_acc, "GhostStepAccum"), "AI.FsAccV",
+    )
+    fs_acc_now = bel.find_output_pin(n_sfs_acc, "Output_Get")
+    is_fs_alert = _math2(ed, bel, "BooleanOR", is_alert_an, is_st4_p, "AI.FsAl", ctx)
+    n_fs_str1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_fs_str1, "A", "76.0")
+    ctx._bp_set_pin(n_fs_str1, "B", "68.0")
+    ctx._bp_wire(is_fs_alert, bel.find_input_pin(n_fs_str1, "bPickA"), "AI.FsStr1P")
+    n_fs_str = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_fs_str, "A", "96.0")
+    ctx._bp_wire(bel.find_result_pin(n_fs_str1), bel.find_input_pin(n_fs_str, "B"), "AI.FsStr2B")
+    ctx._bp_wire(is_chase_an, bel.find_input_pin(n_fs_str, "bPickA"), "AI.FsStr2P")
+    fs_stride_p = bel.find_result_pin(n_fs_str)
+
+    n_fs_pit1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_fs_pit1, "A", "0.86")
+    ctx._bp_set_pin(n_fs_pit1, "B", "0.78")
+    ctx._bp_wire(is_fs_alert, bel.find_input_pin(n_fs_pit1, "bPickA"), "AI.FsPit1P")
+    n_fs_pit = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_fs_pit, "A", "0.94")
+    ctx._bp_wire(bel.find_result_pin(n_fs_pit1), bel.find_input_pin(n_fs_pit, "B"), "AI.FsPit2B")
+    ctx._bp_wire(is_chase_an, bel.find_input_pin(n_fs_pit, "bPickA"), "AI.FsPit2P")
+    fs_pit_var = _math2(
+        ed, bel, "Add_DoubleDouble",
+        bel.find_result_pin(n_fs_pit),
+        _math2(ed, bel, "Multiply_DoubleDouble", _tw_sin(_math2(ed, bel, "Multiply_DoubleDouble", gt_ai, "17.1", "AI.FsPVT", ctx), "AI.FsPVS"), "0.04", "AI.FsPVA", ctx),
+        "AI.FsPitV", ctx,
+    )
+
+    n_fs_vol1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_fs_vol1, "A", "0.52")
+    ctx._bp_set_pin(n_fs_vol1, "B", "0.38")
+    ctx._bp_wire(is_fs_alert, bel.find_input_pin(n_fs_vol1, "bPickA"), "AI.FsVol1P")
+    n_fs_vol = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_fs_vol, "A", "0.68")
+    ctx._bp_wire(bel.find_result_pin(n_fs_vol1), bel.find_input_pin(n_fs_vol, "B"), "AI.FsVol2B")
+    ctx._bp_wire(is_chase_an, bel.find_input_pin(n_fs_vol, "bPickA"), "AI.FsVol2P")
+
+    n_bfs_due = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_sfs_acc), bel.find_execute_pin(n_bfs_due), "AI.FsBrDue")
+    ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", fs_acc_now, fs_stride_p, "AI.FsGE", ctx), bel.find_condition_pin(n_bfs_due), "AI.FsCDue")
+    n_sfs_rem = ed.add_set_member_variable_node("GhostStepAccum")
+    ctx._bp_wire(bel.find_then_pin(n_bfs_due), bel.find_execute_pin(n_sfs_rem), "AI.FsRem")
+    ctx._bp_wire(
+        _math2(ed, bel, "FMin", _math2(ed, bel, "FMax", _math2(ed, bel, "Subtract_DoubleDouble", fs_acc_now, fs_stride_p, "AI.FsSub", ctx), "0.0", "AI.FsMx0", ctx), _math2(ed, bel, "Multiply_DoubleDouble", fs_stride_p, "0.5", "AI.FsHalf", ctx), "AI.FsMnH", ctx),
+        bel.find_input_pin(n_sfs_rem, "GhostStepAccum"), "AI.FsRemV",
+    )
+    ng_fs_snd = ed.add_get_member_variable_node("GhostFootstepSound")
+    nv_fs_snd = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.IsValid")
+    ctx._bp_wire(bel.find_result_pin(ng_fs_snd), bel.find_input_pin(nv_fs_snd, "Object"), "AI.FsVSnd")
+    n_bfs_v = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_sfs_rem), bel.find_execute_pin(n_bfs_v), "AI.FsBrV")
+    ctx._bp_wire(bel.find_result_pin(nv_fs_snd), bel.find_condition_pin(n_bfs_v), "AI.FsCV")
+    n_fs_pl = ed.add_call_function_node("/Script/Engine.GameplayStatics.PlaySoundAtLocation")
+    ctx._bp_wire(bel.find_then_pin(n_bfs_v), bel.find_execute_pin(n_fs_pl), "AI.FsPl")
+    ctx._bp_wire(bel.find_result_pin(ng_fs_snd), bel.find_input_pin(n_fs_pl, "Sound"), "AI.FsSnd")
+    ctx._bp_wire(mloc_post, bel.find_input_pin(n_fs_pl, "Location"), "AI.FsLoc")
+    ctx._bp_wire(bel.find_result_pin(n_fs_vol), bel.find_input_pin(n_fs_pl, "VolumeMultiplier"), "AI.FsVol")
+    ctx._bp_wire(fs_pit_var, bel.find_input_pin(n_fs_pl, "PitchMultiplier"), "AI.FsPit")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostFootstepAttenuation")), bel.find_input_pin(n_fs_pl, "AttenuationSettings"), "AI.FsAtt")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("GhostFootstepConcurrency")), bel.find_input_pin(n_fs_pl, "ConcurrencySettings"), "AI.FsConc")
+
+    # 4) Threat-Modulated GhostWhisperAudio Pitch & Volume (tier-gated: Patrol 0.72/0.95 -> Alert 0.82/1.01 -> Chase/Sniff 0.92/1.08!)
+    is_wh_hi = _math2(ed, bel, "BooleanOR", is_st2_p, is_st3_p, "AI.WhHi", ctx)
+    wh_tier = _sel_int("1", "0", is_alert_an, "AI.WhT1")
+    wh_tier = _sel_int("2", wh_tier, is_wh_hi, "AI.WhT2")
+    n_bwh_chg = ed.add_branch_node()
+    ctx._bp_wire_all(
+        [bel.find_else_pin(n_bfmv), bel.find_else_pin(n_bfs_due), bel.find_else_pin(n_bfs_v), bel.find_then_pin(n_fs_pl)],
+        bel.find_execute_pin(n_bwh_chg), "AI.WhBrChg",
+    )
+    ctx._bp_wire(
+        _math2(ed, bel, "NotEqual_IntInt", wh_tier, bel.find_result_pin(ed.add_get_member_variable_node("LastWhisperTier")), "AI.WhNeq", ctx),
+        bel.find_condition_pin(n_bwh_chg), "AI.WhCChg",
+    )
+    n_slwt = ed.add_set_member_variable_node("LastWhisperTier")
+    ctx._bp_wire(bel.find_then_pin(n_bwh_chg), bel.find_execute_pin(n_slwt), "AI.SetLWT")
+    ctx._bp_wire(wh_tier, bel.find_input_pin(n_slwt, "LastWhisperTier"), "AI.SetLWTV")
+    n_wh_v1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_wh_v1, "A", "0.82")
+    ctx._bp_set_pin(n_wh_v1, "B", "0.72")
+    ctx._bp_wire(is_alert_an, bel.find_input_pin(n_wh_v1, "bPickA"), "AI.WhV1P")
+    n_wh_v = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_wh_v, "A", "0.92")
+    ctx._bp_wire(bel.find_result_pin(n_wh_v1), bel.find_input_pin(n_wh_v, "B"), "AI.WhV2B")
+    ctx._bp_wire(is_wh_hi, bel.find_input_pin(n_wh_v, "bPickA"), "AI.WhV2P")
+
+    n_wh_p1 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_wh_p1, "A", "1.01")
+    ctx._bp_set_pin(n_wh_p1, "B", "0.95")
+    ctx._bp_wire(is_alert_an, bel.find_input_pin(n_wh_p1, "bPickA"), "AI.WhP1P")
+    n_wh_p = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
+    ctx._bp_set_pin(n_wh_p, "A", "1.08")
+    ctx._bp_wire(bel.find_result_pin(n_wh_p1), bel.find_input_pin(n_wh_p, "B"), "AI.WhP2B")
+    ctx._bp_wire(is_wh_hi, bel.find_input_pin(n_wh_p, "bPickA"), "AI.WhP2P")
+
+    n_gwa_m = ed.add_get_member_variable_node("GhostWhisperAudio")
+    n_wh_sv = ed.add_call_function_node("/Script/Engine.AudioComponent.SetVolumeMultiplier")
+    n_wh_sp = ed.add_call_function_node("/Script/Engine.AudioComponent.SetPitchMultiplier")
+    ctx._bp_wire(bel.find_then_pin(n_slwt), bel.find_execute_pin(n_wh_sv), "AI.WhSV")
+    ctx._bp_wire(bel.find_result_pin(n_gwa_m), bel.find_self_pin(n_wh_sv), "AI.WhSVS")
+    ctx._bp_wire(bel.find_result_pin(n_wh_v), bel.find_input_pin(n_wh_sv, "NewVolumeMultiplier"), "AI.WhSVV")
+    ctx._bp_wire(bel.find_then_pin(n_wh_sv), bel.find_execute_pin(n_wh_sp), "AI.WhSP")
+    ctx._bp_wire(bel.find_result_pin(n_gwa_m), bel.find_self_pin(n_wh_sp), "AI.WhSPS")
+    ctx._bp_wire(bel.find_result_pin(n_wh_p), bel.find_input_pin(n_wh_sp, "NewPitchMultiplier"), "AI.WhSPV")
+
     ctx._bp_assert_clean_compile(bp, "BP_LinSuqiuAI")
     ctx.asset_save_loaded(bp, only_if_is_dirty=False)
     return bp
 
 
 # ---------------------------------------------------------------------------
-# 4j. BP_TabooDirector_1F (Red-Lamp w/ [Space] Stomp + Opera w/ Look-Down + Blackout!)
+# 4j. BP_TabooDirector_1F (Red-Lamp w/ [Space] Stomp + Opera w/ Look-Down + Blackout + Proximity Flicker!)
 # ---------------------------------------------------------------------------
 def _build_taboo_director_1f_bp(
     ctx: Any,
@@ -3589,6 +6758,7 @@ def _build_taboo_director_1f_bp(
     bge: Any,
     pawn_cls_path: str,
     audio_map: Dict[str, Any],
+    ai_cls_path: Optional[str] = None,
 ) -> Any:
     fac = unreal.BlueprintFactory()
     ctx.safe_set_prop(fac, "parent_class", unreal.Actor)
@@ -3642,6 +6812,7 @@ def _build_taboo_director_1f_bp(
         ed.add_member_variable(f"CorridorLight_{i}", t_actor, "")
         bel.set_blueprint_variable_instance_editable(bp, f"CorridorLight_{i}", True)
     import corridor_flicker_director
+    importlib.reload(corridor_flicker_director)
     corridor_flicker_director.add_ceiling_flicker_vars(ed, bel, bp)
 
     # Up to 4 capture-only actor refs (e.g. Light_Hero_1F_CaptureFlashlight tagged CaptureOnlyViewmodel)
@@ -3651,6 +6822,7 @@ def _build_taboo_director_1f_bp(
         bel.set_blueprint_variable_instance_editable(bp, f"CaptureOnlyActor_{i}", True)
 
     for vn, vt, vd in (
+        ("LastResetSeq", bel.get_basic_type_by_name("int"), "0"),
         ("bRedPhase1", t_bool, "false"),
         ("RedElapsed", t_float, "0.0"),
         ("RedVioAccum", t_float, "0.0"),
@@ -3660,17 +6832,24 @@ def _build_taboo_director_1f_bp(
         ("OperaElapsed", t_float, "0.0"),
         ("OperaVioAccum", t_float, "0.0"),
         ("bBlackoutRunning", t_bool, "false"),
+        ("bBlackoutQueued", t_bool, "false"),
+        ("DirectorReliefTimer", t_float, "0.0"),
         ("BreakerSound", t_sound, ""),
+        ("ArcJoltSound", t_sound, ""),
         ("WalkieSquelch", t_sound, ""),
     ):
         ed.add_member_variable(vn, vt, vd)
     bel.compile_blueprint(bp)
 
     cdo = unreal.get_default_object(bp.generated_class())
-    if audio_map.get("SFX_Breaker_Throw") is not None:
-        ctx.safe_set_prop(cdo, "BreakerSound", audio_map["SFX_Breaker_Throw"])
-    if audio_map.get("SFX_Walkie_Squelch") is not None:
-        ctx.safe_set_prop(cdo, "WalkieSquelch", audio_map["SFX_Walkie_Squelch"])
+    for pn, ak in (
+        ("BreakerSound", "SFX_Breaker_Throw"),
+        ("ArcJoltSound", "SFX_Meter_ArcJolt"),
+        ("WalkieSquelch", "SFX_Walkie_Squelch"),
+    ):
+        snd_o = audio_map.get(ak) or ctx.asset_load(f"{ctx.AUDIO_DEST_DIR}/{ak}")
+        if snd_o is not None:
+            ctx.safe_set_prop(cdo, pn, snd_o)
 
     # BeginPlay: hide & destroy all wired CaptureOnlyViewmodel lights/actors in PIE (keeps Editor Hero Shot 1 intact!)
     n_bp_td = bel.create_entry_point(eg, "entry self.ReceiveBeginPlay", unreal.Vector2D(0, -320))
@@ -3690,6 +6869,8 @@ def _build_taboo_director_1f_bp(
         ctx._bp_wire(bel.find_then_pin(nh_c), bel.find_execute_pin(nd_c), f"TD.CapD{i}")
         ctx._bp_wire(bel.find_result_pin(ng_c), bel.find_self_pin(nd_c), f"TD.CapDS{i}")
         bp_cur = [bel.find_then_pin(nd_c), bel.find_else_pin(nb_c)]
+    # Resolve live LightComponent pointers from CorridorLight_0..15 on BeginPlay (fixes BP_FlickerLamp SCS TRASH refs on 1F & 6F!)
+    corridor_flicker_director.wire_begin_play_resolve_lights(eg, ed, bel, ctx, bp, bp_cur, "TD.ResL")
 
     # Clean list-safe corridor & room light toggle helper (all 16 slots -> covers all 14 1F lights!)
     def _toggle_corridor_lights(in_execs: List[Any], hidden_str: str, tag: str) -> List[Any]:
@@ -3727,12 +6908,45 @@ def _build_taboo_director_1f_bp(
     n_gp = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerPawn")
     ctx._bp_set_pin(n_gp, "PlayerIndex", "0")
     n_cp = bel.create_node_from_reference(eg, f"cast {pawn_cls_path}", unreal.Vector2D(0, 0))
-    _cfd_out = corridor_flicker_director.wire_ceiling_flicker(
-        eg, ed, bel, ctx, bp, bel.find_then_pin(n_tk), dt_p, "TD.CFD",
-    )
-    ctx._bp_wire_all(_cfd_out, bel.find_execute_pin(n_cp), "TD.CastP")
+    ctx._bp_wire(bel.find_then_pin(n_tk), bel.find_execute_pin(n_cp), "TD.CastP")
     ctx._bp_wire(bel.find_result_pin(n_gp), bel.find_input_pin(n_cp, "Object"), "TD.PObj")
     as_p = ctx._bp_cast_obj_pin(n_cp)
+
+    # Instant in-place floor retry reset check!
+    rst_td, no_rst_td = _wire_floor_reset_check(ed, bel, bel.find_then_pin(n_cp), as_p, pawn_cls_path, "TD.Rst", ctx)
+
+    # Global physical double-flicker + Lin Suqiu proximity bulb flicker (defines & compiles CeilProxReset!)
+    _cfd_out = corridor_flicker_director.wire_ceiling_flicker(
+        eg, ed, bel, ctx, bp, no_rst_td, dt_p, "TD.CFD",
+        as_pawn_pin=as_p, pawn_cls_path=pawn_cls_path, ai_cls_path=ai_cls_path,
+    )
+    td_cls_path = bp.generated_class().get_path_name()
+
+    p_tdr = rst_td
+    for vn, vv in (
+        ("bRedPhase1", "false"),
+        ("RedElapsed", "0.0"),
+        ("RedVioAccum", "0.0"),
+        ("bOperaRunning", "false"),
+        ("bOperaDone", "false"),
+        ("OperaCooldown", "26.0"),
+        ("OperaElapsed", "0.0"),
+        ("OperaVioAccum", "0.0"),
+        ("bBlackoutRunning", "false"),
+        ("bBlackoutQueued", "false"),
+        ("DirectorReliefTimer", "0.0"),
+    ):
+        ns = ed.add_set_member_variable_node(vn)
+        ctx._bp_wire(p_tdr, bel.find_execute_pin(ns), f"TD.Rst.{vn}")
+        ctx._bp_set_pin(ns, vn, vv)
+        p_tdr = bel.find_then_pin(ns)
+    n_tdr_op = ed.add_call_function_node("/Script/Engine.AudioComponent.Stop")
+    ctx._bp_wire(p_tdr, bel.find_execute_pin(n_tdr_op), "TD.Rst.StopOp")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("OperaRadioAudio")), bel.find_self_pin(n_tdr_op), "TD.Rst.StopOpS")
+    tdr_r0 = _set_red_lights([bel.find_then_pin(n_tdr_op)], "0.0", "TD.Rst.Red0")
+    tdr_show = _toggle_corridor_lights(tdr_r0, "false", "TD.Rst.ShowL")
+    n_tdr_prst = ed.add_call_function_node(f"{td_cls_path}.CeilProxReset")
+    ctx._bp_wire_all(tdr_show, bel.find_execute_pin(n_tdr_prst), "TD.Rst.ProxRst")
 
     # Stop all taboos cleanly if player dead or complete
     n_pf = ed.add_get_member_variable_node("bRuleFailed", pawn_cls_path)
@@ -3740,14 +6954,24 @@ def _build_taboo_director_1f_bp(
     ctx._bp_wire(as_p, bel.find_self_pin(n_pf), "TD.PF")
     ctx._bp_wire(as_p, bel.find_self_pin(n_pc), "TD.PC")
     n_bal = ed.add_branch_node()
-    ctx._bp_wire(bel.find_then_pin(n_cp), bel.find_execute_pin(n_bal), "TD.BrAl")
+    ctx._bp_wire_all(_cfd_out, bel.find_execute_pin(n_bal), "TD.BrAl")
     ctx._bp_wire(_not_b(ed, bel, _math2(ed, bel, "BooleanOR", bel.find_result_pin(n_pf), bel.find_result_pin(n_pc), "TD.End", ctx), "TD.Al", ctx), bel.find_condition_pin(n_bal), "TD.CAl")
-    # If dead/complete -> stop Opera audio cleanly
-    n_stop_op0 = ed.add_call_function_node("/Script/Engine.AudioComponent.Stop")
+    # If dead/complete -> fade out Opera audio smoothly
+    n_stop_op0 = ed.add_call_function_node("/Script/Engine.AudioComponent.FadeOut")
     ctx._bp_wire(bel.find_else_pin(n_bal), bel.find_execute_pin(n_stop_op0), "TD.StopOp0")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("OperaRadioAudio")), bel.find_self_pin(n_stop_op0), "TD.StopOp0S")
+    ctx._bp_set_pin(n_stop_op0, "FadeOutDuration", "0.8")
+    ctx._bp_set_pin(n_stop_op0, "FadeVolumeLevel", "0.0")
 
-    cur = [bel.find_then_pin(n_bal)]
+    # Sawtooth Relief Valley timer (12s breather between major taboo peaks!)
+    n_sdrel = ed.add_set_member_variable_node("DirectorReliefTimer")
+    ctx._bp_wire(bel.find_then_pin(n_bal), bel.find_execute_pin(n_sdrel), "TD.DecRel")
+    n_rel_mx = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FMax")
+    ctx._bp_wire(_math2(ed, bel, "Subtract_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("DirectorReliefTimer")), dt_p, "TD.SubRel", ctx), bel.find_input_pin(n_rel_mx, "A"), "TD.RelMxA")
+    ctx._bp_set_pin(n_rel_mx, "B", "0.0")
+    ctx._bp_wire(bel.find_result_pin(n_rel_mx), bel.find_input_pin(n_sdrel, "DirectorReliefTimer"), "TD.RelV")
+    rel_now = bel.find_output_pin(n_sdrel, "Output_Get")
+    cur = [bel.find_then_pin(n_sdrel)]
 
     # --- SECTION A: RED-LAMP TABOO (Phase 1: Red Glow -> Hold Still + [F] Off -> Phase 2: Wait for [Space] Stomp!) ---
     # A1) Did player just stomp to resolve Phase 2 (Pawn.bStompResolvedRedLamp)?
@@ -3757,10 +6981,13 @@ def _build_taboo_director_1f_bp(
     ctx._bp_wire_all(cur, bel.find_execute_pin(n_bsr), "TD.BrSR")
     ctx._bp_wire(bel.find_result_pin(n_gsr), bel.find_condition_pin(n_bsr), "TD.CSR")
     n_csr = ed.add_set_member_variable_node("bStompResolvedRedLamp", pawn_cls_path)
+    n_srel_r = ed.add_set_member_variable_node("DirectorReliefTimer")
     ctx._bp_wire(bel.find_then_pin(n_bsr), bel.find_execute_pin(n_csr), "TD.ClrSR")
     ctx._bp_wire(as_p, bel.find_self_pin(n_csr), "TD.ClrSRP")
     ctx._bp_set_pin(n_csr, "bStompResolvedRedLamp", "false")
-    sr_show = _toggle_corridor_lights([bel.find_then_pin(n_csr)], "false", "TD.SRShow")
+    ctx._bp_wire(bel.find_then_pin(n_csr), bel.find_execute_pin(n_srel_r), "TD.RelSR")
+    ctx._bp_set_pin(n_srel_r, "DirectorReliefTimer", "12.0")
+    sr_show = _toggle_corridor_lights([bel.find_then_pin(n_srel_r)], "false", "TD.SRShow")
     n_sr_pl = ed.add_call_function_node("/Script/Engine.GameplayStatics.PlaySound2D")
     ctx._bp_wire_all(sr_show, bel.find_execute_pin(n_sr_pl), "TD.SRSnd")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("BreakerSound")), bel.find_input_pin(n_sr_pl, "Sound"), "TD.SRS")
@@ -3783,6 +7010,7 @@ def _build_taboo_director_1f_bp(
     n_srv0 = ed.add_set_member_variable_node("RedVioAccum")
     n_sprl = ed.add_set_member_variable_node("bRedLampActive", pawn_cls_path)
     n_spst = ed.add_set_member_variable_node("RedLampStage", pawn_cls_path)
+    n_clsm_r = ed.add_set_member_variable_node("bInspectingMeter", pawn_cls_path)
     ctx._bp_wire(bel.find_then_pin(n_bsrl), bel.find_execute_pin(n_ctrg), "TD.CTrg")
     ctx._bp_wire(as_p, bel.find_self_pin(n_ctrg), "TD.CTrgP")
     ctx._bp_set_pin(n_ctrg, "bTriggerRedLamp", "false")
@@ -3798,11 +7026,16 @@ def _build_taboo_director_1f_bp(
     ctx._bp_wire(bel.find_then_pin(n_sprl), bel.find_execute_pin(n_spst), "TD.St1")
     ctx._bp_wire(as_p, bel.find_self_pin(n_spst), "TD.St1P")
     ctx._bp_set_pin(n_spst, "RedLampStage", "1")
-    rl_hid = _toggle_corridor_lights([bel.find_then_pin(n_spst)], "true", "TD.RLHid")
+    ctx._bp_wire(bel.find_then_pin(n_spst), bel.find_execute_pin(n_clsm_r), "TD.RClsM")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_clsm_r), "TD.RClsMP")
+    ctx._bp_set_pin(n_clsm_r, "bInspectingMeter", "false")
+    rl_hid = _toggle_corridor_lights([bel.find_then_pin(n_clsm_r)], "true", "TD.RLHid")
+    # Electrical arc jolt instead of WalkieSquelch so player immediately reads electrical Red-Lamp failure!
     n_rlsnd = ed.add_call_function_node("/Script/Engine.GameplayStatics.PlaySound2D")
     ctx._bp_wire_all(rl_hid, bel.find_execute_pin(n_rlsnd), "TD.RLSnd")
-    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("WalkieSquelch")), bel.find_input_pin(n_rlsnd, "Sound"), "TD.RLS")
-    ctx._bp_set_pin(n_rlsnd, "VolumeMultiplier", "0.90")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("ArcJoltSound")), bel.find_input_pin(n_rlsnd, "Sound"), "TD.RLS")
+    ctx._bp_set_pin(n_rlsnd, "VolumeMultiplier", "0.84")
+    ctx._bp_set_pin(n_rlsnd, "PitchMultiplier", "0.86")
 
     # A3) While bRedPhase1 == True: pulse blood-red lights, enforce [F] off & stand still after 1.8s grace, fade to Stage 2 (Await Stomp!) at 4.8s!
     n_brp1 = ed.add_branch_node()
@@ -3822,8 +7055,7 @@ def _build_taboo_director_1f_bp(
     ctx._bp_wire(as_p, bel.find_self_pin(n_shr_r), "TD.RHRP")
     ctx._bp_set_pin(n_shr_r, "HeartRatePulse", "0.90")
 
-    # Violation check (after 1.8s grace: Flashlight ON || Speed > 55)
-    # In Tutorial Mode (bTutorialActive): non-lethal warning (Toast 22) instead of instant Death!
+    # Violation check (after 1.8s grace: Flashlight ON || Speed > 55) + fair RedVioAccum decay when compliant!
     n_rfl = ed.add_get_member_variable_node("bFlashlightOn", pawn_cls_path)
     n_rtut = ed.add_get_member_variable_node("bTutorialActive", pawn_cls_path)
     ctx._bp_wire(as_p, bel.find_self_pin(n_rfl), "TD.RFL")
@@ -3839,7 +7071,6 @@ def _build_taboo_director_1f_bp(
     n_brv_t = ed.add_branch_node()
     ctx._bp_wire(bel.find_then_pin(n_brvio), bel.find_execute_pin(n_brv_t), "TD.BrRVT")
     ctx._bp_wire(bel.find_result_pin(n_rtut), bel.find_condition_pin(n_brv_t), "TD.CRVT")
-    # Tutorial Safety Shield: show Toast 22 and let the 6.0s drill finish safely!
     p_rvt = _set_toast_on_pawn(ed, bel, bel.find_then_pin(n_brv_t), as_p, pawn_cls_path, "22", "2.8", "TD.T22", ctx)
     n_srv = ed.add_set_member_variable_node("RedVioAccum")
     ctx._bp_wire(bel.find_else_pin(n_brv_t), bel.find_execute_pin(n_srv), "TD.IncRV")
@@ -3859,13 +7090,21 @@ def _build_taboo_director_1f_bp(
     ctx._bp_wire(bel.find_then_pin(n_sdc3), bel.find_execute_pin(n_td3), "TD.TD3")
     ctx._bp_wire(as_p, bel.find_self_pin(n_td3), "TD.TD3P")
 
+    # Compliant -> smoothly decay RedVioAccum!
+    n_srv_d = ed.add_set_member_variable_node("RedVioAccum")
+    ctx._bp_wire(bel.find_else_pin(n_brvio), bel.find_execute_pin(n_srv_d), "TD.DecRV")
+    n_rv_mx = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FMax")
+    ctx._bp_wire(_math2(ed, bel, "Subtract_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("RedVioAccum")), _math2(ed, bel, "Multiply_DoubleDouble", dt_p, "1.4", "TD.RVDt", ctx), "TD.RVSub", ctx), bel.find_input_pin(n_rv_mx, "A"), "TD.RVMxA")
+    ctx._bp_set_pin(n_rv_mx, "B", "0.0")
+    ctx._bp_wire(bel.find_result_pin(n_rv_mx), bel.find_input_pin(n_srv_d, "RedVioAccum"), "TD.RVDV")
+
     # Survived (6.0s in Tutorial Step 4 drill, 4.8s in Normal Patrol) -> extinguish blood-red light & enter Stage 2 (Await [Space] Stomp!)
     n_rdur = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.SelectFloat")
     ctx._bp_set_pin(n_rdur, "A", "6.0")
     ctx._bp_set_pin(n_rdur, "B", "4.8")
     ctx._bp_wire(bel.find_result_pin(n_rtut), bel.find_input_pin(n_rdur, "bPickA"), "TD.RDurP")
     n_brst2 = ed.add_branch_node()
-    ctx._bp_wire_all([bel.find_else_pin(n_brvio), p_rvt], bel.find_execute_pin(n_brst2), "TD.BrSt2")
+    ctx._bp_wire_all([bel.find_then_pin(n_srv_d), p_rvt], bel.find_execute_pin(n_brst2), "TD.BrSt2")
     ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", re_now, bel.find_result_pin(n_rdur), "TD.RE48", ctx), bel.find_condition_pin(n_brst2), "TD.CSt2")
     n_srp0_2 = ed.add_set_member_variable_node("bRedPhase1")
     ctx._bp_wire(bel.find_then_pin(n_brst2), bel.find_execute_pin(n_srp0_2), "TD.RP1Off")
@@ -3878,22 +7117,47 @@ def _build_taboo_director_1f_bp(
 
     cur = [bel.find_then_pin(n_rlsnd), bel.find_else_pin(n_brp1), bel.find_else_pin(n_brf), bel.find_else_pin(n_brst2), bel.find_then_pin(n_spst2)]
 
-    # --- SECTION B: BLACKOUT EVENT (Rule 5: Cuts all corridor lights until 104户 knocked 3x w/ [R]!) ---
+    # --- SECTION B: BLACKOUT EVENT (Strict Mutual Exclusion + Queueing during Red-Lamp / Opera / Relief Valley!) ---
     n_gtbo = ed.add_get_member_variable_node("bTriggerBlackout", pawn_cls_path)
     n_gbod = ed.add_get_member_variable_node("bBlackoutDone", pawn_cls_path)
+    n_grla = ed.add_get_member_variable_node("bRedLampActive", pawn_cls_path)
     ctx._bp_wire(as_p, bel.find_self_pin(n_gtbo), "TD.GTBO")
     ctx._bp_wire(as_p, bel.find_self_pin(n_gbod), "TD.GBOD")
-    st_bo = _math2(ed, bel, "BooleanAND", _math2(ed, bel, "BooleanAND", bel.find_result_pin(n_gtbo), _not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bBlackoutRunning")), "TD.NotBOR", ctx), "TD.SBO1", ctx), _not_b(ed, bel, bel.find_result_pin(n_gbod), "TD.NotBOD", ctx), "TD.SBO2", ctx)
+    ctx._bp_wire(as_p, bel.find_self_pin(n_grla), "TD.GRLA")
+    # Latch bTriggerBlackout into bBlackoutQueued so it NEVER drops even if another taboo or ReliefTimer is active!
+    n_blq = ed.add_branch_node()
+    ctx._bp_wire_all(cur, bel.find_execute_pin(n_blq), "TD.BrBQ")
+    ctx._bp_wire(bel.find_result_pin(n_gtbo), bel.find_condition_pin(n_blq), "TD.CBQ")
+    n_ctbo_q = ed.add_set_member_variable_node("bTriggerBlackout", pawn_cls_path)
+    n_sbq1 = ed.add_set_member_variable_node("bBlackoutQueued")
+    ctx._bp_wire(bel.find_then_pin(n_blq), bel.find_execute_pin(n_ctbo_q), "TD.CTBOQ")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_ctbo_q), "TD.CTBOQP")
+    ctx._bp_set_pin(n_ctbo_q, "bTriggerBlackout", "false")
+    ctx._bp_wire(bel.find_then_pin(n_ctbo_q), bel.find_execute_pin(n_sbq1), "TD.SBQ1")
+    ctx._bp_set_pin(n_sbq1, "bBlackoutQueued", "true")
+    cur = [bel.find_then_pin(n_sbq1), bel.find_else_pin(n_blq)]
+
+    bo_blocked = _math2(
+        ed, bel, "BooleanOR",
+        _math2(ed, bel, "BooleanOR", bel.find_result_pin(n_grla), bel.find_result_pin(ed.add_get_member_variable_node("bOperaRunning")), "TD.BOB1", ctx),
+        _math2(ed, bel, "Greater_DoubleDouble", rel_now, "0.0", "TD.BOBRel", ctx),
+        "TD.BOB", ctx,
+    )
+    st_bo = _math2(
+        ed, bel, "BooleanAND",
+        _math2(ed, bel, "BooleanAND", bel.find_result_pin(ed.add_get_member_variable_node("bBlackoutQueued")), _not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bBlackoutRunning")), "TD.NotBOR", ctx), "TD.SBO1", ctx),
+        _math2(ed, bel, "BooleanAND", _not_b(ed, bel, bel.find_result_pin(n_gbod), "TD.NotBOD", ctx), _not_b(ed, bel, bo_blocked, "TD.NotBOB", ctx), "TD.SBO2", ctx),
+        "TD.SBO3", ctx,
+    )
     n_bsbo = ed.add_branch_node()
     ctx._bp_wire_all(cur, bel.find_execute_pin(n_bsbo), "TD.BrSBO")
     ctx._bp_wire(st_bo, bel.find_condition_pin(n_bsbo), "TD.CSBO")
-    n_ctbo = ed.add_set_member_variable_node("bTriggerBlackout", pawn_cls_path)
+    n_sbq0 = ed.add_set_member_variable_node("bBlackoutQueued")
     n_sbor = ed.add_set_member_variable_node("bBlackoutRunning")
     n_spbo = ed.add_set_member_variable_node("bBlackoutActive", pawn_cls_path)
-    ctx._bp_wire(bel.find_then_pin(n_bsbo), bel.find_execute_pin(n_ctbo), "TD.CTBO")
-    ctx._bp_wire(as_p, bel.find_self_pin(n_ctbo), "TD.CTBOP")
-    ctx._bp_set_pin(n_ctbo, "bTriggerBlackout", "false")
-    ctx._bp_wire(bel.find_then_pin(n_ctbo), bel.find_execute_pin(n_sbor), "TD.BOR1")
+    ctx._bp_wire(bel.find_then_pin(n_bsbo), bel.find_execute_pin(n_sbq0), "TD.SBQ0")
+    ctx._bp_set_pin(n_sbq0, "bBlackoutQueued", "false")
+    ctx._bp_wire(bel.find_then_pin(n_sbq0), bel.find_execute_pin(n_sbor), "TD.BOR1")
     ctx._bp_set_pin(n_sbor, "bBlackoutRunning", "true")
     ctx._bp_wire(bel.find_then_pin(n_sbor), bel.find_execute_pin(n_spbo), "TD.PBO1")
     ctx._bp_wire(as_p, bel.find_self_pin(n_spbo), "TD.PBO1P")
@@ -3905,31 +7169,38 @@ def _build_taboo_director_1f_bp(
     ctx._bp_set_pin(n_bos, "VolumeMultiplier", "1.0")
     ctx._bp_set_pin(n_bos, "PitchMultiplier", "0.78")
 
-    # Restore corridor lights once Pawn.bBlackoutActive becomes false (104户 knocked & coughed!)
+    # Restore corridor lights once Pawn.bBlackoutActive becomes false (104户 knocked & coughed!) + start 12s Relief valley!
     n_gpbo = ed.add_get_member_variable_node("bBlackoutActive", pawn_cls_path)
     ctx._bp_wire(as_p, bel.find_self_pin(n_gpbo), "TD.GPBO")
     n_bbo_end = ed.add_branch_node()
     ctx._bp_wire(bel.find_else_pin(n_bsbo), bel.find_execute_pin(n_bbo_end), "TD.BrBOE")
     ctx._bp_wire(_math2(ed, bel, "BooleanAND", bel.find_result_pin(ed.add_get_member_variable_node("bBlackoutRunning")), _not_b(ed, bel, bel.find_result_pin(n_gpbo), "TD.NotPBO", ctx), "TD.BOE", ctx), bel.find_condition_pin(n_bbo_end), "TD.CBOE")
     n_sbor0 = ed.add_set_member_variable_node("bBlackoutRunning")
+    n_srel_b = ed.add_set_member_variable_node("DirectorReliefTimer")
     ctx._bp_wire(bel.find_then_pin(n_bbo_end), bel.find_execute_pin(n_sbor0), "TD.BOR0")
     ctx._bp_set_pin(n_sbor0, "bBlackoutRunning", "false")
-    bo_sh = _toggle_corridor_lights([bel.find_then_pin(n_sbor0)], "false", "TD.BOSh")
+    ctx._bp_wire(bel.find_then_pin(n_sbor0), bel.find_execute_pin(n_srel_b), "TD.RelBO")
+    ctx._bp_set_pin(n_srel_b, "DirectorReliefTimer", "12.0")
+    bo_sh = _toggle_corridor_lights([bel.find_then_pin(n_srel_b)], "false", "TD.BOSh")
     cur = [bel.find_then_pin(n_bos), bel.find_else_pin(n_bbo_end)] + bo_sh
 
-    # --- SECTION C: OPERA SINGING TABOO (Rule 4: Look DOWN Pitch < -22deg OR Hide in Wardrobe!) ---
-    # Countdown OperaCooldown once player verified >=1 meter & no other taboo active & !bOperaDone
+    # --- SECTION C: OPERA SINGING TABOO (Rule 4: Look DOWN Pitch <= -22deg OR Hide in Wardrobe!) ---
+    # Pause OperaCooldown while reading Note / inspecting Meter / Rules clipboard / another taboo / Relief Valley!
     n_glin = ed.add_get_member_variable_node("bLinSuqiuActive", pawn_cls_path)
-    n_grla = ed.add_get_member_variable_node("bRedLampActive", pawn_cls_path)
-    ctx._bp_wire(as_p, bel.find_self_pin(n_glin), "TD.GLin")
-    ctx._bp_wire(as_p, bel.find_self_pin(n_grla), "TD.GRLA")
-    busy_o = _math2(ed, bel, "BooleanOR", _math2(ed, bel, "BooleanOR", bel.find_result_pin(n_grla), bel.find_result_pin(n_gpbo), "TD.Busy0", ctx), bel.find_result_pin(n_rtut), "TD.Busy", ctx)
+    n_gin_o = ed.add_get_member_variable_node("bInspectingNote", pawn_cls_path)
+    n_gim_o = ed.add_get_member_variable_node("bInspectingMeter", pawn_cls_path)
+    n_gsr_o = ed.add_get_member_variable_node("bShowRules", pawn_cls_path)
+    for gn, gtag in ((n_glin, "GLin"), (n_gin_o, "GInO"), (n_gim_o, "GImO"), (n_gsr_o, "GSrO")):
+        ctx._bp_wire(as_p, bel.find_self_pin(gn), f"TD.{gtag}")
+    busy_o1 = _math2(ed, bel, "BooleanOR", _math2(ed, bel, "BooleanOR", bel.find_result_pin(n_grla), bel.find_result_pin(n_gpbo), "TD.Busy0", ctx), bel.find_result_pin(n_rtut), "TD.Busy1", ctx)
+    busy_o2 = _math2(ed, bel, "BooleanOR", _math2(ed, bel, "BooleanOR", bel.find_result_pin(n_gin_o), bel.find_result_pin(n_gim_o), "TD.BusyUI1", ctx), bel.find_result_pin(n_gsr_o), "TD.BusyUI2", ctx)
+    busy_o = _math2(ed, bel, "BooleanOR", _math2(ed, bel, "BooleanOR", busy_o1, busy_o2, "TD.BusyA", ctx), _math2(ed, bel, "Greater_DoubleDouble", rel_now, "0.0", "TD.BusyRel", ctx), "TD.Busy", ctx)
     can_op = _math2(ed, bel, "BooleanAND", _math2(ed, bel, "BooleanAND", bel.find_result_pin(n_glin), _not_b(ed, bel, busy_o, "TD.NotB", ctx), "TD.CO1", ctx), _not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bOperaDone")), "TD.NotOD", ctx), "TD.CO2", ctx)
     n_bop_m = ed.add_branch_node()
     ctx._bp_wire_all(cur, bel.find_execute_pin(n_bop_m), "TD.BrOpM")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bOperaRunning")), bel.find_condition_pin(n_bop_m), "TD.COpR")
 
-    # Not running -> tick OperaCooldown if can_op -> start OperaRadioAudio!
+    # Not running -> tick OperaCooldown if can_op -> start OperaRadioAudio & auto-close Meter UI!
     n_bcop = ed.add_branch_node()
     ctx._bp_wire(bel.find_else_pin(n_bop_m), bel.find_execute_pin(n_bcop), "TD.BrCOp")
     ctx._bp_wire(can_op, bel.find_condition_pin(n_bcop), "TD.CCOp")
@@ -3943,6 +7214,7 @@ def _build_taboo_director_1f_bp(
     n_sope0 = ed.add_set_member_variable_node("OperaElapsed")
     n_sopv0 = ed.add_set_member_variable_node("OperaVioAccum")
     n_spop1 = ed.add_set_member_variable_node("bOperaActive", pawn_cls_path)
+    n_clsm_o = ed.add_set_member_variable_node("bInspectingMeter", pawn_cls_path)
     n_plop = ed.add_call_function_node("/Script/Engine.AudioComponent.Play")
     ctx._bp_wire(bel.find_then_pin(n_bsop), bel.find_execute_pin(n_sopr1), "TD.OpR1")
     ctx._bp_set_pin(n_sopr1, "bOperaRunning", "true")
@@ -3953,7 +7225,10 @@ def _build_taboo_director_1f_bp(
     ctx._bp_wire(bel.find_then_pin(n_sopv0), bel.find_execute_pin(n_spop1), "TD.POp1")
     ctx._bp_wire(as_p, bel.find_self_pin(n_spop1), "TD.POp1P")
     ctx._bp_set_pin(n_spop1, "bOperaActive", "true")
-    ctx._bp_wire(bel.find_then_pin(n_spop1), bel.find_execute_pin(n_plop), "TD.PlOp")
+    ctx._bp_wire(bel.find_then_pin(n_spop1), bel.find_execute_pin(n_clsm_o), "TD.OClsM")
+    ctx._bp_wire(as_p, bel.find_self_pin(n_clsm_o), "TD.OClsMP")
+    ctx._bp_set_pin(n_clsm_o, "bInspectingMeter", "false")
+    ctx._bp_wire(bel.find_then_pin(n_clsm_o), bel.find_execute_pin(n_plop), "TD.PlOp")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("OperaRadioAudio")), bel.find_self_pin(n_plop), "TD.PlOpS")
     ctx._bp_set_pin(n_plop, "StartTime", "0.0")
 
@@ -3986,37 +7261,59 @@ def _build_taboo_director_1f_bp(
     ctx._bp_wire(bel.find_then_pin(n_sopv), bel.find_execute_pin(n_bof), "TD.BrOF")
     ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", bel.find_output_pin(n_sopv, "Output_Get"), "1.15", "TD.OVGE", ctx), bel.find_condition_pin(n_bof), "TD.COF")
     n_sopr0_f = ed.add_set_member_variable_node("bOperaRunning")
-    n_stop_of = ed.add_call_function_node("/Script/Engine.AudioComponent.Stop")
+    n_stop_of = ed.add_call_function_node("/Script/Engine.AudioComponent.FadeOut")
     n_sdc6 = ed.add_set_member_variable_node("DeathCauseId", pawn_cls_path)
     n_td6 = ed.add_call_function_node(f"{pawn_cls_path}.TriggerDeath")
     ctx._bp_wire(bel.find_then_pin(n_bof), bel.find_execute_pin(n_sopr0_f), "TD.OFOff")
     ctx._bp_set_pin(n_sopr0_f, "bOperaRunning", "false")
     ctx._bp_wire(bel.find_then_pin(n_sopr0_f), bel.find_execute_pin(n_stop_of), "TD.OFStp")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("OperaRadioAudio")), bel.find_self_pin(n_stop_of), "TD.OFStpS")
+    ctx._bp_set_pin(n_stop_of, "FadeOutDuration", "0.5")
+    ctx._bp_set_pin(n_stop_of, "FadeVolumeLevel", "0.0")
     ctx._bp_wire(bel.find_then_pin(n_stop_of), bel.find_execute_pin(n_sdc6), "TD.DC6")
     ctx._bp_wire(as_p, bel.find_self_pin(n_sdc6), "TD.DC6P")
     ctx._bp_set_pin(n_sdc6, "DeathCauseId", "6")
     ctx._bp_wire(bel.find_then_pin(n_sdc6), bel.find_execute_pin(n_td6), "TD.TD6")
     ctx._bp_wire(as_p, bel.find_self_pin(n_td6), "TD.TD6P")
 
-    # Survived 6.2s looking down / hiding -> Opera fades out + Toast 5!
+    # Compliant -> smoothly decay OperaVioAccum!
+    n_sopv_d = ed.add_set_member_variable_node("OperaVioAccum")
+    ctx._bp_wire(bel.find_else_pin(n_bovio), bel.find_execute_pin(n_sopv_d), "TD.DecOV")
+    n_ov_mx = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FMax")
+    ctx._bp_wire(_math2(ed, bel, "Subtract_DoubleDouble", bel.find_result_pin(ed.add_get_member_variable_node("OperaVioAccum")), _math2(ed, bel, "Multiply_DoubleDouble", dt_p, "1.4", "TD.OVDt", ctx), "TD.OVSub", ctx), bel.find_input_pin(n_ov_mx, "A"), "TD.OVMxA")
+    ctx._bp_set_pin(n_ov_mx, "B", "0.0")
+    ctx._bp_wire(bel.find_result_pin(n_ov_mx), bel.find_input_pin(n_sopv_d, "OperaVioAccum"), "TD.OVDV")
+
+    # Survived 6.2s looking down / hiding -> Opera smoothly fades out (1.4s) + 12s Relief valley!
     n_bosv = ed.add_branch_node()
-    ctx._bp_wire(bel.find_else_pin(n_bovio), bel.find_execute_pin(n_bosv), "TD.BrOSv")
+    ctx._bp_wire(bel.find_then_pin(n_sopv_d), bel.find_execute_pin(n_bosv), "TD.BrOSv")
     ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", oe_now, "6.2", "TD.OE62", ctx), bel.find_condition_pin(n_bosv), "TD.COSv")
     n_sopr0_s = ed.add_set_member_variable_node("bOperaRunning")
     n_sopd1 = ed.add_set_member_variable_node("bOperaDone")
+    n_srel_o = ed.add_set_member_variable_node("DirectorReliefTimer")
     n_spop0 = ed.add_set_member_variable_node("bOperaActive", pawn_cls_path)
-    n_stop_os = ed.add_call_function_node("/Script/Engine.AudioComponent.Stop")
+    n_stop_os = ed.add_call_function_node("/Script/Engine.AudioComponent.FadeOut")
     ctx._bp_wire(bel.find_then_pin(n_bosv), bel.find_execute_pin(n_sopr0_s), "TD.OSOff")
     ctx._bp_set_pin(n_sopr0_s, "bOperaRunning", "false")
     ctx._bp_wire(bel.find_then_pin(n_sopr0_s), bel.find_execute_pin(n_sopd1), "TD.OSDn")
     ctx._bp_set_pin(n_sopd1, "bOperaDone", "true")
-    ctx._bp_wire(bel.find_then_pin(n_sopd1), bel.find_execute_pin(n_spop0), "TD.OSPA")
+    ctx._bp_wire(bel.find_then_pin(n_sopd1), bel.find_execute_pin(n_srel_o), "TD.RelOp")
+    ctx._bp_set_pin(n_srel_o, "DirectorReliefTimer", "12.0")
+    ctx._bp_wire(bel.find_then_pin(n_srel_o), bel.find_execute_pin(n_spop0), "TD.OSPA")
     ctx._bp_wire(as_p, bel.find_self_pin(n_spop0), "TD.OSPAP")
     ctx._bp_set_pin(n_spop0, "bOperaActive", "false")
     ctx._bp_wire(bel.find_then_pin(n_spop0), bel.find_execute_pin(n_stop_os), "TD.OSStp")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("OperaRadioAudio")), bel.find_self_pin(n_stop_os), "TD.OSStpS")
-    _set_toast_on_pawn(ed, bel, bel.find_then_pin(n_stop_os), as_p, pawn_cls_path, "5", "4.8", "TD.T5", ctx)
+    ctx._bp_set_pin(n_stop_os, "FadeOutDuration", "1.4")
+    ctx._bp_set_pin(n_stop_os, "FadeVolumeLevel", "0.0")
+    # Only emit the "safe to resume" toast when Lin Suqiu is actually >=850cm away;
+    # if she is still nearby, Pawn.GhostAlertLevel=1 immediately takes over the top warning strip!
+    n_op_gd = ed.add_get_member_variable_node("GhostDistance", pawn_cls_path)
+    ctx._bp_wire(as_p, bel.find_self_pin(n_op_gd), "TD.OpGD")
+    n_bop_sf = ed.add_branch_node()
+    ctx._bp_wire(bel.find_then_pin(n_stop_os), bel.find_execute_pin(n_bop_sf), "TD.BrOpSf")
+    ctx._bp_wire(_math2(ed, bel, "GreaterEqual_DoubleDouble", bel.find_result_pin(n_op_gd), "850.0", "TD.OpSfD", ctx), bel.find_condition_pin(n_bop_sf), "TD.COpSf")
+    _set_toast_on_pawn(ed, bel, bel.find_then_pin(n_bop_sf), as_p, pawn_cls_path, "30", "3.4", "TD.OpT30", ctx)
 
     ctx._bp_assert_clean_compile(bp, "BP_TabooDirector_1F")
     ctx.asset_save_loaded(bp, only_if_is_dirty=False)
@@ -4039,7 +7336,7 @@ def _build_tutorial_director_1f_bp(
     Drives the 5-step seamless live-world tutorial when Pawn.bTutorialActive == True:
       - Step 1: Dim corridor + warm Duty Office beacon -> completes when player turns [F] flashlight ON.
       - Step 2: Warm beacon at Duty Office -> completes when player reads note-1f or opens [Tab] clipboard.
-      - Step 3: Cool key-table & amber foyer-meter beacons + Tutorial Safety Shield -> completes after checking 1 meter.
+      - Step 3: Warm pulsing amber beacon at nearby meter box (FoyerMeterLoc) + Tutorial Safety Shield -> completes after checking 1 meter (normal [E] sign / anomaly [Q] reject).
       - Step 4: Controlled 6s non-lethal Red-Lamp Taboo drill -> completes on [Space] stomp after red clears.
       - Step 5: Guides Lin Suqiu slowly down corridor + amber wardrobe beacon -> completes after 3.5s sniff & retreat -> Graduate!
     """
@@ -4064,9 +7361,9 @@ def _build_tutorial_director_1f_bp(
                     ctx.safe_set_prop(cue_l, "intensity_units", unreal.LightUnits.CANDELAS)
                 ctx.safe_set_prop(cue_l, "intensity", 0.0)
                 ctx.safe_set_prop(cue_l, "light_color", ctx.make_rgb_color(255, 206, 118))
-                ctx.safe_set_prop(cue_l, "attenuation_radius", 380.0)
+                ctx.safe_set_prop(cue_l, "attenuation_radius", 480.0)
                 ctx.safe_set_prop(cue_l, "cast_shadows", False)
-                ctx.safe_set_prop(cue_l, "volumetric_scattering_intensity", 2.2)
+                ctx.safe_set_prop(cue_l, "volumetric_scattering_intensity", 3.2)
 
     eg = bel.find_event_graph(bp)
     ed = bge.get_graph_editor(eg)
@@ -4081,8 +7378,10 @@ def _build_tutorial_director_1f_bp(
         ("NearestWardrobeLoc", t_vec, "(X=-668.0,Y=-640.0,Z=148.0)", True),
         ("GhostDemoSpawnLoc", t_vec, "(X=0.0,Y=-920.0,Z=0.0)", True),
         ("LinSuqiuActorRef", bel.get_object_reference_type(unreal.Actor), "", True),
+        ("LastResetSeq", bel.get_basic_type_by_name("int"), "0", False),
         ("bStep4Started", t_bool, "false", False),
         ("bStep5Started", t_bool, "false", False),
+        ("bPrevTutLightOn", t_bool, "false", False),
         ("WalkieSquelchSound", t_sound, "", False),
         ("StepCompleteSound", t_sound, "", False),
     ):
@@ -4111,25 +7410,46 @@ def _build_tutorial_director_1f_bp(
         ctx._bp_wire(as_p, bel.find_self_pin(ng), f"Tut.{tag}")
         return bel.find_result_pin(ng)
 
+    rst_tut, no_rst_tut = _wire_floor_reset_check(ed, bel, bel.find_then_pin(n_cp), as_p, pawn_cls_path, "Tut.Rst", ctx)
+    p_tr = rst_tut
+    for vn in ("bStep4Started", "bStep5Started", "bPrevTutLightOn"):
+        ns = ed.add_set_member_variable_node(vn)
+        ctx._bp_wire(p_tr, bel.find_execute_pin(ns), f"Tut.Rst.{vn}")
+        ctx._bp_set_pin(ns, vn, "false")
+        p_tr = bel.find_then_pin(ns)
+    n_tr_l0 = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
+    ctx._bp_wire(p_tr, bel.find_execute_pin(n_tr_l0), "Tut.Rst.L0")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("TutCueLight")), bel.find_self_pin(n_tr_l0), "Tut.Rst.L0S")
+    ctx._bp_set_pin(n_tr_l0, "NewIntensity", "0.0")
+
     n_bact = ed.add_branch_node()
-    ctx._bp_wire(bel.find_then_pin(n_cp), bel.find_execute_pin(n_bact), "Tut.BrAct")
+    ctx._bp_wire(no_rst_tut, bel.find_execute_pin(n_bact), "Tut.BrAct")
     ctx._bp_wire(_pget("bTutorialActive", "Act"), bel.find_condition_pin(n_bact), "Tut.CAct")
 
-    # Inactive -> extinguish environmental TutCueLight cleanly
+    # Inactive -> extinguish environmental TutCueLight cleanly ONCE (dirty-gated via bPrevTutLightOn!)
+    n_btoff = ed.add_branch_node()
+    ctx._bp_wire(bel.find_else_pin(n_bact), bel.find_execute_pin(n_btoff), "Tut.BrLOff")
+    ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bPrevTutLightOn")), bel.find_condition_pin(n_btoff), "Tut.CLOff")
+    n_stl0 = ed.add_set_member_variable_node("bPrevTutLightOn")
     n_cl_off = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
-    ctx._bp_wire(bel.find_else_pin(n_bact), bel.find_execute_pin(n_cl_off), "Tut.LOff")
+    ctx._bp_wire(bel.find_then_pin(n_btoff), bel.find_execute_pin(n_stl0), "Tut.SetLO0")
+    ctx._bp_set_pin(n_stl0, "bPrevTutLightOn", "false")
+    ctx._bp_wire(bel.find_then_pin(n_stl0), bel.find_execute_pin(n_cl_off), "Tut.LOff")
     ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("TutCueLight")), bel.find_self_pin(n_cl_off), "Tut.LOffS")
     ctx._bp_set_pin(n_cl_off, "NewIntensity", "0.0")
 
-    # Helper to position & gently pulse TutCueLight at a world landmark!
+    # Helper to position & clearly pulse TutCueLight at a world landmark (non-shadowed, readable down corridors!)
     t_now = bel.find_result_pin(ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.GetGameTimeInSeconds"))
     n_sin = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
-    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_now, "3.2", "Tut.PT", ctx), bel.find_input_pin(n_sin, "A"), "Tut.Sin")
-    pulse_int = _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_sin), "14.0", "Tut.PA", ctx), "36.0", "Tut.PV", ctx)
+    ctx._bp_wire(_math2(ed, bel, "Multiply_DoubleDouble", t_now, "3.4", "Tut.PT", ctx), bel.find_input_pin(n_sin, "A"), "Tut.Sin")
+    pulse_int = _math2(ed, bel, "Add_DoubleDouble", _math2(ed, bel, "Multiply_DoubleDouble", bel.find_result_pin(n_sin), "24.0", "Tut.PA", ctx), "56.0", "Tut.PV", ctx)
 
     def _move_cue_light(in_exec: Any, loc_var: str, inten_pin_or_str: Any, tag: str) -> Any:
+        n_stl1 = ed.add_set_member_variable_node("bPrevTutLightOn")
+        ctx._bp_wire(in_exec, bel.find_execute_pin(n_stl1), f"{tag}.OnF")
+        ctx._bp_set_pin(n_stl1, "bPrevTutLightOn", "true")
         n_sl = ed.add_call_function_node("/Script/Engine.SceneComponent.K2_SetWorldLocation")
-        ctx._bp_wire(in_exec, bel.find_execute_pin(n_sl), f"{tag}.Loc")
+        ctx._bp_wire(bel.find_then_pin(n_stl1), bel.find_execute_pin(n_sl), f"{tag}.Loc")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("TutCueLight")), bel.find_self_pin(n_sl), f"{tag}.LocS")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node(loc_var)), bel.find_input_pin(n_sl, "NewLocation"), f"{tag}.LocV")
         ctx._bp_set_pin(n_sl, "bSweep", "false")
@@ -4189,10 +7509,21 @@ def _build_tutorial_director_1f_bp(
     ctx._bp_wire(bel.find_else_pin(n_bs3), bel.find_execute_pin(n_bs4), "Tut.Br4")
     ctx._bp_wire(_math2(ed, bel, "EqualEqual_IntInt", step_p, "4", "Tut.Eq4", ctx), bel.find_condition_pin(n_bs4), "Tut.C4")
     p_s4 = _move_cue_light(bel.find_then_pin(n_bs4), "FoyerMeterLoc", "0.0", "Tut.L4")
-    # Fire non-lethal Red-Lamp Taboo once!
+    # Fire non-lethal Red-Lamp Taboo once — wait until player closes Rules/Note/Meter UI so drill never interrupts reading!
+    ui_busy_4 = _math2(
+        ed, bel, "BooleanOR",
+        _math2(ed, bel, "BooleanOR", _pget("bShowRules", "SR4"), _pget("bInspectingNote", "IN4"), "Tut.UI4a", ctx),
+        _pget("bInspectingMeter", "IM4"), "Tut.UI4", ctx,
+    )
+    can_st4 = _math2(
+        ed, bel, "BooleanAND",
+        _not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bStep4Started")), "Tut.Not4St", ctx),
+        _not_b(ed, bel, ui_busy_4, "Tut.NotUI4", ctx),
+        "Tut.Can4St", ctx,
+    )
     n_b4_st = ed.add_branch_node()
     ctx._bp_wire(p_s4, bel.find_execute_pin(n_b4_st), "Tut.Br4St")
-    ctx._bp_wire(_not_b(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("bStep4Started")), "Tut.Not4St", ctx), bel.find_condition_pin(n_b4_st), "Tut.C4St")
+    ctx._bp_wire(can_st4, bel.find_condition_pin(n_b4_st), "Tut.C4St")
     n_s4s = ed.add_set_member_variable_node("bStep4Started")
     n_p_s4a = ed.add_set_member_variable_node("bTutorialStep4RedActive", pawn_cls_path)
     n_p_rld0 = ed.add_set_member_variable_node("bRedLampDone", pawn_cls_path)
@@ -4212,10 +7543,13 @@ def _build_tutorial_director_1f_bp(
     ctx._bp_wire(bel.find_then_pin(n_p_st0), bel.find_execute_pin(n_p_trl), "Tut.S4Trg")
     ctx._bp_wire(as_p, bel.find_self_pin(n_p_trl), "Tut.S4TrgP")
     ctx._bp_set_pin(n_p_trl, "bTriggerRedLamp", "true")
-    # Complete Step 4 once player stomps [Space] after red clears!
+    # Complete Step 4 once Step 4 has started AND player stomps [Space] after red clears!
     n_b4_ok = ed.add_branch_node()
     ctx._bp_wire(bel.find_else_pin(n_b4_st), bel.find_execute_pin(n_b4_ok), "Tut.Br4Ok")
-    ctx._bp_wire(_pget("bTutorialStompedAfterRed", "St4"), bel.find_condition_pin(n_b4_ok), "Tut.C4Ok")
+    ctx._bp_wire(
+        _math2(ed, bel, "BooleanAND", bel.find_result_pin(ed.add_get_member_variable_node("bStep4Started")), _pget("bTutorialStompedAfterRed", "St4"), "Tut.C4OkAnd", ctx),
+        bel.find_condition_pin(n_b4_ok), "Tut.C4Ok",
+    )
     n_p_s4off = ed.add_set_member_variable_node("bTutorialStep4RedActive", pawn_cls_path)
     ctx._bp_wire(bel.find_then_pin(n_b4_ok), bel.find_execute_pin(n_p_s4off), "Tut.S4Off")
     ctx._bp_wire(as_p, bel.find_self_pin(n_p_s4off), "Tut.S4OffP")
@@ -4293,51 +7627,75 @@ def _build_horror_hud_1f(
     t_tex = bel.get_object_reference_type(unreal.Texture2D)
 
     hud_var_map: List[Tuple[str, str]] = [
-        ("RecBadgeTex", "rec_badge"),
+        ("LowBatteryTex", "low_battery"),
+        ("BatteryStatusTex", "battery_status"),
+        ("LowStaminaTex", "low_stamina"),
         ("ClipboardTex", "clipboard_1f"),
-        ("NoteTex", "note_1f"),
+        ("ExamineKeyTex", "examine_key"),
+        ("ExaminePageTex", "examine_page"),
+        ("ExamineReadTex", "examine_read"),
+        ("NoteTex", "Page_1F"),
+        ("Note6FTex", "Page_6F"),
+        ("ReverseTex", "Reverse_1F"),
+        ("Reverse6FTex", "Reverse_6F"),
         ("WardrobeSlitsTex", "wardrobe_slits"),
         ("BannerRedTex", "banner_redlamp"),
         ("BannerStompTex", "banner_stomp"),
         ("BannerOperaTex", "banner_opera"),
         ("BannerBlackoutTex", "banner_blackout"),
+        ("BannerBlackout6FTex", "banner_blackout_6f"),
+        ("BannerGhostWarnTex", "banner_ghost_warn"),
+        ("BannerGhostDangerTex", "banner_ghost_danger"),
+        ("BannerGhostSniffTex", "banner_ghost_sniff"),
         ("KnockPromptTex", "knock_prompt"),
         ("CompleteCardTex", "complete_card"),
+        ("CompleteCard6FTex", "complete_card_6f"),
+        ("WalkieCall6FTex_1", "walkie_call_6f_1"),
         ("BadgeKeyYesTex", "badge_key_yes"),
         ("BadgeKeyNoTex", "badge_key_no"),
         ("BadgeNoteYesTex", "badge_note_yes"),
         ("BadgeNoteNoTex", "badge_note_no"),
-        ("BadgeRetroOnTex", "badge_retro_on"),
-        ("BadgeRetroOffTex", "badge_retro_off"),
     ]
     for i in range(5):
         hud_var_map.append((f"ProgTex_{i}", f"prog_{i}"))
+        hud_var_map.append((f"ProgTex_6F_{i}", f"prog_6f_{i}"))
     for i in range(4):
         hud_var_map.append((f"MeterTex_{i}", f"meter_{i}"))
-    for i in range(1, 4):
+        hud_var_map.append((f"MeterTex_6F_{i}", f"meter_6f_{i}"))
+    for i in range(1, 5):
         hud_var_map.append((f"WalkieCallTex_{i}", f"walkie_call_{i}"))
-    for i in range(1, 10):
+    for i in range(1, 13):
         hud_var_map.append((f"WalkieReplyTex_{i}", f"walkie_reply_{i}"))
     for i in range(1, 9):
         hud_var_map.append((f"PromptTex_{i}", f"prompt_{i}"))
-    for i in range(1, 26):
+    for i in TOAST_IDS:
         hud_var_map.append((f"ToastTex_{i}", f"toast_{i}"))
     for i in range(1, 6):
         hud_var_map.append((f"TutStepTex_{i}", f"tut_step_{i}"))
     hud_var_map.append(("TutCompleteTex", "tut_complete"))
     for i in range(1, 7):
         hud_var_map.append((f"DeathTex_{i}", f"death_{i}"))
-    hud_var_map.append(("CrtFrameTex", "crt_frame"))
-    hud_var_map.append(("VcrFooterTex", "vcr_footer"))
+    hed.add_member_variable("LastMeterCount", bel.get_basic_type_by_name("int"), "0")
+    hed.add_member_variable("ShowCountUntil", bel.get_basic_type_by_name("float"), "0.0")
+    hed.add_member_variable("LastFloorResetSeq", bel.get_basic_type_by_name("int"), "0")
+    hed.add_member_variable("LastFlashlightOn", bel.get_basic_type_by_name("bool"), "true")
+    hed.add_member_variable("LastBatterySnapshot", bel.get_basic_type_by_name("float"), "100.0")
+    hed.add_member_variable("ShowBatteryUntil", bel.get_basic_type_by_name("float"), "0.0")
 
     for vname, _tkey in hud_var_map:
         hed.add_member_variable(vname, t_tex, "")
     hed.add_member_variable("PausePanelTex", t_tex, "")
     hed.add_member_variable("PauseSkipTutTex", t_tex, "")
     pause_set_vars = build_game_framework.add_settings_hud_texture_vars(hed, bel)
+    import build_transition as curtain
+    loading_set = curtain.ensure_loading_textures(ctx)
+    for vn, _ in curtain.curtain_vars():
+        hed.add_member_variable(vn, t_tex, "")
     bel.compile_blueprint(hud_bp)
 
     hud_cdo = unreal.get_default_object(hud_bp.generated_class())
+    for vn, name in curtain.curtain_vars():
+        ctx.safe_set_prop(hud_cdo, vn, loading_set[name])
     for vname, tkey in hud_var_map:
         if hud_texs.get(tkey) is not None:
             ctx.safe_set_prop(hud_cdo, vname, hud_texs[tkey])
@@ -4358,70 +7716,79 @@ def _build_horror_hud_1f(
     fy_p = bel.find_result_pin(n_fy)
     hx_p = _math2(hed, bel, "Multiply_DoubleDouble", fx_p, "0.5", "HUD.HX", ctx)
     hy_p = _math2(hed, bel, "Multiply_DoubleDouble", fy_p, "0.5", "HUD.HY", ctx)
+    # Resolution scale factors against 1280x720 reference (pixel-proportional at 720p, 1080p, 1440p!)
+    sx_p = _math2(hed, bel, "Divide_DoubleDouble", fx_p, "1280.0", "HUD.SX", ctx)
+    sy_p = _math2(hed, bel, "Divide_DoubleDouble", fy_p, "720.0", "HUD.SY", ctx)
 
-    # 0) Full-screen CRT bezel / vignette / scanlines (three.js VhsTapeFrameOverlay)
-    n_crt = ctx._bp_hud_draw_tex(hed, bel, "CrtFrameTex", "0.0", "0.0", "0.0", "0.0", "(R=1.0,G=1.0,B=1.0,A=1.0)")
-    ctx._bp_wire(bel.find_then_pin(n_draw), bel.find_execute_pin(n_crt), "HUD.CrtFrame")
-    ctx._bp_wire(fx_p, bel.find_input_pin(n_crt, "ScreenW"), "HUD.CrtW")
-    ctx._bp_wire(fy_p, bel.find_input_pin(n_crt, "ScreenH"), "HUD.CrtH")
+    def _scx(px: float, tag: str) -> Any:
+        return _math2(hed, bel, "Multiply_DoubleDouble", sx_p, f"{px:.2f}", f"HUD.ScX.{tag}", ctx)
+
+    def _scy(py: float, tag: str) -> Any:
+        return _math2(hed, bel, "Multiply_DoubleDouble", sy_p, f"{py:.2f}", f"HUD.ScY.{tag}", ctx)
 
     # Cast Owning Pawn -> BP_PTPlayerPawn
     n_own = hed.add_call_function_node("/Script/Engine.HUD.GetOwningPawn")
     n_hcp = bel.create_node_from_reference(heg, f"cast {pawn_cls_path}", unreal.Vector2D(0, 0))
-    ctx._bp_wire(bel.find_then_pin(n_crt), bel.find_execute_pin(n_hcp), "HUD.CastP")
+    ctx._bp_wire(bel.find_then_pin(n_draw), bel.find_execute_pin(n_hcp), "HUD.CastP")
     ctx._bp_wire(bel.find_result_pin(n_own), bel.find_input_pin(n_hcp, "Object"), "HUD.OwnP")
     as_hp = ctx._bp_cast_obj_pin(n_hcp)
 
+    pawn_pins = {}
+
     def _pget(vname: str, tag: str) -> Any:
-        ng = hed.add_get_member_variable_node(vname, pawn_cls_path)
-        ctx._bp_wire(as_hp, bel.find_self_pin(ng), f"HUD.{tag}")
-        return bel.find_result_pin(ng)
+        if vname not in pawn_pins:
+            ng = hed.add_get_member_variable_node(vname, pawn_cls_path)
+            ctx._bp_wire(as_hp, bel.find_self_pin(ng), f"HUD.{tag}")
+            pawn_pins[vname] = bel.find_result_pin(ng)
+        return pawn_pins[vname]
+
+    # Suppress in-world UI behind the pause menu, including radio choices.
+    paused = hed.add_branch_node()
+    live = arrival.draw(ctx, hed, bel, heg, bel.find_then_pin(n_hcp), gi_cls_path,
+                        (pawn_cls_path, as_hp), fx_p, fy_p)
+    ctx._bp_wire(live, bel.find_execute_pin(paused), "HUD.CheckPause")
+    ctx._bp_wire(_pget("bIsPaused", "Paused"), bel.find_condition_pin(paused), "HUD.IsPaused")
+    in_wd_p = _pget("bInWardrobe", "InWd")
+    insp_m_p = _pget("bInspectingMeter", "InspM")
+    insp_n_p = _math2(hed, bel, "BooleanOR", _pget("bInspectingNote", "InspN"), _pget("bInspectingKey", "InspK"), "HUD.Inspect", ctx)
+    show_r_p = _pget("bShowRules", "ShowR")
+    fail_p = _pget("bRuleFailed", "Fail")
+    comp_p = _pget("bPatrolComplete", "Comp")
+    # Hide reticle & world prompts whenever an overlay / wardrobe / end card is open!
+    ui_occl1 = _math2(hed, bel, "BooleanOR", _math2(hed, bel, "BooleanOR", in_wd_p, insp_m_p, "HUD.Oc1", ctx), _math2(hed, bel, "BooleanOR", insp_n_p, show_r_p, "HUD.Oc2", ctx), "HUD.Oc3", ctx)
+    ui_occl_p = _math2(hed, bel, "BooleanOR", ui_occl1, _math2(hed, bel, "BooleanOR", fail_p, comp_p, "HUD.Oc4", ctx), "HUD.OcAll", ctx)
+    world_hud_clear_p = _not_b(hed, bel, ui_occl_p, "HUD.WClr", ctx)
 
     # 1) Wardrobe Slitted Peephole Overlay + Live Breath Bar (drawn UNDER HUD badges if bInWardrobe!)
     n_bwd = hed.add_branch_node()
-    ctx._bp_wire(bel.find_then_pin(n_hcp), bel.find_execute_pin(n_bwd), "HUD.BrWd")
-    ctx._bp_wire(_pget("bInWardrobe", "InWd"), bel.find_condition_pin(n_bwd), "HUD.CWd")
+    ctx._bp_wire(bel.find_else_pin(paused), bel.find_execute_pin(n_bwd), "HUD.BrWd")
+    ctx._bp_wire(in_wd_p, bel.find_condition_pin(n_bwd), "HUD.CWd")
     p_wd = build_game_framework._hud_draw_tex_norm(
         hed, bel, bel.find_then_pin(n_bwd), "WardrobeSlitsTex", fx_p, fy_p,
         0.0, 0.0, 1.0, 1.0, "(R=1.0,G=1.0,B=1.0,A=0.98)", "HUD.WdSlit", ctx,
     )
-    # Live Breath Bar inside wardrobe trough (x=504..856/1280 -> 0.394..0.669, y=644/720 -> 0.894)
     br_p = _pget("BreathRemaining", "Breath")
     br_w = _math2(hed, bel, "Multiply_DoubleDouble", _math2(hed, bel, "Multiply_DoubleDouble", fx_p, "0.274", "HUD.BrW1", ctx), _math2(hed, bel, "Divide_DoubleDouble", br_p, "100.0", "HUD.BrPct", ctx), "HUD.BrW", ctx)
     n_bbar = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
     ctx._bp_wire(p_wd, bel.find_execute_pin(n_bbar), "HUD.BrBar")
-    ctx._bp_wire(_math2(hed, bel, "Multiply_DoubleDouble", fx_p, "0.394", "HUD.BrX", ctx), bel.find_input_pin(n_bbar, "ScreenX"), "HUD.BrSX")
-    ctx._bp_wire(_math2(hed, bel, "Multiply_DoubleDouble", fy_p, "0.894", "HUD.BrY", ctx), bel.find_input_pin(n_bbar, "ScreenY"), "HUD.BrSY")
+    ctx._bp_wire(_math2(hed, bel, "Multiply_DoubleDouble", fx_p, "0.3625", "HUD.BrX", ctx), bel.find_input_pin(n_bbar, "ScreenX"), "HUD.BrSX")
+    ctx._bp_wire(_math2(hed, bel, "Multiply_DoubleDouble", fy_p, "0.89583", "HUD.BrY", ctx), bel.find_input_pin(n_bbar, "ScreenY"), "HUD.BrSY")
     ctx._bp_wire(br_w, bel.find_input_pin(n_bbar, "ScreenW"), "HUD.BrSW")
-    ctx._bp_wire(_math2(hed, bel, "Multiply_DoubleDouble", fy_p, "0.022", "HUD.BrH", ctx), bel.find_input_pin(n_bbar, "ScreenH"), "HUD.BrSH")
-    ctx._bp_set_pin(n_bbar, "RectColor", "(R=0.42,G=0.78,B=0.94,A=0.92)")
+    ctx._bp_wire(_math2(hed, bel, "Multiply_DoubleDouble", fy_p, "0.00694", "HUD.BrH", ctx), bel.find_input_pin(n_bbar, "ScreenH"), "HUD.BrSH")
+    ctx._bp_set_pin(n_bbar, "RectColor", "(R=0.83,G=0.69,B=0.43,A=0.94)")
     cur = [bel.find_then_pin(n_bbar), bel.find_else_pin(n_bwd)]
 
-    # 2) Top-left VCR OSD (PLAY ▶ SP / TAPE-01) + top-right AV-1 · VHS + Center Crosshair Dot
-    n_rec = ctx._bp_hud_draw_tex(hed, bel, "RecBadgeTex", "20.0", "74.0", "260.0", "34.0", "(R=1.0,G=1.0,B=1.0,A=1.0)")
-    ctx._bp_wire_all(cur, bel.find_execute_pin(n_rec), "HUD.Rec")
-    n_br5 = hed.add_branch_node()
-    ctx._bp_wire(bel.find_then_pin(n_rec), bel.find_execute_pin(n_br5), "HUD.BrR5")
-    ctx._bp_wire(_pget("bRetro540p", "R540"), bel.find_condition_pin(n_br5), "HUD.CR5")
-    av_x = _math2(hed, bel, "Subtract_DoubleDouble", fx_p, "152.0", "HUD.AVX", ctx)
-    n_r_on = hed.add_call_function_node("/Script/Engine.HUD.DrawTexture")
-    n_r_off = hed.add_call_function_node("/Script/Engine.HUD.DrawTexture")
-    for n_av, t_var, in_ex, tag in (
-        (n_r_on, "BadgeRetroOnTex", bel.find_then_pin(n_br5), "HUD.ROn"),
-        (n_r_off, "BadgeRetroOffTex", bel.find_else_pin(n_br5), "HUD.ROff"),
-    ):
-        ctx._bp_wire(in_ex, bel.find_execute_pin(n_av), tag)
-        ctx._bp_wire(bel.find_result_pin(hed.add_get_member_variable_node(t_var)), bel.find_input_pin(n_av, "Texture"), f"{tag}.T")
-        ctx._bp_wire(av_x, bel.find_input_pin(n_av, "ScreenX"), f"{tag}.X")
-        ctx._bp_set_pin(n_av, "ScreenY", "46.0")
-        ctx._bp_set_pin(n_av, "ScreenW", "132.0")
-        ctx._bp_set_pin(n_av, "ScreenH", "24.0")
-        ctx._bp_set_pin(n_av, "TintColor", "(R=1.0,G=1.0,B=1.0,A=1.0)")
-        ctx._bp_set_pin(n_av, "TextureU", "0.0")
-        ctx._bp_set_pin(n_av, "TextureV", "0.0")
-        ctx._bp_set_pin(n_av, "TextureUWidth", "1.0")
-        ctx._bp_set_pin(n_av, "TextureVHeight", "1.0")
-    # 2b) Dynamic Smart Crosshair: crisp 3x3 ivory dot -> expands into 12x12 amber-ivory focus ring + 6x6 warm core when interactable in range!
+    # 1b) [C] Camera Photo Shutter Flash Scrim (brief 160ms warm-ivory flash!)
+    n_bsh = hed.add_branch_node()
+    ctx._bp_wire_all(cur, bel.find_execute_pin(n_bsh), "HUD.BrSh")
+    ctx._bp_wire(_math2(hed, bel, "Greater_DoubleDouble", _pget("PhotoShutterTimer", "ShT"), "0.06", "HUD.ShGT", ctx), bel.find_condition_pin(n_bsh), "HUD.CSh")
+    p_sh = build_game_framework._hud_draw_rect_norm(hed, bel, bel.find_then_pin(n_bsh), fx_p, fy_p, 0.0, 0.0, 1.0, 1.0, "(R=0.98,G=0.95,B=0.88,A=0.26)", "HUD.ShFl", ctx)
+    cur = [p_sh, bel.find_else_pin(n_bsh)]
+
+    # The reticle is the only always-on element while patrolling.
+    n_bcr_vis = hed.add_branch_node()
+    ctx._bp_wire_all(cur, bel.find_execute_pin(n_bcr_vis), "HUD.BrCrVis")
+    ctx._bp_wire(world_hud_clear_p, bel.find_condition_pin(n_bcr_vis), "HUD.CCrVis")
     has_tgt = _math2(
         hed, bel, "BooleanOR",
         _math2(hed, bel, "Greater_IntInt", _pget("ActivePromptId", "CrPr"), "0", "HUD.CrPrGT", ctx),
@@ -4429,248 +7796,98 @@ def _build_horror_hud_1f(
         "HUD.HasTgt", ctx,
     )
     n_bcr = hed.add_branch_node()
-    ctx._bp_wire_all([bel.find_then_pin(n_r_on), bel.find_then_pin(n_r_off)], bel.find_execute_pin(n_bcr), "HUD.BrCr")
+    ctx._bp_wire(bel.find_then_pin(n_bcr_vis), bel.find_execute_pin(n_bcr), "HUD.BrCr")
     ctx._bp_wire(has_tgt, bel.find_condition_pin(n_bcr), "HUD.CCr")
 
-    # Focused state: crisp amber-ivory hollow focus ring (4 thin 1.5px edges around center) + warm 4x4 center pip!
     ring_col = "(R=0.96,G=0.78,B=0.44,A=0.92)"
     p_rf = bel.find_then_pin(n_bcr)
     for rx_off, ry_off, rw, rh, rtag in (
-        ("-6.0", "-6.0", "12.0", "1.5", "Top"),
-        ("-6.0", "4.5", "12.0", "1.5", "Bot"),
-        ("-6.0", "-6.0", "1.5", "12.0", "Left"),
-        ("4.5", "-6.0", "1.5", "12.0", "Right"),
+        (-6.0, -6.0, 12.0, 1.5, "Top"),
+        (-6.0, 4.5, 12.0, 1.5, "Bot"),
+        (-6.0, -6.0, 1.5, 12.0, "Left"),
+        (4.5, -6.0, 1.5, 12.0, "Right"),
     ):
         nr = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
         ctx._bp_wire(p_rf, bel.find_execute_pin(nr), f"HUD.CrR.{rtag}")
-        ctx._bp_wire(_math2(hed, bel, "Add_DoubleDouble", hx_p, rx_off, f"HUD.CrRX.{rtag}", ctx), bel.find_input_pin(nr, "ScreenX"), f"HUD.CrRSX.{rtag}")
-        ctx._bp_wire(_math2(hed, bel, "Add_DoubleDouble", hy_p, ry_off, f"HUD.CrRY.{rtag}", ctx), bel.find_input_pin(nr, "ScreenY"), f"HUD.CrRSY.{rtag}")
-        ctx._bp_set_pin(nr, "ScreenW", rw)
-        ctx._bp_set_pin(nr, "ScreenH", rh)
+        ctx._bp_wire(_math2(hed, bel, "Add_DoubleDouble", hx_p, _scx(rx_off, f"CrX{rtag}"), f"HUD.CrRX.{rtag}", ctx), bel.find_input_pin(nr, "ScreenX"), f"HUD.CrRSX.{rtag}")
+        ctx._bp_wire(_math2(hed, bel, "Add_DoubleDouble", hy_p, _scy(ry_off, f"CrY{rtag}"), f"HUD.CrRY.{rtag}", ctx), bel.find_input_pin(nr, "ScreenY"), f"HUD.CrRSY.{rtag}")
+        ctx._bp_wire(_scx(rw, f"CrW{rtag}"), bel.find_input_pin(nr, "ScreenW"), f"HUD.CrRW.{rtag}")
+        ctx._bp_wire(_scy(rh, f"CrH{rtag}"), bel.find_input_pin(nr, "ScreenH"), f"HUD.CrRH.{rtag}")
         ctx._bp_set_pin(nr, "RectColor", ring_col)
         p_rf = bel.find_then_pin(nr)
     n_fdot = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
     ctx._bp_wire(p_rf, bel.find_execute_pin(n_fdot), "HUD.FDot")
-    ctx._bp_wire(_math2(hed, bel, "Subtract_DoubleDouble", hx_p, "2.0", "HUD.FDX", ctx), bel.find_input_pin(n_fdot, "ScreenX"), "HUD.FDSX")
-    ctx._bp_wire(_math2(hed, bel, "Subtract_DoubleDouble", hy_p, "2.0", "HUD.FDY", ctx), bel.find_input_pin(n_fdot, "ScreenY"), "HUD.FDSY")
-    ctx._bp_set_pin(n_fdot, "ScreenW", "4.0")
-    ctx._bp_set_pin(n_fdot, "ScreenH", "4.0")
+    ctx._bp_wire(_math2(hed, bel, "Subtract_DoubleDouble", hx_p, _scx(2.0, "FDX"), "HUD.FDX", ctx), bel.find_input_pin(n_fdot, "ScreenX"), "HUD.FDSX")
+    ctx._bp_wire(_math2(hed, bel, "Subtract_DoubleDouble", hy_p, _scy(2.0, "FDY"), "HUD.FDY", ctx), bel.find_input_pin(n_fdot, "ScreenY"), "HUD.FDSY")
+    ctx._bp_wire(_scx(4.0, "FDW"), bel.find_input_pin(n_fdot, "ScreenW"), "HUD.FDSW")
+    ctx._bp_wire(_scy(4.0, "FDH"), bel.find_input_pin(n_fdot, "ScreenH"), "HUD.FDSH")
     ctx._bp_set_pin(n_fdot, "RectColor", "(R=1.0,G=0.88,B=0.62,A=0.96)")
 
-    # Idle state: clean 3x3 subtle ivory dot
     n_dot = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
     ctx._bp_wire(bel.find_else_pin(n_bcr), bel.find_execute_pin(n_dot), "HUD.Dot")
-    ctx._bp_wire(_math2(hed, bel, "Subtract_DoubleDouble", hx_p, "1.5", "HUD.DX", ctx), bel.find_input_pin(n_dot, "ScreenX"), "HUD.DSX")
-    ctx._bp_wire(_math2(hed, bel, "Subtract_DoubleDouble", hy_p, "1.5", "HUD.DY", ctx), bel.find_input_pin(n_dot, "ScreenY"), "HUD.DSY")
-    ctx._bp_set_pin(n_dot, "ScreenW", "3.0")
-    ctx._bp_set_pin(n_dot, "ScreenH", "3.0")
-    ctx._bp_set_pin(n_dot, "RectColor", "(R=0.94,G=0.90,B=0.84,A=0.72)")
+    ctx._bp_wire(_math2(hed, bel, "Subtract_DoubleDouble", hx_p, _scx(1.5, "DX"), "HUD.DX", ctx), bel.find_input_pin(n_dot, "ScreenX"), "HUD.DSX")
+    ctx._bp_wire(_math2(hed, bel, "Subtract_DoubleDouble", hy_p, _scy(1.5, "DY"), "HUD.DY", ctx), bel.find_input_pin(n_dot, "ScreenY"), "HUD.DSY")
+    ctx._bp_wire(_scx(3.0, "DW"), bel.find_input_pin(n_dot, "ScreenW"), "HUD.DSW")
+    ctx._bp_wire(_scy(3.0, "DH"), bel.find_input_pin(n_dot, "ScreenH"), "HUD.DSH")
+    ctx._bp_set_pin(n_dot, "RectColor", "(R=0.94,G=0.90,B=0.84,A=0.51)")
 
-    # 3) Top-left Floor / Meter Objectives (0/4..4/4) + bottom-right VCR OSD
-    cur = ctx._bp_hud_draw_by_int_id(
-        hed, bel, [bel.find_then_pin(n_fdot), bel.find_then_pin(n_dot)], _pget("MetersChecked", "MC"),
-        [(i, f"ProgTex_{i}") for i in range(5)],
-        "20.0", "18.0", "260.0", "46.0", tint="(R=1.0,G=1.0,B=1.0,A=0.98)", tag="Prog",
-    )
-    # Battery bar (x = fx - 291, y = 73, maxW = 250, h = 10)
-    bx_p = _math2(hed, bel, "Subtract_DoubleDouble", fx_p, "291.0", "HUD.BX", ctx)
-    bat_p = _pget("FlashlightBattery", "Bat")
-    bat_w = _math2(hed, bel, "Multiply_DoubleDouble", bat_p, "2.50", "HUD.BW", ctx)
-    n_bblo = hed.add_branch_node()
-    ctx._bp_wire_all(cur, bel.find_execute_pin(n_bblo), "HUD.BrBLo")
-    ctx._bp_wire(_math2(hed, bel, "Less_DoubleDouble", bat_p, "15.0", "HUD.BLo", ctx), bel.find_condition_pin(n_bblo), "HUD.CBLo")
-    n_bb1 = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
-    n_bb2 = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
-    for bn, bc, bp_in in (
-        (n_bb1, "(R=0.86,G=0.30,B=0.24,A=0.0)", bel.find_then_pin(n_bblo)),
-        (n_bb2, "(R=0.85,G=0.70,B=0.37,A=0.0)", bel.find_else_pin(n_bblo)),
-    ):
-        ctx._bp_wire(bp_in, bel.find_execute_pin(bn), "HUD.BBar")
-        ctx._bp_wire(bx_p, bel.find_input_pin(bn, "ScreenX"), "HUD.BBX")
-        ctx._bp_set_pin(bn, "ScreenY", "73.0")
-        ctx._bp_wire(bat_w, bel.find_input_pin(bn, "ScreenW"), "HUD.BBW")
-        ctx._bp_set_pin(bn, "ScreenH", "10.0")
-        ctx._bp_set_pin(bn, "RectColor", bc)
-    # Stamina bar (x = fx - 291, y = 94, maxW = 250, h = 10)
+    cur = [bel.find_then_pin(n_fdot), bel.find_then_pin(n_dot), bel.find_else_pin(n_bcr_vis)]
+    # Battery gauge is rendered directly inside patrol_hud.py alongside BatteryStatusTex / LowBatteryTex.
+    gx_p = _math2(hed, bel, "Subtract_DoubleDouble", fx_p, _scx(206.0, "GXOff"), "HUD.GX", ctx)
+    gw_max = _scx(156.0, "GWMax")
+    gh_p = _scy(3.5, "GH")
+
     st_p = _pget("Stamina", "Stam")
-    st_w = _math2(hed, bel, "Multiply_DoubleDouble", st_p, "2.50", "HUD.SW", ctx)
+    n_bs_sh = hed.add_branch_node()
+    ctx._bp_wire_all(cur, bel.find_execute_pin(n_bs_sh), "HUD.BrSSh")
+    ctx._bp_wire(_math2(hed, bel, "Less_DoubleDouble", st_p, "25.0", "HUD.StLow", ctx), bel.find_condition_pin(n_bs_sh), "HUD.CSSh")
+    sy_bar = _scy(109.0, "SYBar")
+    n_sb_bg = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
+    ctx._bp_wire(bel.find_then_pin(n_bs_sh), bel.find_execute_pin(n_sb_bg), "HUD.SBg")
+    ctx._bp_wire(gx_p, bel.find_input_pin(n_sb_bg, "ScreenX"), "HUD.SBgX")
+    ctx._bp_wire(sy_bar, bel.find_input_pin(n_sb_bg, "ScreenY"), "HUD.SBgY")
+    ctx._bp_wire(gw_max, bel.find_input_pin(n_sb_bg, "ScreenW"), "HUD.SBgW")
+    ctx._bp_wire(gh_p, bel.find_input_pin(n_sb_bg, "ScreenH"), "HUD.SBgH")
+    ctx._bp_set_pin(n_sb_bg, "RectColor", "(R=0.05,G=0.05,B=0.04,A=0.50)")
+    st_w = _math2(hed, bel, "Multiply_DoubleDouble", gw_max, _math2(hed, bel, "Divide_DoubleDouble", st_p, "100.0", "HUD.SPct", ctx), "HUD.SW", ctx)
     n_bstx = hed.add_branch_node()
-    ctx._bp_wire_all([bel.find_then_pin(n_bb1), bel.find_then_pin(n_bb2)], bel.find_execute_pin(n_bstx), "HUD.BrStX")
+    ctx._bp_wire(bel.find_then_pin(n_sb_bg), bel.find_execute_pin(n_bstx), "HUD.BrStX")
     ctx._bp_wire(_pget("bStaminaExhausted", "StEx"), bel.find_condition_pin(n_bstx), "HUD.CStX")
     n_sb1 = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
     n_sb2 = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
-    for bn, bc, bp_in in (
-        (n_sb1, "(R=0.86,G=0.38,B=0.26,A=0.0)", bel.find_then_pin(n_bstx)),
-        (n_sb2, "(R=0.55,G=0.74,B=0.58,A=0.0)", bel.find_else_pin(n_bstx)),
+    for bn, bc, bp_in, stag in (
+        (n_sb1, "(R=0.86,G=0.38,B=0.26,A=0.86)", bel.find_then_pin(n_bstx), "S1"),
+        (n_sb2, "(R=0.66,G=0.80,B=0.66,A=0.72)", bel.find_else_pin(n_bstx), "S2"),
     ):
-        ctx._bp_wire(bp_in, bel.find_execute_pin(bn), "HUD.SBar")
-        ctx._bp_wire(bx_p, bel.find_input_pin(bn, "ScreenX"), "HUD.SBX")
-        ctx._bp_set_pin(bn, "ScreenY", "94.0")
-        ctx._bp_wire(st_w, bel.find_input_pin(bn, "ScreenW"), "HUD.SBW")
-        ctx._bp_set_pin(bn, "ScreenH", "10.0")
+        ctx._bp_wire(bp_in, bel.find_execute_pin(bn), f"HUD.{stag}")
+        ctx._bp_wire(gx_p, bel.find_input_pin(bn, "ScreenX"), f"HUD.{stag}X")
+        ctx._bp_wire(sy_bar, bel.find_input_pin(bn, "ScreenY"), f"HUD.{stag}Y")
+        ctx._bp_wire(st_w, bel.find_input_pin(bn, "ScreenW"), f"HUD.{stag}W")
+        ctx._bp_wire(gh_p, bel.find_input_pin(bn, "ScreenH"), f"HUD.{stag}H")
         ctx._bp_set_pin(bn, "RectColor", bc)
-    cur = [bel.find_then_pin(n_sb1), bel.find_then_pin(n_sb2)]
+    cur = [bel.find_then_pin(n_sb1), bel.find_then_pin(n_sb2), bel.find_else_pin(n_bs_sh)]
 
-    # Bottom-right VCR OSD: HI-FI {clock} / CNT 00:{FF}:404
-    n_vfr = hed.add_call_function_node("/Script/Engine.HUD.DrawTexture")
-    ctx._bp_wire_all(cur, bel.find_execute_pin(n_vfr), "HUD.VcrFooter")
-    ctx._bp_wire(bel.find_result_pin(hed.add_get_member_variable_node("VcrFooterTex")), bel.find_input_pin(n_vfr, "Texture"), "HUD.VcrFT")
-    ctx._bp_wire(_math2(hed, bel, "Subtract_DoubleDouble", fx_p, "240.0", "HUD.VFX", ctx), bel.find_input_pin(n_vfr, "ScreenX"), "HUD.VFSX")
-    ctx._bp_wire(_math2(hed, bel, "Subtract_DoubleDouble", fy_p, "56.0", "HUD.VFY", ctx), bel.find_input_pin(n_vfr, "ScreenY"), "HUD.VFSY")
-    ctx._bp_set_pin(n_vfr, "ScreenW", "220.0")
-    ctx._bp_set_pin(n_vfr, "ScreenH", "40.0")
-    ctx._bp_set_pin(n_vfr, "TintColor", "(R=1.0,G=1.0,B=1.0,A=1.0)")
-    ctx._bp_set_pin(n_vfr, "TextureU", "0.0")
-    ctx._bp_set_pin(n_vfr, "TextureV", "0.0")
-    ctx._bp_set_pin(n_vfr, "TextureUWidth", "1.0")
-    ctx._bp_set_pin(n_vfr, "TextureVHeight", "1.0")
-    cur = [bel.find_then_pin(n_vfr)]
-
-    # 4) Taboo Banners (RedLampStage 1 -> Crimson Edge + RedBanner; Stage 2 -> StompBanner; Opera; Blackout)
-    ban_x = _math2(hed, bel, "Subtract_DoubleDouble", hx_p, "320.0", "HUD.BanX", ctx)
-    rl_st = _pget("RedLampStage", "RLSt")
-    n_brl1 = hed.add_branch_node()
-    ctx._bp_wire_all(cur, bel.find_execute_pin(n_brl1), "HUD.BrRL1")
-    ctx._bp_wire(_math2(hed, bel, "EqualEqual_IntInt", rl_st, "1", "HUD.RL1", ctx), bel.find_condition_pin(n_brl1), "HUD.CRL1")
-    # 4 crimson screen edge strips + RedBanner
-    p_rl = bel.find_then_pin(n_brl1)
-    for rx, ry, rw, rh, etag in (
-        (0.0, 0.0, 1.0, 0.022, "E0"),
-        (0.0, 0.978, 1.0, 0.022, "E1"),
-        (0.0, 0.0, 0.014, 1.0, "E2"),
-        (0.986, 0.0, 0.014, 1.0, "E3"),
-    ):
-        p_rl = build_game_framework._hud_draw_rect_norm(hed, bel, p_rl, fx_p, fy_p, rx, ry, rw, rh, "(R=0.70,G=0.06,B=0.05,A=0.38)", f"RLV.{etag}", ctx)
-    n_drb = ctx._bp_hud_draw_tex(hed, bel, "BannerRedTex", ban_x, "112.0", "640.0", "76.0", "(R=1.0,G=1.0,B=1.0,A=0.96)")
-    ctx._bp_wire(p_rl, bel.find_execute_pin(n_drb), "HUD.DRB")
-
-    n_brl2 = hed.add_branch_node()
-    ctx._bp_wire(bel.find_else_pin(n_brl1), bel.find_execute_pin(n_brl2), "HUD.BrRL2")
-    ctx._bp_wire(_math2(hed, bel, "EqualEqual_IntInt", rl_st, "2", "HUD.RL2", ctx), bel.find_condition_pin(n_brl2), "HUD.CRL2")
-    n_dstb = ctx._bp_hud_draw_tex(hed, bel, "BannerStompTex", ban_x, "112.0", "640.0", "76.0", "(R=1.0,G=1.0,B=1.0,A=0.96)")
-    ctx._bp_wire(bel.find_then_pin(n_brl2), bel.find_execute_pin(n_dstb), "HUD.DStB")
-
-    n_bop = hed.add_branch_node()
-    ctx._bp_wire_all([bel.find_then_pin(n_drb), bel.find_then_pin(n_dstb), bel.find_else_pin(n_brl2)], bel.find_execute_pin(n_bop), "HUD.BrOp")
-    ctx._bp_wire(_pget("bOperaActive", "OpAct"), bel.find_condition_pin(n_bop), "HUD.COp")
-    n_dop = ctx._bp_hud_draw_tex(hed, bel, "BannerOperaTex", ban_x, "112.0", "640.0", "76.0", "(R=1.0,G=1.0,B=1.0,A=0.96)")
-    ctx._bp_wire(bel.find_then_pin(n_bop), bel.find_execute_pin(n_dop), "HUD.DOp")
-
-    n_bbo = hed.add_branch_node()
-    ctx._bp_wire_all([bel.find_then_pin(n_dop), bel.find_else_pin(n_bop)], bel.find_execute_pin(n_bbo), "HUD.BrBO")
-    ctx._bp_wire(_pget("bBlackoutActive", "BOAct"), bel.find_condition_pin(n_bbo), "HUD.CBO")
-    n_dbo = ctx._bp_hud_draw_tex(hed, bel, "BannerBlackoutTex", ban_x, "112.0", "640.0", "76.0", "(R=1.0,G=1.0,B=1.0,A=0.96)")
-    ctx._bp_wire(bel.find_then_pin(n_bbo), bel.find_execute_pin(n_dbo), "HUD.DBO")
-    cur = [bel.find_then_pin(n_dbo), bel.find_else_pin(n_bbo)]
-
-    # 4b) Minimal Top-Strip Diegetic Tutorial Guidance Cards (Steps 1..5 + Step 6 Graduation Banner)
-    tut_x = _math2(hed, bel, "Subtract_DoubleDouble", hx_p, "370.0", "HUD.TutX", ctx)
-    cur = ctx._bp_hud_draw_by_int_id(
-        hed, bel, cur, _pget("TutorialStep", "TutSt"),
-        [(i, f"TutStepTex_{i}") for i in range(1, 6)] + [(6, "TutCompleteTex")],
-        tut_x, "196.0", "740.0", "64.0", tint="(R=1.0,G=1.0,B=1.0,A=0.96)", tag="TutStrip",
-    )
-
-    # 5) CH-04 Non-Blocking Walkie-Talkie Call (1..3) & Director He Replies (1..9)
-    wk_x = _math2(hed, bel, "Subtract_DoubleDouble", hx_p, "350.0", "HUD.WkX", ctx)
-    wk_y = _math2(hed, bel, "Multiply_DoubleDouble", fy_p, "0.78", "HUD.WkY", ctx)
-    cur = ctx._bp_hud_draw_by_int_id(
-        hed, bel, cur, _pget("WalkieStage", "WkSt"),
-        [(i, f"WalkieCallTex_{i}") for i in range(1, 4)],
-        wk_x, wk_y, "700.0", "106.0", tint="(R=1.0,G=1.0,B=1.0,A=0.96)", tag="WalkieCall",
-    )
-    cur = ctx._bp_hud_draw_by_int_id(
-        hed, bel, cur, _pget("WalkieReplyId", "WkRid"),
-        [(i, f"WalkieReplyTex_{i}") for i in range(1, 10)],
-        wk_x, wk_y, "700.0", "68.0", tint="(R=1.0,G=1.0,B=1.0,A=0.96)", tag="WalkieReply",
-    )
-
-    # 6) 4 Real Meter Box Close-Up Cards (mid-left when bInspectingMeter!)
-    n_bmi = hed.add_branch_node()
-    ctx._bp_wire_all(cur, bel.find_execute_pin(n_bmi), "HUD.BrMI")
-    ctx._bp_wire(_pget("bInspectingMeter", "InspM"), bel.find_condition_pin(n_bmi), "HUD.CMI")
-    my_p = _math2(hed, bel, "Subtract_DoubleDouble", hy_p, "172.0", "HUD.MY", ctx)
-    mi_outs = ctx._bp_hud_draw_by_int_id(
-        hed, bel, [bel.find_then_pin(n_bmi)], _pget("CurrentMeterIndex", "CMIdx"),
-        [(i, f"MeterTex_{i}") for i in range(4)],
-        "28.0", my_p, "490.0", "348.0", tint="(R=1.0,G=1.0,B=1.0,A=0.97)", tag="MeterCard",
-    )
-    cur = mi_outs + [bel.find_else_pin(n_bmi)]
-
-    # 7) Context [E] Prompts (1..8) + Resident Door [R] Knock Prompt
-    pr_x = _math2(hed, bel, "Subtract_DoubleDouble", hx_p, "205.0", "HUD.PrX", ctx)
-    pr_y = _math2(hed, bel, "Multiply_DoubleDouble", fy_p, "0.68", "HUD.PrY", ctx)
-    cur = ctx._bp_hud_draw_by_int_id(
-        hed, bel, cur, _pget("ActivePromptId", "PrId"),
-        [(i, f"PromptTex_{i}") for i in range(1, 9)],
-        pr_x, pr_y, "410.0", "48.0", tint="(R=1.0,G=1.0,B=1.0,A=0.95)", tag="Prompt",
-    )
-    n_bkp = hed.add_branch_node()
-    ctx._bp_wire_all(cur, bel.find_execute_pin(n_bkp), "HUD.BrKP")
-    ctx._bp_wire(_pget("bKnockPromptActive", "KPAct"), bel.find_condition_pin(n_bkp), "HUD.CKP")
-    n_dkp = ctx._bp_hud_draw_tex(hed, bel, "KnockPromptTex", _math2(hed, bel, "Subtract_DoubleDouble", hx_p, "190.0", "HUD.KPX", ctx), _math2(hed, bel, "Multiply_DoubleDouble", fy_p, "0.75", "HUD.KPY", ctx), "380.0", "44.0", "(R=1.0,G=1.0,B=1.0,A=0.95)")
-    ctx._bp_wire(bel.find_then_pin(n_bkp), bel.find_execute_pin(n_dkp), "HUD.DKP")
-    cur = [bel.find_then_pin(n_dkp), bel.find_else_pin(n_bkp)]
-
-    # 8) Feedback Toasts (1..25 incl. Tutorial Safety Shield toasts!)
-    ts_x = _math2(hed, bel, "Subtract_DoubleDouble", hx_p, "320.0", "HUD.TsX", ctx)
-    ts_y = _math2(hed, bel, "Multiply_DoubleDouble", fy_p, "0.86", "HUD.TsY", ctx)
-    cur = ctx._bp_hud_draw_by_int_id(
-        hed, bel, cur, _pget("ActiveToastId", "TsId"),
-        [(i, f"ToastTex_{i}") for i in range(1, 26)],
-        ts_x, ts_y, "640.0", "58.0", tint="(R=1.0,G=1.0,B=1.0,A=0.96)", tag="Toast",
-    )
-
-    # 9) Full Original 6-Rule Wooden Clipboard ([Tab]) + Live Key & Note Badges
-    n_bcb = hed.add_branch_node()
-    ctx._bp_wire_all(cur, bel.find_execute_pin(n_bcb), "HUD.BrCB")
-    ctx._bp_wire(_pget("bShowRules", "ShowR"), bel.find_condition_pin(n_bcb), "HUD.CCB")
-    p_cb = build_game_framework._hud_draw_tex_norm(
-        hed, bel, bel.find_then_pin(n_bcb), "ClipboardTex", fx_p, fy_p,
-        0.10, 0.04, 0.80, 0.90, "(R=1.0,G=1.0,B=1.0,A=0.98)", "HUD.CB", ctx,
-    )
-    cb_k = build_game_framework._hud_draw_tag_by_bool(
-        hed, bel, [p_cb], _pget("bHasToolRoomKey", "CBKey"),
-        "BadgeKeyYesTex", "BadgeKeyNoTex", fx_p, fy_p, 0.365, 0.822, 0.098, 0.036, "HUD.CBK", ctx,
-    )
-    cb_n = build_game_framework._hud_draw_tag_by_bool(
-        hed, bel, cb_k, _pget("bCollectedNote1F", "CBNt"),
-        "BadgeNoteYesTex", "BadgeNoteNoTex", fx_p, fy_p, 0.558, 0.822, 0.098, 0.036, "HUD.CBN", ctx,
-    )
-    cur = cb_n + [bel.find_else_pin(n_bcb)]
-
-    # 10) Lao Zhou's 1F Handwritten Ledger Page Reader (bInspectingNote)
-    n_bnt = hed.add_branch_node()
-    ctx._bp_wire_all(cur, bel.find_execute_pin(n_bnt), "HUD.BrNt")
-    ctx._bp_wire(_pget("bInspectingNote", "InspN"), bel.find_condition_pin(n_bnt), "HUD.CNt")
-    p_nt = build_game_framework._hud_draw_rect_norm(hed, bel, bel.find_then_pin(n_bnt), fx_p, fy_p, 0.0, 0.0, 1.0, 1.0, "(R=0.02,G=0.02,B=0.02,A=0.62)", "HUD.NtBg", ctx)
-    p_nt = build_game_framework._hud_draw_tex_norm(hed, bel, p_nt, "NoteTex", fx_p, fy_p, 0.16, 0.06, 0.68, 0.88, "(R=1.0,G=1.0,B=1.0,A=0.99)", "HUD.NtCard", ctx)
-    cur = [p_nt, bel.find_else_pin(n_bnt)]
-
-    # 11) Exact Death Cause & Violated Rule Review Overlay (bRuleFailed -> DeathTex_1..6)
-    n_bdf = hed.add_branch_node()
-    ctx._bp_wire_all(cur, bel.find_execute_pin(n_bdf), "HUD.BrDF")
-    ctx._bp_wire(_pget("bRuleFailed", "Fail"), bel.find_condition_pin(n_bdf), "HUD.CDF")
-    p_df = build_game_framework._hud_draw_rect_norm(hed, bel, bel.find_then_pin(n_bdf), fx_p, fy_p, 0.0, 0.0, 1.0, 1.0, "(R=0.10,G=0.01,B=0.01,A=0.76)", "HUD.DFBg", ctx)
-    ov_x = _math2(hed, bel, "Subtract_DoubleDouble", hx_p, "365.0", "HUD.OvX", ctx)
-    ov_y = _math2(hed, bel, "Subtract_DoubleDouble", hy_p, "208.0", "HUD.OvY", ctx)
-    df_outs = ctx._bp_hud_draw_by_int_id(
-        hed, bel, [p_df], _pget("DeathCauseId", "DCId"),
-        [(i, f"DeathTex_{i}") for i in range(1, 7)],
-        ov_x, ov_y, "730.0", "416.0", tint="(R=1.0,G=1.0,B=1.0,A=0.98)", tag="DeathCard",
-    )
-    cur = df_outs + [bel.find_else_pin(n_bdf)]
-
-    # 12) 1F Patrol Complete Overlay ("1F 巡楼完毕 · 磁带已封存")
-    n_bcp = hed.add_branch_node()
-    ctx._bp_wire_all(cur, bel.find_execute_pin(n_bcp), "HUD.BrCP")
-    ctx._bp_wire(_pget("bPatrolComplete", "Comp"), bel.find_condition_pin(n_bcp), "HUD.CCP")
-    p_cp = build_game_framework._hud_draw_rect_norm(hed, bel, bel.find_then_pin(n_bcp), fx_p, fy_p, 0.0, 0.0, 1.0, 1.0, "(R=0.02,G=0.05,B=0.03,A=0.70)", "HUD.CPBg", ctx)
-    n_dcc = ctx._bp_hud_draw_tex(hed, bel, "CompleteCardTex", ov_x, ov_y, "730.0", "416.0", "(R=1.0,G=1.0,B=1.0,A=0.98)")
-    ctx._bp_wire(p_cp, bel.find_execute_pin(n_dcc), "HUD.DCC")
-    cur = [bel.find_then_pin(n_dcc), bel.find_else_pin(n_bcp)]
-
-    # 13) Top-right FPS readout + In-Game Pause Menu & 7-Row Settings (incl. 540p Retro!)
+    cur = patrol_hud.draw(hed, bel, ctx, _pget, _math2, fx_p, fy_p, cur)
+    # Brief smooth warm-dark fade veil on instant in-place floor retry (RetryFadeTimer: 0.38 -> 0.0).
+    rft_p = _pget("RetryFadeTimer", "Rft")
+    n_brft = hed.add_branch_node()
+    ctx._bp_wire_all(cur, bel.find_execute_pin(n_brft), "HUD.BrRft")
+    ctx._bp_wire(_math2(hed, bel, "Greater_DoubleDouble", rft_p, "0.01", "HUD.RftGT", ctx), bel.find_condition_pin(n_brft), "HUD.CRft")
+    rft_a = _clamp_f(hed, bel, _math2(hed, bel, "Divide_DoubleDouble", rft_p, "0.35", "HUD.RftDiv", ctx), "0.0", "1.0", "HUD.RftClp", ctx)
+    n_mkcol = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.MakeColor")
+    ctx._bp_set_pin(n_mkcol, "R", "0.015")
+    ctx._bp_set_pin(n_mkcol, "G", "0.016")
+    ctx._bp_set_pin(n_mkcol, "B", "0.014")
+    ctx._bp_wire(rft_a, bel.find_input_pin(n_mkcol, "A"), "HUD.RftColA")
+    n_drft = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
+    ctx._bp_wire(bel.find_then_pin(n_brft), bel.find_execute_pin(n_drft), "HUD.RftRect")
+    ctx._bp_set_pin(n_drft, "ScreenX", "0.0")
+    ctx._bp_set_pin(n_drft, "ScreenY", "0.0")
+    ctx._bp_wire(fx_p, bel.find_input_pin(n_drft, "ScreenW"), "HUD.RftW")
+    ctx._bp_wire(fy_p, bel.find_input_pin(n_drft, "ScreenH"), "HUD.RftH")
+    ctx._bp_wire(bel.find_result_pin(n_mkcol), bel.find_input_pin(n_drft, "RectColor"), "HUD.RftCol")
+    cur = [bel.find_then_pin(n_drft), bel.find_else_pin(n_brft)]
+    cur.append(bel.find_then_pin(paused))
     if pc_game_cls_path:
         build_game_framework.wire_ingame_hud_fps_and_pause(
             ctx, heg, hed, bel, cur, as_hp, fx_p, fy_p,
@@ -4694,8 +7911,14 @@ def build_1f_mechanics_blueprints(
     hud_texs: Optional[Dict[str, Any]] = None,
     mi_lookup: Optional[Dict[str, Any]] = None,
     menu_texs: Optional[Dict[str, Any]] = None,
+    blender_props: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Build & clean-compile all UE 5.9 1F Full Mechanics, AI, Taboos, HUD, Menu & Framework Blueprints."""
+    if blender_props is None:
+        blender_props = blender_1f_props.ensure_blender_1f_props_assets(ctx, masters=masters)
+    for suffix in ("Body", "Left", "Right"):
+        if not blender_props.get("meshes", {}).get("SM_Blender_Wardrobe_" + suffix):
+            raise RuntimeError("Missing wood wardrobe mesh. Run Blender -b --factory-startup -P scripts/export_blender_wardrobe.py")
     ctx.ensure_dir(ctx.BP_DEST_DIR)
     asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
     bel = unreal.BlueprintEditorLibrary
@@ -4785,63 +8008,52 @@ def build_1f_mechanics_blueprints(
     # 2) BP_PTPlayerPawn
     pawn_bp = _build_player_pawn_1f(
         ctx, asset_tools, bel, bge, sg_cls_path, gi_cls_path,
-        audio_map, char_meshes, fp_offset, fp_rot, fl_origin, fl_rot, fov_def,
+        audio_map, char_meshes, fp_offset, fp_rot, fl_origin, fl_rot, fov_def, hud_texs or {},
     )
     bps["pawn"] = pawn_bp
     pawn_cls_path = pawn_bp.generated_class().get_path_name()
 
     # 3) All 7 Interactive 1F World Blueprints + AI Lin Suqiu + Taboo Director
-    bps["door_1f"] = _build_door_1f_bp(ctx, asset_tools, bel, bge, pawn_cls_path, audio_map, mi_map)
+    bps["door_1f"] = _build_door_1f_bp(
+        ctx, asset_tools, bel, bge, pawn_cls_path, audio_map, mi_map, blender_props=blender_props
+    )
     bps["key_1f"] = _build_key_pickup_1f_bp(ctx, asset_tools, bel, bge, pawn_cls_path, audio_map, mi_map)
     bps["battery_1f"] = _build_battery_pickup_1f_bp(ctx, asset_tools, bel, bge, pawn_cls_path, audio_map, mi_map)
     bps["story_note_1f"] = _build_story_note_1f_bp(ctx, asset_tools, bel, bge, pawn_cls_path, gi_cls_path, audio_map, mi_map)
-    bps["meter_box"] = _build_meter_box_1f_bp(ctx, asset_tools, bel, bge, pawn_cls_path, audio_map, mi_map)
-    bps["wardrobe_1f"] = _build_wardrobe_1f_bp(ctx, asset_tools, bel, bge, pawn_cls_path, audio_map, mi_map)
+    bps["meter_box"] = _build_meter_box_1f_bp(
+        ctx, asset_tools, bel, bge, pawn_cls_path, audio_map, mi_map, blender_props=blender_props
+    )
+    bps["wardrobe_1f"] = _build_wardrobe_1f_bp(ctx, asset_tools, bel, bge, pawn_cls_path, audio_map, blender_props["meshes"])
     bps["knock_door_1f"] = _build_knock_door_1f_bp(ctx, asset_tools, bel, bge, pawn_cls_path, audio_map, mi_map)
-    bps["lin_suqiu_ai"] = _build_lin_suqiu_ai_bp(ctx, asset_tools, bel, bge, pawn_cls_path, gi_cls_path, audio_map, char_meshes)
-    bps["taboo_director"] = _build_taboo_director_1f_bp(ctx, asset_tools, bel, bge, pawn_cls_path, audio_map)
+    bps["lin_suqiu_ai"] = _build_lin_suqiu_ai_bp(
+        ctx, asset_tools, bel, bge, pawn_cls_path, gi_cls_path, audio_map, char_meshes, char_assets=char_assets
+    )
+    ai_cls_path = (
+        bps["lin_suqiu_ai"].generated_class().get_path_name()
+        if bps.get("lin_suqiu_ai") is not None and bps["lin_suqiu_ai"].generated_class() is not None
+        else None
+    )
+    bps["taboo_director"] = _build_taboo_director_1f_bp(
+        ctx, asset_tools, bel, bge, pawn_cls_path, audio_map, ai_cls_path=ai_cls_path
+    )
     bps["tutorial_director"] = _build_tutorial_director_1f_bp(ctx, asset_tools, bel, bge, pawn_cls_path, audio_map)
 
-    # 4) BP_CaptureViewmodelRig (MPFB2 hero hands for Shot 1 capture, auto-hides on PIE BeginPlay!)
+    # 4) BP_CaptureViewmodelRig (HorrorMechanics full-body + right arm/flashlight for Shot 1 capture, auto-hides on PIE BeginPlay!)
     rig_bp = None
     rig_path = f"{ctx.BP_DEST_DIR}/BP_CaptureViewmodelRig"
     if ctx.asset_exists(rig_path):
         rig_bp = ctx.asset_load(rig_path)
         if rig_bp is not None:
+            hm_player_rig.setup_hm_capture_rig(ctx, rig_bp)
             ctx._bp_assert_clean_compile(rig_bp, "BP_CaptureViewmodelRig")
+            ctx.asset_save_loaded(rig_bp, only_if_is_dirty=False)
             bps["capture_rig"] = rig_bp
     if rig_bp is None:
         rig_fac = unreal.BlueprintFactory()
         ctx.safe_set_prop(rig_fac, "parent_class", unreal.Actor)
         rig_bp = asset_tools.create_asset("BP_CaptureViewmodelRig", ctx.BP_DEST_DIR, unreal.Blueprint, rig_fac)
         if rig_bp is not None:
-            sub_sys = ctx.get_subsystem("SubobjectDataSubsystem")
-            if sub_sys is not None:
-                handles = list(sub_sys.k2_gather_subobject_data_for_blueprint(rig_bp))
-                if handles:
-                    root_h = handles[0]
-                    fp_sm = char_meshes.get("SM_FP_Hands_Flashlight")
-                    _, vm_m = ctx.add_blueprint_component(sub_sys, rig_bp, root_h, unreal.StaticMeshComponent, "ViewmodelHands")
-                    if vm_m is not None:
-                        if fp_sm is not None:
-                            ctx.safe_set_prop(vm_m, "static_mesh", fp_sm)
-                        ctx.safe_set_prop(vm_m, "relative_location", unreal.Vector(*fp_offset))
-                        ctx.safe_set_prop(vm_m, "relative_rotation", unreal.Rotator(roll=fp_rot[2], pitch=fp_rot[0], yaw=fp_rot[1]))
-                        ctx.safe_set_prop(vm_m, "cast_shadow", False)
-                        ctx.safe_set_prop(vm_m, "generate_overlap_events", False)
-                        if hasattr(unreal, "CollisionEnabled"):
-                            vm_m.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-                    _, vm_l = ctx.add_blueprint_component(sub_sys, rig_bp, root_h, unreal.PointLightComponent, "HandBounceLight")
-                    if vm_l is not None:
-                        ctx.safe_set_prop(vm_l, "relative_location", unreal.Vector(46.0, 8.0, 2.0))
-                        if hasattr(unreal, "LightUnits"):
-                            ctx.safe_set_prop(vm_l, "intensity_units", unreal.LightUnits.CANDELAS)
-                        ctx.safe_set_prop(vm_l, "intensity", 0.30)
-                        ctx.safe_set_prop(vm_l, "use_temperature", True)
-                        ctx.safe_set_prop(vm_l, "temperature", 3250.0)
-                        ctx.safe_set_prop(vm_l, "light_color", ctx.make_rgb_color(255, 218, 174))
-                        ctx.safe_set_prop(vm_l, "attenuation_radius", 68.0)
-                        ctx.safe_set_prop(vm_l, "cast_shadows", False)
+            hm_player_rig.setup_hm_capture_rig(ctx, rig_bp)
             reg = bel.find_event_graph(rig_bp)
             red = bge.get_graph_editor(reg)
             bel.compile_blueprint(rig_bp)
@@ -4873,11 +8085,12 @@ def build_1f_mechanics_blueprints(
                         ctx.safe_set_prop(lo, "mobility", unreal.ComponentMobility.MOVABLE)
                     if hasattr(unreal, "LightUnits"):
                         ctx.safe_set_prop(lo, "intensity_units", unreal.LightUnits.CANDELAS)
-                    ctx.safe_set_prop(lo, "intensity", 46.0)
+                    ctx.safe_set_prop(lo, "intensity", 42.0)
                     ctx.safe_set_prop(lo, "use_temperature", True)
                     ctx.safe_set_prop(lo, "temperature", 4500.0)
                     ctx.safe_set_prop(lo, "light_color", ctx.make_rgb_color(194, 226, 206))
                     ctx.safe_set_prop(lo, "attenuation_radius", 460.0)
+                    ctx.safe_set_prop(lo, "source_radius", 6.0)
                     ctx.safe_set_prop(lo, "cast_shadows", True)
                     ctx.safe_set_prop(lo, "volumetric_scattering_intensity", 1.8)
                     if masters and masters.get("flicker_lf") is not None:
@@ -4886,9 +8099,7 @@ def build_1f_mechanics_blueprints(
                 if ao is not None:
                     if audio_map.get("AMB_FluorescentHum_Loop") is not None:
                         ctx.safe_set_prop(ao, "sound", audio_map["AMB_FluorescentHum_Loop"])
-                    ctx.safe_set_prop(ao, "volume_multiplier", 0.34)
-                    ctx.safe_set_prop(ao, "auto_activate", True)
-                    ctx.safe_set_prop(ao, "allow_spatialization", True)
+                    audio_mix_director.configure_flicker_lamp_audio(ctx, ao, (imported or {}).get("audio_mix"))
         ctx._bp_assert_clean_compile(flk_bp, "BP_FlickerLamp")
         ctx.asset_save_loaded(flk_bp, only_if_is_dirty=False)
         bps["flicker"] = flk_bp
@@ -4972,6 +8183,21 @@ def spawn_1f_mechanics_actors(
                 ctx.safe_set_prop(act, "bIsIronDoor", is_iron)
                 ctx.safe_set_prop(act, "OpenDeltaYaw", open_delta)
                 ctx.safe_set_prop(act, "PromptId", 3 if is_locked else 2)
+                if is_iron:
+                    if hasattr(act, "rerun_construction_scripts"):
+                        try:
+                            act.rerun_construction_scripts()
+                        except Exception:
+                            pass
+                    iron_sm = ctx.asset_load(f"{blender_1f_props.BLENDER_PROPS_MESH_DIR}/{blender_1f_props.DOOR_IRON_MESH_ID}")
+                    if iron_sm is not None:
+                        try:
+                            for smc in list(act.get_components_by_class(unreal.StaticMeshComponent) or []):
+                                if "doorleaf" in smc.get_name().lower():
+                                    smc.set_static_mesh(iron_sm)
+                                    break
+                        except Exception:
+                            pass
                 counts["doors"] += 1
 
     # 3) Spawn Brass Key Pickup (BP_KeyPickup_1F) in 102 Storage
@@ -5025,7 +8251,11 @@ def spawn_1f_mechanics_actors(
         for idx, m in enumerate(world_anchors.get("meters", [])[:4]):
             loc = tuple(float(v) for v in m["location_cm"])
             yaw_deg = float(m.get("front_yaw_deg", 0.0))
-            is_abn = (idx in (1, 3))
+            spec = m["manifest"]
+            reverse = spec["mode"] == "reverse_ash"
+            is_abn = reverse or spec["mode"] == "fast_spark"
+            if is_abn != spec["isAnomalous"]:
+                raise ValueError(f"Inconsistent meter state: {m['id']}")
             act = ctx.spawn_actor(
                 meter_bp.generated_class(),
                 loc,
@@ -5036,6 +8266,7 @@ def spawn_1f_mechanics_actors(
             if act is not None:
                 ctx.safe_set_prop(act, "MeterIndex", idx)
                 ctx.safe_set_prop(act, "bIsAnomaly", is_abn)
+                ctx.safe_set_prop(act, "bReverseDisc", reverse)
                 counts["meters"] += 1
 
     # 7) Spawn 4 Hideable Wardrobes (BP_Wardrobe_1F)
@@ -5075,7 +8306,7 @@ def spawn_1f_mechanics_actors(
                 folder="14_1F_Mechanics_KnockDoors",
             )
             if act is not None:
-                ctx.safe_set_prop(act, "bIsBlackoutTarget", unit_code == "104")
+                ctx.safe_set_prop(act, "bIsBlackoutTarget", bool(rd.get("is_blackout_target", unit_code == "104")))
                 ctx.safe_set_prop(act, "FakeReactionIndex", idx % 5)
                 counts["knock_doors"] += 1
 
@@ -5092,12 +8323,14 @@ def spawn_1f_mechanics_actors(
                 (960.0, 1280.0, 0.0),
                 (960.0, -1280.0, 0.0),
             ]
-        # Place initial silhouette cleanly down the hero corridor (0, -860, 0) facing +Y toward Hero Camera!
+        # Place initial silhouette cleanly down the hero corridor (data-driven per floor; default 1F hero corridor!)
         # On PIE BeginPlay she hides for Exploration Safety Period until player checks 1st meter!
+        ghost_init = tuple(float(v) for v in world_anchors.get("ghost_initial_cm", (0.0, -860.0, 0.0)))
+        ghost_yaw = float(world_anchors.get("ghost_initial_yaw_deg", 90.0))
         ai_act = ctx.spawn_actor(
             ai_bp.generated_class(),
-            (0.0, -860.0, 0.0),
-            unreal.Rotator(roll=0.0, pitch=0.0, yaw=90.0),
+            ghost_init,
+            unreal.Rotator(roll=0.0, pitch=0.0, yaw=ghost_yaw),
             label="BP_LinSuqiuAI_1F",
             folder="15_1F_Mechanics_AI_Taboos",
         )
@@ -5118,18 +8351,34 @@ def spawn_1f_mechanics_actors(
             folder="15_1F_Mechanics_AI_Taboos",
         )
         if td_act is not None:
-            clights = [cl.get("actor") for cl in (world_anchors.get("corridor_lights") or []) if cl.get("actor") is not None]
-            for i, lact in enumerate(clights[:16]):
-                ctx.safe_set_prop(td_act, f"CorridorLight_{i}", lact)
-            for i, cl in enumerate((world_anchors.get("corridor_lights") or [])[:16]):
+            if ai_act is not None:
+                ctx.safe_set_prop(td_act, "LinSuqiuActorRef", ai_act)
+            valid_cl = [cl for cl in (world_anchors.get("corridor_lights") or []) if cl.get("actor") is not None]
+            for i, cl in enumerate(valid_cl[:16]):
                 lact = cl.get("actor")
-                if lact is None:
-                    continue
-                lc = ctx.safe_get_prop(lact, "point_light_component") or ctx.safe_get_prop(lact, "flicker_light")
-                if lc is not None:
-                    ctx.safe_set_prop(td_act, f"CeilLight_{i}", lc)
-                    ctx.safe_set_prop(td_act, f"CeilBase_{i}", float(cl.get("base_intensity", 20.0)))
-            ctx.log_info(f"Wired {min(len(clights), 16)}/{len(clights)} corridor/room lights into BP_TabooDirector_1F.")
+                ctx.safe_set_prop(td_act, f"CorridorLight_{i}", lact)
+                ctx.safe_set_prop(td_act, f"CeilBase_{i}", float(cl.get("base_intensity", 20.0)))
+                ctx.safe_set_prop(td_act, f"CeilIsRoom_{i}", bool(cl.get("is_room", False)))
+                raw_loc = cl.get("location_cm")
+                if isinstance(raw_loc, (list, tuple)) and len(raw_loc) >= 3:
+                    cl_vec = unreal.Vector(float(raw_loc[0]), float(raw_loc[1]), float(raw_loc[2]))
+                else:
+                    try:
+                        cl_vec = lact.get_actor_location()
+                    except Exception:
+                        cl_vec = unreal.Vector(0.0, 0.0, 256.0)
+                ctx.safe_set_prop(td_act, f"CeilLoc_{i}", cl_vec)
+                # Only serialize native Point/SpotLightComponent refs on map; Blueprint SCS lights (BP_FlickerLamp)
+                # are resolved dynamically on BeginPlay via CorridorLight_i.GetComponentByClass(LightComponent) so UE5
+                # never produces TRASH_PointLightComponent_0 cross-actor references!
+                if not bool(cl.get("is_flicker", False)):
+                    lc = (
+                        ctx.safe_get_prop(lact, "point_light_component")
+                        or ctx.safe_get_prop(lact, "spot_light_component")
+                    )
+                    if lc is not None:
+                        ctx.safe_set_prop(td_act, f"CeilLight_{i}", lc)
+            ctx.log_info(f"Wired {min(len(valid_cl), 16)}/{len(valid_cl)} corridor/room lights + LinSuqiuActorRef into BP_TabooDirector_1F.")
 
             # Wire any CaptureOnlyViewmodel actors (e.g. Light_Hero_1F_CaptureFlashlight) for PIE BeginPlay cleanup
             cap_only_actors: List[Tuple[str, Any]] = []

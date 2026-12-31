@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Xingfuli 404 (1999) - UE5 Lumen + Nanite P.T.-Style 1F Corridor Demo
@@ -13,7 +13,8 @@
     .\run_build_demo.ps1 -Mode full -ForceReimport  # Legacy full rebuild (only when explicitly needed)
     .\run_build_demo.ps1 -Capture -Shot 1           # Capture ONLY 1 single Hero Shot (cool GPU!)
     .\run_build_demo.ps1 -CaptureOnly -Shot 1       # Capture ONLY Shot 1 on existing level
-    .\run_build_demo.ps1 -Play                      # One-click standalone 1280x720 game window straight into Main Menu (Esc pauses!)
+    .\run_build_demo.ps1 -Play                      # One-click standalone game (borderless by default) straight into Main Menu (Esc pauses!)
+    .\run_build_demo.ps1 -Play -Shipping            # Fast-launch local prebuilt Win64 Shipping executable (~2-3s boot, if packaged)
     .\run_build_demo.ps1 -SkipBuild -Launch         # Open UnrealEditor directly without rebuilding
     .\run_build_demo.ps1 -EngineDir "E:\UE\UE_5.9" -Launch
     .\run_build_demo.ps1 -DdcDir "E:\UE_DDC" -Launch
@@ -29,6 +30,8 @@ param(
     [string]$Shot = "",
     [switch]$Launch,
     [switch]$Play,
+    [switch]$Shipping,
+    [string]$ShippingExePath = "",
     [switch]$Capture,
     [switch]$CaptureOnly,
     [switch]$SkipBuild,
@@ -400,8 +403,56 @@ function Test-Prerequisites {
     return $ok
 }
 
+function Resolve-LocalShippingExe {
+    param([string]$RequestedExe)
+
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if (-not [string]::IsNullOrWhiteSpace($RequestedExe)) {
+        $candidates.Add($RequestedExe.Trim())
+    }
+    $candidates.Add("E:\UE_Builds\Xingfuli404_UE5\Windows\Xingfuli404Demo.exe")
+    $candidates.Add((Join-Path $ProjectDir "Saved\StagedBuilds\Windows\Xingfuli404Demo.exe"))
+
+    foreach ($cand in $candidates) {
+        if (-not [string]::IsNullOrWhiteSpace($cand) -and (Test-Path -LiteralPath $cand -PathType Leaf)) {
+            return $cand
+        }
+    }
+    return ""
+}
+
 # --- Entrypoint ---
 Write-Info "Project workspace: $ProjectDir"
+
+# Fast-path: -Play -Shipping launches a packaged Win64 Shipping build directly (~2-3s boot, IoStore + ZenLoader)
+# without touching UnrealEditor or DDC. Default double-click (without -Shipping) keeps live Editor -game behavior.
+if ($Play -and $Shipping) {
+    $shipExe = Resolve-LocalShippingExe -RequestedExe $ShippingExePath
+    if (-not [string]::IsNullOrWhiteSpace($shipExe)) {
+        Write-Ok "Fast-launching local Shipping build: $shipExe"
+        $shipArgs = @("-notraceserver", "-notracethreading")
+        if ($PlaySeconds -gt 0) {
+            $shipSmokeArgs = $shipArgs + @("-Windowed", "-ResX=1280", "-ResY=720", "-RenderOffScreen", "-unattended", "-nosplash")
+            Write-Info "Timed Shipping smoke run for $PlaySeconds s..."
+            $shipProc = Start-Process -FilePath $shipExe -ArgumentList $shipSmokeArgs -PassThru
+            Start-Sleep -Seconds $PlaySeconds
+            $stillRunning = -not $shipProc.HasExited
+            if ($stillRunning) {
+                Write-WarnMsg "Shipping smoke process still running after $PlaySeconds s -> killing process tree of PID $($shipProc.Id)."
+                & taskkill /PID $shipProc.Id /T /F | Out-Null
+            } else {
+                Write-Ok "Shipping smoke process exited cleanly (exit code $($shipProc.ExitCode)) within $PlaySeconds s."
+            }
+            exit 0
+        } else {
+            Start-Process -FilePath $shipExe -ArgumentList $shipArgs
+            Write-Ok "Shipping build launched -> $shipExe"
+            exit 0
+        }
+    } else {
+        Write-WarnMsg "No packaged Shipping build found (run .\package_ue5_shipping.ps1 first). Falling back to Editor -game launch."
+    }
+}
 
 if (-not (Test-Prerequisites)) {
     Write-ErrMsg "Pre-flight check failed. Please ensure RawAssets manifests and Scripts\build_pt_demo.py exist."
@@ -432,11 +483,48 @@ Write-Ok ("Detected Unreal Engine {0} at: {1}" -f $ue5.Version, $ue5.Root)
 $ActiveDdcPath = Initialize-LocalDdcCache -RequestedDdcDir $DdcDir
 Sync-UProjectEngineAssociation -ProjectFile $UProjectPath -EngineVersion $ue5.Version
 
+# RawAssets is a generated directory. A clean build can recreate the playable
+# wardrobe from the original scene without requiring a separate Blender export.
+function Initialize-WardrobeMeshes {
+    $raw = Join-Path $ProjectDir "RawAssets\BlenderProps_1F"
+    $files = @("wardrobe.json", "SM_Blender_Wardrobe_Body.fbx",
+        "SM_Blender_Wardrobe_Left.fbx", "SM_Blender_Wardrobe_Right.fbx",
+        "Textures\T_Wardrobe_Walnut_N.png", "Textures\T_Wardrobe_Walnut_BC.png",
+        "Textures\T_Wardrobe_Walnut_R.png", "Textures\T_Wardrobe_Worn_BC.png",
+        "Textures\T_Wardrobe_Worn_R.png")
+    $missing = @($files | Where-Object { -not (Test-Path -LiteralPath (Join-Path $raw $_) -PathType Leaf) })
+    if ($missing.Count -eq 0) { return }
+
+    $source = Join-Path $ProjectDir "..\art-source\blender\scenes\prop_wardrobe_90s.blend"
+    $blender = "F:\Blender\blender-4.5.17-windows-x64\blender.exe"
+    if (-not (Test-Path -LiteralPath $blender -PathType Leaf)) {
+        $command = Get-Command "blender.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $command) { throw "Install Blender 4.5 or restore the exported wardrobe files in $raw." }
+        $blender = $command.Source
+    }
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing wardrobe source $source" }
+    Write-Info "Exporting the original Blender wardrobe for UE5..."
+    & $blender -b --factory-startup --python-exit-code 1 -P (Join-Path $ProjectDir "scripts\export_blender_wardrobe.py")
+    if ($LASTEXITCODE -ne 0) { throw "Wardrobe export failed (exit $LASTEXITCODE)." }
+}
+
 # Step 1: Headless assembly (defaults to fast Incremental Mode + -NullRHI so laptop GPU stays cool!)
-$mainMenuMapFile = Join-Path $ProjectDir "Content\Maps\L_MainMenu.umap"
-$corridorMapFile = Join-Path $ProjectDir "Content\Maps\L_1F_PTDemo.umap"
-$autoSkipForPlay = $Play.IsPresent -and (-not $ForceReimport.IsPresent) -and (Test-Path -LiteralPath $mainMenuMapFile) -and (Test-Path -LiteralPath $corridorMapFile)
+# A previous local install may already have the menu and 1F, but still lack the new tape map.
+$autoSkipForPlay = $Play.IsPresent -and (-not $ForceReimport.IsPresent)
+if ($autoSkipForPlay) {
+    $cookConfig = Join-Path $ProjectDir 'Config\DefaultGame.ini'
+    $entryMaps = @(Select-String -LiteralPath $cookConfig -Pattern '^\+MapsToCook=\(FilePath="/Game/Maps/([^"]+)"\)' |
+        ForEach-Object { $_.Matches[0].Groups[1].Value })
+    $autoSkipForPlay = $entryMaps.Count -gt 0
+    foreach ($entryMap in $entryMaps) {
+        if (-not (Test-Path -LiteralPath (Join-Path $ProjectDir "Content\Maps\$entryMap.umap") -PathType Leaf)) {
+            $autoSkipForPlay = $false
+            break
+        }
+    }
+}
 if (-not $SkipBuild -and -not $CaptureOnly -and -not $autoSkipForPlay) {
+    if ($Mode -ne "materials-only") { Initialize-WardrobeMeshes }
     $useOffscreenGpu = $UseGPU.IsPresent -and (-not $NullRHI.IsPresent)
     $rhiModeLabel = if ($useOffscreenGpu) { "-RenderOffScreen (GPU)" } else { "-NullRHI (0% GPU load)" }
     Write-Info "Running UE5 Python assembly (Mode=$Mode, ForceReimport=$($ForceReimport.IsPresent), RHI=$rhiModeLabel)..."
@@ -446,6 +534,8 @@ if (-not $SkipBuild -and -not $CaptureOnly -and -not $autoSkipForPlay) {
     $env:PT_DEMO_FORCE_REIMPORT = if ($ForceReimport.IsPresent -or $Mode -eq "full") { "1" } else { "0" }
     $env:PT_DEMO_PROJECT_DIR = $ProjectDir
     $env:PT_DEMO_SHOTS_DIR = $ShotsDir
+    # Pure Blueprint project: skip synchronous UBT -Mode=ValidatePlatforms (~2.25s boot stall per run)
+    [System.Environment]::SetEnvironmentVariable("UE_SKIP_UBT_SDK_SETUP", "1", "Process")
 
     $cmdArgs = @(
         $UProjectPath,
@@ -455,6 +545,10 @@ if (-not $SkipBuild -and -not $CaptureOnly -and -not $autoSkipForPlay) {
         "-NoPause",
         "-NoSplash",
         "-NoSound",
+        "-notraceserver",
+        "-notracethreading",
+        "-traceautostart=false",
+        "-NoLiveCoding",
         "-UTF8Output",
         "-FullStdOutLogOutput"
     )
@@ -526,20 +620,31 @@ if ($Capture -or $CaptureOnly) {
 
 # Step 3: Optional Standalone Game Launch (-Play) or Interactive Editor Launch (-Launch)
 if ($Play) {
-    Write-Info "Launching standalone Xingfuli 404 game window ($PlayMap, 1280x720, Esc pauses cleanly)..."
+    Write-Info "Launching standalone Xingfuli 404 game window ($PlayMap, saved display mode, Esc pauses cleanly)..."
     $env:PT_DEMO_MODE = ""
+    # Skip synchronous UBT -Mode=ValidatePlatforms AutoSDK probe (~2.25s stall on every -Play boot;
+    # verified in TargetPlatformManagerModule.cpp:55,224). Pure Blueprint -game never compiles C++.
+    [System.Environment]::SetEnvironmentVariable("UE_SKIP_UBT_SDK_SETUP", "1", "Process")
     $playArgs = @(
         "`"$UProjectPath`"",
         $PlayMap,
         "-game",
-        "-ResX=1280",
-        "-ResY=720",
-        "-Windowed",
+        # Editor -game otherwise scans every uncooked package synchronously
+        # after the startup movie closes and before it presents the first frame.
+        "-ini:Engine:[AssetRegistry]:EditorGameScansAR=Async",
+        # Verified UE 5.9 TraceAuxiliary.cpp flags: avoid spawning UnrealTraceServer.exe daemon,
+        # trace worker thread, and 32 MiB trace tail buffer on every player launch.
+        # Note: -NoLoadStartupPackages is intentionally NOT used because uncooked Editor -game relies
+        # on [Engine.StartupPackages] for core engine fallback materials/Slate fonts at frame 0.
+        "-notraceserver",
+        "-notracethreading",
+        "-traceautostart=false",
+        "-NoLiveCoding",
         "`"-LocalDataCachePath=$ActiveDdcPath`""
     )
     if ($PlaySeconds -gt 0) {
         # 无头冒烟：离屏渲染 + 无人值守，避免真实窗口在无交互桌面会话里卡在引擎初始化
-        $smokeArgs = $playArgs + @("-RenderOffScreen", "-unattended", "-nosplash")
+        $smokeArgs = $playArgs + @("-Windowed", "-ResX=1280", "-ResY=720", "-RenderOffScreen", "-unattended", "-nosplash")
         Write-Info "Timed smoke run: $PlayMap for $PlaySeconds s (-RenderOffScreen -unattended; whole process tree is killed afterwards)..."
         $playProc = Start-Process -FilePath $ue5.EditorGui -ArgumentList $smokeArgs -PassThru
         Start-Sleep -Seconds $PlaySeconds

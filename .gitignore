@@ -27,11 +27,10 @@ release/
 desktop/node_modules/
 desktop/app/
 desktop/build/
+desktop/ue5-bundled/
 .playwright-cli/
 coverage/
 .aistudio/
-godot-client/.godot/
-godot-client/assets/
 ue5-demo/RawAssets/
 ue5-demo/Content/
 ue5-demo/Intermediate/

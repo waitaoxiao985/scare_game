@@ -22,7 +22,7 @@ function formatEta(seconds: number): string {
 }
 
 /**
- * 后台下载浮条：只占右下角一小块，不覆盖遮罩，游戏照常可玩。
+ * 后台下载浮条：固定右下角，不阻塞启动器交互。
  * 显示百分比、速度、剩余时间与取消按钮；强制更新时隐藏取消。
  */
 export const UpdateProgressBar: React.FC = () => {
@@ -79,31 +79,32 @@ export const UpdateProgressBar: React.FC = () => {
 
   return (
     <div
-      className="fixed bottom-5 right-5 z-[58] w-[min(92vw,340px)] border border-[#588060]/50 bg-[#07110b]/95 px-4 py-3 text-[#dfe5d4] shadow-[0_18px_50px_rgba(0,0,0,0.75)] backdrop-blur-sm"
+      className="fixed bottom-5 right-5 z-[58] w-[min(92vw,348px)] border border-[#ebe4d4]/20 bg-[#121513]/95 px-4 py-3.5 text-[#f2ead8] shadow-[0_18px_50px_rgba(0,0,0,0.75)] backdrop-blur-md"
       role="status"
-      aria-label="更新下载进度"
+      aria-live="polite"
+      aria-label="启动器更新下载进度"
       data-testid="update-progress-bar"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-[#e2b857]">
+        <div className="flex min-w-0 items-center gap-1.5 text-[12px] tracking-[0.14em] text-[#dfc284]">
           <DownloadCloud className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="truncate">
-            {verifying ? '正校验更新包' : rollback ? '回滚包下载中' : '更新下载中'}
+            {verifying ? '正在校验更新包' : rollback ? '回滚包下载中' : '启动器更新下载中'}
           </span>
           {differential && !verifying && (
-            <span className="shrink-0 border border-[#e2b857]/60 bg-[#1a1608] px-1.5 py-0.5 text-[9px] tracking-[0.12em] text-[#f0dfae]">
+            <span className="shrink-0 border border-[#dfc284]/45 bg-[#dfc284]/10 px-1.5 py-0.5 text-[10px] tracking-[0.1em] text-[#efe0b8]">
               差量
             </span>
           )}
           {mandatory && (
-            <span className="shrink-0 border border-[#d94136]/60 bg-[#3a100d] px-1.5 py-0.5 text-[9px] tracking-[0.12em] text-[#ffb9ad]">
-              强制
+            <span className="shrink-0 border border-[#b84a3e]/55 bg-[#2a1210] px-1.5 py-0.5 text-[10px] tracking-[0.1em] text-[#f2bfb8]">
+              必选
             </span>
           )}
         </div>
         <div className="flex items-center gap-2">
           <span
-            className="font-mono-meter text-xs tabular-nums text-[#f1e7c8]"
+            className="font-mono-meter text-xs tabular-nums text-[#f2ead8]"
             data-testid="update-progress-percent"
           >
             {percent}%
@@ -115,7 +116,7 @@ export const UpdateProgressBar: React.FC = () => {
               aria-label="取消更新下载"
               title="取消下载"
               data-testid="update-cancel-btn"
-              className="flex h-6 w-6 cursor-pointer items-center justify-center border border-[#588060]/35 text-[#9fb19b] transition-colors hover:border-[#e2b857]/60 hover:text-[#f5edd4]"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center border border-[#ebe4d4]/18 text-[#bfb6a1] transition-colors hover:border-[#dfc284]/60 hover:text-[#f2ead8]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -123,14 +124,24 @@ export const UpdateProgressBar: React.FC = () => {
         </div>
       </div>
 
-      <div className="mt-2 h-1.5 overflow-hidden bg-[#1b2a20]">
+      <div
+        className="mt-2.5 h-[3px] overflow-hidden bg-[#ebe4d4]/14"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={verifying ? undefined : percent}
+      >
         <div
-          className="h-full bg-[#d94136] transition-[width] duration-200"
-          style={{ width: `${percent}%` }}
+          className={
+            verifying
+              ? 'dream-indeterminate-bar h-full bg-[#dfc284]'
+              : 'h-full bg-[#dfc284] transition-[width] duration-200'
+          }
+          style={verifying ? undefined : { width: `${percent}%` }}
         />
       </div>
 
-      <div className="font-mono-meter mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[10px] tracking-[0.06em] text-[#93a38c]">
+      <div className="font-mono-meter mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] tracking-[0.04em] text-[#bfb6a1]">
         <span>
           {formatMegabytes(downloaded)}
           {total > 0 ? ` / ${formatMegabytes(total)}` : ''}
@@ -140,7 +151,7 @@ export const UpdateProgressBar: React.FC = () => {
         </span>
       </div>
       {state.message && !verifying && (
-        <p className="mt-1 text-[10px] leading-4 text-[#7f9179]">{state.message}</p>
+        <p className="mt-1 text-[11px] leading-4 text-[#a79f8d]">{state.message}</p>
       )}
     </div>
   );

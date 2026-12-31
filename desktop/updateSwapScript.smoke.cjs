@@ -77,6 +77,67 @@ function waitForFile(file, timeoutMs = 4000) {
   return false;
 }
 
+const wscriptExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
+
+// 冒烟里的“假安装器”：GUI 子系统的 wscript.exe 脚本，按参数退出 0/1/5，不会创建控制台窗口。
+function writeFakeInstallerJs(filePath) {
+  fs.writeFileSync(
+    filePath,
+    [
+      'var code = parseInt(WScript.Arguments(0) || "0", 10);',
+      'WScript.Quit(isNaN(code) ? 0 : code);',
+      '',
+    ].join('\r\n'),
+    'ascii',
+  );
+}
+
+// 冒烟里的“假游戏 exe”（WSH / cmd 助手用）：读取环境变量 XFL_MARKER 写 marker。
+// 必须用 .vbs（wscript.exe，GUI 子系统），不能用 .cmd：
+// 更新助手是 wscript.exe（GUI 子系统），它用 WScript.Shell.Run 拉起短命的 .cmd 时，
+// Windows 11 的默认终端会把这次控制台启动交给 Windows Terminal，交接失败就弹
+// “出现错误 2147942632 (0x800700e8)（启动 cmd.exe /c ...\fake-relaunch-wsh.cmd 时）”。
+// 真实更新器拉起的是 GUI 版游戏 exe / NSIS Setup.exe，不会触发控制台交接；假目标保持同样的 GUI 子系统。
+function writeFakeRelaunchVbs(filePath) {
+  fs.writeFileSync(
+    filePath,
+    [
+      'Option Explicit',
+      'Dim fso, sh, marker, args, i, stream',
+      'Set fso = CreateObject("Scripting.FileSystemObject")',
+      'Set sh = CreateObject("WScript.Shell")',
+      'marker = sh.Environment("Process")("XFL_MARKER")',
+      'args = ""',
+      'For i = 0 To WScript.Arguments.Count - 1',
+      '  args = args & " " & WScript.Arguments(i)',
+      'Next',
+      'If Len(args) > 0 Then args = Mid(args, 2)',
+      'If marker <> "" Then',
+      '  Set stream = fso.CreateTextFile(marker, True)',
+      '  stream.WriteLine "relaunched " & args',
+      '  stream.Close',
+      'End If',
+      '',
+    ].join('\r\n'),
+    'ascii',
+  );
+}
+
+// 冒烟里的“假游戏 exe”（PowerShell 脚本用）：marker 路径通过命令行参数传入，由 wscript.exe 写文件。
+function writeFakeMarkerJs(filePath) {
+  fs.writeFileSync(
+    filePath,
+    [
+      'var fso = new ActiveXObject("Scripting.FileSystemObject");',
+      'var stream = fso.CreateTextFile(WScript.Arguments(0), true);',
+      'stream.WriteLine("relaunched " + WScript.Arguments.length);',
+      'stream.Close();',
+      '',
+    ].join('\r\n'),
+    'ascii',
+  );
+}
+
 const failures = [];
 function check(name, condition, detail = '') {
   if (condition) {
@@ -92,6 +153,12 @@ const oldExe = path.join(dir, '幸福里404-夜间抄表守则.exe');
 const newExe = path.join(dir, 'Xingfuli404-Portable-9.9.9.exe');
 const scriptPath = path.join(dir, 'apply-update.ps1');
 const logPath = path.join(dir, 'update.log');
+const fakeInstallerJs = path.join(dir, 'fake-installer.js');
+const fakeRelaunchVbs = path.join(dir, 'fake-relaunch-wsh.vbs');
+const fakeMarkerJs = path.join(dir, 'fake-marker.js');
+writeFakeInstallerJs(fakeInstallerJs);
+writeFakeRelaunchVbs(fakeRelaunchVbs);
+writeFakeMarkerJs(fakeMarkerJs);
 
 fs.writeFileSync(oldExe, 'OLD', 'utf8');
 fs.writeFileSync(newExe, 'NEW', 'utf8');
@@ -107,11 +174,11 @@ const successResultPath = path.join(dir, 'apply-result-success.txt');
 fs.writeFileSync(
   successScriptPath,
   buildInstallerUpgradeScript({
-    installerExe: 'cmd.exe',
+    installerExe: wscriptExe,
     targetExe: oldExe,
     logPath,
     relaunch: false,
-    installerArgs: ['/c', 'exit', '0'],
+    installerArgs: ['//B', '//NoLogo', '//E:JScript', fakeInstallerJs, '0'],
     resultPath: successResultPath,
   }),
   'utf8',
@@ -135,13 +202,13 @@ fs.rmSync(relaunchMarker, { force: true });
 fs.writeFileSync(
   failureScriptPath,
   buildInstallerUpgradeScript({
-    installerExe: 'cmd.exe',
-    targetExe: process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe',
+    installerExe: wscriptExe,
+    targetExe: wscriptExe,
     logPath: failureLogPath,
     relaunch: true,
-    installerArgs: ['/c', 'exit', '5'],
+    installerArgs: ['//B', '//NoLogo', '//E:JScript', fakeInstallerJs, '5'],
     resultPath: failureResultPath,
-    relaunchArgs: ['/c', 'copy', 'NUL', relaunchMarker],
+    relaunchArgs: ['//B', '//NoLogo', '//E:JScript', fakeMarkerJs, relaunchMarker],
   }),
   'utf8',
 );
@@ -174,13 +241,13 @@ fs.rmSync(successRelaunchMarker, { force: true });
 fs.writeFileSync(
   successRelaunchPath,
   buildInstallerUpgradeScript({
-    installerExe: 'cmd.exe',
-    targetExe: process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe',
+    installerExe: wscriptExe,
+    targetExe: wscriptExe,
     logPath,
     relaunch: true,
-    installerArgs: ['/c', 'exit', '0'],
+    installerArgs: ['//B', '//NoLogo', '//E:JScript', fakeInstallerJs, '0'],
     resultPath: successRelaunchResult,
-    relaunchArgs: ['/c', 'copy', 'NUL', successRelaunchMarker],
+    relaunchArgs: ['//B', '//NoLogo', '//E:JScript', fakeMarkerJs, successRelaunchMarker],
   }),
   'utf8',
 );
@@ -195,19 +262,21 @@ check(
 const cmdSuccessScriptPath = path.join(dir, 'apply-installer-cmd-success.cmd');
 const cmdSuccessResultPath = path.join(dir, 'apply-result-cmd-success.txt');
 const cmdSuccessLogPath = path.join(dir, 'update-cmd-success.log');
-const whereExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'where.exe');
 check(
   'cmd 助手默认启用 NSIS 静默升级与自动拉起',
   buildInstallerCmdScript().includes('set "XFL_ARGS=/S --updated --force-run"'),
 );
 fs.writeFileSync(
   cmdSuccessScriptPath,
-  buildInstallerCmdScript({ installerArgs: ['cmd.exe'], relaunch: true }),
+  buildInstallerCmdScript({
+    installerArgs: ['//B', '//NoLogo', '//E:JScript', 'fake-installer.js', '0'],
+    relaunch: true,
+  }),
   'ascii',
 );
 const cmdSuccessRun = runCmdScript(cmdSuccessScriptPath, {
   XFL_PARENT_PID: '',
-  XFL_INSTALLER: whereExe,
+  XFL_INSTALLER: wscriptExe,
   XFL_TARGET: oldExe,
   XFL_LOG: cmdSuccessLogPath,
   XFL_RESULT: cmdSuccessResultPath,
@@ -226,22 +295,20 @@ check(
 const cmdFailureScriptPath = path.join(dir, 'apply-installer-cmd-failure.cmd');
 const cmdFailureResultPath = path.join(dir, 'apply-result-cmd-failure.txt');
 const cmdFailureLogPath = path.join(dir, 'update-cmd-failure.log');
-const cmdFailureRelaunch = path.join(dir, 'fake-relaunch.cmd');
+const cmdFailureRelaunch = fakeRelaunchVbs;
 const cmdFailureMarker = path.join(dir, 'cmd-relaunched.txt');
-fs.writeFileSync(
-  cmdFailureRelaunch,
-  '@echo off\r\n> "%XFL_MARKER%" echo relaunched\r\nexit\r\n',
-  'ascii',
-);
 fs.rmSync(cmdFailureMarker, { force: true });
 fs.writeFileSync(
   cmdFailureScriptPath,
-  buildInstallerCmdScript({ installerArgs: ['definitely-not-exist-xfl'], relaunch: true }),
+  buildInstallerCmdScript({
+    installerArgs: ['//B', '//NoLogo', '//E:JScript', 'fake-installer.js', '1'],
+    relaunch: true,
+  }),
   'ascii',
 );
 const cmdFailureRun = runCmdScript(cmdFailureScriptPath, {
   XFL_PARENT_PID: '',
-  XFL_INSTALLER: whereExe,
+  XFL_INSTALLER: wscriptExe,
   XFL_TARGET: cmdFailureRelaunch,
   XFL_LOG: cmdFailureLogPath,
   XFL_RESULT: cmdFailureResultPath,
@@ -285,18 +352,13 @@ const wshSuccessResultPath = path.join(dir, 'apply-result-wsh-success.txt');
 const wshSuccessProgressPath = path.join(dir, 'update-progress-wsh-success.txt');
 const wshSuccessLogPath = path.join(dir, 'update-wsh-success.log');
 const wshSuccessMarker = path.join(dir, 'wsh-success-relaunched.txt');
-const wshFakeTarget = path.join(dir, 'fake-relaunch-wsh.cmd');
-fs.writeFileSync(
-  wshFakeTarget,
-  '@echo off\r\n> "%XFL_MARKER%" echo relaunched %*\r\nexit\r\n',
-  'ascii',
-);
+const wshFakeTarget = fakeRelaunchVbs;
 fs.rmSync(wshSuccessMarker, { force: true });
 fs.rmSync(wshSuccessProgressPath, { force: true });
 fs.writeFileSync(
   wshSuccessScriptPath,
   buildInstallerWshScript({
-    installerArgs: ['cmd.exe'],
+    installerArgs: ['//B', '//NoLogo', '//E:JScript', 'fake-installer.js', '0'],
     relaunch: true,
     relaunchCheckDelayMs: 200,
   }),
@@ -309,7 +371,7 @@ const dummyParent = spawn(process.execPath, ['-e', 'setTimeout(() => process.exi
 });
 runWshDetached(wshSuccessScriptPath, {
   XFL_PARENT_PID: String(dummyParent.pid),
-  XFL_INSTALLER: whereExe,
+  XFL_INSTALLER: wscriptExe,
   XFL_TARGET: wshFakeTarget,
   XFL_LOG: wshSuccessLogPath,
   XFL_RESULT: wshSuccessResultPath,
@@ -357,7 +419,7 @@ fs.rmSync(wshFailProgressPath, { force: true });
 fs.writeFileSync(
   wshFailScriptPath,
   buildInstallerWshScript({
-    installerArgs: ['definitely-not-exist-xfl'],
+    installerArgs: ['//B', '//NoLogo', '//E:JScript', 'fake-installer.js', '1'],
     relaunch: true,
     maxAttempts: 2,
     relaunchCheckDelayMs: 0,
@@ -366,7 +428,7 @@ fs.writeFileSync(
 );
 runWshDetached(wshFailScriptPath, {
   XFL_PARENT_PID: '',
-  XFL_INSTALLER: whereExe,
+  XFL_INSTALLER: wscriptExe,
   XFL_TARGET: wshFakeTarget,
   XFL_LOG: wshFailLogPath,
   XFL_RESULT: wshFailResultPath,
@@ -426,6 +488,22 @@ check(
   'GUI 回滚进度浮窗 HTA 显示回滚文案',
   rollbackHtaHtml.includes('正在回滚至 v2.13.8'),
 );
+
+// 清理本次冒烟临时目录，避免 %TEMP%\xfl404-update-* 越积越多；排查失败时可设 XFL_SMOKE_KEEP=1 保留现场。
+// 说明：WSH 助手及其拉起的假目标是 wscript.exe 进程，cwd 指向该目录；极少数情况下退出稍慢会短暂占用目录，
+// 所以这里重试等待（最多约 5 秒），避免偶发残留。
+if (process.env.XFL_SMOKE_KEEP !== '1') {
+  const sleeper = new Int32Array(new SharedArrayBuffer(4));
+  for (let i = 0; i < 20; i++) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* 进程仍占用目录，稍后重试 */
+    }
+    if (!fs.existsSync(dir)) break;
+    Atomics.wait(sleeper, 0, 0, 250);
+  }
+}
 
 if (failures.length > 0) {
   console.error(`[smoke] 失败 ${failures.length} 项：${failures.join(' / ')}`);

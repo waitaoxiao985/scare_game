@@ -64,8 +64,8 @@ except ImportError:
 SCRIPT_PATH = Path(__file__).resolve()
 UE5_DEMO_DIR = Path(os.environ.get("PT_DEMO_PROJECT_DIR", str(SCRIPT_PATH.parent.parent))).resolve()
 REPO_ROOT = UE5_DEMO_DIR.parent.resolve()
-SINGLEPLAYER_FLOORS_PATH = REPO_ROOT / "godot-client" / "data" / "singleplayer_floors.json"
-WALL_BRUSH_FONT_PATH = REPO_ROOT / "src" / "assets" / "fonts" / "WallPaintBrush.woff2"
+SINGLEPLAYER_FLOORS_PATH = UE5_DEMO_DIR / "Data" / "story_floors.json"
+WALL_BRUSH_FONT_PATH = UE5_DEMO_DIR / "Data" / "fonts" / "WallPaintBrush.woff2"
 SIGNS_RAW_DIR = UE5_DEMO_DIR / "RawAssets" / "Floor1F_Signs"
 SIGNS_MANIFEST_PATH = SIGNS_RAW_DIR / "1F_signs_manifest.json"
 
@@ -105,6 +105,16 @@ HERO_CAMERA_1F: Dict[str, Any] = {
 
 SECONDARY_CAMERAS_1F: List[Dict[str, Any]] = [
     {
+        "name": "Cam_02_MeterAndDoor101",
+        "filename": "02_ue5_lumen_meter_door101.png",
+        "location_cm": (-430.0, -70.0, 148.0),
+        "target_cm": (-225.0, 195.0, 142.0),
+        "focal_length_mm": 21.0,
+        "aperture": 11.0,
+        "focus_distance_cm": 260.0,
+        "disable_dof": True,
+    },
+    {
         "name": "Cam_02_1F_FoyerEntry",
         "filename": "02_ue5_1f_foyer_entry.png",
         "location_cm": (-615.0, -14.0, 152.0),
@@ -117,12 +127,12 @@ SECONDARY_CAMERAS_1F: List[Dict[str, Any]] = [
     {
         "name": "Cam_03_1F_DutyOffice",
         "filename": "03_ue5_1f_duty_office.png",
-        "location_cm": (-265.0, -250.0, 148.0),
-        "target_cm": (-440.0, -670.0, 102.0),
-        "focal_length_mm": 20.0,
+        "location_cm": (355.0, -565.0, 146.0),
+        "target_cm": (215.0, -960.0, 88.0),
+        "focal_length_mm": 22.0,
         "aperture": 5.6,
         "focus_distance_cm": 420.0,
-        "disable_dof": False,
+        "disable_dof": True,
     },
     {
         "name": "Cam_04_1F_RearBikeCorridor",
@@ -236,15 +246,17 @@ def _look_at_pyr(loc: Sequence[float], target: Sequence[float]) -> Tuple[float, 
 # ---------------------------------------------------------------------------
 # Sign & Door Plaque Definitions + Pillow Generator
 # ---------------------------------------------------------------------------
+SIGN_RENDERER_VERSION = "v2_nav_contrast"
+
 SIGN_ASSET_SPECS: List[Dict[str, Any]] = [
-    # 3 Giant Corridor Brush-Paint Signs (aligned 1:1 with 1F.signs in singleplayer_floors.json)
+    # 4 Giant Corridor Brush-Paint Signs (3 from 1F.signs + 1F West Link turn landmark)
     {
         "asset_id": "Sign_1F_Entry",
         "anchor_id": "sign-1f-entry",
         "kind": "brush_sign",
         "filename": "Sign_1F_Entry.png",
         "headline": "1F 幸福里四号楼",
-        "subtext": "南门厅 · 查验本层四处电表",
+        "subtext": "传达室 · 门厅表 · 主廊 →",
         "style": "entry_crimson",
         "size_px": (1600, 720),
         "dims_cm": (188.0, 84.0),
@@ -255,8 +267,8 @@ SIGN_ASSET_SPECS: List[Dict[str, Any]] = [
         "anchor_id": "sign-1f-mid",
         "kind": "brush_sign",
         "filename": "Sign_1F_Mid.png",
-        "headline": "← 101 堂屋 · 102",
-        "subtext": "水房 · 物业工具房 →",
+        "headline": "← 101 室 · 102 杂物间",
+        "subtext": "← 公共水房 · 物业工具房 →",
         "style": "directional_crimson",
         "size_px": (1760, 760),
         "dims_cm": (214.0, 92.0),
@@ -267,12 +279,24 @@ SIGN_ASSET_SPECS: List[Dict[str, Any]] = [
         "anchor_id": "sign-1f-rear",
         "kind": "brush_sign",
         "filename": "Sign_1F_Rear.png",
-        "headline": "← 后院单车穿廊",
+        "headline": "← 西连廊 · 102 杂物间",
         "subtext": "水房后门 · 东段回廊 →",
         "style": "directional_crimson",
         "size_px": (1720, 740),
         "dims_cm": (204.0, 88.0),
         "seed": 103,
+    },
+    {
+        "asset_id": "Sign_1F_WestCorner",
+        "anchor_id": "sign-1f-west-corner",
+        "kind": "brush_sign",
+        "filename": "Sign_1F_WestCorner.png",
+        "headline": "西连廊转角 · 1F",
+        "subtext": "← 102 杂物间 · 101 · 门厅",
+        "style": "directional_crimson",
+        "size_px": (1720, 740),
+        "dims_cm": (192.0, 84.0),
+        "seed": 104,
     },
     # 7 Pushable Room Door Enamel Plaques (1:1 with 1F.doors plaqueCode)
     {
@@ -284,7 +308,7 @@ SIGN_ASSET_SPECS: List[Dict[str, Any]] = [
         "sublabel": "值班 · 1F",
         "variant": "green_enamel",
         "size_px": (768, 384),
-        "dims_cm": (38.0, 19.0),
+        "dims_cm": (40.0, 20.0),
         "seed": 201,
     },
     {
@@ -296,7 +320,7 @@ SIGN_ASSET_SPECS: List[Dict[str, Any]] = [
         "sublabel": "幸福里四号楼",
         "variant": "green_enamel",
         "size_px": (768, 384),
-        "dims_cm": (38.0, 19.0),
+        "dims_cm": (40.0, 20.0),
         "seed": 202,
     },
     {
@@ -308,7 +332,7 @@ SIGN_ASSET_SPECS: List[Dict[str, Any]] = [
         "sublabel": "101 · 卧室",
         "variant": "green_enamel",
         "size_px": (768, 384),
-        "dims_cm": (34.0, 17.0),
+        "dims_cm": (36.0, 18.0),
         "seed": 203,
     },
     {
@@ -316,11 +340,11 @@ SIGN_ASSET_SPECS: List[Dict[str, Any]] = [
         "anchor_id": "door-1f-102",
         "kind": "door_plaque",
         "filename": "Plaque_Door_102.png",
-        "label": "102 室",
-        "sublabel": "幸福里四号楼",
-        "variant": "green_enamel",
+        "label": "102 杂物间",
+        "sublabel": "物业杂物 · 1F",
+        "variant": "teal_enamel_hi",
         "size_px": (768, 384),
-        "dims_cm": (38.0, 19.0),
+        "dims_cm": (42.0, 21.0),
         "seed": 204,
     },
     {
@@ -356,7 +380,7 @@ SIGN_ASSET_SPECS: List[Dict[str, Any]] = [
         "sublabel": "物业重地 · 闲人免进",
         "variant": "crimson_industrial",
         "size_px": (768, 384),
-        "dims_cm": (40.0, 20.0),
+        "dims_cm": (42.0, 21.0),
         "seed": 207,
     },
     # 6 Resident Door Enamel Plaques (101-104 + 105-106 covering all 4 knockable 1F resident doors 103..106)
@@ -497,6 +521,10 @@ def _draw_brush_line_with_symbols(
             w = int(brush_size * 0.92)
             h = int(brush_size * 0.56)
             tokens.append((ch, w, h))
+        elif ch == "↑":
+            w = int(brush_size * 0.58)
+            h = int(brush_size * 0.90)
+            tokens.append((ch, w, h))
         elif ch == "·":
             w = int(brush_size * 0.34)
             h = int(brush_size * 0.34)
@@ -524,6 +552,27 @@ def _draw_brush_line_with_symbols(
             cx = cur_x + tw // 2
             cy = center_y + int(brush_size * 0.02)
             draw.ellipse([cx - r, cy - r, cx + r + 2, cy + r], fill=fill)
+            cur_x += tw + letter_spacing
+            continue
+        if ch == "↑":
+            cx = cur_x + tw // 2
+            shaft_w = max(9, int(brush_size * 0.10))
+            y0 = center_y - int(brush_size * 0.42)
+            y1 = center_y + int(brush_size * 0.42)
+            head_h = int((y1 - y0) * 0.42)
+            head_w = int(brush_size * 0.24)
+            draw.polygon(
+                [
+                    (cx, y0),
+                    (cx - head_w, y0 + head_h),
+                    (cx - shaft_w // 2, y0 + head_h - 4),
+                    (cx - shaft_w // 2 - 2, y1),
+                    (cx + shaft_w // 2 + 1, y1 - 4),
+                    (cx + shaft_w // 2, y0 + head_h - 4),
+                    (cx + head_w, y0 + head_h + 2),
+                ],
+                fill=fill,
+            )
             cur_x += tw + letter_spacing
             continue
         if ch in ("←", "→"):
@@ -597,11 +646,45 @@ def _render_brush_wall_sign(spec: Dict[str, Any], out_path: Path) -> Tuple[int, 
 
     headline = str(spec["headline"])
     subtext = str(spec["subtext"])
-    head_size = 204 if len(headline) <= 9 else 178
-    sub_size = 116 if len(subtext) <= 13 else 102
+    head_size = 204 if len(headline) <= 9 else (178 if len(headline) <= 12 else 156)
+    sub_size = 116 if len(subtext) <= 13 else 100
 
-    f_head = _pick_font(brush_candidates, head_size)
-    f_sub = _pick_font(brush_candidates, sub_size)
+    # Auto-clamp brush font sizes so directional arrows never clip PNG side margins
+    probe_dr = ImageDraw.Draw(Image.new("RGBA", (W, H), (0, 0, 0, 0)))
+
+    def _measure_brush_width(txt: str, sz: int, spc: int) -> Tuple[Any, int]:
+        f = _pick_font(brush_candidates, sz)
+        tot = 0
+        for idx_c, ch in enumerate(txt):
+            if ch in ("←", "→"):
+                tot += int(sz * 0.92)
+            elif ch == "↑":
+                tot += int(sz * 0.58)
+            elif ch == "·":
+                tot += int(sz * 0.34)
+            elif ch == " ":
+                tot += int(sz * 0.24)
+            else:
+                bb = probe_dr.textbbox((0, 0), ch, font=f)
+                tot += max(12, bb[2] - bb[0])
+            if idx_c > 0:
+                tot += spc
+        return f, tot
+
+    head_spacing = 12
+    f_head, hw_est = _measure_brush_width(headline, head_size, head_spacing)
+    while hw_est > int(W * 0.90) and head_size > 110:
+        head_size -= 10
+        head_spacing = max(6, head_spacing - 1)
+        f_head, hw_est = _measure_brush_width(headline, head_size, head_spacing)
+
+    sub_spacing = 9
+    f_sub, sw_est = _measure_brush_width(subtext, sub_size, sub_spacing)
+    while sw_est > int(W * 0.90) and sub_size > 74:
+        sub_size -= 8
+        sub_spacing = max(5, sub_spacing - 1)
+        f_sub, sw_est = _measure_brush_width(subtext, sub_size, sub_spacing)
+
     f_sym = _pick_font(sym_candidates, sub_size)
 
     # Layer 1: Primary crimson-rust headline drawn on its own buffer so drips originate from real brush strokes
@@ -609,11 +692,11 @@ def _render_brush_wall_sign(spec: Dict[str, Any], out_path: Path) -> Tuple[int, 
     hdr = ImageDraw.Draw(head_im)
     crimson = (144, 22, 20, 255)
     _draw_brush_line_with_symbols(
-        hdr, headline, W // 2, int(H * 0.31), f_head, f_sym, crimson, head_size, letter_spacing=12
+        hdr, headline, W // 2, int(H * 0.31), f_head, f_sym, crimson, head_size, letter_spacing=head_spacing
     )
     # Reinforce brush body thickness slightly for crisp masked cutouts at distance
     _draw_brush_line_with_symbols(
-        hdr, headline, W // 2 + 2, int(H * 0.31) + 2, f_head, f_sym, crimson, head_size, letter_spacing=12
+        hdr, headline, W // 2 + 2, int(H * 0.31) + 2, f_head, f_sym, crimson, head_size, letter_spacing=head_spacing
     )
 
     # Layer 2: Subtle organic paint drips originating from heavy strokes of the headline characters
@@ -679,10 +762,10 @@ def _render_brush_wall_sign(spec: Dict[str, Any], out_path: Path) -> Tuple[int, 
     # Rich dark charcoal-sepia ink (reads crisply against damp pale yellowish plaster & survives 540p!)
     ink_dark = (34, 24, 20, 255)
     _draw_brush_line_with_symbols(
-        sdr, subtext, W // 2, int(H * 0.74), f_sub, f_sym, ink_dark, sub_size, letter_spacing=9
+        sdr, subtext, W // 2, int(H * 0.74), f_sub, f_sym, ink_dark, sub_size, letter_spacing=sub_spacing
     )
     _draw_brush_line_with_symbols(
-        sdr, subtext, W // 2 + 2, int(H * 0.74) + 1, f_sub, f_sym, ink_dark, sub_size, letter_spacing=9
+        sdr, subtext, W // 2 + 2, int(H * 0.74) + 1, f_sub, f_sym, ink_dark, sub_size, letter_spacing=sub_spacing
     )
 
     comp = Image.alpha_composite(drip_im, head_im)
@@ -723,29 +806,45 @@ def _render_door_enamel_plaque(spec: Dict[str, Any], out_path: Path) -> Tuple[in
 
     pad = 18
     if variant == "crimson_industrial":
-        bg_col = (94, 24, 22, 255)
-        rim_col = (232, 220, 196, 246)
+        bg_col = (102, 24, 22, 255)
+        rim_col = (242, 232, 210, 250)
+        text_col = (252, 248, 236, 255)
+        sub_col = (232, 226, 210, 242)
+    elif variant == "teal_enamel_hi":
+        # High-contrast 1999 institutional deep-teal vitreous enamel (102 杂物间 / 601 室 key landmarks)
+        bg_col = (16, 76, 66, 255)
+        rim_col = (246, 244, 234, 255)
+        text_col = (255, 252, 244, 255)
+        sub_col = (234, 238, 226, 246)
     else:
-        bg_col = (22, 68, 46, 255)
-        rim_col = (230, 226, 214, 246)
+        bg_col = (22, 72, 48, 255)
+        rim_col = (238, 234, 222, 250)
+        text_col = (248, 245, 234, 255)
+        sub_col = (228, 224, 212, 240)
 
     dr.rounded_rectangle([pad, pad, W - pad, H - pad], radius=32, fill=bg_col)
     dr.rounded_rectangle([pad + 12, pad + 12, W - pad - 12, H - pad - 12], radius=24, outline=rim_col, width=8)
     dr.rounded_rectangle(
-        [pad + 26, pad + 26, W - pad - 26, H - pad - 26], radius=16, outline=(rim_col[0], rim_col[1], rim_col[2], 185), width=3
+        [pad + 26, pad + 26, W - pad - 26, H - pad - 26], radius=16, outline=(rim_col[0], rim_col[1], rim_col[2], 195), width=3
     )
 
-    main_size = 134 if len(label) <= 3 else (112 if len(label) <= 4 else 96)
+    main_size = 134 if len(label) <= 3 else (112 if len(label) <= 4 else 98)
     f_main = _pick_font(["simhei.ttf", "msyhbd.ttc", "STXINGKA.TTF"], main_size)
-    f_sub = _pick_font(["simsun.ttc", "simhei.ttf"], 36)
+    # Clamp main label width cleanly inside mounting screw holes (x in [pad+78 .. W-pad-78])
+    max_label_w = W - 2 * (pad + 78)
+    mb = dr.textbbox((0, 0), label, font=f_main)
+    while (mb[2] - mb[0]) > max_label_w and main_size > 62:
+        main_size -= 6
+        f_main = _pick_font(["simhei.ttf", "msyhbd.ttc", "STXINGKA.TTF"], main_size)
+        mb = dr.textbbox((0, 0), label, font=f_main)
+    f_sub = _pick_font(["simsun.ttc", "simhei.ttf"], 38)
 
     sb = dr.textbbox((0, 0), sublabel, font=f_sub)
     sw = sb[2] - sb[0]
-    dr.text(((W - sw) // 2 - sb[0], 56 - sb[1]), sublabel, fill=(218, 214, 200, 232), font=f_sub)
+    dr.text(((W - sw) // 2 - sb[0], 56 - sb[1]), sublabel, fill=sub_col, font=f_sub)
 
-    mb = dr.textbbox((0, 0), label, font=f_main)
     mw, mh = mb[2] - mb[0], mb[3] - mb[1]
-    dr.text(((W - mw) // 2 - mb[0], 124 + (200 - mh) // 2 - mb[1]), label, fill=(242, 238, 224, 255), font=f_main)
+    dr.text(((W - mw) // 2 - mb[0], 124 + (200 - mh) // 2 - mb[1]), label, fill=text_col, font=f_main)
 
     # Rusted mounting screw holes & rust drip streaks
     drip = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -762,7 +861,7 @@ def _render_door_enamel_plaque(spec: Dict[str, Any], out_path: Path) -> Tuple[in
         dr.ellipse([hx - 12, hy - 12, hx + 12, hy + 12], fill=(64, 34, 20, 255))
         dr.ellipse([hx - 6, hy - 6, hx + 6, hy + 6], fill=(20, 14, 12, 255))
 
-    # Realistic edge enamel chipping + grime
+    # Realistic edge enamel chipping + lighter grime for dark-corridor flashlight legibility
     arr = np.asarray(im, dtype=np.float32)
     n1 = _fbm_2d(H, W, seed=seed, octaves=4, base_freq=8)
     n2 = _fbm_2d(H, W, seed=seed + 29, octaves=4, base_freq=22)
@@ -770,9 +869,10 @@ def _render_door_enamel_plaque(spec: Dict[str, Any], out_path: Path) -> Tuple[in
     xx /= W
     yy /= H
     edge_dist = np.minimum(np.minimum(xx, 1.0 - xx), np.minimum(yy, 1.0 - yy))
-    chip = np.clip((n2 - 0.67) * 7.0 * (0.28 + np.clip((0.14 - edge_dist) / 0.14, 0.0, 1.0) * 1.7), 0.0, 1.0)
+    chip = np.clip((n2 - 0.69) * 6.4 * (0.24 + np.clip((0.14 - edge_dist) / 0.14, 0.0, 1.0) * 1.6), 0.0, 1.0)
     inside = arr[:, :, 3] > 20
-    arr[:, :, :3] *= (0.82 + 0.24 * n1[:, :, None])
+    grime_base = 0.90 if variant == "teal_enamel_hi" else 0.86
+    arr[:, :, :3] = np.clip(arr[:, :, :3] * (grime_base + 0.18 * n1[:, :, None]), 0.0, 255.0)
     arr[:, :, 0] = np.where(inside, arr[:, :, 0] * (1.0 - chip) + (78 + n1 * 26) * chip, 0)
     arr[:, :, 1] = np.where(inside, arr[:, :, 1] * (1.0 - chip) + (42 + n1 * 16) * chip, 0)
     arr[:, :, 2] = np.where(inside, arr[:, :, 2] * (1.0 - chip) + (28 + n1 * 12) * chip, 0)
@@ -843,19 +943,34 @@ def _render_resident_door_plaque(spec: Dict[str, Any], out_path: Path) -> Tuple[
     return (W, H)
 
 
+def _sign_spec_hash(spec: Dict[str, Any]) -> str:
+    payload = {"renderer": SIGN_RENDERER_VERSION, "spec": spec}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
 def generate_1f_sign_pngs(force: bool = False) -> Dict[str, Any]:
     """
-    Generate all 16 transparent RGBA PNGs (3 giant corridor brush-paint signs + 7 room door plaques
+    Generate all 17 transparent RGBA PNGs (4 giant corridor brush-paint signs + 7 room door plaques
     + 6 resident door plaques 101-106) and write RawAssets/Floor1F_Signs/1F_signs_manifest.json.
+    Automatically regenerates any PNG whose spec_hash changed since the previous manifest.
     """
     SIGNS_RAW_DIR.mkdir(parents=True, exist_ok=True)
+    prev_signs: Dict[str, Dict[str, Any]] = {}
+    if SIGNS_MANIFEST_PATH.is_file():
+        try:
+            prev_signs = json.loads(SIGNS_MANIFEST_PATH.read_text(encoding="utf-8")).get("signs", {})
+        except Exception:
+            prev_signs = {}
+
     entries: Dict[str, Dict[str, Any]] = {}
     generated_count = 0
 
     for spec in SIGN_ASSET_SPECS:
         asset_id = spec["asset_id"]
+        spec_hash = _sign_spec_hash(spec)
+        prev_hash = str((prev_signs.get(asset_id) or {}).get("spec_hash", ""))
         out_path = SIGNS_RAW_DIR / spec["filename"]
-        if force or not out_path.is_file() or out_path.stat().st_size == 0:
+        if force or not out_path.is_file() or out_path.stat().st_size == 0 or prev_hash != spec_hash:
             if spec["kind"] == "brush_sign":
                 w, h = _render_brush_wall_sign(spec, out_path)
             elif spec["kind"] == "door_plaque":
@@ -870,19 +985,21 @@ def generate_1f_sign_pngs(force: bool = False) -> Dict[str, Any]:
             "asset_id": asset_id,
             "anchor_id": spec["anchor_id"],
             "kind": spec["kind"],
+            "spec_hash": spec_hash,
             "png_rel": f"RawAssets/Floor1F_Signs/{spec['filename']}",
             "width_px": int(w),
             "height_px": int(h),
             "dims_cm": list(spec["dims_cm"]),
             "ue5_texture_path": f"{SIGNS_TEX_DEST_DIR}/T_{asset_id}",
             "ue5_material_path": f"{SIGNS_MAT_DEST_DIR}/MI_{asset_id}",
-            "roughness": 0.86 if spec["kind"] == "brush_sign" else 0.24,
-            "metallic": 0.0 if spec["kind"] == "brush_sign" else 0.18,
-            "tint_rgba": [0.94, 0.92, 0.90, 1.0] if spec["kind"] == "brush_sign" else [0.86, 0.86, 0.84, 1.0],
+            "roughness": 0.86 if spec["kind"] == "brush_sign" else 0.22,
+            "metallic": 0.0 if spec["kind"] == "brush_sign" else 0.16,
+            "tint_rgba": [0.94, 0.92, 0.90, 1.0] if spec["kind"] == "brush_sign" else [0.95, 0.94, 0.92, 1.0],
         }
 
     manifest = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "renderer_version": SIGN_RENDERER_VERSION,
         "font_primary": str(WALL_BRUSH_FONT_PATH),
         "asset_count": len(entries),
         "signs": entries,
@@ -1570,23 +1687,41 @@ def load_original_1f_data() -> Dict[str, Any]:
             }
         )
 
-    # Corridor Brush-Paint Signs (3)
+    # Corridor Brush-Paint Signs (3 JSON signs + 1F West Link turn landmark sign)
     sign_spec_by_anchor = {s["anchor_id"]: s for s in SIGN_ASSET_SPECS if s["kind"] == "brush_sign"}
     signs_ue: List[Dict[str, Any]] = []
     for sg in f1.get("signs", []):
         rot_y = float(sg.get("rotY", 0.0))
         spec = sign_spec_by_anchor.get(sg["id"], {})
+        loc_raw = three_to_ue(sg["x"], sg["z"], sg.get("y", 1.9))
+        # Keep giant corridor signs cleanly at eye-to-upper-eye band (Z=182..186cm, >18cm above dado 124cm)
+        loc_z = min(float(loc_raw[2]), 186.0)
         signs_ue.append(
             {
                 "id": sg["id"],
                 "asset_id": spec.get("asset_id", ""),
                 "kind": sg.get("kind", "directional"),
-                "text": sg.get("text", ""),
-                "subtext": sg.get("subtext", ""),
-                "location_cm": three_to_ue(sg["x"], sg["z"], sg.get("y", 1.9)),
+                "text": spec.get("headline", sg.get("text", "")),
+                "subtext": spec.get("subtext", sg.get("subtext", "")),
+                "location_cm": (loc_raw[0], loc_raw[1], loc_z),
                 "front_normal": three_rot_y_to_ue_normal(rot_y),
                 "front_yaw_deg": three_rot_y_to_ue_yaw(rot_y),
                 "dims_cm": tuple(spec.get("dims_cm", (200.0, 88.0))),
+            }
+        )
+    wc_spec = sign_spec_by_anchor.get("sign-1f-west-corner")
+    if wc_spec is not None:
+        signs_ue.append(
+            {
+                "id": "sign-1f-west-corner",
+                "asset_id": wc_spec["asset_id"],
+                "kind": "directional",
+                "text": wc_spec["headline"],
+                "subtext": wc_spec["subtext"],
+                "location_cm": (-147.0, -1280.0, 184.0),
+                "front_normal": (1.0, 0.0, 0.0),
+                "front_yaw_deg": 0.0,
+                "dims_cm": tuple(wc_spec["dims_cm"]),
             }
         )
 
@@ -1783,12 +1918,7 @@ def ensure_1f_sign_assets(ctx: Any) -> Dict[str, Any]:
     'Plaque_Res_103') AND anchor_id (e.g. 'sign-1f-mid', 'door-1f-tool', 'res-f1-03'),
     plus 'textures' sub-dict.
     """
-    if not SIGNS_MANIFEST_PATH.is_file():
-        generate_1f_sign_pngs(force=False)
-    else:
-        # Ensure all 16 PNGs exist on disk
-        if any(not (SIGNS_RAW_DIR / s["filename"]).is_file() for s in SIGN_ASSET_SPECS):
-            generate_1f_sign_pngs(force=False)
+    generate_1f_sign_pngs(force=False)
 
     manifest = json.loads(SIGNS_MANIFEST_PATH.read_text(encoding="utf-8"))
     sign_entries = manifest.get("signs", {})
@@ -1808,9 +1938,9 @@ def ensure_1f_sign_assets(ctx: Any) -> Dict[str, Any]:
             was_hit = bool(cache is not None and getattr(cache, "_last_was_hit", False))
             if not was_hit:
                 any_tex_reimported = True
-                ctx.configure_imported_texture(tex, "albedo", "directx")
-                ctx.safe_set_prop(tex, "srgb", True)
-                ctx.asset_save_loaded(tex, only_if_is_dirty=False)
+            # Giant corridor brush signs stay razor-sharp at 2048; compact door plaques cap at 1024, streamable
+            sign_cap = 2048 if asset_id.startswith("Sign_") else 1024
+            ctx.configure_imported_texture(tex, "albedo", "directx", max_size_override=sign_cap)
             textures[asset_id] = tex
 
     first_tex = next(iter(textures.values()), None)
@@ -1966,9 +2096,9 @@ def _resolve_arch_meshes(ctx: Any, meshes: Optional[Dict[str, Any]]) -> Dict[str
 
 def _ensure_wet_puddle_terrazzo_mi(ctx: Any, mis: Dict[str, Any]) -> Any:
     """
-    Create or load MI_Floor_TerrazzoWetPuddle derived from MI_Floor_TerrazzoWorn with elevated
-    localized wet mirror-puddle coverage (WetRoughness=0.012, WetNormalFlatten=0.98) so UE5 Lumen
-    throws dramatic real-time specular reflections under leaks, barred windows, Washroom & 101/Duty doors.
+    Create or load MI_Floor_TerrazzoWetPuddle derived from MI_Floor_TerrazzoWorn with organic
+    capillary wet mirror-puddle edges (PuddleContrast=6.5, WetRoughness=0.035, WetNormalFlatten=0.96)
+    so UE5 Lumen throws clean specular reflections under leaks & windows without hard tile-seam jumps.
     """
     base_mi = mis.get("MI_Floor_TerrazzoWorn")
     if base_mi is None:
@@ -1979,18 +2109,486 @@ def _ensure_wet_puddle_terrazzo_mi(ctx: Any, mis: Dict[str, Any]) -> Any:
         mic = ctx.create_material_instance(mi_name, MAT_INST_DIR, base_mi)
         if mic is None:
             return base_mi
+        if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+            mel.set_material_instance_static_switch_parameter_value(mic, "bUseWetPuddle", True)
         mel.set_material_instance_scalar_parameter_value(mic, "PuddleStrength", 1.0)
-        mel.set_material_instance_scalar_parameter_value(mic, "PuddleScale", 0.0032)
-        mel.set_material_instance_scalar_parameter_value(mic, "PuddleBias", -0.14)
-        mel.set_material_instance_scalar_parameter_value(mic, "PuddleContrast", 10.5)
-        mel.set_material_instance_scalar_parameter_value(mic, "WetRoughness", 0.012)
-        mel.set_material_instance_scalar_parameter_value(mic, "WetAlbedoDarken", 0.36)
-        mel.set_material_instance_scalar_parameter_value(mic, "WetNormalFlatten", 0.98)
+        mel.set_material_instance_scalar_parameter_value(mic, "PuddleScale", 0.0028)
+        mel.set_material_instance_scalar_parameter_value(mic, "PuddleBias", -0.22)
+        mel.set_material_instance_scalar_parameter_value(mic, "PuddleContrast", 6.5)
+        mel.set_material_instance_scalar_parameter_value(mic, "WetRoughness", 0.035)
+        mel.set_material_instance_scalar_parameter_value(mic, "WetAlbedoDarken", 0.44)
+        mel.set_material_instance_scalar_parameter_value(mic, "WetNormalFlatten", 0.96)
         mel.update_material_instance(mic)
         ctx.asset_save_loaded(mic, only_if_is_dirty=False)
         return mic
     except Exception:
         return base_mi
+
+
+def _apply_static_mesh_component_hygiene(
+    ctx: Any,
+    comp: Any,
+    *,
+    cast_shadow: bool = True,
+    collision: bool = True,
+    affect_sdf: Optional[bool] = None,
+    can_step_up: Optional[bool] = None,
+    max_draw_distance: float = 0.0,
+) -> None:
+    """Apply uniform UE 5.9 static-mesh physics, Lumen SDF, and draw-distance culling hygiene."""
+    if comp is None:
+        return
+    if hasattr(unreal, "ComponentMobility"):
+        ctx.safe_set_prop(comp, "mobility", unreal.ComponentMobility.STATIC)
+    ctx.safe_set_prop(comp, "cast_shadow", bool(cast_shadow))
+    ctx.safe_set_prop(comp, "generate_overlap_events", False)
+    if affect_sdf is not None:
+        ctx.safe_set_prop(comp, "affect_distance_field_lighting", bool(affect_sdf))
+    if hasattr(unreal, "CanBeCharacterBase"):
+        allow_step = bool(collision) if can_step_up is None else bool(can_step_up)
+        ctx.safe_set_prop(
+            comp,
+            "can_character_step_up_on",
+            unreal.CanBeCharacterBase.ECB_YES if allow_step else unreal.CanBeCharacterBase.ECB_NO,
+        )
+    if not collision and hasattr(unreal, "CollisionEnabled"):
+        try:
+            comp.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+            comp.set_collision_profile_name("NoCollision", False)
+        except Exception:
+            pass
+        ctx.safe_set_prop(comp, "can_ever_affect_navigation", False)
+    elif collision and hasattr(unreal, "CollisionEnabled"):
+        try:
+            comp.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS)
+            comp.set_collision_profile_name("BlockAll", False)
+        except Exception:
+            pass
+    if max_draw_distance > 0.0:
+        ctx.safe_set_prop(comp, "ld_max_draw_distance", float(max_draw_distance))
+        if hasattr(comp, "set_cull_distance"):
+            try:
+                comp.set_cull_distance(float(max_draw_distance))
+            except Exception:
+                pass
+
+
+class _StaticInstanceBatcher:
+    """
+    UE 5.9 ISM / HISM static geometry batcher for L_1F_PTDemo.
+
+    Partitions instances strictly by:
+      (mesh, material_overrides, collision, cast_shadow, affect_sdf, can_step_up,
+       start_cull_cm, end_cull_cm, prefer_ism)
+    so BlockAll vs NoCollision, shadow casting, Lumen SDF participation, and material
+    overrides are NEVER mixed. Uses InstancedStaticMeshComponent for Nanite meshes (GPU
+    per-instance culling + Lumen Surface Cache) and HierarchicalInstancedStaticMeshComponent
+    for non-Nanite meshes (per-cluster BVH frustum & distance culling).
+    """
+
+    def __init__(self) -> None:
+        self.groups: Dict[str, Dict[str, Any]] = {}
+        self.unbatched_fallbacks: List[Dict[str, Any]] = []
+
+    @staticmethod
+    def _asset_key(obj: Any) -> str:
+        if obj is None:
+            return "None"
+        if hasattr(obj, "get_path_name"):
+            try:
+                return str(obj.get_path_name())
+            except Exception:
+                pass
+        return str(obj)
+
+    @staticmethod
+    def _short_name(obj: Any, fallback: str = "Asset") -> str:
+        raw = _StaticInstanceBatcher._asset_key(obj)
+        tail = raw.rsplit("/", 1)[-1].split(".")[0]
+        cleaned = "".join(ch if (ch.isalnum() or ch == "_") else "_" for ch in tail)
+        return (cleaned or fallback)[:28]
+
+    def add_instance(
+        self,
+        group_label: str,
+        folder: str,
+        mesh: Any,
+        loc_cm: Tuple[float, float, float],
+        rot_pyr: Tuple[float, float, float],
+        scale_xyz: Tuple[float, float, float],
+        *,
+        material_overrides: Optional[Dict[int, Any]] = None,
+        collision: bool = True,
+        cast_shadow: bool = True,
+        affect_sdf: bool = True,
+        can_step_up: bool = False,
+        start_cull_cm: int = 0,
+        end_cull_cm: int = 0,
+        prefer_ism: bool = False,
+        fallback_label: str = "",
+    ) -> None:
+        if mesh is None:
+            return
+        sx, sy, sz = float(scale_xyz[0]), float(scale_xyz[1]), float(scale_xyz[2])
+        ov_clean: Dict[int, Any] = {
+            int(k): v for k, v in (material_overrides or {}).items() if v is not None
+        }
+        entry = {
+            "mesh": mesh,
+            "loc_cm": (float(loc_cm[0]), float(loc_cm[1]), float(loc_cm[2])),
+            "rot_pyr": (float(rot_pyr[0]), float(rot_pyr[1]), float(rot_pyr[2])),
+            "scale_xyz": (sx, sy, sz),
+            "material_overrides": ov_clean,
+            "collision": bool(collision),
+            "cast_shadow": bool(cast_shadow),
+            "affect_sdf": bool(affect_sdf),
+            "can_step_up": bool(can_step_up),
+            "start_cull_cm": int(max(0, start_cull_cm)),
+            "end_cull_cm": int(max(0, end_cull_cm)),
+            "prefer_ism": bool(prefer_ism),
+            "folder": folder,
+            "fallback_label": fallback_label or f"{group_label}_Fallback",
+        }
+        # Negative scale breaks ISM winding in some passes; route safely to individual StaticMeshActor
+        if sx <= 0.0 or sy <= 0.0 or sz <= 0.0:
+            self.unbatched_fallbacks.append(entry)
+            return
+
+        grp = self.groups.setdefault(group_label, {"folder": folder, "buckets": {}})
+        ov_key = tuple((k, self._asset_key(ov_clean[k])) for k in sorted(ov_clean.keys()))
+        bkey = (
+            self._asset_key(mesh),
+            ov_key,
+            entry["collision"],
+            entry["cast_shadow"],
+            entry["affect_sdf"],
+            entry["can_step_up"],
+            entry["start_cull_cm"],
+            entry["end_cull_cm"],
+            entry["prefer_ism"],
+        )
+        bucket = grp["buckets"].get(bkey)
+        if bucket is None:
+            bucket = {
+                "mesh": mesh,
+                "material_overrides": ov_clean,
+                "collision": entry["collision"],
+                "cast_shadow": entry["cast_shadow"],
+                "affect_sdf": entry["affect_sdf"],
+                "can_step_up": entry["can_step_up"],
+                "start_cull_cm": entry["start_cull_cm"],
+                "end_cull_cm": entry["end_cull_cm"],
+                "prefer_ism": entry["prefer_ism"],
+                "instances": [],
+            }
+            grp["buckets"][bkey] = bucket
+        bucket["instances"].append(entry)
+
+    def _spawn_fallback_entries(self, ctx: Any, entries: Sequence[Dict[str, Any]]) -> int:
+        spawned = 0
+        for idx, e in enumerate(entries):
+            rot = unreal.Rotator(roll=e["rot_pyr"][2], pitch=e["rot_pyr"][0], yaw=e["rot_pyr"][1])
+            act = ctx.spawn_actor(
+                unreal.StaticMeshActor,
+                e["loc_cm"],
+                rot,
+                label=f"{e['fallback_label']}_{idx + 1}",
+                folder=e["folder"],
+            )
+            if act is None:
+                continue
+            if hasattr(act, "set_actor_tick_enabled"):
+                try:
+                    act.set_actor_tick_enabled(False)
+                except Exception:
+                    pass
+            smc = ctx.safe_get_prop(act, "static_mesh_component")
+            if smc is not None:
+                smc.set_static_mesh(e["mesh"])
+                for s_idx, mat in e["material_overrides"].items():
+                    try:
+                        smc.set_material(s_idx, mat)
+                    except Exception:
+                        pass
+                _apply_static_mesh_component_hygiene(
+                    ctx,
+                    smc,
+                    cast_shadow=e["cast_shadow"],
+                    collision=e["collision"],
+                    affect_sdf=e["affect_sdf"],
+                    can_step_up=e["can_step_up"],
+                    max_draw_distance=float(e["end_cull_cm"]),
+                )
+            act.set_actor_scale3d(unreal.Vector(*e["scale_xyz"]))
+            spawned += 1
+        return spawned
+
+    def flush(self, ctx: Any) -> Dict[str, int]:
+        stats = {
+            "batch_actors": 0,
+            "ism_components": 0,
+            "hism_components": 0,
+            "instances_batched": 0,
+            "fallback_actors": 0,
+        }
+        sub_sys = ctx.get_subsystem("SubobjectDataSubsystem") if hasattr(ctx, "get_subsystem") else None
+        data_lib = getattr(unreal, "SubobjectDataBlueprintFunctionLibrary", None)
+        ism_cls = getattr(unreal, "InstancedStaticMeshComponent", None)
+        hism_cls = getattr(unreal, "HierarchicalInstancedStaticMeshComponent", ism_cls)
+
+        for group_label, ginfo in self.groups.items():
+            buckets = [b for b in ginfo["buckets"].values() if b["instances"]]
+            if not buckets:
+                continue
+            if sub_sys is None or data_lib is None or ism_cls is None:
+                for b in buckets:
+                    stats["fallback_actors"] += self._spawn_fallback_entries(ctx, b["instances"])
+                continue
+
+            actor = ctx.spawn_actor(
+                unreal.Actor,
+                (0.0, 0.0, 0.0),
+                unreal.Rotator(roll=0.0, pitch=0.0, yaw=0.0),
+                label=group_label,
+                folder=ginfo["folder"],
+            )
+            if actor is None:
+                for b in buckets:
+                    stats["fallback_actors"] += self._spawn_fallback_entries(ctx, b["instances"])
+                continue
+            if hasattr(actor, "set_actor_tick_enabled"):
+                try:
+                    actor.set_actor_tick_enabled(False)
+                except Exception:
+                    pass
+
+            handles = list(sub_sys.k2_gather_subobject_data_for_instance(actor) or [])
+            if not handles:
+                for b in buckets:
+                    stats["fallback_actors"] += self._spawn_fallback_entries(ctx, b["instances"])
+                continue
+
+            # Ensure container Actor has a STATIC SceneComponent root BEFORE adding child ISM/HISM components!
+            root_h = None
+            for h in handles:
+                try:
+                    sd = data_lib.get_data(h)
+                    if data_lib.is_root_component(sd):
+                        root_h = h
+                        rc = data_lib.get_object(sd)
+                        if rc is not None and hasattr(unreal, "ComponentMobility"):
+                            ctx.safe_set_prop(rc, "mobility", unreal.ComponentMobility.STATIC)
+                        break
+                except Exception:
+                    pass
+            if root_h is None:
+                p_root = unreal.AddNewSubobjectParams()
+                ctx.safe_set_prop(p_root, "parent_handle", handles[0])
+                ctx.safe_set_prop(p_root, "new_class", unreal.SceneComponent)
+                ctx.safe_set_prop(p_root, "blueprint_context", None)
+                root_h, _fail = sub_sys.add_new_subobject(p_root)
+                try:
+                    sub_sys.rename_subobject(root_h, unreal.Text("BatchRoot"))
+                except Exception:
+                    pass
+                try:
+                    rc = data_lib.get_object(data_lib.get_data(root_h))
+                    if rc is not None and hasattr(unreal, "ComponentMobility"):
+                        ctx.safe_set_prop(rc, "mobility", unreal.ComponentMobility.STATIC)
+                except Exception:
+                    pass
+
+            group_comp_ok = 0
+            for b_idx, b in enumerate(buckets):
+                use_ism = bool(b["prefer_ism"]) or hism_cls is None
+                comp_cls = ism_cls if use_ism else hism_cls
+                p_comp = unreal.AddNewSubobjectParams()
+                ctx.safe_set_prop(p_comp, "parent_handle", root_h)
+                ctx.safe_set_prop(p_comp, "new_class", comp_cls)
+                ctx.safe_set_prop(p_comp, "blueprint_context", None)
+                new_h, fail_reason = sub_sys.add_new_subobject(p_comp)
+                comp = None
+                try:
+                    if new_h is not None and data_lib.is_handle_valid(new_h):
+                        comp = data_lib.get_object(data_lib.get_data(new_h))
+                except Exception:
+                    comp = None
+                if comp is None:
+                    ctx.log_warn(
+                        f"[1F_Batch] Failed adding {comp_cls.__name__} on {group_label}: {fail_reason}; falling back."
+                    )
+                    stats["fallback_actors"] += self._spawn_fallback_entries(ctx, b["instances"])
+                    continue
+
+                mesh_tag = self._short_name(b["mesh"], "Mesh")
+                first_mat = next(iter(b["material_overrides"].values()), None)
+                mat_tag = self._short_name(first_mat, "DefMat") if first_mat is not None else "DefMat"
+                cname = f"{'ISM' if use_ism else 'HISM'}_{b_idx:02d}_{mesh_tag}_{mat_tag}"
+                try:
+                    sub_sys.rename_subobject(new_h, unreal.Text(cname))
+                except Exception:
+                    pass
+
+                # Configure mesh, material overrides, mobility, collision, SDF, and culling BEFORE add_instances!
+                comp.set_static_mesh(b["mesh"])
+                for s_idx, mat in b["material_overrides"].items():
+                    try:
+                        comp.set_material(s_idx, mat)
+                    except Exception:
+                        pass
+                _apply_static_mesh_component_hygiene(
+                    ctx,
+                    comp,
+                    cast_shadow=b["cast_shadow"],
+                    collision=b["collision"],
+                    affect_sdf=b["affect_sdf"],
+                    can_step_up=b["can_step_up"],
+                    max_draw_distance=0.0,  # Per-instance culling uses set_cull_distances below
+                )
+                if b["end_cull_cm"] > 0:
+                    try:
+                        comp.set_cull_distances(int(b["start_cull_cm"]), int(b["end_cull_cm"]))
+                    except Exception:
+                        ctx.safe_set_prop(comp, "instance_start_cull_distance", int(b["start_cull_cm"]))
+                        ctx.safe_set_prop(comp, "instance_end_cull_distance", int(b["end_cull_cm"]))
+
+                transforms = [
+                    unreal.Transform(
+                        location=unreal.Vector(*e["loc_cm"]),
+                        rotation=unreal.Rotator(roll=e["rot_pyr"][2], pitch=e["rot_pyr"][0], yaw=e["rot_pyr"][1]),
+                        scale=unreal.Vector(*e["scale_xyz"]),
+                    )
+                    for e in b["instances"]
+                ]
+                added_ok = False
+                if hasattr(comp, "add_instances"):
+                    try:
+                        comp.add_instances(transforms, False, True, False)
+                        added_ok = True
+                    except Exception:
+                        added_ok = False
+                if not added_ok:
+                    for tr in transforms:
+                        comp.add_instance(tr, True)
+
+                group_comp_ok += 1
+                if use_ism:
+                    stats["ism_components"] += 1
+                else:
+                    stats["hism_components"] += 1
+                stats["instances_batched"] += len(transforms)
+
+            if group_comp_ok > 0:
+                stats["batch_actors"] += 1
+
+        if self.unbatched_fallbacks:
+            stats["fallback_actors"] += self._spawn_fallback_entries(ctx, self.unbatched_fallbacks)
+        return stats
+
+
+def _spawn_meter_conduit_extensions(
+    ctx: Any,
+    cube_sm: Any,
+    cyl_sm: Any,
+    meters: Sequence[Dict[str, Any]],
+    mis: Dict[str, Any],
+    folder: str,
+    batcher: Optional[_StaticInstanceBatcher] = None,
+) -> int:
+    """
+    Seamlessly extend SM_Blender_MeterBox_90s's exact twin top conduits up to the ceiling slab (Z=320cm)
+    and cap its single bottom conduit cleanly into a wall junction box.
+    Exact calibrated Blender->UE5 transform proof (sx=0.58, sy=0.7463, sz=0.617, back_offset=-6.0cm):
+      - Local +X_ue = front_normal, local +Y_ue = right-hand tangent (-ny, nx)
+      - Twin top pipes sit at local (X_ue = +4.63cm from back, Y_ue = +10.44cm & +4.64cm, top Z = +56.46cm)
+      - Bottom single pipe sits at local (X_ue = +4.63cm from back, Y_ue = 0.0cm, bottom Z = -53.99cm)
+    All decorative pieces use cast_shadow=False, NO_COLLISION, affect_sdf=False (zero VSM / SDF / physics cost).
+    """
+    if cyl_sm is None or cube_sm is None:
+        return 0
+    pipe_mat = mis.get("MI_Metal_GalvanizedPipe") or mis.get("MI_Metal_RustedIron")
+    iron_mat = mis.get("MI_Metal_RustedIron") or pipe_mat
+    count = 0
+    for m in meters:
+        mx, my, mz = m["location_cm"]
+        nx, ny, _ = m["front_normal"]
+        # Exact UE5 local +Y_ue axis matching yaw = atan2(ny, nx): (-ny, nx)
+        ly_x, ly_y = -ny, nx
+        # Cabinet back is at loc - normal * 6.0cm; conduit centers sit at +4.63cm in front of back -> -1.37cm from loc!
+        bx = mx - nx * 1.37
+        by = my - ny * 1.37
+        # Twin top pipes on SM_Blender_MeterBox_90s reach mz + 56.46cm; overlap 4cm down (mz + 52.5cm) to ceiling (320cm)
+        z_top_start = mz + 52.5
+        z_top_len = max(20.0, CEILING_HEIGHT_CM - z_top_start + 2.0)
+        z_top_mid = z_top_start + z_top_len * 0.5
+        mid = str(m["id"])
+        for c_idx, lat_y_cm in enumerate((10.44, 4.64)):
+            px = bx + ly_x * lat_y_cm
+            py = by + ly_y * lat_y_cm
+            _spawn_shape(
+                ctx,
+                cyl_sm,
+                (px, py, z_top_mid),
+                (0.025, 0.025, z_top_len / 100.0),
+                pipe_mat,
+                f"MeterConduitTop_{mid}_{c_idx + 1}",
+                folder,
+                cast_shadow=False,
+                collision=False,
+                batcher=batcher,
+                batch_group="Batch_1F_TrimAndConduit",
+                affect_sdf=False,
+                start_cull_cm=1550,
+                end_cull_cm=1850,
+            )
+        # Galvanized twin-pipe wall-saddle strap + ceiling flange centered cleanly on the twin pipes (Y_ue = +7.54cm)
+        mid_y_cm = 7.54
+        cx_top = bx + ly_x * mid_y_cm
+        cy_top = by + ly_y * mid_y_cm
+        is_x_norm = abs(nx) > 0.5
+        strap_size = (4.6, 13.0, 2.8) if is_x_norm else (13.0, 4.6, 2.8)
+        flange_size = (6.0, 15.0, 4.2) if is_x_norm else (15.0, 6.0, 4.2)
+        _spawn_box(ctx, cube_sm, (cx_top, cy_top, z_top_mid), strap_size, iron_mat, f"MeterStrapTop_{mid}", folder, False, False, batcher=batcher, batch_group="Batch_1F_TrimAndConduit", affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
+        _spawn_box(ctx, cube_sm, (cx_top, cy_top, CEILING_HEIGHT_CM - 2.1), flange_size, iron_mat, f"MeterCeilFlange_{mid}", folder, False, False, batcher=batcher, batch_group="Batch_1F_TrimAndConduit", affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
+        # Neat wall-entry junction collar at bottom single pipe termination (Y_ue = 0.0, Z = mz - 53.5cm)
+        junc_size = (5.4, 9.5, 8.0) if is_x_norm else (9.5, 5.4, 8.0)
+        _spawn_box(ctx, cube_sm, (bx, by, mz - 53.5), junc_size, iron_mat, f"MeterBotJunction_{mid}", folder, False, False, batcher=batcher, batch_group="Batch_1F_TrimAndConduit", affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
+
+        # Restrained 1999 visual discovery landmarks above every meter box (ZERO shadow-light / VSM overhead!):
+        # 1) Brushed brass specular visor header seated cleanly above cabinet roof (Z = mz + 31.5cm = 185.5cm)
+        #    so flashlight beams catch a crisp metallic glint down dark corridors.
+        brass_mat = mis.get("MI_Terrazzo_BrassStrip") or pipe_mat
+        pilot_mat = mis.get("MI_Emissive_Bulb_WarmPool") or brass_mat
+        hx = mx + nx * 11.4
+        hy = my + ny * 11.4
+        hood_size = (2.4, 44.0, 4.4) if is_x_norm else (44.0, 2.4, 4.4)
+        bar_size = (2.2, 41.0, 2.8) if is_x_norm else (41.0, 2.2, 2.8)
+        _spawn_box(ctx, cube_sm, (hx - nx * 1.4, hy - ny * 1.4, mz + 31.8), hood_size, iron_mat, f"MeterHeaderHood_{mid}", folder, False, False, batcher=batcher, batch_group="Batch_1F_TrimAndConduit", affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
+        _spawn_box(ctx, cube_sm, (hx, hy, mz + 31.8), bar_size, brass_mat, f"MeterReflectorBar_{mid}", folder, False, False, batcher=batcher, batch_group="Batch_1F_TrimAndConduit", affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
+        # 2) Tiny recessed 1999 power-pilot indicator lamp on upper-left wall above cabinet (Y_ue = -14.0cm, clear of twin pipes)
+        pil_x = mx - nx * 3.0 + ly_x * (-14.0)
+        pil_y = my - ny * 3.0 + ly_y * (-14.0)
+        bezel_size = (3.2, 5.8, 5.8) if is_x_norm else (5.8, 3.2, 5.8)
+        jewel_size = (2.4, 2.6, 2.6) if is_x_norm else (2.6, 2.4, 2.6)
+        _spawn_box(ctx, cube_sm, (pil_x, pil_y, mz + 39.0), bezel_size, iron_mat, f"MeterPilotBezel_{mid}", folder, False, False, batcher=batcher, batch_group="Batch_1F_TrimAndConduit", affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
+        _spawn_box(
+            ctx,
+            cube_sm,
+            (pil_x + nx * 1.2, pil_y + ny * 1.2, mz + 39.0),
+            jewel_size,
+            pilot_mat,
+            f"MeterPilotJewel_{mid}",
+            folder,
+            False,
+            False,
+            batcher=batcher,
+            batch_group="Batch_1F_TrimAndConduit",
+            affect_sdf=False,
+            start_cull_cm=1550,
+            end_cull_cm=1850,
+        )
+        count += 1
+    return count
 
 
 def _spawn_shape(
@@ -2004,27 +2602,60 @@ def _spawn_shape(
     rot_pyr: Tuple[float, float, float] = (0.0, 0.0, 0.0),
     cast_shadow: bool = True,
     collision: bool = False,
+    *,
+    batcher: Optional[_StaticInstanceBatcher] = None,
+    batch_group: str = "Batch_1F_TrimAndConduit",
+    affect_sdf: Optional[bool] = None,
+    can_step_up: bool = False,
+    start_cull_cm: int = 0,
+    end_cull_cm: int = 0,
 ) -> Optional[Any]:
-    """Spawn a basic UE5 primitive StaticMeshActor (Cube/Cylinder/Cone/Sphere) with clean transform."""
+    """Spawn or batch a basic UE5 primitive StaticMesh (Cube/Cylinder/Cone/Sphere) with clean transform."""
     if mesh is None:
+        return None
+    sdf_flag = bool(collision) if affect_sdf is None else bool(affect_sdf)
+    if batcher is not None:
+        batcher.add_instance(
+            batch_group,
+            folder,
+            mesh,
+            loc_cm,
+            rot_pyr,
+            scale_xyz,
+            material_overrides={0: mat} if mat is not None else None,
+            collision=collision,
+            cast_shadow=cast_shadow,
+            affect_sdf=sdf_flag,
+            can_step_up=can_step_up,
+            start_cull_cm=start_cull_cm,
+            end_cull_cm=end_cull_cm,
+            prefer_ism=False,
+            fallback_label=label,
+        )
         return None
     rot = unreal.Rotator(roll=float(rot_pyr[2]), pitch=float(rot_pyr[0]), yaw=float(rot_pyr[1]))
     act = ctx.spawn_actor(unreal.StaticMeshActor, loc_cm, rot, label=label, folder=folder)
     if act is None:
         return None
+    if hasattr(act, "set_actor_tick_enabled"):
+        try:
+            act.set_actor_tick_enabled(False)
+        except Exception:
+            pass
     smc = ctx.safe_get_prop(act, "static_mesh_component")
     if smc is not None:
         smc.set_static_mesh(mesh)
         if mat is not None:
             smc.set_material(0, mat)
-        if hasattr(unreal, "ComponentMobility"):
-            ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
-        ctx.safe_set_prop(smc, "cast_shadow", bool(cast_shadow))
-        if not collision and hasattr(unreal, "CollisionEnabled"):
-            try:
-                smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-            except Exception:
-                pass
+        _apply_static_mesh_component_hygiene(
+            ctx,
+            smc,
+            cast_shadow=cast_shadow,
+            collision=collision,
+            affect_sdf=sdf_flag,
+            can_step_up=can_step_up,
+            max_draw_distance=float(end_cull_cm),
+        )
     act.set_actor_scale3d(unreal.Vector(float(scale_xyz[0]), float(scale_xyz[1]), float(scale_xyz[2])))
     return act
 
@@ -2035,6 +2666,7 @@ def _spawn_sculpted_furniture_piece(
     cyl_sm: Any,
     fn: Dict[str, Any],
     mis: Dict[str, Any],
+    batcher: Optional[_StaticInstanceBatcher] = None,
 ) -> None:
     """
     Build multi-part grounded 1999 architectural furniture silhouettes strictly within each item's
@@ -2052,27 +2684,28 @@ def _spawn_sculpted_furniture_piece(
     pipe_mat = mis.get("MI_Metal_GalvanizedPipe") or mis.get("MI_Metal_RustedIron")
     conc_mat = mis.get("MI_Concrete_StructuralDamp") or main_mat
     wet_mat = mis.get("MI_Exterior_WindowDark") or conc_mat
+    bgrp = "Batch_1F_Furniture"
 
     if style == "wash_sink":
         # Hollowed 1999 concrete public washroom sink trough resting on two concrete piers + riser pipes
         pier_h = sz - 26.0
         for side_tag, y_off in (("L", -sy * 0.36), ("R", sy * 0.36)):
-            _spawn_box(ctx, cube_sm, (cx, cy + y_off, pier_h * 0.5), (sx - 8.0, 14.0, pier_h), conc_mat, f"{fid}_Pier{side_tag}", folder, True, True)
+            _spawn_box(ctx, cube_sm, (cx, cy + y_off, pier_h * 0.5), (sx - 8.0, 14.0, pier_h), conc_mat, f"{fid}_Pier{side_tag}", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
         # Trough bottom slab + 4 raised rim walls creating genuine recessed wet basin!
         base_z = pier_h + 4.0
-        _spawn_box(ctx, cube_sm, (cx, cy, base_z), (sx, sy, 8.0), conc_mat, f"{fid}_BasinFloor", folder, True, True)
-        _spawn_box(ctx, cube_sm, (cx, cy, base_z + 4.3), (sx - 14.0, sy - 14.0, 0.8), wet_mat, f"{fid}_WetSheen", folder, False, False)
+        _spawn_box(ctx, cube_sm, (cx, cy, base_z), (sx, sy, 8.0), conc_mat, f"{fid}_BasinFloor", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
+        _spawn_box(ctx, cube_sm, (cx, cy, base_z + 4.3), (sx - 14.0, sy - 14.0, 0.8), wet_mat, f"{fid}_WetSheen", folder, False, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
         rim_h = 18.0
         rim_z = pier_h + 8.0 + rim_h * 0.5
-        _spawn_box(ctx, cube_sm, (cx - sx * 0.5 + 3.5, cy, rim_z), (7.0, sy, rim_h), conc_mat, f"{fid}_RimS", folder, True, True)
-        _spawn_box(ctx, cube_sm, (cx + sx * 0.5 - 3.5, cy, rim_z), (7.0, sy, rim_h), conc_mat, f"{fid}_RimN", folder, True, True)
-        _spawn_box(ctx, cube_sm, (cx, cy - sy * 0.5 + 3.5, rim_z), (sx - 14.0, 7.0, rim_h), conc_mat, f"{fid}_RimW", folder, True, True)
-        _spawn_box(ctx, cube_sm, (cx, cy + sy * 0.5 - 3.5, rim_z), (sx - 14.0, 7.0, rim_h), conc_mat, f"{fid}_RimE", folder, True, True)
+        _spawn_box(ctx, cube_sm, (cx - sx * 0.5 + 3.5, cy, rim_z), (7.0, sy, rim_h), conc_mat, f"{fid}_RimS", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
+        _spawn_box(ctx, cube_sm, (cx + sx * 0.5 - 3.5, cy, rim_z), (7.0, sy, rim_h), conc_mat, f"{fid}_RimN", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
+        _spawn_box(ctx, cube_sm, (cx, cy - sy * 0.5 + 3.5, rim_z), (sx - 14.0, 7.0, rim_h), conc_mat, f"{fid}_RimW", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
+        _spawn_box(ctx, cube_sm, (cx, cy + sy * 0.5 - 3.5, rim_z), (sx - 14.0, 7.0, rim_h), conc_mat, f"{fid}_RimE", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
         # Galvanized wall supply pipe + twin brass spigots above the basin
         if cyl_sm is not None:
-            _spawn_shape(ctx, cyl_sm, (cx - sx * 0.5 + 4.0, cy, sz + 24.0), (0.026, 0.026, (sy - 12.0) / 100.0), pipe_mat, f"{fid}_SupplyPipe", folder, (0.0, 0.0, 90.0), False, False)
+            _spawn_shape(ctx, cyl_sm, (cx - sx * 0.5 + 4.0, cy, sz + 24.0), (0.026, 0.026, (sy - 12.0) / 100.0), pipe_mat, f"{fid}_SupplyPipe", folder, (0.0, 0.0, 90.0), False, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
             for sp_idx, y_off in enumerate((-sy * 0.24, sy * 0.24)):
-                _spawn_shape(ctx, cyl_sm, (cx - sx * 0.5 + 11.0, cy + y_off, sz + 22.0), (0.020, 0.020, 0.14), brass_mat, f"{fid}_Faucet_{sp_idx + 1}", folder, (90.0, 0.0, 0.0), False, False)
+                _spawn_shape(ctx, cyl_sm, (cx - sx * 0.5 + 11.0, cy + y_off, sz + 22.0), (0.020, 0.020, 0.14), brass_mat, f"{fid}_Faucet_{sp_idx + 1}", folder, (90.0, 0.0, 0.0), False, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
         return
 
     if style == "bed":
@@ -2081,36 +2714,36 @@ def _spawn_sculpted_furniture_piece(
         hx, hy = sx * 0.5 - 4.5, sy * 0.5 - 4.5
         for lx_tag, lx in (("S", -hx), ("N", hx)):
             for ly_tag, ly in (("W", -hy), ("E", hy)):
-                _spawn_box(ctx, cube_sm, (cx + lx, cy + ly, leg_h * 0.5), (7.0, 7.0, leg_h), main_mat, f"{fid}_Leg_{lx_tag}{ly_tag}", folder, True, True)
-        _spawn_box(ctx, cube_sm, (cx, cy, leg_h + 6.0), (sx, sy, 12.0), main_mat, f"{fid}_Deck", folder, True, True)
+                _spawn_box(ctx, cube_sm, (cx + lx, cy + ly, leg_h * 0.5), (7.0, 7.0, leg_h), main_mat, f"{fid}_Leg_{lx_tag}{ly_tag}", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
+        _spawn_box(ctx, cube_sm, (cx, cy, leg_h + 6.0), (sx, sy, 12.0), main_mat, f"{fid}_Deck", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
         # Raised back & side wooden bed railings (stays within AABB footprint)
-        _spawn_box(ctx, cube_sm, (cx - sx * 0.5 + 3.0, cy, sz + 14.0), (5.5, sy, 28.0), trim_mat, f"{fid}_BackRail", folder, True, False)
+        _spawn_box(ctx, cube_sm, (cx - sx * 0.5 + 3.0, cy, sz + 14.0), (5.5, sy, 28.0), trim_mat, f"{fid}_BackRail", folder, True, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
         for side_tag, y_off in (("W", -sy * 0.5 + 3.0), ("E", sy * 0.5 - 3.0)):
-            _spawn_box(ctx, cube_sm, (cx, cy + y_off, sz + 9.0), (sx, 5.0, 18.0), trim_mat, f"{fid}_SideRail_{side_tag}", folder, True, False)
+            _spawn_box(ctx, cube_sm, (cx, cy + y_off, sz + 9.0), (sx, 5.0, 18.0), trim_mat, f"{fid}_SideRail_{side_tag}", folder, True, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
         return
 
     # Standard 1999 Wooden Desk / Table / Workbench (beveled top + apron + 4 legs + stretchers + drawer!)
     top_t = 4.6
     leg_h = sz - top_t
-    _spawn_box(ctx, cube_sm, (cx, cy, sz - top_t * 0.5), (sx, sy, top_t), main_mat, f"{fid}_Top", folder, True, True)
+    _spawn_box(ctx, cube_sm, (cx, cy, sz - top_t * 0.5), (sx, sy, top_t), main_mat, f"{fid}_Top", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
     # Recessed apron skirt under tabletop
     apron_h = 11.0 if style != "workbench" else 9.0
-    _spawn_box(ctx, cube_sm, (cx, cy, sz - top_t - apron_h * 0.5), (sx - 8.0, sy - 8.0, apron_h), trim_mat, f"{fid}_Apron", folder, True, True)
+    _spawn_box(ctx, cube_sm, (cx, cy, sz - top_t - apron_h * 0.5), (sx - 8.0, sy - 8.0, apron_h), trim_mat, f"{fid}_Apron", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
     # 4 corner wooden legs
     leg_w = 6.2 if style == "workbench" else 5.2
     hx, hy = sx * 0.5 - 5.5, sy * 0.5 - 5.5
     for lx_tag, lx in (("S", -hx), ("N", hx)):
         for ly_tag, ly in (("W", -hy), ("E", hy)):
-            _spawn_box(ctx, cube_sm, (cx + lx, cy + ly, leg_h * 0.5), (leg_w, leg_w, leg_h), main_mat, f"{fid}_Leg_{lx_tag}{ly_tag}", folder, True, True)
+            _spawn_box(ctx, cube_sm, (cx + lx, cy + ly, leg_h * 0.5), (leg_w, leg_w, leg_h), main_mat, f"{fid}_Leg_{lx_tag}{ly_tag}", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
     # Lower horizontal stretcher bars or workbench storage shelf
     if style == "workbench":
-        _spawn_box(ctx, cube_sm, (cx, cy, 20.0), (sx - 10.0, sy - 10.0, 3.6), trim_mat, f"{fid}_LowerShelf", folder, True, True)
+        _spawn_box(ctx, cube_sm, (cx, cy, 20.0), (sx - 10.0, sy - 10.0, 3.6), trim_mat, f"{fid}_LowerShelf", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
     else:
-        _spawn_box(ctx, cube_sm, (cx - hx, cy, 16.0), (3.5, sy - 11.0, 3.8), trim_mat, f"{fid}_StrS", folder, False, False)
-        _spawn_box(ctx, cube_sm, (cx + hx, cy, 16.0), (3.5, sy - 11.0, 3.8), trim_mat, f"{fid}_StrN", folder, False, False)
+        _spawn_box(ctx, cube_sm, (cx - hx, cy, 16.0), (3.5, sy - 11.0, 3.8), trim_mat, f"{fid}_StrS", folder, False, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+        _spawn_box(ctx, cube_sm, (cx + hx, cy, 16.0), (3.5, sy - 11.0, 3.8), trim_mat, f"{fid}_StrN", folder, False, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
         # Subtle brass drawer pull knob on front apron of Duty Office desks
         if fn.get("room_key") == "A" and cyl_sm is not None:
-            _spawn_shape(ctx, cyl_sm, (cx, cy - sy * 0.5 + 2.0, sz - top_t - apron_h * 0.5), (0.026, 0.026, 0.032), brass_mat, f"{fid}_DrawerKnob", folder, (0.0, 0.0, 90.0), False, False)
+            _spawn_shape(ctx, cyl_sm, (cx, cy - sy * 0.5 + 2.0, sz - top_t - apron_h * 0.5), (0.026, 0.026, 0.032), brass_mat, f"{fid}_DrawerKnob", folder, (0.0, 0.0, 90.0), False, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
 
 
 def _spawn_duty_desk_storytelling(
@@ -2121,12 +2754,14 @@ def _spawn_duty_desk_storytelling(
     sph_sm: Any,
     note_loc_cm: Tuple[float, float, float],
     mis: Dict[str, Any],
+    batcher: Optional[_StaticInstanceBatcher] = None,
 ) -> None:
     """
     Dress Lao Zhou's 1F Duty Office ledger table with a sculpted 1999 vintage green-shaded desk lamp
     and a classic white porcelain enamel cup beside the handwritten ledger page.
     """
     folder = "02_1F_ClutterProps/DutyOfficeStory"
+    bgrp = "Batch_1F_Furniture"
     nx, ny = float(note_loc_cm[0]), float(note_loc_cm[1])
     table_z = 76.0
     iron_mat = mis.get("MI_Metal_RustedIron")
@@ -2137,17 +2772,17 @@ def _spawn_duty_desk_storytelling(
 
     # 1. Vintage green-enamel banker/utility desk lamp at corner of ledger table (+22, -22)
     lx, ly = nx + 24.0, ny - 22.0
-    _spawn_shape(ctx, cyl_sm, (lx, ly, table_z + 1.4), (0.15, 0.15, 0.028), iron_mat, "DutyLamp_Base", folder, cast_shadow=True)
-    _spawn_shape(ctx, cyl_sm, (lx, ly, table_z + 17.0), (0.018, 0.018, 0.30), brass_mat, "DutyLamp_Stem", folder, (0.0, 0.0, 0.0), cast_shadow=False)
-    _spawn_shape(ctx, cyl_sm, (lx - 4.0, ly + 4.0, table_z + 32.5), (0.016, 0.016, 0.14), brass_mat, "DutyLamp_Arm", folder, (48.0, 135.0, 0.0), cast_shadow=False)
-    _spawn_shape(ctx, cone_sm, (lx - 8.5, ly + 8.5, table_z + 30.5), (0.21, 0.21, 0.12), green_mat, "DutyLamp_Shade", folder, (-24.0, 135.0, 0.0), cast_shadow=True)
-    _spawn_shape(ctx, sph_sm, (lx - 9.5, ly + 9.5, table_z + 25.2), (0.055, 0.055, 0.055), bulb_mat, "DutyLamp_Bulb", folder, cast_shadow=False)
+    _spawn_shape(ctx, cyl_sm, (lx, ly, table_z + 1.4), (0.15, 0.15, 0.028), iron_mat, "DutyLamp_Base", folder, cast_shadow=True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+    _spawn_shape(ctx, cyl_sm, (lx, ly, table_z + 17.0), (0.018, 0.018, 0.30), brass_mat, "DutyLamp_Stem", folder, (0.0, 0.0, 0.0), cast_shadow=False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+    _spawn_shape(ctx, cyl_sm, (lx - 4.0, ly + 4.0, table_z + 32.5), (0.016, 0.016, 0.14), brass_mat, "DutyLamp_Arm", folder, (48.0, 135.0, 0.0), cast_shadow=False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+    _spawn_shape(ctx, cone_sm, (lx - 8.5, ly + 8.5, table_z + 30.5), (0.21, 0.21, 0.12), green_mat, "DutyLamp_Shade", folder, (-24.0, 135.0, 0.0), cast_shadow=True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+    _spawn_shape(ctx, sph_sm, (lx - 9.5, ly + 9.5, table_z + 25.2), (0.055, 0.055, 0.055), bulb_mat, "DutyLamp_Bulb", folder, cast_shadow=False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
 
     # 2. Classic 1999 white porcelain enamel tea mug (搪瓷缸) resting beside ledger page (-24, +20)
     mx, my = nx - 24.0, ny + 20.0
-    _spawn_shape(ctx, cyl_sm, (mx, my, table_z + 5.2), (0.088, 0.088, 0.104), porc_mat, "DutyCup_Body", folder, cast_shadow=True)
-    _spawn_shape(ctx, cyl_sm, (mx, my, table_z + 10.3), (0.092, 0.092, 0.012), green_mat, "DutyCup_Rim", folder, cast_shadow=False)
-    _spawn_box(ctx, cube_sm, (mx - 5.4, my, table_z + 5.4), (3.6, 1.4, 5.6), porc_mat, "DutyCup_Handle", folder, cast_shadow=False, collision=False)
+    _spawn_shape(ctx, cyl_sm, (mx, my, table_z + 5.2), (0.088, 0.088, 0.104), porc_mat, "DutyCup_Body", folder, cast_shadow=True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+    _spawn_shape(ctx, cyl_sm, (mx, my, table_z + 10.3), (0.092, 0.092, 0.012), green_mat, "DutyCup_Rim", folder, cast_shadow=False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+    _spawn_box(ctx, cube_sm, (mx - 5.4, my, table_z + 5.4), (3.6, 1.4, 5.6), porc_mat, "DutyCup_Handle", folder, cast_shadow=False, collision=False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
 
 
 def _clear_level_actors(ctx: Any) -> int:
@@ -2196,32 +2831,64 @@ def _spawn_box(
     cast_shadow: bool = True,
     collision: bool = True,
     yaw_deg: float = 0.0,
+    *,
+    batcher: Optional[_StaticInstanceBatcher] = None,
+    batch_group: str = "Batch_1F_ArchStatic",
+    affect_sdf: Optional[bool] = None,
+    can_step_up: bool = False,
+    start_cull_cm: int = 0,
+    end_cull_cm: int = 0,
 ) -> Optional[Any]:
-    """Spawn a scaled /Engine/BasicShapes/Cube (100cm unit cube) at exact world cm bounds."""
+    """Spawn or batch a scaled /Engine/BasicShapes/Cube (100cm unit cube) at exact world cm bounds."""
+    scale_xyz = (
+        max(0.005, float(size_cm[0]) / 100.0),
+        max(0.005, float(size_cm[1]) / 100.0),
+        max(0.005, float(size_cm[2]) / 100.0),
+    )
+    sdf_flag = bool(collision) if affect_sdf is None else bool(affect_sdf)
+    if batcher is not None:
+        batcher.add_instance(
+            batch_group,
+            folder,
+            cube_mesh,
+            center_cm,
+            (0.0, float(yaw_deg), 0.0),
+            scale_xyz,
+            material_overrides={0: mat} if mat is not None else None,
+            collision=collision,
+            cast_shadow=cast_shadow,
+            affect_sdf=sdf_flag,
+            can_step_up=can_step_up,
+            start_cull_cm=start_cull_cm,
+            end_cull_cm=end_cull_cm,
+            prefer_ism=False,
+            fallback_label=label,
+        )
+        return None
     rot = unreal.Rotator(roll=0.0, pitch=0.0, yaw=float(yaw_deg))
     act = ctx.spawn_actor(unreal.StaticMeshActor, center_cm, rot, label=label, folder=folder)
     if act is None:
         return None
+    if hasattr(act, "set_actor_tick_enabled"):
+        try:
+            act.set_actor_tick_enabled(False)
+        except Exception:
+            pass
     smc = ctx.safe_get_prop(act, "static_mesh_component")
     if smc is not None:
         smc.set_static_mesh(cube_mesh)
         if mat is not None:
             smc.set_material(0, mat)
-        if hasattr(unreal, "ComponentMobility"):
-            ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
-        ctx.safe_set_prop(smc, "cast_shadow", bool(cast_shadow))
-        if not collision and hasattr(unreal, "CollisionEnabled"):
-            try:
-                smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-            except Exception:
-                pass
-    act.set_actor_scale3d(
-        unreal.Vector(
-            max(0.005, float(size_cm[0]) / 100.0),
-            max(0.005, float(size_cm[1]) / 100.0),
-            max(0.005, float(size_cm[2]) / 100.0),
+        _apply_static_mesh_component_hygiene(
+            ctx,
+            smc,
+            cast_shadow=cast_shadow,
+            collision=collision,
+            affect_sdf=sdf_flag,
+            can_step_up=can_step_up,
+            max_draw_distance=float(end_cull_cm),
         )
-    )
+    act.set_actor_scale3d(unreal.Vector(*scale_xyz))
     return act
 
 
@@ -2237,8 +2904,13 @@ def _spawn_wall_card(
     label: str,
     folder: str,
     standoff_cm: float = 0.65,
+    *,
+    batcher: Optional[_StaticInstanceBatcher] = None,
+    batch_group: str = "Batch_1F_FolkCards",
+    start_cull_cm: int = 0,
+    end_cull_cm: int = 0,
 ) -> Optional[Any]:
-    """Mount an upright, right-reading Plane quad slightly proud along wall_normal (zero Z-fighting)."""
+    """Mount or batch an upright, right-reading Plane quad slightly proud along wall_normal (zero Z-fighting)."""
     if plane_sm is None or mat is None:
         return None
     nx, ny, nz = float(normal[0]), float(normal[1]), float(normal[2])
@@ -2248,20 +2920,45 @@ def _spawn_wall_card(
         float(loc_cm[2]) + nz * standoff_cm,
     )
     card_rot, card_scale = ctx._compute_wall_card_transform((nx, ny, nz), dims_cm, plane_u, plane_v)
+    if batcher is not None:
+        batcher.add_instance(
+            batch_group,
+            folder,
+            plane_sm,
+            card_loc,
+            (float(card_rot.pitch), float(card_rot.yaw), float(card_rot.roll)),
+            (float(card_scale[0]), float(card_scale[1]), float(card_scale[2])),
+            material_overrides={0: mat},
+            collision=False,
+            cast_shadow=False,
+            affect_sdf=False,
+            can_step_up=False,
+            start_cull_cm=start_cull_cm,
+            end_cull_cm=end_cull_cm,
+            prefer_ism=False,
+            fallback_label=label,
+        )
+        return None
     act = ctx.spawn_actor(unreal.StaticMeshActor, card_loc, card_rot, label=label, folder=folder)
     if act is not None:
+        if hasattr(act, "set_actor_tick_enabled"):
+            try:
+                act.set_actor_tick_enabled(False)
+            except Exception:
+                pass
         smc = ctx.safe_get_prop(act, "static_mesh_component")
         if smc is not None:
             smc.set_static_mesh(plane_sm)
             smc.set_material(0, mat)
-            if hasattr(unreal, "ComponentMobility"):
-                ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
-            ctx.safe_set_prop(smc, "cast_shadow", False)
-            if hasattr(unreal, "CollisionEnabled"):
-                try:
-                    smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-                except Exception:
-                    pass
+            _apply_static_mesh_component_hygiene(
+                ctx,
+                smc,
+                cast_shadow=False,
+                collision=False,
+                affect_sdf=False,
+                can_step_up=False,
+                max_draw_distance=float(end_cull_cm),
+            )
         act.set_actor_scale3d(unreal.Vector(*card_scale))
     return act
 
@@ -2280,6 +2977,7 @@ def populate_1f_original_world(
     clutter_assets: Optional[Dict[str, Any]] = None,
     meshes: Optional[Dict[str, Any]] = None,
     char_manifest: Optional[Dict[str, Any]] = None,
+    blender_props: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Build the complete 6-room + multi-corridor Original 1F Tenement level inside UE 5.9:
@@ -2318,9 +3016,10 @@ def populate_1f_original_world(
         raise RuntimeError("Missing /Engine/BasicShapes/Cube")
     plane_u, plane_v = ctx._detect_plane_uv_axes(plane_sm)
 
-    # 1. Clear old actors cleanly (idempotent)
+    # 1. Clear old actors cleanly (idempotent) & initialize ISM/HISM static batcher
     cleared = _clear_level_actors(ctx)
     ctx.log_info(f"[1F_Orig] Cleared {cleared} existing level actors for idempotent 1F rebuild.")
+    batcher = _StaticInstanceBatcher()
 
     # 2. Floor & Ceiling Slabs (44 + 44) — High-Detail Blender Terrazzo Bays + Wet Puddle Reflection Zones
     #    + Real Wire-Caged Blender Ceiling Bays (SM_Ceiling_Bay_Beam) + Sculpted Room Crossbeams!
@@ -2328,6 +3027,23 @@ def populate_1f_original_world(
     floor_bay_sm = arch_meshes.get("SM_Floor_Bay_Terrazzo")
     ceil_bay_sm = arch_meshes.get("SM_Ceiling_Bay_Beam")
     corner_pillar_sm = arch_meshes.get("SM_Corridor_Corner_Pillar")
+
+    # Pre-resolve multi-material slot indices once for batched floor & ceiling bays
+    floor_terrazzo_slot_idx: Optional[int] = None
+    if floor_bay_sm is not None:
+        for s_idx, sm_slot in enumerate(list(ctx.safe_get_prop(floor_bay_sm, "static_materials") or [])):
+            s_name = str(ctx.safe_get_prop(sm_slot, "material_slot_name", "") or "")
+            if "Terrazzo" in s_name and "Brass" not in s_name:
+                floor_terrazzo_slot_idx = s_idx
+                break
+
+    ceil_bulb_slot_idx: Optional[int] = None
+    if ceil_bay_sm is not None:
+        for s_idx, sm_slot in enumerate(list(ctx.safe_get_prop(ceil_bay_sm, "static_materials") or [])):
+            s_name = str(ctx.safe_get_prop(sm_slot, "material_slot_name", "") or "")
+            if "Emissive_Bulb" in s_name:
+                ceil_bulb_slot_idx = s_idx
+                break
 
     # Wet specular puddle reflection zones: Washroom shortcut, West/East/North rain windows,
     # ceiling leak zone, outside 101 doorway (red shoes), and outside Duty Office doorway!
@@ -2372,33 +3088,30 @@ def populate_1f_original_world(
         is_wet_zone = sid in WET_PUDDLE_SLABS
         is_ew_corridor = (not sl["is_room"]) and (sl["row"] in (2, 5))
 
-        # Floor: Use real Blender SM_Floor_Bay_Terrazzo (3D brass strips + sculpted puddle basins)
-        # on all corridor & washroom terrazzo slabs; solid wood/concrete slabs for rooms.
+        # Floor: Batch Nanite SM_Floor_Bay_Terrazzo (ISM) & room floor slabs (HISM) into Batch_1F_ArchStatic
+        # with BlockAll collision, CanStepUp=ECB_YES, AffectSDF=True, CastShadow=False.
         if floor_bay_sm is not None and sl["material"] in ("corridor_terrazzo", "room_tile"):
             f_yaw = 90.0 if is_ew_corridor else 0.0
-            f_act = ctx.spawn_actor(
-                unreal.StaticMeshActor,
-                (cx, cy, 0.0),
-                unreal.Rotator(roll=0.0, pitch=0.0, yaw=f_yaw),
-                label=f"Floor_{sid}",
-                folder="01_1F_Architecture/Floors",
+            f_ov = (
+                {floor_terrazzo_slot_idx: wet_terrazzo_mi}
+                if (is_wet_zone and wet_terrazzo_mi is not None and floor_terrazzo_slot_idx is not None)
+                else None
             )
-            if f_act is not None:
-                smc = ctx.safe_get_prop(f_act, "static_mesh_component")
-                if smc is not None:
-                    smc.set_static_mesh(floor_bay_sm)
-                    if hasattr(unreal, "ComponentMobility"):
-                        ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
-                    ctx.safe_set_prop(smc, "cast_shadow", False)
-                    if is_wet_zone and wet_terrazzo_mi is not None:
-                        static_mats = list(ctx.safe_get_prop(floor_bay_sm, "static_materials") or [])
-                        for s_idx, sm_slot in enumerate(static_mats):
-                            s_name = str(ctx.safe_get_prop(sm_slot, "material_slot_name", "") or "")
-                            if "Terrazzo" in s_name and "Brass" not in s_name:
-                                smc.set_material(s_idx, wet_terrazzo_mi)
-                                break
-                # Scale 320x288cm Blender floor bay seamlessly to 320x320cm 1F grid cell (0.2% overlap seals cracks)
-                f_act.set_actor_scale3d(unreal.Vector(1.002, (320.0 / 288.0) + 0.002, 1.0))
+            batcher.add_instance(
+                "Batch_1F_ArchStatic",
+                "01_1F_Architecture/Batched",
+                floor_bay_sm,
+                (cx, cy, 0.0),
+                (0.0, f_yaw, 0.0),
+                (1.002, (320.0 / 288.0) + 0.002, 1.0),
+                material_overrides=f_ov,
+                collision=True,
+                cast_shadow=False,
+                affect_sdf=True,
+                can_step_up=True,
+                prefer_ism=True,
+                fallback_label=f"Floor_{sid}",
+            )
         else:
             f_mat = wet_terrazzo_mi if (is_wet_zone and wet_terrazzo_mi is not None) else (floor_mat_map.get(sl["material"]) or mis.get("MI_Floor_TerrazzoWorn"))
             _spawn_box(
@@ -2408,42 +3121,41 @@ def populate_1f_original_world(
                 (sx + 0.4, sy + 0.4, 20.0),
                 f_mat,
                 f"Floor_{sid}",
-                "01_1F_Architecture/Floors",
+                "01_1F_Architecture/Batched",
                 cast_shadow=False,
                 collision=True,
+                batcher=batcher,
+                batch_group="Batch_1F_ArchStatic",
+                affect_sdf=True,
+                can_step_up=True,
             )
 
-        # Ceiling: Use real Blender SM_Ceiling_Bay_Beam (dropped concrete beam + haunches + conduit +
-        # sculpted 8-rib welded wire-caged green-enamel pendant + derelict twin-tube fluorescent batten!)
-        # on every corridor slab; sculpted coffered concrete ceiling + crossbeams in all 6 rooms!
+        # Ceiling: Batch SM_Ceiling_Bay_Beam (HISM partitioned by bulb MI: Dead/WarmPool/Flicker) & room ceilings/beams!
         if sl["has_ceiling"]:
             if (not sl["is_room"]) and ceil_bay_sm is not None:
                 c_yaw = 90.0 if is_ew_corridor else 0.0
-                c_act = ctx.spawn_actor(
-                    unreal.StaticMeshActor,
-                    (cx, cy, 0.0),
-                    unreal.Rotator(roll=0.0, pitch=0.0, yaw=c_yaw),
-                    label=f"CeilBay_{sid}",
-                    folder="01_1F_Architecture/Ceilings",
+                bulb_key = CORRIDOR_CEILING_BULB_MAP.get(sid, "MI_Emissive_Bulb_Dead")
+                bulb_mi = mis.get(bulb_key)
+                c_ov = (
+                    {ceil_bulb_slot_idx: bulb_mi}
+                    if (bulb_mi is not None and ceil_bulb_slot_idx is not None)
+                    else None
                 )
-                if c_act is not None:
-                    smc = ctx.safe_get_prop(c_act, "static_mesh_component")
-                    if smc is not None:
-                        smc.set_static_mesh(ceil_bay_sm)
-                        if hasattr(unreal, "ComponentMobility"):
-                            ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
-                        ctx.safe_set_prop(smc, "cast_shadow", True)
-                        bulb_key = CORRIDOR_CEILING_BULB_MAP.get(sid, "MI_Emissive_Bulb_Dead")
-                        bulb_mi = mis.get(bulb_key)
-                        if bulb_mi is not None:
-                            static_mats = list(ctx.safe_get_prop(ceil_bay_sm, "static_materials") or [])
-                            for s_idx, sm_slot in enumerate(static_mats):
-                                s_name = str(ctx.safe_get_prop(sm_slot, "material_slot_name", "") or "")
-                                if "Emissive_Bulb" in s_name:
-                                    smc.set_material(s_idx, bulb_mi)
-                                    break
-                    # Scale 320x288x310cm ceiling bay seamlessly to 320x320x320cm 1F grid cell
-                    c_act.set_actor_scale3d(unreal.Vector(1.002, (320.0 / 288.0) + 0.002, CEILING_HEIGHT_CM / 310.0))
+                batcher.add_instance(
+                    "Batch_1F_ArchStatic",
+                    "01_1F_Architecture/Batched",
+                    ceil_bay_sm,
+                    (cx, cy, 0.0),
+                    (0.0, c_yaw, 0.0),
+                    (1.002, (320.0 / 288.0) + 0.002, CEILING_HEIGHT_CM / 310.0),
+                    material_overrides=c_ov,
+                    collision=True,
+                    cast_shadow=True,
+                    affect_sdf=True,
+                    can_step_up=False,
+                    prefer_ism=False,
+                    fallback_label=f"CeilBay_{sid}",
+                )
             else:
                 _spawn_box(
                     ctx,
@@ -2452,9 +3164,13 @@ def populate_1f_original_world(
                     (sx + 0.4, sy + 0.4, 20.0),
                     ceil_mat,
                     f"Ceil_{sid}",
-                    "01_1F_Architecture/Ceilings",
+                    "01_1F_Architecture/Batched",
                     cast_shadow=True,
                     collision=True,
+                    batcher=batcher,
+                    batch_group="Batch_1F_ArchStatic",
+                    affect_sdf=True,
+                    can_step_up=False,
                 )
                 # Exposed structural concrete cross-beams in all 6 rooms (breaks up flat ceiling planes!)
                 _spawn_box(
@@ -2464,9 +3180,13 @@ def populate_1f_original_world(
                     (318.0, 22.0, 24.0),
                     beam_mat,
                     f"RoomBeamX_{sid}",
-                    "01_1F_Architecture/Beams",
+                    "01_1F_Architecture/Batched",
                     cast_shadow=True,
                     collision=False,
+                    batcher=batcher,
+                    batch_group="Batch_1F_ArchStatic",
+                    affect_sdf=True,
+                    can_step_up=False,
                 )
                 if sl["is_room"] and (sl["col"] % 2 == 0):
                     _spawn_box(
@@ -2476,9 +3196,13 @@ def populate_1f_original_world(
                         (18.0, 318.0, 18.0),
                         beam_mat,
                         f"RoomBeamY_{sid}",
-                        "01_1F_Architecture/Beams",
+                        "01_1F_Architecture/Batched",
                         cast_shadow=True,
                         collision=False,
+                        batcher=batcher,
+                        batch_group="Batch_1F_ArchStatic",
+                        affect_sdf=True,
+                        can_step_up=False,
                     )
         slab_count += 1
 
@@ -2532,11 +3256,22 @@ def populate_1f_original_world(
                 folder="01_1F_Architecture/ExteriorOpenings",
             )
             if h_act is not None:
+                if hasattr(h_act, "set_actor_tick_enabled"):
+                    try:
+                        h_act.set_actor_tick_enabled(False)
+                    except Exception:
+                        pass
                 smc = ctx.safe_get_prop(h_act, "static_mesh_component")
                 if smc is not None:
                     smc.set_static_mesh(h_sm)
-                    if hasattr(unreal, "ComponentMobility"):
-                        ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
+                    _apply_static_mesh_component_hygiene(
+                        ctx,
+                        smc,
+                        cast_shadow=True,
+                        collision=True,
+                        affect_sdf=True,
+                        can_step_up=False,
+                    )
                 # Scale 288x310cm hero bay seamlessly to 320x320cm 1F grid cell (zero seams/gaps!)
                 h_act.set_actor_scale3d(unreal.Vector(320.0 / 288.0, 1.0, 320.0 / 310.0))
                 wall_count += 1
@@ -2560,9 +3295,13 @@ def populate_1f_original_world(
                 (sx, sy, h_cm),
                 upper_mat,
                 f"WallLintel_{wid}",
-                "01_1F_Architecture/Walls",
+                "01_1F_Architecture/Batched",
                 cast_shadow=True,
                 collision=True,
+                batcher=batcher,
+                batch_group="Batch_1F_ArchStatic",
+                affect_sdf=True,
+                can_step_up=False,
             )
         else:
             # Full-height 320cm wall split into damp wainscot dado (0..124cm) + aged plaster (124..320cm)
@@ -2573,9 +3312,13 @@ def populate_1f_original_world(
                 (sx, sy, DADO_HEIGHT_CM),
                 dado_mat,
                 f"WallDado_{wid}",
-                "01_1F_Architecture/Walls",
+                "01_1F_Architecture/Batched",
                 cast_shadow=True,
                 collision=True,
+                batcher=batcher,
+                batch_group="Batch_1F_ArchStatic",
+                affect_sdf=True,
+                can_step_up=False,
             )
             upper_h = CEILING_HEIGHT_CM - DADO_HEIGHT_CM
             _spawn_box(
@@ -2585,15 +3328,15 @@ def populate_1f_original_world(
                 (sx, sy, upper_h),
                 upper_mat,
                 f"WallUpper_{wid}",
-                "01_1F_Architecture/Walls",
+                "01_1F_Architecture/Batched",
                 cast_shadow=True,
                 collision=True,
+                batcher=batcher,
+                batch_group="Batch_1F_ArchStatic",
+                affect_sdf=True,
+                can_step_up=False,
             )
-            # Sculpted 3D architectural moldings across ALL corridors AND all 6 rooms (zero flat walls!):
-            # 1) Stepped 2-tier baseboard (踢脚线) + cap lip
-            # 2) Stepped dado chair-rail (墙裙压条) + undercut shadow strip at Z=124cm
-            # 3) Upper concrete ceiling cornice crown molding (顶角线) at Z=313.5cm
-            # 4) Exposed galvanized ceiling-level wall conduit pipe (明装镀锌电线管) on long runs
+            # Sculpted 3D architectural moldings batched into Batch_1F_TrimAndConduit (NoCollision, AffectSDF=False!):
             if length >= 36.0:
                 trim_len = max(12.0, length - 4.0)
                 rail_sx = trim_len if w["is_x_aligned"] else (thick + 3.6)
@@ -2605,9 +3348,14 @@ def populate_1f_original_world(
                     (rail_sx, rail_sy, 4.6),
                     rail_mat,
                     f"WallRail_{wid}",
-                    "01_1F_Architecture/Trim",
+                    "01_1F_Architecture/Batched",
                     cast_shadow=False,
                     collision=False,
+                    batcher=batcher,
+                    batch_group="Batch_1F_TrimAndConduit",
+                    affect_sdf=False,
+                    start_cull_cm=2200,
+                    end_cull_cm=2600,
                 )
                 under_sx = trim_len if w["is_x_aligned"] else (thick + 2.0)
                 under_sy = (thick + 2.0) if w["is_x_aligned"] else trim_len
@@ -2618,9 +3366,14 @@ def populate_1f_original_world(
                     (under_sx, under_sy, 1.8),
                     mis.get("MI_Concrete_StructuralDamp"),
                     f"WallRailUnder_{wid}",
-                    "01_1F_Architecture/Trim",
+                    "01_1F_Architecture/Batched",
                     cast_shadow=False,
                     collision=False,
+                    batcher=batcher,
+                    batch_group="Batch_1F_TrimAndConduit",
+                    affect_sdf=False,
+                    start_cull_cm=2200,
+                    end_cull_cm=2600,
                 )
                 skirt_sx = trim_len if w["is_x_aligned"] else (thick + 2.6)
                 skirt_sy = (thick + 2.6) if w["is_x_aligned"] else trim_len
@@ -2631,9 +3384,14 @@ def populate_1f_original_world(
                     (skirt_sx, skirt_sy, 12.0),
                     mis.get("MI_Concrete_StructuralDamp"),
                     f"WallSkirt_{wid}",
-                    "01_1F_Architecture/Trim",
+                    "01_1F_Architecture/Batched",
                     cast_shadow=False,
                     collision=False,
+                    batcher=batcher,
+                    batch_group="Batch_1F_TrimAndConduit",
+                    affect_sdf=False,
+                    start_cull_cm=2200,
+                    end_cull_cm=2600,
                 )
                 cap_sx = trim_len if w["is_x_aligned"] else (thick + 3.4)
                 cap_sy = (thick + 3.4) if w["is_x_aligned"] else trim_len
@@ -2644,9 +3402,14 @@ def populate_1f_original_world(
                     (cap_sx, cap_sy, 2.0),
                     rail_mat,
                     f"WallSkirtCap_{wid}",
-                    "01_1F_Architecture/Trim",
+                    "01_1F_Architecture/Batched",
                     cast_shadow=False,
                     collision=False,
+                    batcher=batcher,
+                    batch_group="Batch_1F_TrimAndConduit",
+                    affect_sdf=False,
+                    start_cull_cm=2200,
+                    end_cull_cm=2600,
                 )
                 cornice_sx = trim_len if w["is_x_aligned"] else (thick + 4.8)
                 cornice_sy = (thick + 4.8) if w["is_x_aligned"] else trim_len
@@ -2657,9 +3420,14 @@ def populate_1f_original_world(
                     (cornice_sx, cornice_sy, 13.0),
                     mis.get("MI_Concrete_StructuralDamp"),
                     f"WallCornice_{wid}",
-                    "01_1F_Architecture/Trim",
+                    "01_1F_Architecture/Batched",
                     cast_shadow=False,
                     collision=False,
+                    batcher=batcher,
+                    batch_group="Batch_1F_TrimAndConduit",
+                    affect_sdf=False,
+                    start_cull_cm=2200,
+                    end_cull_cm=2600,
                 )
                 if cyl_sm is not None and length >= 140.0 and w["wall_theme"] in ("corridor", "concrete"):
                     pipe_mat = mis.get("MI_Metal_GalvanizedPipe")
@@ -2674,10 +3442,15 @@ def populate_1f_original_world(
                             (0.020, 0.020, (length - 20.0) / 100.0),
                             pipe_mat,
                             f"WallConduit_{wid}_{'P' if side_sign > 0 else 'N'}",
-                            "01_1F_Architecture/Trim",
+                            "01_1F_Architecture/Batched",
                             rot_pyr=p_rot,
                             cast_shadow=False,
                             collision=False,
+                            batcher=batcher,
+                            batch_group="Batch_1F_TrimAndConduit",
+                            affect_sdf=False,
+                            start_cull_cm=2200,
+                            end_cull_cm=2600,
                         )
 
             # Collect non-jamb wall endpoints for light-tight corner seam pillars
@@ -2687,29 +3460,26 @@ def populate_1f_original_world(
                     corner_candidates[key] = corner_candidates.get(key, 0) + 1
         wall_count += 1
 
-    # Spawn sculpted Blender reinforced-concrete corner pillars (SM_Corridor_Corner_Pillar w/ spalled rebar!)
-    # at wall intersections — seals 100% of corner light cracks with authentic pilaster depth!
+    # Batch all 52 sculpted Blender corner pillars (Nanite SM_Corridor_Corner_Pillar -> 1 single ISM on Batch_1F_ArchStatic!)
     pillar_count = 0
     for (px, py), deg_cnt in corner_candidates.items():
         if deg_cnt >= 2:
             if corner_pillar_sm is not None:
                 p_yaw = float(((abs(int(px)) + abs(int(py))) // 160) % 4) * 90.0
-                p_act = ctx.spawn_actor(
-                    unreal.StaticMeshActor,
+                batcher.add_instance(
+                    "Batch_1F_ArchStatic",
+                    "01_1F_Architecture/Batched",
+                    corner_pillar_sm,
                     (px, py, 0.0),
-                    unreal.Rotator(roll=0.0, pitch=0.0, yaw=p_yaw),
-                    label=f"Pillar_Corner_{int(px)}_{int(py)}",
-                    folder="01_1F_Architecture/Pillars",
+                    (0.0, p_yaw, 0.0),
+                    (0.58, 0.58, CEILING_HEIGHT_CM / 310.0),
+                    collision=True,
+                    cast_shadow=True,
+                    affect_sdf=True,
+                    can_step_up=False,
+                    prefer_ism=True,
+                    fallback_label=f"Pillar_Corner_{int(px)}_{int(py)}",
                 )
-                if p_act is not None:
-                    smc = ctx.safe_get_prop(p_act, "static_mesh_component")
-                    if smc is not None:
-                        smc.set_static_mesh(corner_pillar_sm)
-                        if hasattr(unreal, "ComponentMobility"):
-                            ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
-                        ctx.safe_set_prop(smc, "cast_shadow", True)
-                    # Scale 40x40x310cm hero column to crisp 23.2x23.2x320cm architectural corner pilaster
-                    p_act.set_actor_scale3d(unreal.Vector(0.58, 0.58, CEILING_HEIGHT_CM / 310.0))
             else:
                 _spawn_box(
                     ctx,
@@ -2718,9 +3488,13 @@ def populate_1f_original_world(
                     (22.0, 22.0, CEILING_HEIGHT_CM),
                     mis.get("MI_Concrete_StructuralDamp"),
                     f"Pillar_Corner_{int(px)}_{int(py)}",
-                    "01_1F_Architecture/Pillars",
+                    "01_1F_Architecture/Batched",
                     cast_shadow=True,
                     collision=True,
+                    batcher=batcher,
+                    batch_group="Batch_1F_ArchStatic",
+                    affect_sdf=True,
+                    can_step_up=False,
                 )
             pillar_count += 1
 
@@ -2753,9 +3527,14 @@ def populate_1f_original_world(
                 jsize,
                 frame_mat,
                 f"DoorJamb_{dr['id']}_{side_tag}",
-                "01_1F_Architecture/DoorFrames",
+                "01_1F_Architecture/Batched",
                 cast_shadow=True,
                 collision=False,
+                batcher=batcher,
+                batch_group="Batch_1F_TrimAndConduit",
+                affect_sdf=False,
+                start_cull_cm=2200,
+                end_cull_cm=2600,
             )
             _spawn_box(
                 ctx,
@@ -2764,9 +3543,14 @@ def populate_1f_original_world(
                 asize,
                 arch_mat,
                 f"DoorArchitrave_{dr['id']}_{side_tag}",
-                "01_1F_Architecture/DoorFrames",
+                "01_1F_Architecture/Batched",
                 cast_shadow=False,
                 collision=False,
+                batcher=batcher,
+                batch_group="Batch_1F_TrimAndConduit",
+                affect_sdf=False,
+                start_cull_cm=2200,
+                end_cull_cm=2600,
             )
         # Recessed header lintel + stepped proud overhead architrave cornice strictly above Z=238cm!
         hsize = (WALL_THICKNESS_CM + 3.6, 138.0, 6.8) if is_horiz else (138.0, WALL_THICKNESS_CM + 3.6, 6.8)
@@ -2777,9 +3561,14 @@ def populate_1f_original_world(
             hsize,
             frame_mat,
             f"DoorHeader_{dr['id']}",
-            "01_1F_Architecture/DoorFrames",
+            "01_1F_Architecture/Batched",
             cast_shadow=True,
             collision=False,
+            batcher=batcher,
+            batch_group="Batch_1F_TrimAndConduit",
+            affect_sdf=False,
+            start_cull_cm=2200,
+            end_cull_cm=2600,
         )
         csize = (WALL_THICKNESS_CM + 8.4, 148.0, 5.2) if is_horiz else (148.0, WALL_THICKNESS_CM + 8.4, 5.2)
         _spawn_box(
@@ -2789,9 +3578,14 @@ def populate_1f_original_world(
             csize,
             arch_mat,
             f"DoorCornice_{dr['id']}",
-            "01_1F_Architecture/DoorFrames",
+            "01_1F_Architecture/Batched",
             cast_shadow=False,
             collision=False,
+            batcher=batcher,
+            batch_group="Batch_1F_TrimAndConduit",
+            affect_sdf=False,
+            start_cull_cm=2200,
+            end_cull_cm=2600,
         )
         # Decorative 1999 dark-glazed transom light frame (亮子窗) nestled in the lintel zone (Z=250..274cm)
         if not dr["is_iron"] and mis.get("MI_Exterior_WindowDark") is not None:
@@ -2803,9 +3597,14 @@ def populate_1f_original_world(
                 tsize,
                 mis["MI_Exterior_WindowDark"],
                 f"DoorTransom_{dr['id']}",
-                "01_1F_Architecture/DoorFrames",
+                "01_1F_Architecture/Batched",
                 cast_shadow=False,
                 collision=False,
+                batcher=batcher,
+                batch_group="Batch_1F_TrimAndConduit",
+                affect_sdf=False,
+                start_cull_cm=2200,
+                end_cull_cm=2600,
             )
             msize = (WALL_THICKNESS_CM + 4.4, 4.0, 24.0) if is_horiz else (4.0, WALL_THICKNESS_CM + 4.4, 24.0)
             _spawn_box(
@@ -2815,9 +3614,14 @@ def populate_1f_original_world(
                 msize,
                 frame_mat,
                 f"DoorTransomMullion_{dr['id']}",
-                "01_1F_Architecture/DoorFrames",
+                "01_1F_Architecture/Batched",
                 cast_shadow=False,
                 collision=False,
+                batcher=batcher,
+                batch_group="Batch_1F_TrimAndConduit",
+                affect_sdf=False,
+                start_cull_cm=2200,
+                end_cull_cm=2600,
             )
         # Low beveled floor threshold sill (门槛石, flush 1.4cm, NO_COLLISION)
         sill_size = (WALL_THICKNESS_CM + 6.0, 126.0, 1.4) if is_horiz else (126.0, WALL_THICKNESS_CM + 6.0, 1.4)
@@ -2828,20 +3632,22 @@ def populate_1f_original_world(
             sill_size,
             sill_mat,
             f"DoorThreshold_{dr['id']}",
-            "01_1F_Architecture/DoorFrames",
+            "01_1F_Architecture/Batched",
             cast_shadow=False,
             collision=False,
+            batcher=batcher,
+            batch_group="Batch_1F_TrimAndConduit",
+            affect_sdf=False,
+            start_cull_cm=1750,
+            end_cull_cm=2050,
         )
 
-        # Mount crisp baked-enamel room plaque on the approach (corridor) side of lintel (Z=284cm above transom)
+        # Mount crisp baked-enamel room plaque beside door architrave at eye-level-above height (Z=214..216cm)
+        # Verified clear of door swing (tangent offset 98cm > 72.4cm architrave), couplets (top Z=178cm),
+        # corridor signs, Foyer RedPayphone & 101 Parlor WallIronFan!
         plaque_mi = sign_mis.get(dr["id"])
         if plaque_mi is not None:
-            pl_z = 258.0 if dr["is_iron"] else 284.0
-            pl_loc = (
-                cx + nx * (WALL_THICKNESS_CM * 0.5 + 0.8),
-                cy + ny * (WALL_THICKNESS_CM * 0.5 + 0.8),
-                pl_z,
-            )
+            pl_loc, pl_dims = _compute_1f_door_plaque_placement(dr)
             _spawn_wall_card(
                 ctx,
                 plane_sm,
@@ -2849,15 +3655,16 @@ def populate_1f_original_world(
                 plane_v,
                 pl_loc,
                 (nx, ny, 0.0),
-                (38.0, 19.0),
+                pl_dims,
                 plaque_mi,
                 f"Plaque_{dr['id']}",
                 "02_1F_Signage/DoorPlaques",
                 standoff_cm=0.6,
+                end_cull_cm=1800,
             )
             plaque_count += 1
 
-    # 5. 3 Giant Corridor Brush-Paint Wall Signs
+    # 5. 3 Giant Corridor Brush-Paint Wall Signs (1.8cm proud so wall decals never occlude lower strokes!)
     sign_count = 0
     for sg in data["signs"]:
         smi = sign_mis.get(sg["id"]) or sign_mis.get(sg["asset_id"])
@@ -2873,11 +3680,22 @@ def populate_1f_original_world(
                 smi,
                 f"BrushSign_{sg['id']}",
                 "02_1F_Signage/WallBrushSigns",
-                standoff_cm=0.8,
+                standoff_cm=1.8,
             )
             sign_count += 1
 
-    # 6. 4 Knockable Resident Iron Doors (Visual Backing Shells + Enamel Plaques + Couplets/Fu)
+    # 6. 4 Knockable Resident Iron Doors (Unified Blender SM_Blender_Door_Iron_Leaf + Frame + Plaques + Couplets/Fu)
+    import blender_1f_props  # type: ignore
+
+    if blender_props is None:
+        try:
+            blender_props = blender_1f_props.ensure_blender_1f_props_assets(ctx)
+        except Exception as exc:
+            ctx.log_warn(f"[1F_Orig] Blender 1F props load failed (fallback to legacy): {exc}")
+            blender_props = None
+    use_blender_res_doors = bool(
+        blender_props and (blender_props.get("meshes") or {}).get(blender_1f_props.DOOR_IRON_MESH_ID) is not None
+    )
     res_door_sm = arch_meshes.get("SM_Door_1999_Security")
     couplet_mi = cn_decal_mis.get("Decal_CN_Couplet_Door101")
     fu_mi = cn_decal_mis.get("Decal_CN_Fu_UpsideDown")
@@ -2885,35 +3703,70 @@ def populate_1f_original_world(
     for rd in data["resident_doors"]:
         wx, wy, _ = rd["wall_cm"]
         nx, ny, _ = rd["front_normal"]
-        # Flush iron door shell slightly proud on the corridor wall face (never encroaches into corridor!)
-        if res_door_sm is not None:
+        pl: Optional[Dict[str, Any]] = None
+        if use_blender_res_doors and blender_props is not None:
+            pl = blender_1f_props.compute_resident_door_placement(
+                rd["wall_cm"], rd["front_normal"], manifest=blender_props.get("manifest")
+            )
+            res_leaf_sm = (blender_props.get("meshes") or {}).get(blender_1f_props.DOOR_IRON_MESH_ID)
+            res_frame_sm = (blender_props.get("meshes") or {}).get(blender_1f_props.DOOR_IRON_FRAME_MESH_ID)
+            if res_leaf_sm is not None:
+                batcher.add_instance(
+                    "Batch_1F_ArchStatic",
+                    "01_1F_Architecture/Batched",
+                    res_leaf_sm,
+                    pl["hinge_location_cm"],
+                    (0.0, float(pl["yaw_deg"]), 0.0),
+                    (1.0, 1.0, 1.0),
+                    collision=True,
+                    cast_shadow=True,
+                    affect_sdf=True,
+                    can_step_up=False,
+                    prefer_ism=False,
+                    fallback_label=f"ResidentIronDoor_{rd['unit_code']}",
+                )
+            if res_frame_sm is not None:
+                batcher.add_instance(
+                    "Batch_1F_TrimAndConduit",
+                    "01_1F_Architecture/Batched",
+                    res_frame_sm,
+                    pl["hinge_location_cm"],
+                    (0.0, float(pl["yaw_deg"]), 0.0),
+                    (1.0, 1.0, 1.0),
+                    collision=False,
+                    cast_shadow=True,
+                    affect_sdf=False,
+                    can_step_up=False,
+                    start_cull_cm=1950,
+                    end_cull_cm=2200,
+                    prefer_ism=False,
+                    fallback_label=f"ResidentIronDoorFrame_{rd['unit_code']}",
+                )
+        elif res_door_sm is not None:
             # SM_Door_1999_Security width=88.65cm along +X (centered at X=+43.3cm), front=+Y_ue
             d_yaw = _normal_to_blender_arch_yaw(nx, ny)
-            # Local +X tangent in UE5 under d_yaw: (cos d_yaw, sin d_yaw)
             rad = math.radians(d_yaw)
             tx, ty = math.cos(rad), math.sin(rad)
-            # Center door horizontally at (wx, wy), flush on corridor face
             d_loc = (
                 wx - tx * 43.3 - nx * 4.5,
                 wy - ty * 43.3 - ny * 4.5,
                 2.0,
             )
-            d_act = ctx.spawn_actor(
-                unreal.StaticMeshActor,
+            batcher.add_instance(
+                "Batch_1F_ArchStatic",
+                "01_1F_Architecture/Batched",
+                res_door_sm,
                 d_loc,
-                unreal.Rotator(roll=0.0, pitch=0.0, yaw=d_yaw),
-                label=f"ResidentIronDoor_{rd['unit_code']}",
-                folder="01_1F_Architecture/ResidentDoors",
+                (0.0, d_yaw, 0.0),
+                (1.08, 1.0, 1.06),
+                collision=True,
+                cast_shadow=True,
+                affect_sdf=True,
+                can_step_up=False,
+                prefer_ism=True,
+                fallback_label=f"ResidentIronDoor_{rd['unit_code']}",
             )
-            if d_act is not None:
-                smc = ctx.safe_get_prop(d_act, "static_mesh_component")
-                if smc is not None:
-                    smc.set_static_mesh(res_door_sm)
-                    if hasattr(unreal, "ComponentMobility"):
-                        ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
-                d_act.set_actor_scale3d(unreal.Vector(1.08, 1.0, 1.06))
         else:
-            # Fallback dark iron door inset panel
             is_x_norm = abs(nx) > 0.5
             d_size = (8.0, 96.0, 214.0) if is_x_norm else (96.0, 8.0, 214.0)
             _spawn_box(
@@ -2923,57 +3776,85 @@ def populate_1f_original_world(
                 d_size,
                 mis.get("MI_Metal_GreenPaintedRust"),
                 f"ResidentIronDoor_{rd['unit_code']}",
-                "01_1F_Architecture/ResidentDoors",
+                "01_1F_Architecture/Batched",
                 cast_shadow=False,
                 collision=False,
+                batcher=batcher,
+                batch_group="Batch_1F_TrimAndConduit",
+                affect_sdf=False,
             )
 
-        # Crisp enamel unit plaque (103..106) above resident iron door
+        # Crisp enamel unit plaque (103..106) beside iron frame at eye-level-above Z=216cm
+        # (approach West/-Y side, cleanly clear of +-70cm frame, couplets top Z=175cm & Z=254cm blackout indicator)
         r_plaque = sign_mis.get(rd["id"]) or sign_mis.get(rd["plaque_asset_id"])
         if r_plaque is not None:
+            if pl is not None:
+                face_w = pl["wall_inner_face_cm"]
+                fx_w, fy_w = float(face_w[0]), float(face_w[1])
+                pl_loc = (round(fx_w + nx * 1.4, 2), round(fy_w - 94.0, 2), 216.0)
+            else:
+                pl_loc = (wx + nx * 5.0, wy - 94.0, 216.0)
             _spawn_wall_card(
                 ctx,
                 plane_sm,
                 plane_u,
                 plane_v,
-                (wx + nx * 5.0, wy + ny * 5.0, 226.0),
+                pl_loc,
                 (nx, ny, 0.0),
                 (26.0, 16.25),
                 r_plaque,
                 f"Plaque_Res_{rd['unit_code']}",
                 "02_1F_Signage/DoorPlaques",
                 standoff_cm=0.6,
+                end_cull_cm=1800,
             )
-        # Traditional faded crimson couplet + upside-down Fu flanking the iron door
+        # Traditional faded crimson couplet + upside-down Fu batched into Batch_1F_FolkCards
         right_x, right_y = ny, -nx
         if couplet_mi is not None:
-            for side, sign in (("L", -1.0), ("R", 1.0)):
+            couplet_pairs = (
+                (("L", pl["couplet_left_cm"]), ("R", pl["couplet_right_cm"]))
+                if pl is not None
+                else (
+                    ("L", (wx - right_x * 62.0 + nx * 5.2, wy - right_y * 62.0 + ny * 5.2, 134.0)),
+                    ("R", (wx + right_x * 62.0 + nx * 5.2, wy + right_y * 62.0 + ny * 5.2, 134.0)),
+                )
+            )
+            for side, cloc in couplet_pairs:
                 _spawn_wall_card(
                     ctx,
                     plane_sm,
                     plane_u,
                     plane_v,
-                    (wx + right_x * sign * 62.0 + nx * 5.2, wy + right_y * sign * 62.0 + ny * 5.2, 134.0),
+                    cloc,
                     (nx, ny, 0.0),
                     (18.0, 82.0),
                     couplet_mi,
                     f"Couplet_Res_{rd['unit_code']}_{side}",
-                    "02_1F_Signage/FolkDecals",
+                    "02_1F_Signage/Batched",
                     standoff_cm=0.5,
+                    batcher=batcher,
+                    batch_group="Batch_1F_FolkCards",
+                    start_cull_cm=1550,
+                    end_cull_cm=1850,
                 )
         if fu_mi is not None and rd["unit_code"] in ("103", "106"):
+            fu_loc = pl["fu_location_cm"] if pl is not None else (wx + nx * 6.5, wy + ny * 6.5, 148.0)
             _spawn_wall_card(
                 ctx,
                 plane_sm,
                 plane_u,
                 plane_v,
-                (wx + nx * 6.5, wy + ny * 6.5, 148.0),
+                fu_loc,
                 (nx, ny, 0.0),
                 (28.0, 28.0),
                 fu_mi,
                 f"Fu_Res_{rd['unit_code']}",
-                "02_1F_Signage/FolkDecals",
+                "02_1F_Signage/Batched",
                 standoff_cm=0.6,
+                batcher=batcher,
+                batch_group="Batch_1F_FolkCards",
+                start_cull_cm=1550,
+                end_cull_cm=1850,
             )
         res_count += 1
 
@@ -2989,8 +3870,12 @@ def populate_1f_original_world(
             (18.0, 84.0),
             couplet_mi,
             "Couplet_Door101_Right",
-            "02_1F_Signage/FolkDecals",
+            "02_1F_Signage/Batched",
             standoff_cm=0.6,
+            batcher=batcher,
+            batch_group="Batch_1F_FolkCards",
+            start_cull_cm=1550,
+            end_cull_cm=1850,
         )
     notice_mi = cn_decal_mis.get("Decal_CN_Notice_1999")
     if notice_mi is not None:
@@ -3004,8 +3889,12 @@ def populate_1f_original_world(
             (54.0, 74.0),
             notice_mi,
             "Notice_1999_FoyerEast",
-            "02_1F_Signage/FolkDecals",
+            "02_1F_Signage/Batched",
             standoff_cm=0.6,
+            batcher=batcher,
+            batch_group="Batch_1F_FolkCards",
+            start_cull_cm=1550,
+            end_cull_cm=1850,
         )
         _spawn_wall_card(
             ctx,
@@ -3017,8 +3906,12 @@ def populate_1f_original_world(
             (52.0, 70.0),
             notice_mi,
             "Notice_1999_MainCorridorS",
-            "02_1F_Signage/FolkDecals",
+            "02_1F_Signage/Batched",
             standoff_cm=0.6,
+            batcher=batcher,
+            batch_group="Batch_1F_FolkCards",
+            start_cull_cm=1550,
+            end_cull_cm=1850,
         )
         # Duty Office pinned safety/meter schedule notice & Tool Room industrial warning sheet
         _spawn_wall_card(
@@ -3031,8 +3924,12 @@ def populate_1f_original_world(
             (46.0, 62.0),
             notice_mi,
             "Notice_1999_DutyOfficeWall",
-            "02_1F_Signage/FolkDecals",
+            "02_1F_Signage/Batched",
             standoff_cm=0.6,
+            batcher=batcher,
+            batch_group="Batch_1F_FolkCards",
+            start_cull_cm=1550,
+            end_cull_cm=1850,
         )
         _spawn_wall_card(
             ctx,
@@ -3044,18 +3941,24 @@ def populate_1f_original_world(
             (48.0, 66.0),
             notice_mi,
             "Notice_1999_ToolRoomMeterWarn",
-            "02_1F_Signage/FolkDecals",
+            "02_1F_Signage/Batched",
             standoff_cm=0.6,
+            batcher=batcher,
+            batch_group="Batch_1F_FolkCards",
+            start_cull_cm=1550,
+            end_cull_cm=1850,
         )
 
     # 7. Sculpted Multi-Part Grounded Room Furniture + Lao Zhou Desk Lamp & Enamel Cup + Washroom Pipes
     furn_count = 0
     for fn in data["built_furniture"]:
-        _spawn_sculpted_furniture_piece(ctx, cube_sm, cyl_sm, fn, mis)
+        _spawn_sculpted_furniture_piece(ctx, cube_sm, cyl_sm, fn, mis, batcher=batcher)
         furn_count += 1
-    _spawn_duty_desk_storytelling(ctx, cube_sm, cyl_sm, cone_sm, sph_sm, data["story_note"]["location_cm"], mis)
+    _spawn_duty_desk_storytelling(ctx, cube_sm, cyl_sm, cone_sm, sph_sm, data["story_note"]["location_cm"], mis, batcher=batcher)
 
     # Exposed vertical galvanized plumbing risers inside Room D Public Washroom over the leak buckets
+    # + clean ceiling conduit risers & lower wall collars for all 4 1F MeterBoxes (batched into Batch_1F_TrimAndConduit!)
+    _spawn_meter_conduit_extensions(ctx, cube_sm, cyl_sm, data["meters"], mis, "01_1F_Architecture/Batched", batcher=batcher)
     if cyl_sm is not None:
         pipe_mat = mis.get("MI_Metal_GalvanizedPipe")
         for p_idx, px_pipe in enumerate((375.0, 540.0)):
@@ -3066,9 +3969,14 @@ def populate_1f_original_world(
                 (0.036, 0.036, 3.20),
                 pipe_mat,
                 f"Washroom_RiserPipe_{p_idx + 1}",
-                "01_1F_Architecture/Trim",
+                "01_1F_Architecture/Batched",
                 cast_shadow=True,
                 collision=False,
+                batcher=batcher,
+                batch_group="Batch_1F_TrimAndConduit",
+                affect_sdf=False,
+                start_cull_cm=1600,
+                end_cull_cm=1900,
             )
         _spawn_shape(
             ctx,
@@ -3077,50 +3985,68 @@ def populate_1f_original_world(
             (0.032, 0.032, 3.80),
             pipe_mat,
             "Washroom_OverheadPipe",
-            "01_1F_Architecture/Trim",
+            "01_1F_Architecture/Batched",
             rot_pyr=(90.0, 0.0, 0.0),
             cast_shadow=False,
             collision=False,
+            batcher=batcher,
+            batch_group="Batch_1F_TrimAndConduit",
+            affect_sdf=False,
+            start_cull_cm=1600,
+            end_cull_cm=1900,
         )
 
-    # 8. Curated Grounded 1999 Blender Clutter FBX Props
+    # 8. Curated Grounded 1999 Blender Clutter FBX Props (Batched ISM/HISM!) + Purchased Millennium Dream Furniture & Street Trash
+    try:
+        import millennium_assets as _ma
+        _ma.spawn_1f_millennium_purchased_props(ctx)
+    except Exception as _ma_exc:
+        ctx.log_warn(f"[MillenniumAssets] 1F purchased dressing skipped: {_ma_exc}")
+    SMALL_CLUTTER_PROPS = {
+        "SM_Prop_ScatteredNotices",
+        "SM_Prop_VintageThermos",
+        "SM_Prop_EnamelWashbasin",
+        "SM_Prop_BroomAndMop",
+        "SM_Prop_IronMailbox_90s",
+        "SM_Prop_RedEmbroideredShoes",
+    }
+    NON_NANITE_CLUTTER_PROPS = {"SM_Prop_ScatteredNotices"}
     prop_count = 0
     primary_bucket_loc: Tuple[float, float, float] = (-124.0, -495.0, 28.0)
     for p in data["clutter_placements"]:
-        sm = prop_meshes.get(p["prop_id"])
+        pid = p["prop_id"]
+        sm = prop_meshes.get(pid)
         if sm is None:
             continue
         loc = p["loc_cm"]
         pyr = p["rot_pyr"]
         scl = p.get("scale", (1.0, 1.0, 1.0))
-        act = ctx.spawn_actor(
-            unreal.StaticMeshActor,
+        col_flag = bool(p.get("collision", True))
+        is_small = pid in SMALL_CLUTTER_PROPS
+        batcher.add_instance(
+            "Batch_1F_ClutterProps",
+            "02_1F_ClutterProps/Batched",
+            sm,
             loc,
-            unreal.Rotator(roll=float(pyr[2]), pitch=float(pyr[0]), yaw=float(pyr[1])),
-            label=p["id"],
-            folder="02_1F_ClutterProps",
+            pyr,
+            scl,
+            collision=col_flag,
+            cast_shadow=col_flag,
+            affect_sdf=False,
+            can_step_up=False,
+            start_cull_cm=1400 if is_small else 1650,
+            end_cull_cm=1650 if is_small else 1900,
+            prefer_ism=(pid not in NON_NANITE_CLUTTER_PROPS),
+            fallback_label=p["id"],
         )
-        if act is not None:
-            smc = ctx.safe_get_prop(act, "static_mesh_component")
-            if smc is not None:
-                smc.set_static_mesh(sm)
-                if hasattr(unreal, "ComponentMobility"):
-                    ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
-                ctx.safe_set_prop(smc, "cast_shadow", bool(p.get("collision", True)))
-                if not bool(p.get("collision", True)) and hasattr(unreal, "CollisionEnabled"):
-                    try:
-                        smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-                    except Exception:
-                        pass
-            act.set_actor_scale3d(unreal.Vector(float(scl[0]), float(scl[1]), float(scl[2])))
-            prop_count += 1
-            if p.get("is_primary_bucket"):
-                primary_bucket_loc = (float(loc[0]), float(loc[1]), float(loc[2]) + 28.0)
+        prop_count += 1
+        if p.get("is_primary_bucket"):
+            primary_bucket_loc = (float(loc[0]), float(loc[1]), float(loc[2]) + 28.0)
 
     # 9. Wet/Mold Deferred Decals across corridors, foyer, washroom & puddles
     decal_placements = [
-        # Main Corridor North wall (X=+150, normal=-X -> Decal projects along -X so Yaw=180 projects onto +X wall!)
-        ("Decal_1F_MainN_01", "Leaking012A", (150.0, -140.0, 110.0), (0.0, 0.0, 180.0), (24.0, 110.0, 110.0)),
+        # Main Corridor North wall (shifted to Y=-220 so it never overlaps center brush sign-1f-mid at Y=[-107..+107]!)
+        ("Decal_1F_MainN_01", "Leaking012A", (150.0, -220.0, 108.0), (0.0, 0.0, 180.0), (24.0, 96.0, 96.0)),
         ("Decal_1F_MainN_02", "Leaking006", (150.0, -480.0, 175.0), (0.0, 0.0, 180.0), (24.0, 42.0, 130.0)),
         ("Decal_1F_MainN_03", "Leaking019A", (150.0, -820.0, 185.0), (0.0, 0.0, 180.0), (24.0, 105.0, 105.0)),
         ("Decal_1F_MainN_04", "Leaking016A", (150.0, 520.0, 155.0), (0.0, 0.0, 180.0), (24.0, 96.0, 96.0)),
@@ -3165,11 +4091,19 @@ def populate_1f_original_world(
             folder="02_1F_Decals",
         )
         if act is not None:
+            if hasattr(act, "set_actor_tick_enabled"):
+                try:
+                    act.set_actor_tick_enabled(False)
+                except Exception:
+                    pass
             comp = ctx.safe_get_prop(act, "decal")
             if comp is not None:
                 ctx.safe_set_prop(comp, "decal_material", dmi)
                 ctx.safe_set_prop(comp, "decal_size", unreal.Vector(*d_size))
-                ctx.safe_set_prop(comp, "fade_screen_size", 0.001)
+                # Graceful screen-size fade (~1500cm room / ~1800cm corridor): eliminates through-wall decal overdraw
+                is_room_decal = any(k in d_label for k in ("101Parlor", "101Bedroom", "102Storage", "ToolRoom", "Wash_"))
+                fade_sz = 0.018 if is_room_decal else 0.012
+                ctx.safe_set_prop(comp, "fade_screen_size", fade_sz)
             decal_count += 1
 
     # Wet cloth-shoe footprints leading down the main corridor toward 101 & West window
@@ -3186,14 +4120,19 @@ def populate_1f_original_world(
                 folder="02_1F_Decals",
             )
             if act is not None:
+                if hasattr(act, "set_actor_tick_enabled"):
+                    try:
+                        act.set_actor_tick_enabled(False)
+                    except Exception:
+                        pass
                 comp = ctx.safe_get_prop(act, "decal")
                 if comp is not None:
                     ctx.safe_set_prop(comp, "decal_material", fp_mi)
                     ctx.safe_set_prop(comp, "decal_size", unreal.Vector(14.0, 95.0, 145.0))
-                    ctx.safe_set_prop(comp, "fade_screen_size", 0.0005)
+                    ctx.safe_set_prop(comp, "fade_screen_size", 0.012)
                 decal_count += 1
 
-    # 10. Exterior Rainy-Night Opposite Facades & Pouring Additive Rain Curtains
+    # 10. Exterior Rainy-Night Opposite Facades (Batched Nanite ISM, AffectSDF=False) & Pouring Additive Rain Curtains
     ext_facade_sm = arch_meshes.get("SM_Exterior_Building_Facade")
     if ext_facade_sm is not None:
         for f_label, f_loc, f_norm in (
@@ -3202,19 +4141,20 @@ def populate_1f_original_world(
             ("Ext_1F_OppositeBlock_North", (2020.0, 0.0, 0.0), (-1.0, 0.0, 0.0)),
         ):
             f_yaw = _normal_to_blender_arch_yaw(f_norm[0], f_norm[1])
-            act = ctx.spawn_actor(
-                unreal.StaticMeshActor,
+            batcher.add_instance(
+                "Batch_1F_Exterior",
+                "01_1F_Exterior/Batched",
+                ext_facade_sm,
                 f_loc,
-                unreal.Rotator(roll=0.0, pitch=0.0, yaw=f_yaw),
-                label=f_label,
-                folder="01_1F_Exterior",
+                (0.0, f_yaw, 0.0),
+                (1.0, 1.0, 1.0),
+                collision=False,
+                cast_shadow=False,
+                affect_sdf=False,
+                can_step_up=False,
+                prefer_ism=True,
+                fallback_label=f_label,
             )
-            if act is not None:
-                smc = ctx.safe_get_prop(act, "static_mesh_component")
-                if smc is not None:
-                    smc.set_static_mesh(ext_facade_sm)
-                    if hasattr(unreal, "ComponentMobility"):
-                        ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
 
     rain_curtains = [
         # West Main Corridor barred window (Y < -1465) — HERO SHOT backdrop rain!
@@ -3248,6 +4188,7 @@ def populate_1f_original_world(
             r_label,
             "01_1F_Exterior/Rain",
             standoff_cm=0.0,
+            end_cull_cm=2600,
         )
         rain_count += 1
 
@@ -3266,14 +4207,11 @@ def populate_1f_original_world(
         cast_cage_shadow: bool = False,
     ) -> None:
         """
-        Spawn a sculpted multi-part 1999 ceiling luminaire (ZERO flat glowing cylinders!):
-          - Standard room/corridor fallback: Cast-iron canopy rose + steel conduit stem + porcelain socket +
-            flared vintage green-enamel industrial shade (casts downward cone!) + glowing bulb sphere +
-            4-rib welded explosion-proof iron wire cage & bottom ring!
-          - Industrial fluorescent mode (Washroom / Tool Room): Galvanized batten housing + porcelain end
-            tombstones + emissive tube + protective wire cage guard rails!
+        Batch a sculpted multi-part 1999 ceiling luminaire into Batch_1F_Fixtures (NoCollision, AffectSDF=False,
+        cull=1750..2050cm): eliminates 54+ individual StaticMeshActors with identical fixture silhouettes!
         """
-        folder = "03_1F_Lighting/Fixtures"
+        folder = "03_1F_Lighting/Batched"
+        bgrp = "Batch_1F_Fixtures"
         x, y = float(loc_cm[0]), float(loc_cm[1])
         iron_mat = mis.get("MI_Metal_RustedIron")
         pipe_mat = mis.get("MI_Metal_GalvanizedPipe") or iron_mat
@@ -3283,37 +4221,75 @@ def populate_1f_original_world(
 
         if is_fluorescent:
             # 1999 industrial damp twin-tube fluorescent batten mounted cleanly at ceiling Z=314..304cm
-            _spawn_box(ctx, cube_sm, (x, y, CEILING_HEIGHT_CM - 3.5), (124.0, 14.0, 6.5), pipe_mat, f"FixFluoroBody_{label_prefix}", folder, True, False)
+            _spawn_box(ctx, cube_sm, (x, y, CEILING_HEIGHT_CM - 3.5), (124.0, 14.0, 6.5), pipe_mat, f"FixFluoroBody_{label_prefix}", folder, True, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
             for end_tag, dx in (("A", -58.0), ("B", 58.0)):
-                _spawn_box(ctx, cube_sm, (x + dx, y, CEILING_HEIGHT_CM - 8.5), (3.6, 11.0, 4.8), porc_mat, f"FixFluoroCap_{label_prefix}_{end_tag}", folder, False, False)
-            _spawn_shape(ctx, cyl_sm, (x, y - 3.0, CEILING_HEIGHT_CM - 9.2), (0.030, 0.030, 1.14), bmi, f"FixFluoroTube1_{label_prefix}", folder, (90.0, 0.0, 0.0), False, False)
-            _spawn_shape(ctx, cyl_sm, (x, y + 3.0, CEILING_HEIGHT_CM - 9.2), (0.030, 0.030, 1.14), mis.get("MI_Glass_Dirty") or bmi, f"FixFluoroTube2_{label_prefix}", folder, (90.0, 0.0, 0.0), False, False)
+                _spawn_box(ctx, cube_sm, (x + dx, y, CEILING_HEIGHT_CM - 8.5), (3.6, 11.0, 4.8), porc_mat, f"FixFluoroCap_{label_prefix}_{end_tag}", folder, False, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
+            _spawn_shape(ctx, cyl_sm, (x, y - 3.0, CEILING_HEIGHT_CM - 9.2), (0.030, 0.030, 1.14), bmi, f"FixFluoroTube1_{label_prefix}", folder, (90.0, 0.0, 0.0), False, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
+            _spawn_shape(ctx, cyl_sm, (x, y + 3.0, CEILING_HEIGHT_CM - 9.2), (0.030, 0.030, 1.14), mis.get("MI_Glass_Dirty") or bmi, f"FixFluoroTube2_{label_prefix}", folder, (90.0, 0.0, 0.0), False, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
             # Wire guard ribs flanking tubes
             for g_tag, dy in (("L", -7.2), ("R", 7.2)):
-                _spawn_box(ctx, cube_sm, (x, y + dy, CEILING_HEIGHT_CM - 11.5), (122.0, 0.9, 0.9), iron_mat, f"FixFluoroGuard_{label_prefix}_{g_tag}", folder, False, False)
+                _spawn_box(ctx, cube_sm, (x, y + dy, CEILING_HEIGHT_CM - 11.5), (122.0, 0.9, 0.9), iron_mat, f"FixFluoroGuard_{label_prefix}_{g_tag}", folder, False, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
             return
 
         # Sculpted vintage green-enamel pendant w/ explosion-proof wire cage (Z=320 down to Z=265cm)
-        _spawn_shape(ctx, cyl_sm, (x, y, CEILING_HEIGHT_CM - 2.0), (0.14, 0.14, 0.04), iron_mat, f"FixCanopy_{label_prefix}", folder, cast_shadow=False)
-        _spawn_shape(ctx, cyl_sm, (x, y, CEILING_HEIGHT_CM - 14.0), (0.022, 0.022, 0.24), pipe_mat, f"FixStem_{label_prefix}", folder, cast_shadow=False)
-        _spawn_shape(ctx, cyl_sm, (x, y, CEILING_HEIGHT_CM - 27.5), (0.068, 0.068, 0.06), porc_mat, f"FixSocket_{label_prefix}", folder, cast_shadow=False)
+        _spawn_shape(ctx, cyl_sm, (x, y, CEILING_HEIGHT_CM - 2.0), (0.14, 0.14, 0.04), iron_mat, f"FixCanopy_{label_prefix}", folder, cast_shadow=False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
+        _spawn_shape(ctx, cyl_sm, (x, y, CEILING_HEIGHT_CM - 14.0), (0.022, 0.022, 0.24), pipe_mat, f"FixStem_{label_prefix}", folder, cast_shadow=False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
+        _spawn_shape(ctx, cyl_sm, (x, y, CEILING_HEIGHT_CM - 27.5), (0.068, 0.068, 0.06), porc_mat, f"FixSocket_{label_prefix}", folder, cast_shadow=False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
         # Flared vintage green-enamel cone shade + rolled iron rim (casts real downward light cone!)
-        _spawn_shape(ctx, cone_sm, (x, y, CEILING_HEIGHT_CM - 35.0), (0.36, 0.36, 0.11), green_mat, f"FixShade_{label_prefix}", folder, cast_shadow=True)
-        _spawn_shape(ctx, cyl_sm, (x, y, CEILING_HEIGHT_CM - 40.4), (0.37, 0.37, 0.012), iron_mat, f"FixShadeRim_{label_prefix}", folder, cast_shadow=False)
+        _spawn_shape(ctx, cone_sm, (x, y, CEILING_HEIGHT_CM - 35.0), (0.36, 0.36, 0.11), green_mat, f"FixShade_{label_prefix}", folder, cast_shadow=True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
+        _spawn_shape(ctx, cyl_sm, (x, y, CEILING_HEIGHT_CM - 40.4), (0.37, 0.37, 0.012), iron_mat, f"FixShadeRim_{label_prefix}", folder, cast_shadow=False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
         # Glowing incandescent bulb sphere
-        _spawn_shape(ctx, sph_sm, (x, y, CEILING_HEIGHT_CM - 45.0), (0.082, 0.082, 0.095), bmi, f"FixBulb_{label_prefix}", folder, cast_shadow=False)
+        _spawn_shape(ctx, sph_sm, (x, y, CEILING_HEIGHT_CM - 45.0), (0.082, 0.082, 0.095), bmi, f"FixBulb_{label_prefix}", folder, cast_shadow=False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
         # 4-rib welded wire cage + lower protective collar ring
         for rib_idx in range(4):
             ang = rib_idx * (math.pi * 0.5)
             rx = x + math.cos(ang) * 7.8
             ry = y + math.sin(ang) * 7.8
-            _spawn_box(ctx, cube_sm, (rx, ry, CEILING_HEIGHT_CM - 46.5), (0.9, 0.9, 14.0), iron_mat, f"FixCageRib_{label_prefix}_{rib_idx + 1}", folder, cast_cage_shadow, False)
-        _spawn_shape(ctx, cyl_sm, (x, y, CEILING_HEIGHT_CM - 53.5), (0.165, 0.165, 0.010), iron_mat, f"FixCageRing_{label_prefix}", folder, cast_shadow=False)
+            _spawn_box(ctx, cube_sm, (rx, ry, CEILING_HEIGHT_CM - 46.5), (0.9, 0.9, 14.0), iron_mat, f"FixCageRib_{label_prefix}_{rib_idx + 1}", folder, cast_cage_shadow, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
+        _spawn_shape(ctx, cyl_sm, (x, y, CEILING_HEIGHT_CM - 53.5), (0.165, 0.165, 0.010), iron_mat, f"FixCageRing_{label_prefix}", folder, cast_shadow=False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
+
+    def _apply_light_culling(
+        comp: Any,
+        *,
+        max_draw_distance: float = 0.0,
+        fade_range: float = 350.0,
+        affect_translucent: bool = True,
+        cast_volumetric_shadow: bool = True,
+    ) -> None:
+        if comp is None:
+            return
+        if max_draw_distance > 0.0:
+            ctx.safe_set_prop(comp, "max_draw_distance", float(max_draw_distance))
+            ctx.safe_set_prop(comp, "max_distance_fade_range", float(min(fade_range, max_draw_distance * 0.45)))
+            if hasattr(comp, "set_max_draw_distance"):
+                try:
+                    comp.set_max_draw_distance(float(max_draw_distance))
+                except Exception:
+                    pass
+            if hasattr(comp, "set_max_distance_fade_range"):
+                try:
+                    comp.set_max_distance_fade_range(float(min(fade_range, max_draw_distance * 0.45)))
+                except Exception:
+                    pass
+        if not affect_translucent:
+            ctx.safe_set_prop(comp, "affect_translucent_lighting", False)
+            if hasattr(comp, "set_affect_translucent_lighting"):
+                try:
+                    comp.set_affect_translucent_lighting(False)
+                except Exception:
+                    pass
+        if not cast_volumetric_shadow:
+            ctx.safe_set_prop(comp, "cast_volumetric_shadow", False)
 
     corridor_lights: List[Dict[str, Any]] = []
-    # 1F-only chiaroscuro scale: three.js 270p original is far darker than raw Lumen cd values.
-    LIGHT_SCALE = 0.42
-    SPOT_SCALE = 0.48
+    # Millennium Dream (《千禧梦》) 1999 calibrated lighting balance (UE 5.9 RTX 4060 8GB):
+    # - Never double-warm (use neutral white RGB when use_temperature=True -> eliminates R/B>3.2 orange wash!)
+    # - Use downward shadow-casting SpotLights (1 VSM face vs 6-face PointLight -> ~60% VSM savings & ZERO
+    #   upward wire-cage spider-shadows on the ceiling!) paired with optional cheap non-shadow ceiling bounce.
+    LIGHT_SCALE = 0.72
+    SPOT_SCALE = 0.80
+    NEUTRAL_WARM_RGB = (255, 250, 242)
+    NEUTRAL_COOL_RGB = (232, 248, 242)
 
     def _add_point_light(
         label: str,
@@ -3322,17 +4298,27 @@ def populate_1f_original_world(
         temp_k: float,
         rgb: Tuple[int, int, int],
         radius_cm: float,
-        cast_shadows: bool = True,
-        vol_scatter: float = 2.4,
+        cast_shadows: bool = False,
+        vol_scatter: float = 1.4,
         is_room: bool = False,
         add_fixture: bool = True,
         is_fluorescent: bool = False,
         bulb_mi_key: str = "MI_Emissive_Bulb_WarmPool",
+        register_flicker: bool = True,
+        max_draw_distance: float = 0.0,
+        fade_range: float = 350.0,
+        affect_translucent: bool = False,
+        cast_volumetric_shadow: bool = False,
     ) -> Optional[Any]:
         if add_fixture:
             _spawn_caged_pendant_fixture(loc_cm, bulb_mi_key, label, is_fluorescent=is_fluorescent)
         act = ctx.spawn_actor(unreal.PointLight, loc_cm, label=label, folder="03_1F_Lighting")
         if act is not None:
+            if hasattr(act, "set_actor_tick_enabled"):
+                try:
+                    act.set_actor_tick_enabled(False)
+                except Exception:
+                    pass
             c = ctx.safe_get_prop(act, "point_light_component")
             _set_mov(c)
             if units_cd is not None:
@@ -3343,16 +4329,93 @@ def populate_1f_original_world(
                 ctx.safe_set_prop(c, "temperature", float(temp_k))
             ctx.safe_set_prop(c, "light_color", ctx.make_rgb_color(rgb[0], rgb[1], rgb[2]))
             ctx.safe_set_prop(c, "attenuation_radius", float(radius_cm))
+            ctx.safe_set_prop(c, "source_radius", 8.0)
+            ctx.safe_set_prop(c, "cast_shadows", bool(cast_shadows))
+            ctx.safe_set_prop(c, "volumetric_scattering_intensity", float(vol_scatter))
+            _apply_light_culling(
+                c,
+                max_draw_distance=max_draw_distance,
+                fade_range=fade_range,
+                affect_translucent=affect_translucent,
+                cast_volumetric_shadow=cast_volumetric_shadow,
+            )
+            if register_flicker:
+                corridor_lights.append(
+                    {
+                        "label": label,
+                        "location_cm": loc_cm,
+                        "is_room": is_room,
+                        "is_flicker": False,
+                        "base_intensity": float(intensity) * LIGHT_SCALE,
+                        "actor": act,
+                    }
+                )
+        return act
+
+    def _add_pendant_spot(
+        label: str,
+        loc_cm: Tuple[float, float, float],
+        intensity: float,
+        temp_k: float,
+        rgb: Tuple[int, int, int],
+        radius_cm: float,
+        cast_shadows: bool = True,
+        vol_scatter: float = 2.6,
+        inner_deg: float = 34.0,
+        outer_deg: float = 74.0,
+        is_room: bool = False,
+        add_fixture: bool = False,
+        is_fluorescent: bool = False,
+        bulb_mi_key: str = "MI_Emissive_Bulb_WarmPool",
+        target_offset_xy: Tuple[float, float] = (0.0, 0.0),
+        max_draw_distance: float = 0.0,
+        fade_range: float = 350.0,
+        affect_translucent: bool = True,
+        cast_volumetric_shadow: bool = True,
+    ) -> Optional[Any]:
+        """Downward enamel-shade ceiling SpotLight (1 VSM face vs 6, zero upward cage spider-shadow), registered in corridor_lights."""
+        if add_fixture:
+            _spawn_caged_pendant_fixture(loc_cm, bulb_mi_key, label, is_fluorescent=is_fluorescent)
+        # Drop emission origin cleanly to Z=256cm (below wire-cage bottom ring) aimed downward into the corridor/room
+        src_loc = (loc_cm[0], loc_cm[1], min(loc_cm[2], 256.0))
+        tgt_loc = (loc_cm[0] + target_offset_xy[0], loc_cm[1] + target_offset_xy[1], 0.0)
+        rot = ctx.compute_look_at_rotator(src_loc, tgt_loc)
+        act = ctx.spawn_actor(unreal.SpotLight, src_loc, rot, label=label, folder="03_1F_Lighting")
+        if act is not None:
+            if hasattr(act, "set_actor_tick_enabled"):
+                try:
+                    act.set_actor_tick_enabled(False)
+                except Exception:
+                    pass
+            c = ctx.safe_get_prop(act, "spot_light_component")
+            _set_mov(c)
+            if units_cd is not None:
+                ctx.safe_set_prop(c, "intensity_units", units_cd)
+            ctx.safe_set_prop(c, "intensity", float(intensity) * SPOT_SCALE)
+            ctx.safe_set_prop(c, "use_temperature", temp_k > 0.0)
+            if temp_k > 0.0:
+                ctx.safe_set_prop(c, "temperature", float(temp_k))
+            ctx.safe_set_prop(c, "light_color", ctx.make_rgb_color(rgb[0], rgb[1], rgb[2]))
+            ctx.safe_set_prop(c, "inner_cone_angle", float(inner_deg))
+            ctx.safe_set_prop(c, "outer_cone_angle", float(outer_deg))
+            ctx.safe_set_prop(c, "attenuation_radius", float(radius_cm))
             ctx.safe_set_prop(c, "source_radius", 6.0)
             ctx.safe_set_prop(c, "cast_shadows", bool(cast_shadows))
             ctx.safe_set_prop(c, "volumetric_scattering_intensity", float(vol_scatter))
+            _apply_light_culling(
+                c,
+                max_draw_distance=max_draw_distance,
+                fade_range=fade_range,
+                affect_translucent=affect_translucent,
+                cast_volumetric_shadow=cast_volumetric_shadow,
+            )
             corridor_lights.append(
                 {
                     "label": label,
-                    "location_cm": loc_cm,
+                    "location_cm": src_loc,
                     "is_room": is_room,
                     "is_flicker": False,
-                    "base_intensity": float(intensity) * LIGHT_SCALE,
+                    "base_intensity": float(intensity) * SPOT_SCALE,
                     "actor": act,
                 }
             )
@@ -3369,18 +4432,27 @@ def populate_1f_original_world(
         outer_deg: float,
         radius_cm: float,
         cast_shadows: bool = True,
-        vol_scatter: float = 2.6,
+        vol_scatter: float = 2.2,
         folder: str = "03_1F_Lighting/Accents",
+        max_draw_distance: float = 0.0,
+        fade_range: float = 350.0,
+        affect_translucent: bool = False,
+        cast_volumetric_shadow: bool = False,
     ) -> Optional[Any]:
         """Spawn a localized directional storytelling SpotLight (kept outside 16-slot corridor_lights array)."""
         rot = ctx.compute_look_at_rotator(loc_cm, target_cm)
         act = ctx.spawn_actor(unreal.SpotLight, loc_cm, rot, label=label, folder=folder)
         if act is not None:
+            if hasattr(act, "set_actor_tick_enabled"):
+                try:
+                    act.set_actor_tick_enabled(False)
+                except Exception:
+                    pass
             c = ctx.safe_get_prop(act, "spot_light_component")
             _set_mov(c)
             if units_cd is not None:
                 ctx.safe_set_prop(c, "intensity_units", units_cd)
-                ctx.safe_set_prop(c, "intensity", float(intensity) * SPOT_SCALE)
+            ctx.safe_set_prop(c, "intensity", float(intensity) * SPOT_SCALE)
             ctx.safe_set_prop(c, "use_temperature", temp_k > 0.0)
             if temp_k > 0.0:
                 ctx.safe_set_prop(c, "temperature", float(temp_k))
@@ -3391,85 +4463,120 @@ def populate_1f_original_world(
             ctx.safe_set_prop(c, "source_radius", 3.5)
             ctx.safe_set_prop(c, "cast_shadows", bool(cast_shadows))
             ctx.safe_set_prop(c, "volumetric_scattering_intensity", float(vol_scatter))
+            _apply_light_culling(
+                c,
+                max_draw_distance=max_draw_distance,
+                fade_range=fade_range,
+                affect_translucent=affect_translucent,
+                cast_volumetric_shadow=cast_volumetric_shadow,
+            )
         return act
 
-    # Asymmetric broken-tenement practical corridor & room lights (14 core dimmable lights <= 16-slot limit!):
-    # When SM_Ceiling_Bay_Beam is mounted on corridor slabs, its real 3D wire-caged enamel pendant sits at
-    # local (+12, 0, Z=272..282cm) -> world (cx+12, cy) for N-S bays, (cx, cy+12) for E-W bays!
+    # Asymmetric broken-tenement practical corridor & room lights (16 dimmable slots, 100% synced with flicker/blackout!):
+    # - Hero Main Corridor lights & all 4 Cold Moonlight shafts stay full-distance visible (max_draw_distance=0)
+    # - Non-hero enclosed room lights, secondary bounces, rear corridor & room accents fade gracefully over 350cm
+    #   at attenuation_radius + 1000..1200cm to eliminate through-wall lighting & VSM evaluation with zero pop!
     need_corridor_fix = ceil_bay_sm is None
-    # 1) South Foyer warm sodium pool (aligned under slab-f1-5-6 caged pendant: (-308, 0, 264))
-    _add_point_light("Light_1F_Foyer_Sodium", (-308.0, 0.0, 264.0), 64.0, 2520.0, (255, 206, 140), 540.0, True, 2.8, False, add_fixture=need_corridor_fix)
-    # 2) Main Corridor Center T-Junction (aligned under slab-f1-5-5 caged pendant: (0, 12, 264) — grazes sign-1f-mid!)
-    _add_point_light("Light_1F_MainCorridor_Center", (0.0, 12.0, 264.0), 74.0, 2500.0, (255, 208, 146), 540.0, True, 3.2, False, add_fixture=need_corridor_fix)
-    # 3) Main Corridor West Mid — LIVE BP_FlickerLamp (aligned under slab-f1-3-5 caged pendant: (0, -628, 264)!)
+    # 1) South Foyer warm tungsten pool (Hero corridor -> full distance)
+    _add_pendant_spot("Light_1F_Foyer_Sodium", (-308.0, 0.0, 256.0), 128.0, 3050.0, NEUTRAL_WARM_RGB, 420.0, True, 2.8, 34.0, 74.0, False, add_fixture=need_corridor_fix)
+    # 2) Main Corridor Center T-Junction (Hero corridor -> full distance, grazes sign-1f-mid!)
+    _add_pendant_spot("Light_1F_MainCorridor_Center", (0.0, 12.0, 256.0), 142.0, 3000.0, NEUTRAL_WARM_RGB, 440.0, True, 3.0, 36.0, 76.0, False, add_fixture=need_corridor_fix, target_offset_xy=(26.0, 0.0))
+    # 2b) Soft non-shadow upper-plaster ceiling bounce at Main Corridor T-junction (dimmed in sync, far-culled!)
+    _add_point_light("Light_1F_MainCenter_Bounce", (0.0, 12.0, 232.0), 20.0, 3100.0, NEUTRAL_WARM_RGB, 340.0, False, 0.4, False, add_fixture=False, max_draw_distance=1440.0, fade_range=350.0)
+    # 3) Main Corridor West Mid — LIVE BP_FlickerLamp (Hero corridor -> full distance!)
     if need_corridor_fix:
         _spawn_caged_pendant_fixture((0.0, -628.0, 264.0), "MI_Emissive_Bulb_Flicker", "Light_1F_MainCorridor_Flicker")
     flicker_bp = bps.get("flicker")
     if flicker_bp is not None:
         fl_act = ctx.spawn_actor(
             flicker_bp.generated_class(),
-            (0.0, -628.0, 264.0),
+            (0.0, -628.0, 256.0),
             label="Light_1F_MainCorridor_BP_FlickerLamp",
             folder="03_1F_Lighting",
         )
         if fl_act is not None:
+            fl_lc = ctx.safe_get_prop(fl_act, "flicker_light")
+            if fl_lc is not None:
+                ctx.safe_set_prop(fl_lc, "cast_shadows", False)
+                ctx.safe_set_prop(fl_lc, "attenuation_radius", 390.0)
+            try:
+                import corridor_flicker_director as _cfd
+
+                _cfd.optimize_flicker_lamp_actor(
+                    ctx,
+                    fl_act,
+                    cast_shadows=False,
+                    max_draw_distance=0.0,
+                    max_distance_fade_range=0.0,
+                )
+            except Exception as _cfd_exc:
+                ctx.log_warn(f"[1F_Lighting] BP_FlickerLamp optimize skipped: {_cfd_exc}")
             corridor_lights.append(
                 {
                     "label": "Light_1F_MainCorridor_BP_FlickerLamp",
-                    "location_cm": (0.0, -628.0, 264.0),
+                    "location_cm": (0.0, -628.0, 256.0),
                     "is_room": False,
                     "is_flicker": True,
-                    "base_intensity": 44.0,
+                    "base_intensity": 42.0,
                     "actor": fl_act,
                 }
             )
     else:
-        _add_point_light("Light_1F_MainCorridor_WestDim", (0.0, -628.0, 264.0), 44.0, 4400.0, (194, 226, 206), 460.0, True, 2.0, False, add_fixture=False)
+        _add_pendant_spot("Light_1F_MainCorridor_WestDim", (0.0, -628.0, 256.0), 66.0, 4700.0, NEUTRAL_COOL_RGB, 390.0, True, 2.0, 32.0, 72.0, False, add_fixture=False)
     if need_corridor_fix:
         _spawn_caged_pendant_fixture((0.0, -308.0, 264.0), "MI_Emissive_Bulb_Dead", "Dead_MainW1")
         _spawn_caged_pendant_fixture((0.0, -948.0, 264.0), "MI_Emissive_Bulb_Dead", "Dead_MainW2")
         _spawn_caged_pendant_fixture((0.0, 652.0, 264.0), "MI_Emissive_Bulb_Dead", "Dead_MainE1")
-    # 4) Main Corridor East dim sodium pool (aligned under slab-f1-6-5 caged pendant: (0, 332, 264))
-    _add_point_light("Light_1F_MainCorridor_East", (0.0, 332.0, 264.0), 56.0, 2460.0, (255, 198, 132), 510.0, True, 2.4, False, add_fixture=need_corridor_fix)
-    # 5) West Link Corridor dim amber (aligned under slab-f1-1-4 caged pendant: (332, -1280, 264))
-    _add_point_light("Light_1F_WestLink", (332.0, -1280.0, 264.0), 42.0, 2450.0, (255, 192, 124), 480.0, False, 1.8, False, add_fixture=need_corridor_fix)
-    # 6) North Rear Bike Corridor warm sodium pools (aligned under slab-f1-3-2 & slab-f1-7-2 caged pendants!)
-    _add_point_light("Light_1F_RearCorridor_W", (960.0, -628.0, 264.0), 56.0, 2500.0, (255, 202, 138), 560.0, True, 2.4, False, add_fixture=need_corridor_fix)
-    _add_point_light("Light_1F_RearCorridor_E", (960.0, 652.0, 264.0), 42.0, 2420.0, (255, 188, 120), 520.0, False, 1.6, False, add_fixture=need_corridor_fix)
-    # 7) Room Lights (sculpted caged enamel pendants in Duty/101/102; industrial fluorescent battens in Washroom/Tool!)
-    _add_point_light("Light_1F_DutyOffice_DeskLamp", (-590.0, -245.0, 132.0), 42.0, 2360.0, (255, 186, 108), 460.0, True, 1.8, True, add_fixture=False)
-    _add_point_light("Light_1F_DutyOffice_NoteSpill", (-445.0, -485.0, 262.0), 38.0, 2480.0, (255, 200, 132), 480.0, False, 1.4, True, add_fixture=True, is_fluorescent=False)
-    _add_point_light("Light_1F_101Parlor_Lantern", (315.0, -805.0, 262.0), 46.0, 2220.0, (255, 166, 94), 460.0, True, 1.8, True, add_fixture=True, is_fluorescent=False)
-    _add_point_light("Light_1F_101Bedroom_Dim", (640.0, -800.0, 262.0), 24.0, 2550.0, (238, 194, 144), 420.0, False, 1.0, True, add_fixture=True, is_fluorescent=False)
-    _add_point_light("Light_1F_Washroom_Cold", (480.0, -160.0, 294.0), 48.0, 5000.0, (182, 228, 220), 540.0, True, 2.0, True, add_fixture=True, is_fluorescent=True, bulb_mi_key="MI_Emissive_Bulb_Flicker")
-    _add_point_light("Light_1F_102Storage_Dim", (-480.0, -1120.0, 262.0), 28.0, 2620.0, (242, 194, 136), 500.0, False, 1.1, True, add_fixture=True, is_fluorescent=False)
-    _add_point_light("Light_1F_ToolRoom_Cold", (480.0, 480.0, 294.0), 36.0, 4600.0, (188, 222, 214), 520.0, False, 1.5, True, add_fixture=True, is_fluorescent=True, bulb_mi_key="MI_Emissive_Bulb_Flicker")
+    # 4) Main Corridor East warm pool (Hero corridor -> full distance)
+    _add_pendant_spot("Light_1F_MainCorridor_East", (0.0, 332.0, 256.0), 104.0, 2980.0, NEUTRAL_WARM_RGB, 410.0, True, 2.4, 34.0, 74.0, False, add_fixture=need_corridor_fix)
+    # 5) West Link Corridor dim warm pool (non-shadow fill, far-culled behind walls)
+    _add_point_light("Light_1F_WestLink", (332.0, -1280.0, 248.0), 40.0, 3000.0, NEUTRAL_WARM_RGB, 380.0, False, 1.4, False, add_fixture=need_corridor_fix, max_draw_distance=1480.0, fade_range=350.0)
+    # 6) North Rear Bike Corridor warm tungsten pools (separated by 2 walls from Main Corridor -> graceful far fade!)
+    _add_pendant_spot("Light_1F_RearCorridor_W", (960.0, -628.0, 256.0), 100.0, 3020.0, NEUTRAL_WARM_RGB, 430.0, True, 2.4, 34.0, 74.0, False, add_fixture=need_corridor_fix, max_draw_distance=1630.0, fade_range=350.0)
+    _add_point_light("Light_1F_RearCorridor_E", (960.0, 652.0, 248.0), 40.0, 2950.0, NEUTRAL_WARM_RGB, 410.0, False, 1.4, False, add_fixture=need_corridor_fix, max_draw_distance=1510.0, fade_range=350.0)
+    # 7) Room Lights (tight room-bounded radii + graceful far-cull at radius + 1100cm, fade 350cm -> big VSM/GPU win!)
+    _add_point_light("Light_1F_DutyOffice_DeskLamp", (-590.0, -245.0, 132.0), 38.0, 2900.0, NEUTRAL_WARM_RGB, 260.0, False, 1.2, True, add_fixture=False, max_draw_distance=1360.0, fade_range=350.0)
+    _add_point_light("Light_1F_DutyOffice_NoteSpill", (-445.0, -485.0, 252.0), 42.0, 3050.0, NEUTRAL_WARM_RGB, 340.0, False, 1.2, True, add_fixture=True, is_fluorescent=False, max_draw_distance=1440.0, fade_range=350.0)
+    _add_pendant_spot("Light_1F_101Parlor_Lantern", (315.0, -830.0, 256.0), 124.0, 3300.0, NEUTRAL_WARM_RGB, 400.0, True, 1.8, 36.0, 76.0, True, add_fixture=True, is_fluorescent=False, max_draw_distance=1500.0, fade_range=350.0, affect_translucent=False)
+    _add_point_light("Light_1F_101Bedroom_Dim", (640.0, -800.0, 252.0), 26.0, 3100.0, NEUTRAL_WARM_RGB, 340.0, False, 0.9, True, add_fixture=True, is_fluorescent=False, max_draw_distance=1440.0, fade_range=350.0)
+    _add_pendant_spot("Light_1F_Washroom_Cold", (480.0, -160.0, 286.0), 94.0, 4900.0, NEUTRAL_COOL_RGB, 410.0, True, 2.0, 36.0, 74.0, True, add_fixture=True, is_fluorescent=True, bulb_mi_key="MI_Emissive_Bulb_Flicker", max_draw_distance=1510.0, fade_range=350.0, affect_translucent=False)
+    # Room C (102 Storage) uses distinct cool-white utility light contrasting warmly with Duty Office & 101 Parlor
+    _add_point_light("Light_1F_102Storage_Dim", (-480.0, -1120.0, 252.0), 34.0, 5000.0, NEUTRAL_COOL_RGB, 390.0, False, 1.1, True, add_fixture=True, is_fluorescent=True, bulb_mi_key="MI_Emissive_Bulb_Flicker", max_draw_distance=1490.0, fade_range=350.0)
+    _add_point_light("Light_1F_ToolRoom_Cold", (480.0, 480.0, 286.0), 40.0, 4700.0, NEUTRAL_COOL_RGB, 390.0, False, 1.4, True, add_fixture=True, is_fluorescent=True, bulb_mi_key="MI_Emissive_Bulb_Flicker", max_draw_distance=1490.0, fade_range=350.0)
+    # Soft non-shadow Foyer upper bounce (slot 16/16, dimmed in sync, far-culled!)
+    _add_point_light("Light_1F_Foyer_Bounce", (-308.0, 0.0, 232.0), 18.0, 3100.0, NEUTRAL_WARM_RGB, 310.0, False, 0.4, False, add_fixture=False, max_draw_distance=1410.0, fade_range=350.0)
 
-    # Downward Directional Shade Shadow Cones & Room-by-Room Storytelling Accent Spotlights:
-    # A) Downward enamel-shade light pools under key corridor caged pendants (casts crisp wet-floor reflections & volumetric cones!)
-    _add_accent_spot("Spot_1F_CageCone_Foyer", (-308.0, 0.0, 268.0), (-308.0, 0.0, 0.0), 115.0, 2460.0, (255, 202, 136), 24.0, 58.0, 420.0, True, 3.4)
-    _add_accent_spot("Spot_1F_CageCone_MainCenter", (0.0, 12.0, 268.0), (22.0, 12.0, 0.0), 135.0, 2480.0, (255, 206, 142), 26.0, 62.0, 440.0, True, 3.8)
-    _add_accent_spot("Spot_1F_CageCone_MainEast", (0.0, 332.0, 268.0), (0.0, 332.0, 0.0), 95.0, 2440.0, (255, 196, 128), 24.0, 56.0, 400.0, False, 2.8)
-    # B) Room A (Duty Office — Safe Warm Haven): Warm green desk-lamp beam on Lao Zhou's ledger + golden doorway spill guiding new players!
+    # Flush all 7 ISM/HISM batched static geometry Actors now that architecture, trim, furniture, clutter & fixtures are queued!
+    batch_stats = batcher.flush(ctx)
+    ctx.log_info(
+        f"[1F_Batch] Flushed static ISM/HISM batches: batch_actors={batch_stats['batch_actors']}, "
+        f"ism_comps={batch_stats['ism_components']}, hism_comps={batch_stats['hism_components']}, "
+        f"instances_batched={batch_stats['instances_batched']}, fallbacks={batch_stats['fallback_actors']}."
+    )
+
+    # Room-by-Room Storytelling Accent Spotlights (tight cones, cast_shadows=False, graceful far-cull):
+    # A) Room A (Duty Office — Safe Warm Haven): Warm desk-lamp pool on Lao Zhou's ledger + golden doorway spill guiding players
     note_c = data["story_note"]["location_cm"]
-    _add_accent_spot("Spot_1F_DutyNote_DeskLamp", (note_c[0] + 15.0, note_c[1] - 13.0, 102.0), (note_c[0], note_c[1], 76.0), 82.0, 2320.0, (255, 196, 118), 18.0, 44.0, 220.0, True, 2.2)
-    _add_accent_spot("Spot_1F_DutyDoor_WarmSpill", (-320.0, -238.0, 196.0), (-320.0, -56.0, 0.0), 145.0, 2420.0, (255, 192, 112), 16.0, 42.0, 440.0, True, 3.4)
-    # C) Room C (102 Storage — Key Discovery): Subtle focused cool work-light glinting off the Tool Room Brass Key!
+    _add_accent_spot("Spot_1F_DutyNote_DeskLamp", (note_c[0] + 15.0, note_c[1] - 13.0, 102.0), (note_c[0], note_c[1], 76.0), 76.0, 2850.0, NEUTRAL_WARM_RGB, 18.0, 44.0, 200.0, False, 1.6, max_draw_distance=1200.0, fade_range=350.0)
+    _add_accent_spot("Spot_1F_DutyDoor_WarmSpill", (-320.0, -238.0, 196.0), (-320.0, -56.0, 0.0), 114.0, 2950.0, NEUTRAL_WARM_RGB, 16.0, 40.0, 320.0, False, 2.2, max_draw_distance=1420.0, fade_range=350.0)
+    # B) Room C (102 Storage — Key Discovery): Cool doorway threshold glint contrasting Duty Office's warm glow + tight key worklight
+    _add_accent_spot("Spot_1F_102Door_CoolSpill", (-235.0, -960.0, 196.0), (-80.0, -960.0, 0.0), 84.0, 5200.0, NEUTRAL_COOL_RGB, 16.0, 38.0, 300.0, False, 2.0, max_draw_distance=1450.0, fade_range=350.0)
     key_c = data["tutorial_cues"]["key_table_cm"]
-    _add_accent_spot("Spot_1F_102Key_Glint", (key_c[0] + 46.0, key_c[1] + 34.0, 226.0), (key_c[0], key_c[1], 86.0), 110.0, 5200.0, (214, 236, 255), 11.0, 24.0, 310.0, True, 2.4)
-    # D) Room E (Locked Tool Room — Finale): Industrial worklight framing the 4th master sub-meter (meter-1f-tool)!
-    _add_accent_spot("Spot_1F_ToolMeter_Frame", (640.0, 625.0, 252.0), (640.0, 785.0, 154.0), 118.0, 4700.0, (204, 232, 226), 16.0, 38.0, 360.0, True, 2.6)
+    _add_accent_spot("Spot_1F_102Key_Glint", (key_c[0] + 46.0, key_c[1] + 34.0, 226.0), (key_c[0], key_c[1], 86.0), 108.0, 5200.0, NEUTRAL_COOL_RGB, 12.0, 26.0, 280.0, False, 2.0, max_draw_distance=1280.0, fade_range=350.0)
+    # C) Room E (Locked Tool Room — Finale): Cool fluorescent worklight framing the 4th master sub-meter
+    _add_accent_spot("Spot_1F_ToolMeter_Frame", (640.0, 625.0, 252.0), (640.0, 785.0, 154.0), 108.0, 4800.0, NEUTRAL_COOL_RGB, 16.0, 38.0, 280.0, False, 2.0, max_draw_distance=1280.0, fade_range=350.0)
 
-    # Cold Rainy-Night Moonlight Shafts (icy cyan-blue #5E9AE8) pouring through exterior barred openings!
+    # Cold Rainy-Night Moonlight Shafts (icy cyan-blue #6EA8EC) pouring through exterior barred openings!
+    # Radii tightened to stop cleanly before central T-junction / cross-room overlaps while preserving full moonlit floor shafts!
     moon_shafts = [
         # West Main Corridor Barred Window (HERO SHOT 1 signature icy-cyan moonlight beam!)
-        ("Light_1F_Moon_WestWindow", (48.0, -1890.0, 264.0), (-26.0, -1040.0, 0.0), 1080.0, (94, 154, 232), 14.0, 34.0, 1950.0, True, 7.2),
+        ("Light_1F_Moon_WestWindow", (48.0, -1890.0, 264.0), (-26.0, -1040.0, 0.0), 1280.0, (108, 168, 240), 14.0, 34.0, 1400.0, True, 6.4),
         # East Main Corridor Barred Window
-        ("Light_1F_Moon_EastWindow", (-42.0, 1890.0, 264.0), (20.0, 1080.0, 0.0), 820.0, (94, 154, 232), 14.0, 34.0, 1750.0, True, 5.8),
+        ("Light_1F_Moon_EastWindow", (-42.0, 1890.0, 264.0), (20.0, 1080.0, 0.0), 980.0, (108, 168, 240), 14.0, 34.0, 1280.0, True, 5.2),
         # North Rear Corridor Barred Window
-        ("Light_1F_Moon_NorthWindow", (1560.0, 42.0, 264.0), (760.0, -24.0, 0.0), 760.0, (94, 154, 232), 15.0, 36.0, 1650.0, True, 5.4),
+        ("Light_1F_Moon_NorthWindow", (1560.0, 42.0, 264.0), (760.0, -24.0, 0.0), 920.0, (108, 168, 240), 15.0, 36.0, 1220.0, True, 4.8),
         # South Foyer Sealed Unit Gate cold streetlamp backlight
-        ("Light_1F_Streetlamp_SouthGate", (-1120.0, 0.0, 235.0), (-560.0, 0.0, 68.0), 110.0, (96, 156, 230), 18.0, 42.0, 920.0, True, 2.4),
+        ("Light_1F_Streetlamp_SouthGate", (-1120.0, 0.0, 235.0), (-560.0, 0.0, 68.0), 132.0, (108, 168, 240), 18.0, 42.0, 740.0, True, 2.2),
     ]
     for m_label, m_loc, m_tgt, m_int, m_rgb, m_in, m_out, m_rad, m_sh, m_vol in moon_shafts:
         m_rot = ctx.compute_look_at_rotator(m_loc, m_tgt)
@@ -3489,7 +4596,7 @@ def populate_1f_original_world(
             ctx.safe_set_prop(c, "cast_shadows", bool(m_sh))
             ctx.safe_set_prop(c, "volumetric_scattering_intensity", float(m_vol))
 
-    # Subtle cool moonlight interior bounce inside West window bay (backlights distant Lin Suqiu patrol silhouette!)
+    # Subtle cool moonlight interior bounce inside West window bay (non-shadow fill saves 6 VSM faces!)
     moon_bounce = ctx.spawn_actor(
         unreal.PointLight,
         (0.0, -1325.0, 126.0),
@@ -3497,19 +4604,26 @@ def populate_1f_original_world(
         folder="03_1F_Lighting/Exterior",
     )
     if moon_bounce is not None:
+        if hasattr(moon_bounce, "set_actor_tick_enabled"):
+            try:
+                moon_bounce.set_actor_tick_enabled(False)
+            except Exception:
+                pass
         c = ctx.safe_get_prop(moon_bounce, "point_light_component")
         _set_mov(c)
         if units_cd is not None:
             ctx.safe_set_prop(c, "intensity_units", units_cd)
-        ctx.safe_set_prop(c, "intensity", 24.0)
+        ctx.safe_set_prop(c, "intensity", 22.0)
         ctx.safe_set_prop(c, "use_temperature", False)
-        ctx.safe_set_prop(c, "light_color", ctx.make_rgb_color(84, 146, 228))
-        ctx.safe_set_prop(c, "attenuation_radius", 340.0)
+        ctx.safe_set_prop(c, "light_color", ctx.make_rgb_color(94, 156, 236))
+        ctx.safe_set_prop(c, "attenuation_radius", 300.0)
         ctx.safe_set_prop(c, "source_radius", 18.0)
-        ctx.safe_set_prop(c, "cast_shadows", True)
-        ctx.safe_set_prop(c, "volumetric_scattering_intensity", 0.9)
+        ctx.safe_set_prop(c, "cast_shadows", False)
+        ctx.safe_set_prop(c, "volumetric_scattering_intensity", 0.8)
+        # Keep visible down Hero Shot 1 (1790cm) while culling when player is in East Tool Room / Rear Corridor
+        _apply_light_culling(c, max_draw_distance=2200.0, fade_range=350.0, affect_translucent=False, cast_volumetric_shadow=False)
 
-    # Hero Shot 1 Volumetric Flashlight Cone aligned to Cam_01_1F_OriginalCorridor (tagged CaptureOnlyLight)
+    # Hero Shot 1 Volumetric Flashlight Cone aligned to Cam_01_1F_OriginalCorridor (tagged CaptureOnlyViewmodel)
     hc_loc = HERO_CAMERA_1F["location_cm"]
     hc_tgt = HERO_CAMERA_1F["target_cm"]
     hero_fl_loc = (hc_loc[0] + 10.0, hc_loc[1] - 58.0, hc_loc[2] - 13.0)
@@ -3527,18 +4641,18 @@ def populate_1f_original_world(
         _set_mov(c)
         if units_cd is not None:
             ctx.safe_set_prop(c, "intensity_units", units_cd)
-        ctx.safe_set_prop(c, "intensity", 320.0)
+        ctx.safe_set_prop(c, "intensity", 230.0)
         ctx.safe_set_prop(c, "use_temperature", True)
-        ctx.safe_set_prop(c, "temperature", 4150.0)
-        ctx.safe_set_prop(c, "light_color", ctx.make_rgb_color(255, 245, 222))
-        ctx.safe_set_prop(c, "inner_cone_angle", 8.5)
-        ctx.safe_set_prop(c, "outer_cone_angle", 23.0)
+        ctx.safe_set_prop(c, "temperature", 5100.0)
+        ctx.safe_set_prop(c, "light_color", ctx.make_rgb_color(255, 252, 246))
+        ctx.safe_set_prop(c, "inner_cone_angle", 9.0)
+        ctx.safe_set_prop(c, "outer_cone_angle", 25.0)
         ctx.safe_set_prop(c, "attenuation_radius", 1280.0)
         ctx.safe_set_prop(c, "source_radius", 2.0)
         ctx.safe_set_prop(c, "cast_shadows", True)
-        ctx.safe_set_prop(c, "volumetric_scattering_intensity", 6.8)
+        ctx.safe_set_prop(c, "volumetric_scattering_intensity", 5.2)
 
-    # SkyLight (low rainy-night fill preserving deep P.T. blacks)
+    # SkyLight (low rainy-night fill with black lower hemisphere so corridor horror shadows stay anchored!)
     sky_act = ctx.spawn_actor(unreal.SkyLight, (0.0, 0.0, 700.0), label="SkyLight_1F_RainyNight", folder="03_1F_Lighting")
     if sky_act is not None:
         sc = ctx.safe_get_prop(sky_act, "light_component")
@@ -3549,11 +4663,11 @@ def populate_1f_original_world(
             ctx.safe_set_prop(sc, "cubemap", hdri_tex)
         else:
             ctx.safe_set_prop(sc, "real_time_capture", True)
-        ctx.safe_set_prop(sc, "intensity", 0.05)
-        ctx.safe_set_prop(sc, "light_color", ctx.make_rgb_color(116, 156, 218))
+        ctx.safe_set_prop(sc, "intensity", 0.07)
+        ctx.safe_set_prop(sc, "light_color", ctx.make_rgb_color(142, 178, 224))
         ctx.safe_set_prop(sc, "lower_hemisphere_is_black", True)
 
-    # Volumetric ExponentialHeightFog
+    # Volumetric ExponentialHeightFog (dreamcore liminal air haze — hazy 1999 humid corridor depth)
     fog_act = ctx.spawn_actor(
         unreal.ExponentialHeightFog,
         (0.0, 0.0, 120.0),
@@ -3562,18 +4676,18 @@ def populate_1f_original_world(
     )
     if fog_act is not None:
         fc = ctx.safe_get_prop(fog_act, "component")
-        ctx.safe_set_prop(fc, "fog_density", 0.020)
-        ctx.safe_set_prop(fc, "fog_height_falloff", 0.22)
-        ctx.safe_set_prop(fc, "start_distance", 100.0)
-        ctx.safe_set_prop(fc, "fog_max_opacity", 0.76)
-        ctx.safe_set_prop(fc, "fog_inscattering_color", unreal.LinearColor(0.012, 0.020, 0.036, 1.0))
+        ctx.safe_set_prop(fc, "fog_density", 0.022)
+        ctx.safe_set_prop(fc, "fog_height_falloff", 0.18)
+        ctx.safe_set_prop(fc, "start_distance", 130.0)
+        ctx.safe_set_prop(fc, "fog_max_opacity", 0.72)
+        ctx.safe_set_prop(fc, "fog_inscattering_color", unreal.LinearColor(0.028, 0.038, 0.054, 1.0))
         ctx.safe_set_prop(fc, "volumetric_fog", True)
-        ctx.safe_set_prop(fc, "volumetric_fog_scattering_distribution", 0.65)
-        ctx.safe_set_prop(fc, "volumetric_fog_albedo", ctx.make_rgb_color(158, 182, 212))
-        ctx.safe_set_prop(fc, "volumetric_fog_extinction_scale", 1.15)
+        ctx.safe_set_prop(fc, "volumetric_fog_scattering_distribution", 0.58)
+        ctx.safe_set_prop(fc, "volumetric_fog_albedo", ctx.make_rgb_color(188, 200, 210))
+        ctx.safe_set_prop(fc, "volumetric_fog_extinction_scale", 1.02)
         ctx.safe_set_prop(fc, "volumetric_fog_view_distance", 3600.0)
 
-    # Unbound ACES Filmic Horror PostProcessVolume (ready for M_PP_Retro540p weighted blendable!)
+    # Unbound ACES Filmic Millennium Dream PostProcessVolume (locked horror EV + Local Exposure + restrained bloom)
     ppv = ctx.spawn_actor(
         unreal.PostProcessVolume,
         (0.0, 0.0, 160.0),
@@ -3589,80 +4703,60 @@ def populate_1f_original_world(
             if hasattr(unreal, "AutoExposureMethod"):
                 ctx.safe_set_prop(settings, "auto_exposure_method", unreal.AutoExposureMethod.AEM_HISTOGRAM)
             ctx.safe_set_prop(settings, "override_auto_exposure_min_brightness", True)
-            ctx.safe_set_prop(settings, "auto_exposure_min_brightness", 1.75)
+            ctx.safe_set_prop(settings, "auto_exposure_min_brightness", 1.45)
             ctx.safe_set_prop(settings, "override_auto_exposure_max_brightness", True)
-            ctx.safe_set_prop(settings, "auto_exposure_max_brightness", 2.25)
+            ctx.safe_set_prop(settings, "auto_exposure_max_brightness", 1.65)
             ctx.safe_set_prop(settings, "override_auto_exposure_bias", True)
-            ctx.safe_set_prop(settings, "auto_exposure_bias", -0.85)
+            ctx.safe_set_prop(settings, "auto_exposure_bias", -0.28)
+            # Local Exposure prevents close-range look-down flashlight blowout without lifting black shadows!
+            ctx.safe_set_prop(settings, "override_local_exposure_highlight_contrast_scale", True)
+            ctx.safe_set_prop(settings, "local_exposure_highlight_contrast_scale", 0.82)
+            ctx.safe_set_prop(settings, "override_local_exposure_shadow_contrast_scale", True)
+            ctx.safe_set_prop(settings, "local_exposure_shadow_contrast_scale", 0.96)
 
+            # Balanced ACES Filmic Millennium Dream tone (preserves cool-cyan moonlight vs warm-ivory plaster split)
             ctx.safe_set_prop(settings, "override_film_slope", True)
-            ctx.safe_set_prop(settings, "film_slope", 0.96)
+            ctx.safe_set_prop(settings, "film_slope", 0.88)
             ctx.safe_set_prop(settings, "override_film_toe", True)
-            ctx.safe_set_prop(settings, "film_toe", 0.56)
+            ctx.safe_set_prop(settings, "film_toe", 0.48)
             ctx.safe_set_prop(settings, "override_film_shoulder", True)
-            ctx.safe_set_prop(settings, "film_shoulder", 0.25)
+            ctx.safe_set_prop(settings, "film_shoulder", 0.28)
             ctx.safe_set_prop(settings, "override_color_saturation", True)
-            ctx.safe_set_prop(settings, "color_saturation", unreal.Vector4(0.84, 0.86, 0.89, 1.0))
+            ctx.safe_set_prop(settings, "color_saturation", unreal.Vector4(0.88, 0.90, 0.92, 1.0))
             ctx.safe_set_prop(settings, "override_color_contrast", True)
-            ctx.safe_set_prop(settings, "color_contrast", unreal.Vector4(1.08, 1.08, 1.10, 1.0))
+            ctx.safe_set_prop(settings, "color_contrast", unreal.Vector4(1.01, 1.01, 1.02, 1.0))
             ctx.safe_set_prop(settings, "override_color_gain_shadows", True)
-            ctx.safe_set_prop(settings, "color_gain_shadows", unreal.Vector4(0.88, 0.94, 1.05, 1.0))
+            ctx.safe_set_prop(settings, "color_gain_shadows", unreal.Vector4(0.91, 0.97, 1.05, 1.0))
             ctx.safe_set_prop(settings, "override_color_gain_highlights", True)
-            ctx.safe_set_prop(settings, "color_gain_highlights", unreal.Vector4(1.03, 1.00, 0.95, 1.0))
+            ctx.safe_set_prop(settings, "color_gain_highlights", unreal.Vector4(1.02, 1.00, 0.97, 1.0))
 
+            # Crisp optical bloom, clean baseline (zero fake CRT/chromatic smear; [F2] handles optional 1999 CCD mode)
             ctx.safe_set_prop(settings, "override_bloom_intensity", True)
-            ctx.safe_set_prop(settings, "bloom_intensity", 0.22)
+            ctx.safe_set_prop(settings, "bloom_intensity", 0.36)
             ctx.safe_set_prop(settings, "override_bloom_threshold", True)
-            ctx.safe_set_prop(settings, "bloom_threshold", 1.05)
+            ctx.safe_set_prop(settings, "bloom_threshold", 1.20)
             ctx.safe_set_prop(settings, "override_vignette_intensity", True)
-            ctx.safe_set_prop(settings, "vignette_intensity", 0.70)
+            ctx.safe_set_prop(settings, "vignette_intensity", 0.24)
             ctx.safe_set_prop(settings, "override_scene_fringe_intensity", True)
-            ctx.safe_set_prop(settings, "scene_fringe_intensity", 0.30)
+            ctx.safe_set_prop(settings, "scene_fringe_intensity", 0.0)
             ctx.safe_set_prop(settings, "override_film_grain_intensity", True)
-            ctx.safe_set_prop(settings, "film_grain_intensity", 0.16)
+            ctx.safe_set_prop(settings, "film_grain_intensity", 0.03)
             ctx.safe_set_prop(settings, "override_motion_blur_amount", True)
             ctx.safe_set_prop(settings, "motion_blur_amount", 0.0)
             ctx.safe_set_prop(settings, "override_ambient_occlusion_intensity", True)
-            ctx.safe_set_prop(settings, "ambient_occlusion_intensity", 0.72)
+            ctx.safe_set_prop(settings, "ambient_occlusion_intensity", 0.56)
             ctx.safe_set_prop(settings, "override_ambient_occlusion_radius", True)
             ctx.safe_set_prop(settings, "ambient_occlusion_radius", 110.0)
             ctx.safe_set_prop(settings, "override_lumen_reflection_quality", True)
-            ctx.safe_set_prop(settings, "lumen_reflection_quality", 1.5)
+            ctx.safe_set_prop(settings, "lumen_reflection_quality", 1.0)
             ctx.safe_set_prop(settings, "override_lumen_scene_lighting_quality", True)
-            ctx.safe_set_prop(settings, "lumen_scene_lighting_quality", 1.25)
+            ctx.safe_set_prop(settings, "lumen_scene_lighting_quality", 1.0)
             ctx.safe_set_prop(ppv, "settings", settings)
 
-    # 12. 4 Spatial Looping AmbientSound Cues
-    audio_map = (imported or {}).get("audio", {})
-    audio_specs = [
-        ("AMB_1F_WindowRain", "AMB_RainCourtyard_Loop", (0.0, -1480.0, 170.0), 0.84, True, 260.0, 1750.0),
-        ("AMB_1F_MeterBox50HzHum", "AMB_FluorescentHum_Loop", (-320.0, 140.0, 154.0), 0.44, True, 110.0, 560.0),
-        ("AMB_1F_BucketWaterDrip", "AMB_DampCorridor_Loop", primary_bucket_loc, 0.66, True, 130.0, 840.0),
-        ("AMB_1F_TenementRoomTone", "AMB_1F_DutyTenement_Loop", (0.0, 0.0, 160.0), 0.56, True, 1800.0, 3600.0),
-    ]
-    audio_count = 0
-    for a_label, a_key, a_loc, a_vol, a_spat, a_in, a_fall in audio_specs:
-        snd = audio_map.get(a_key)
-        if snd is None:
-            continue
-        ctx.safe_set_prop(snd, "looping", True)
-        act = ctx.spawn_actor(unreal.AmbientSound, a_loc, label=a_label, folder="04_1F_Audio")
-        if act is not None:
-            ac = ctx.safe_get_prop(act, "audio_component")
-            if ac is not None:
-                ac.set_sound(snd)
-                ctx.safe_set_prop(ac, "volume_multiplier", float(a_vol))
-                ctx.safe_set_prop(ac, "auto_activate", True)
-                ctx.safe_set_prop(ac, "allow_spatialization", bool(a_spat))
-                if a_spat:
-                    ctx.safe_set_prop(ac, "override_attenuation", True)
-                    att = ctx.safe_get_prop(ac, "attenuation_overrides")
-                    if att is not None:
-                        ctx.safe_set_prop(att, "spatialize", True)
-                        ctx.safe_set_prop(att, "attenuation_shape_extents", unreal.Vector(a_in, 0.0, 0.0))
-                        ctx.safe_set_prop(att, "falloff_distance", a_fall)
-                        ctx.safe_set_prop(ac, "attenuation_overrides", att)
-            audio_count += 1
+    # 12. Balanced 1F Spatial Mono Point Cues + Stereo Tenement Room Bed (via audio_mix_director)
+    import audio_mix_director  # type: ignore
+
+    audio_count = audio_mix_director.spawn_1f_ambient_audio(ctx, imported, primary_bucket_loc)
 
     # 13. PlayerStart at exact converted 1F.spawn + Hero Capture Camera + Inspection Cameras
     sp = data["spawn"]
@@ -3752,6 +4846,38 @@ def populate_1f_original_world(
 # ---------------------------------------------------------------------------
 # Offline Pure-Python Geometry, Clearance & Signage Self-Test (Zero GPU!)
 # ---------------------------------------------------------------------------
+# Verified wall-side enamel plaque offsets (+1 = right/+R tangent, -1 = left/-R tangent when facing door)
+# Every placement sits cleanly on a 98cm solid wall segment at Z=214..216cm (eye-level-above),
+# clear of architraves (+-72.4cm), couplets (top Z=178cm), wall signs, payphones & wall fans.
+DOOR_PLAQUE_SIDE_1F: Dict[str, float] = {
+    "door-1f-duty": 1.0,       # (-222, -160, 214) — 246cm clear of Foyer RedPayphone
+    "door-1f-wash-s": 1.0,     # (160, -222, 214)  — approach side from T-junction, 95cm clear of Sign_1F_Mid
+    "door-1f-101": 1.0,        # (160, -542, 214)  — approach side, 26cm above Couplet_Door101_Right
+    "door-1f-101-inner": -1.0, # (480, -1058, 214) — 228cm clear of 101 Parlor WallIronFan
+    "door-1f-102": -1.0,       # (-160, -862, 214) — approach side walking West from 101/Main Corridor
+    "door-1f-tool": -1.0,      # (160, 222, 216)   — approach side from T-junction, 95cm clear of Sign_1F_Mid
+    "door-1f-wash-n": 1.0,     # (800, -98, 214)   — approach side from Rear Corridor West
+}
+
+
+def _compute_1f_door_plaque_placement(dr: Dict[str, Any]) -> Tuple[Tuple[float, float, float], Tuple[float, float]]:
+    cx, cy, _ = dr["center_cm"]
+    nx, ny, _ = dr["front_normal"]
+    # Viewer facing door looks along (-nx, -ny); UE5 left-handed Right tangent is (ny, -nx)
+    rx, ry = ny, -nx
+    side_sign = float(DOOR_PLAQUE_SIDE_1F.get(dr["id"], 1.0))
+    tangent_offset = 98.0
+    pl_z = 216.0 if dr["is_iron"] else 214.0
+    pl_loc = (
+        round(cx + rx * side_sign * tangent_offset + nx * (WALL_THICKNESS_CM * 0.5 + 0.8), 2),
+        round(cy + ry * side_sign * tangent_offset + ny * (WALL_THICKNESS_CM * 0.5 + 0.8), 2),
+        pl_z,
+    )
+    spec = next((s for s in SIGN_ASSET_SPECS if s["anchor_id"] == dr["id"]), None)
+    pl_dims = tuple(spec["dims_cm"]) if spec is not None else (40.0, 20.0)
+    return pl_loc, (float(pl_dims[0]), float(pl_dims[1]))
+
+
 def _point_in_any_slab(x: float, y: float, slabs: Sequence[Dict[str, Any]], eps: float = 0.5) -> Optional[Dict[str, Any]]:
     for sl in slabs:
         if (sl["min_x_cm"] - eps) <= x <= (sl["max_x_cm"] + eps) and (sl["min_y_cm"] - eps) <= y <= (sl["max_y_cm"] + eps):
@@ -3777,6 +4903,248 @@ def _dist_to_solid_wall_surface(px: float, py: float, full_walls: Sequence[Dict[
         if d_surf < best:
             best = d_surf
     return round(best, 2)
+
+
+def simulate_1f_static_batch_plan(data: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Pure-Python dry-run audit of the 1F ISM/HISM batching partition (zero UE5 dependency).
+    Verifies collision bucketing isolation (BlockAll vs NoCollision), SDF separation, and
+    exact before/after StaticMeshActor & component counts.
+    """
+    b = _StaticInstanceBatcher()
+    wet_slabs = {
+        "slab-f1-1-5", "slab-f1-3-5", "slab-f1-4-5", "slab-f1-5-6", "slab-f1-9-5",
+        "slab-f1-5-2", "slab-f1-4-3", "slab-f1-5-3", "slab-f1-4-4", "slab-f1-5-4",
+    }
+    bulb_map = {
+        "slab-f1-5-6": "MI_Emissive_Bulb_WarmPool",
+        "slab-f1-5-5": "MI_Emissive_Bulb_WarmPool",
+        "slab-f1-3-5": "MI_Emissive_Bulb_Flicker",
+        "slab-f1-6-5": "MI_Emissive_Bulb_WarmPool",
+        "slab-f1-1-4": "MI_Emissive_Bulb_WarmPool",
+        "slab-f1-3-2": "MI_Emissive_Bulb_WarmPool",
+        "slab-f1-7-2": "MI_Emissive_Bulb_WarmPool",
+    }
+    floor_mat_map = {
+        "corridor_terrazzo": "MI_Floor_TerrazzoWorn",
+        "room_tile": "MI_Floor_TerrazzoWetPuddle",
+        "room_wood": "MI_Wood_AgedDoor",
+        "room_concrete": "MI_Floor_ConcreteWorn",
+    }
+    wall_theme_mats = {
+        "corridor": ("MI_Wall_WainscotDamp", "MI_Wall_PlasterUpper", "MI_Metal_GreenPaintedRust"),
+        "concrete": ("MI_Concrete_StructuralDamp", "MI_Wall_PlasterDamaged", "MI_Concrete_StructuralDamp"),
+        "plaster": ("MI_Wall_PlasterDamaged", "MI_Wall_PlasterUpper", "MI_Wood_PeelingPaint"),
+    }
+
+    for sl in data["slabs"]:
+        sid = sl["id"]
+        is_wet = sid in wet_slabs
+        if sl["material"] in ("corridor_terrazzo", "room_tile"):
+            ov = {0: "MI_Floor_TerrazzoWetPuddle"} if is_wet else None
+            b.add_instance("Batch_1F_ArchStatic", "F", "SM_Floor_Bay_Terrazzo", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides=ov, collision=True, cast_shadow=False, affect_sdf=True, can_step_up=True, prefer_ism=True)
+        else:
+            fm = "MI_Floor_TerrazzoWetPuddle" if is_wet else floor_mat_map.get(sl["material"], "MI_Floor_TerrazzoWorn")
+            b.add_instance("Batch_1F_ArchStatic", "F", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: fm}, collision=True, cast_shadow=False, affect_sdf=True, can_step_up=True)
+        if sl["has_ceiling"]:
+            if not sl["is_room"]:
+                bm = bulb_map.get(sid, "MI_Emissive_Bulb_Dead")
+                b.add_instance("Batch_1F_ArchStatic", "C", "SM_Ceiling_Bay_Beam", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={2: bm}, collision=True, cast_shadow=True, affect_sdf=True, can_step_up=False)
+            else:
+                b.add_instance("Batch_1F_ArchStatic", "C", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Ceiling_ConcreteMold"}, collision=True, cast_shadow=True, affect_sdf=True, can_step_up=False)
+                b.add_instance("Batch_1F_ArchStatic", "B", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Concrete_StructuralDamp"}, collision=False, cast_shadow=True, affect_sdf=True, can_step_up=False)
+                if sl["is_room"] and (sl["col"] % 2 == 0):
+                    b.add_instance("Batch_1F_ArchStatic", "B", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Concrete_StructuralDamp"}, collision=False, cast_shadow=True, affect_sdf=True, can_step_up=False)
+
+    door_jamb_pts = set()
+    for dr in data["doors"]:
+        cx, cy, _ = dr["center_cm"]
+        if dr["orientation"] == "horizontal":
+            door_jamb_pts.add((round(cx, 1), round(cy - 62.0, 1)))
+            door_jamb_pts.add((round(cx, 1), round(cy + 62.0, 1)))
+        else:
+            door_jamb_pts.add((round(cx - 62.0, 1), round(cy, 1)))
+            door_jamb_pts.add((round(cx + 62.0, 1), round(cy, 1)))
+
+    corner_cands: Dict[Tuple[float, float], int] = {}
+    unbatched_count = 0
+    for w in data["walls"]:
+        if w["id"] in EXTERIOR_HERO_WALL_OVERRIDES:
+            unbatched_count += 1
+            continue
+        dado_m, upper_m, rail_m = wall_theme_mats.get(w["wall_theme"], wall_theme_mats["corridor"])
+        if w["is_lintel"]:
+            b.add_instance("Batch_1F_ArchStatic", "W", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: upper_m}, collision=True, cast_shadow=True, affect_sdf=True)
+        else:
+            b.add_instance("Batch_1F_ArchStatic", "W", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: dado_m}, collision=True, cast_shadow=True, affect_sdf=True)
+            b.add_instance("Batch_1F_ArchStatic", "W", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: upper_m}, collision=True, cast_shadow=True, affect_sdf=True)
+            if w["length_cm"] >= 36.0:
+                for tm in (rail_m, "MI_Concrete_StructuralDamp", "MI_Concrete_StructuralDamp", rail_m, "MI_Concrete_StructuralDamp"):
+                    b.add_instance("Batch_1F_TrimAndConduit", "T", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: tm}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=2200, end_cull_cm=2600)
+                if w["length_cm"] >= 140.0 and w["wall_theme"] in ("corridor", "concrete"):
+                    for _ in range(2):
+                        b.add_instance("Batch_1F_TrimAndConduit", "T", "Cylinder", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Metal_GalvanizedPipe"}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=2200, end_cull_cm=2600)
+            for pt in (w["p1_cm"], w["p2_cm"]):
+                key = (round(pt[0], 1), round(pt[1], 1))
+                if key not in door_jamb_pts:
+                    corner_cands[key] = corner_cands.get(key, 0) + 1
+
+    for _k, deg in corner_cands.items():
+        if deg >= 2:
+            b.add_instance("Batch_1F_ArchStatic", "P", "SM_Corridor_Corner_Pillar", (0, 0, 0), (0, 0, 0), (1, 1, 1), collision=True, cast_shadow=True, affect_sdf=True, prefer_ism=True)
+
+    for dr in data["doors"]:
+        fm = "MI_Metal_GreenPaintedRust" if dr["is_iron"] else "MI_Wood_AgedDoor"
+        am = "MI_Metal_RustedIron" if dr["is_iron"] else "MI_Wood_PeelingPaint"
+        sm = "MI_Terrazzo_BrassStrip" if dr["is_iron"] else "MI_Concrete_StructuralDamp"
+        for _ in range(3):
+            b.add_instance("Batch_1F_TrimAndConduit", "DF", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: fm}, collision=False, cast_shadow=True, affect_sdf=False, start_cull_cm=2200, end_cull_cm=2600)
+        for _ in range(3):
+            b.add_instance("Batch_1F_TrimAndConduit", "DF", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: am}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=2200, end_cull_cm=2600)
+        if not dr["is_iron"]:
+            b.add_instance("Batch_1F_TrimAndConduit", "DF", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Exterior_WindowDark"}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=2200, end_cull_cm=2600)
+            b.add_instance("Batch_1F_TrimAndConduit", "DF", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: fm}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=2200, end_cull_cm=2600)
+        b.add_instance("Batch_1F_TrimAndConduit", "DF", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: sm}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
+        unbatched_count += 1  # Unique door plaque
+
+    unbatched_count += len(data["signs"])  # 4 unique brush signs
+    for rd in data["resident_doors"]:
+        b.add_instance("Batch_1F_ArchStatic", "RD", "SM_Blender_Door_Iron_Leaf", (0, 0, 0), (0, 0, 0), (1, 1, 1), collision=True, cast_shadow=True, affect_sdf=True)
+        b.add_instance("Batch_1F_TrimAndConduit", "RD", "SM_Blender_Door_Iron_Frame", (0, 0, 0), (0, 0, 0), (1, 1, 1), collision=False, cast_shadow=True, affect_sdf=False, start_cull_cm=1950, end_cull_cm=2200)
+        unbatched_count += 1  # Unique resident plaque
+        for _ in range(2):
+            b.add_instance("Batch_1F_FolkCards", "FC", "Plane", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "Decal_CN_Couplet_Door101"}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
+        if rd["unit_code"] in ("103", "106"):
+            b.add_instance("Batch_1F_FolkCards", "FC", "Plane", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "Decal_CN_Fu_UpsideDown"}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
+    b.add_instance("Batch_1F_FolkCards", "FC", "Plane", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "Decal_CN_Couplet_Door101"}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
+    for _ in range(4):
+        b.add_instance("Batch_1F_FolkCards", "FC", "Plane", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "Decal_CN_Notice_1999"}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
+
+    for fn in data["built_furniture"]:
+        st = fn.get("style", "table")
+        mm = fn["mat"]
+        if st == "wash_sink":
+            for _ in range(7):
+                b.add_instance("Batch_1F_Furniture", "FN", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Concrete_StructuralDamp"}, collision=True, cast_shadow=True, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
+            b.add_instance("Batch_1F_Furniture", "FN", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Exterior_WindowDark"}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+            b.add_instance("Batch_1F_Furniture", "FN", "Cylinder", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Metal_GalvanizedPipe"}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+            for _ in range(2):
+                b.add_instance("Batch_1F_Furniture", "FN", "Cylinder", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Brass_Hardware"}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+        elif st == "bed":
+            for _ in range(5):
+                b.add_instance("Batch_1F_Furniture", "FN", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: mm}, collision=True, cast_shadow=True, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
+            for _ in range(3):
+                b.add_instance("Batch_1F_Furniture", "FN", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Wood_PeelingPaint"}, collision=False, cast_shadow=True, affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
+        else:
+            for _ in range(5):
+                b.add_instance("Batch_1F_Furniture", "FN", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: mm}, collision=True, cast_shadow=True, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
+            b.add_instance("Batch_1F_Furniture", "FN", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Wood_PeelingPaint"}, collision=True, cast_shadow=True, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
+            if st == "workbench":
+                b.add_instance("Batch_1F_Furniture", "FN", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Wood_PeelingPaint"}, collision=True, cast_shadow=True, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
+            else:
+                for _ in range(2):
+                    b.add_instance("Batch_1F_Furniture", "FN", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Wood_PeelingPaint"}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+                if fn.get("room_key") == "A":
+                    b.add_instance("Batch_1F_Furniture", "FN", "Cylinder", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Brass_Hardware"}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+
+    # Duty desk storytelling (8 parts)
+    for sh, mt, cs in (
+        ("Cylinder", "MI_Metal_RustedIron", True), ("Cylinder", "MI_Brass_Hardware", False), ("Cylinder", "MI_Brass_Hardware", False),
+        ("Cone", "MI_Metal_GreenPaintedRust", True), ("Sphere", "MI_Emissive_Bulb_WarmPool", False),
+        ("Cylinder", "MI_Ceramic_Porcelain", True), ("Cylinder", "MI_Metal_GreenPaintedRust", False), ("Cube", "MI_Ceramic_Porcelain", False),
+    ):
+        b.add_instance("Batch_1F_Furniture", "FN", sh, (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: mt}, collision=False, cast_shadow=cs, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+
+    # Meter conduits (4 * 9) + washroom pipes (3)
+    for _ in data["meters"]:
+        for _ in range(2):
+            b.add_instance("Batch_1F_TrimAndConduit", "M", "Cylinder", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Metal_GalvanizedPipe"}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
+        for mt in ("MI_Metal_RustedIron", "MI_Metal_RustedIron", "MI_Metal_RustedIron", "MI_Metal_RustedIron", "MI_Terrazzo_BrassStrip", "MI_Metal_RustedIron", "MI_Emissive_Bulb_WarmPool"):
+            b.add_instance("Batch_1F_TrimAndConduit", "M", "Cube", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: mt}, collision=False, cast_shadow=False, affect_sdf=False, start_cull_cm=1550, end_cull_cm=1850)
+    for cs in (True, True, False):
+        b.add_instance("Batch_1F_TrimAndConduit", "WP", "Cylinder", (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: "MI_Metal_GalvanizedPipe"}, collision=False, cast_shadow=cs, affect_sdf=False, start_cull_cm=1600, end_cull_cm=1900)
+
+    # Clutter FBX props (42)
+    small_clut = {"SM_Prop_ScatteredNotices", "SM_Prop_VintageThermos", "SM_Prop_EnamelWashbasin", "SM_Prop_BroomAndMop", "SM_Prop_IronMailbox_90s", "SM_Prop_RedEmbroideredShoes"}
+    for p in data["clutter_placements"]:
+        pid = p["prop_id"]
+        col_flag = bool(p.get("collision", True))
+        is_sm = pid in small_clut
+        b.add_instance("Batch_1F_ClutterProps", "CL", pid, (0, 0, 0), (0, 0, 0), (1, 1, 1), collision=col_flag, cast_shadow=col_flag, affect_sdf=False, start_cull_cm=1400 if is_sm else 1650, end_cull_cm=1650 if is_sm else 1900, prefer_ism=(pid != "SM_Prop_ScatteredNotices"))
+
+    # Exterior facades (3) + Rain curtains (9 unbatched) + Millennium purchased props (25 unbatched)
+    for _ in range(3):
+        b.add_instance("Batch_1F_Exterior", "EX", "SM_Exterior_Building_Facade", (0, 0, 0), (0, 0, 0), (1, 1, 1), collision=False, cast_shadow=False, affect_sdf=False, prefer_ism=True)
+    unbatched_count += 9 + 25
+
+    # Room luminaires (3 pendant * 11 + 3 fluoro * 7 = 54)
+    for _ in range(3):
+        for sh, mt, cs in (
+            ("Cylinder", "MI_Metal_RustedIron", False), ("Cylinder", "MI_Metal_GalvanizedPipe", False), ("Cylinder", "MI_Ceramic_Porcelain", False),
+            ("Cone", "MI_Metal_GreenPaintedRust", True), ("Cylinder", "MI_Metal_RustedIron", False), ("Sphere", "MI_Emissive_Bulb_WarmPool", False),
+            ("Cube", "MI_Metal_RustedIron", False), ("Cube", "MI_Metal_RustedIron", False), ("Cube", "MI_Metal_RustedIron", False), ("Cube", "MI_Metal_RustedIron", False),
+            ("Cylinder", "MI_Metal_RustedIron", False),
+        ):
+            b.add_instance("Batch_1F_Fixtures", "FX", sh, (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: mt}, collision=False, cast_shadow=cs, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
+    for _ in range(3):
+        for sh, mt, cs in (
+            ("Cube", "MI_Metal_GalvanizedPipe", True), ("Cube", "MI_Ceramic_Porcelain", False), ("Cube", "MI_Ceramic_Porcelain", False),
+            ("Cylinder", "MI_Emissive_Bulb_Flicker", False), ("Cylinder", "MI_Glass_Dirty", False),
+            ("Cube", "MI_Metal_RustedIron", False), ("Cube", "MI_Metal_RustedIron", False),
+        ):
+            b.add_instance("Batch_1F_Fixtures", "FX", sh, (0, 0, 0), (0, 0, 0), (1, 1, 1), material_overrides={0: mt}, collision=False, cast_shadow=cs, affect_sdf=False, start_cull_cm=1750, end_cull_cm=2050)
+
+    total_batched_instances = 0
+    total_buckets = 0
+    ism_buckets = 0
+    hism_buckets = 0
+    mixed_collision_buckets = 0
+    colliding_instances = 0
+    non_colliding_instances = 0
+    sdf_disabled_instances = 0
+    group_summary: Dict[str, Dict[str, int]] = {}
+    for gname, ginfo in b.groups.items():
+        g_inst = 0
+        g_comp = len(ginfo["buckets"])
+        for bkt in ginfo["buckets"].values():
+            insts = bkt["instances"]
+            cols = {bool(e["collision"]) for e in insts}
+            if len(cols) > 1:
+                mixed_collision_buckets += 1
+            if bkt["collision"]:
+                colliding_instances += len(insts)
+            else:
+                non_colliding_instances += len(insts)
+            if not bkt["affect_sdf"]:
+                sdf_disabled_instances += len(insts)
+            if bkt["prefer_ism"]:
+                ism_buckets += 1
+            else:
+                hism_buckets += 1
+            g_inst += len(insts)
+            total_batched_instances += len(insts)
+            total_buckets += 1
+        group_summary[gname] = {"components": g_comp, "instances": g_inst}
+
+    legacy_total = total_batched_instances + unbatched_count
+    batched_actor_total = len(b.groups) + unbatched_count
+    return {
+        "legacy_static_mesh_actors": legacy_total,
+        "batched_static_actors": batched_actor_total,
+        "actors_eliminated": legacy_total - batched_actor_total,
+        "actor_reduction_pct": round(100.0 * (legacy_total - batched_actor_total) / max(1, legacy_total), 1),
+        "batch_container_actors": len(b.groups),
+        "total_ism_hism_components": total_buckets,
+        "ism_components": ism_buckets,
+        "hism_components": hism_buckets,
+        "instances_batched": total_batched_instances,
+        "unbatched_unique_actors": unbatched_count,
+        "colliding_batched_instances": colliding_instances,
+        "non_colliding_batched_instances": non_colliding_instances,
+        "sdf_disabled_batched_instances": sdf_disabled_instances,
+        "mixed_collision_buckets": mixed_collision_buckets,
+        "groups": group_summary,
+    }
 
 
 def run_offline_self_test() -> Dict[str, Any]:
@@ -3925,7 +5293,25 @@ def run_offline_self_test() -> Dict[str, Any]:
                     f"Furniture '{fn['id']}' violates >=110cm clearance from {tname}: edge_dist={edge_dist:.1f}cm"
                 )
 
-    # 6. Verify all 16 PNG signs exist, are non-empty, and valid RGBA
+    # 6. Verify all 17 PNG signs exist, are non-empty, and valid RGBA + verify door plaque & wall-sign mounting
+    for dr in data["doors"]:
+        pl_loc, pl_dims = _compute_1f_door_plaque_placement(dr)
+        if not (208.0 <= pl_loc[2] <= 226.0):
+            errors.append(f"Door plaque '{dr['id']}' Z={pl_loc[2]} outside target 208..226cm band!")
+        nx, ny, _ = dr["front_normal"]
+        wx = pl_loc[0] - nx * (WALL_THICKNESS_CM * 0.5 + 0.8)
+        wy = pl_loc[1] - ny * (WALL_THICKNESS_CM * 0.5 + 0.8)
+        if _dist_to_solid_wall_surface(wx, wy, full_walls) > 1.0:
+            errors.append(f"Door plaque '{dr['id']}' wall backing ({wx},{wy}) not on solid wall!")
+        if _point_in_any_slab(pl_loc[0] + nx * 24.0, pl_loc[1] + ny * 24.0, slabs) is None:
+            errors.append(f"Door plaque '{dr['id']}' corridor face not in walkable slab!")
+
+    for sg in data["signs"]:
+        nx, ny, _ = sg["front_normal"]
+        sx, sy, _sz = sg["location_cm"]
+        if _point_in_any_slab(sx + nx * 36.0, sy + ny * 36.0, slabs) is None:
+            errors.append(f"Corridor sign '{sg['id']}' corridor face not in walkable slab!")
+
     png_checked = 0
     if not SIGNS_MANIFEST_PATH.is_file():
         errors.append(f"Missing signs manifest: {SIGNS_MANIFEST_PATH}")
@@ -3944,6 +5330,12 @@ def run_offline_self_test() -> Dict[str, Any]:
                 if im.size != (entry["width_px"], entry["height_px"]):
                     errors.append(f"Sign PNG [{aid}] size {im.size} != manifest {(entry['width_px'], entry['height_px'])}")
             png_checked += 1
+
+    batch_plan = simulate_1f_static_batch_plan(data)
+    if batch_plan["mixed_collision_buckets"] != 0:
+        errors.append(f"Batch collision bucket contamination: {batch_plan['mixed_collision_buckets']}")
+    if batch_plan["instances_batched"] < 900:
+        errors.append(f"Expected >=900 batched static instances, got {batch_plan['instances_batched']}")
 
     return {
         "ok": len(errors) == 0,
@@ -3970,6 +5362,7 @@ def run_offline_self_test() -> Dict[str, Any]:
             "min_anchor_wall_dist_cm": round(min_anchor_wall_dist, 2),
             "min_prop_clearance_cm": round(min_prop_clearance, 2),
         },
+        "batch_optimization": batch_plan,
         "tutorial_cues": data.get("tutorial_cues", {}),
     }
 

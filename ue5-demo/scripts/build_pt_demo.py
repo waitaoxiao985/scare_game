@@ -49,10 +49,26 @@ if _THIS_DIR not in sys.path:
     sys.path.insert(0, _THIS_DIR)
 import build_game_framework  # type: ignore
 import build_1f_original_level  # type: ignore
+import build_6f_prologue_level  # type: ignore
 import build_1f_mechanics  # type: ignore
 import build_tape_desk  # type: ignore
 import build_transition  # type: ignore
-for _mod in (build_game_framework, build_1f_original_level, build_1f_mechanics, build_tape_desk, build_transition):
+import corridor_flicker_director  # type: ignore
+import hm_player_rig  # type: ignore
+import blender_1f_props  # type: ignore
+import audio_mix_director  # type: ignore
+for _mod in (
+    build_game_framework,
+    build_1f_original_level,
+    build_6f_prologue_level,
+    build_1f_mechanics,
+    build_tape_desk,
+    build_transition,
+    corridor_flicker_director,
+    hm_player_rig,
+    blender_1f_props,
+    audio_mix_director,
+):
     try:
         importlib.reload(_mod)
     except Exception:
@@ -104,6 +120,7 @@ DEFAULT_SHOTS_DIR = Path(
 
 CONTENT_ROOT = "/Game"
 MAP_PATH = "/Game/Maps/L_1F_PTDemo"
+MAP_6F_PATH = "/Game/Maps/L_6F_Prologue"
 MAT_MASTER_DIR = "/Game/Materials/Master"
 MAT_INST_DIR = "/Game/Materials/Instances"
 MAT_DECAL_DIR = "/Game/Materials/Decals"
@@ -114,6 +131,7 @@ MESH_DEST_DIR = "/Game/Meshes"
 PROP_MESH_DEST_DIR = "/Game/Meshes/Props"
 PROP_TEX_DEST_DIR = "/Game/Textures/Props"
 CHAR_MESH_DEST_DIR = "/Game/Meshes/Characters"
+CHAR_ANIM_DEST_DIR = "/Game/Meshes/Characters/Anims"
 CHAR_TEX_DEST_DIR = "/Game/Textures/Characters"
 HUD_TEX_DEST_DIR = "/Game/Textures/HUD"
 FX_TEX_DEST_DIR = "/Game/Textures/FX"
@@ -206,20 +224,22 @@ CAPTURE_CAMERAS: List[Dict[str, Any]] = [
     {
         "name": "Cam_02_MeterAndDoor101",
         "filename": "02_ue5_lumen_meter_door101.png",
-        "location": (555.0, 94.0, 146.0),
-        "target": (310.0, -120.0, 134.0),
-        "focal_length_mm": 20.0,
-        "aperture": 6.3,
-        "focus_distance_cm": 330.0,
+        "location": (-430.0, -70.0, 148.0),
+        "target": (-225.0, 195.0, 142.0),
+        "focal_length_mm": 21.0,
+        "aperture": 11.0,
+        "focus_distance_cm": 260.0,
+        "disable_dof": True,
     },
     {
-        "name": "Cam_03_WindowAndCorner",
-        "filename": "03_ue5_lumen_window_l_corner.png",
-        "location": (1152.0, -76.0, 134.0),
-        "target": (1472.0, 48.0, 90.0),
-        "focal_length_mm": 19.5,
-        "aperture": 8.0,
-        "focus_distance_cm": 345.0,
+        "name": "Cam_03_1F_DutyOffice",
+        "filename": "03_ue5_1f_101_millennium_room.png",
+        "location": (355.0, -565.0, 146.0),
+        "target": (215.0, -960.0, 88.0),
+        "focal_length_mm": 22.0,
+        "aperture": 5.6,
+        "focus_distance_cm": 420.0,
+        "disable_dof": True,
     },
     {
         "name": "Cam_04_SealedUnitGate",
@@ -247,6 +267,28 @@ CAPTURE_CAMERAS: List[Dict[str, Any]] = [
         **build_tape_desk.TAPE_DESK_CAMERA_SPEC,
         "map": "/Game/Maps/L_TapeDesk",
         "spawn_camera": True,
+    },
+    {
+        "name": "Cam_MainMenu_Hero",
+        "filename": "07_ue5_main_menu_millennium.png",
+        "location": (240.0, -34.0, 148.0),
+        "target": (1445.0, 46.0, 128.0),
+        "focal_length_mm": 28.0,
+        "aperture": 5.6,
+        "focus_distance_cm": 650.0,
+        "disable_dof": True,
+        "map": "/Game/Maps/L_MainMenu",
+    },
+    {
+        "name": "Cam_08_6F_PrologueCorridor",
+        "filename": "08_ue5_6f_prologue_corridor.png",
+        "location": (565.0, -560.0, 148.0),
+        "target": (765.0, 110.0, 125.0),
+        "focal_length_mm": 17.8,
+        "aperture": 16.0,
+        "focus_distance_cm": 640.0,
+        "disable_dof": True,
+        "map": "/Game/Maps/L_6F_Prologue",
     },
 ]
 
@@ -807,6 +849,95 @@ def _master_builder_fingerprint(fn: Any, extra: str = "") -> str:
     return BuildCache.sha256_text(src + "|" + extra)
 
 
+def _set_material_usage_flags(
+    mat: Any,
+    nanite: bool = True,
+    instanced_static_meshes: bool = True,
+    skeletal_mesh: bool = False,
+) -> bool:
+    """
+    Ensure a UMaterial has MATUSAGE_NANITE (opaque/masked only),
+    MATUSAGE_INSTANCED_STATIC_MESHES, and optionally MATUSAGE_SKELETAL_MESH
+    enabled before compilation/save.
+    Returns True if any usage flag was newly enabled.
+    """
+    if mat is None or not IN_UNREAL:
+        return False
+    mel = unreal.MaterialEditingLibrary
+    changed = False
+    usage_pairs: List[Tuple[str, str, bool]] = [
+        ("MATUSAGE_NANITE", "used_with_nanite", bool(nanite)),
+        ("MATUSAGE_INSTANCED_STATIC_MESHES", "used_with_instanced_static_meshes", bool(instanced_static_meshes)),
+        ("MATUSAGE_SKELETAL_MESH", "used_with_skeletal_mesh", bool(skeletal_mesh)),
+    ]
+    for enum_name, prop_name, want in usage_pairs:
+        if not want:
+            continue
+        usage_val = getattr(unreal.MaterialUsage, enum_name, None) if hasattr(unreal, "MaterialUsage") else None
+        already = False
+        if usage_val is not None and hasattr(mel, "has_material_usage"):
+            try:
+                already = bool(mel.has_material_usage(mat, usage_val))
+            except Exception:
+                already = bool(safe_get_prop(mat, prop_name, False))
+        else:
+            already = bool(safe_get_prop(mat, prop_name, False))
+        if already:
+            continue
+        if usage_val is not None and hasattr(mel, "set_base_material_usage"):
+            try:
+                mel.set_base_material_usage(mat, usage_val, True)
+            except Exception as exc:
+                log_warn(f"set_base_material_usage({mat.get_name()}, {enum_name}) warn: {exc}")
+        safe_set_prop(mat, prop_name, True)
+        changed = True
+    return changed
+
+
+def ensure_project_master_usage_flags(masters: Optional[Dict[str, Any]] = None) -> int:
+    """
+    Audit all project master materials so opaque/masked masters always carry MATUSAGE_NANITE,
+    static-mesh masters carry MATUSAGE_INSTANCED_STATIC_MESHES, and character masters
+    (M_Arch_Master, M_Skin_SSS, M_Ghost_Hair_Masked) carry MATUSAGE_SKELETAL_MESH so
+    SK_Ghost_LinSuqiu never renders default checkerboard in editor or cooked Shipping builds.
+    Zero-write fast no-op when flags are already present.
+    """
+    if not IN_UNREAL:
+        return 0
+    specs: Tuple[Tuple[str, str, bool, bool, bool], ...] = (
+        ("arch", f"{MAT_MASTER_DIR}/M_Arch_Master", True, True, True),
+        ("skin_sss", f"{MAT_MASTER_DIR}/M_Skin_SSS", True, True, True),
+        ("ghost_hair", f"{MAT_MASTER_DIR}/M_Ghost_Hair_Masked", True, True, True),
+        ("paper_sss", f"{MAT_MASTER_DIR}/M_Paper_Subsurface", True, True, False),
+        ("paper_card", f"{MAT_MASTER_DIR}/M_Paper_Subsurface_Card", True, True, False),
+        ("enamel_card", f"{MAT_MASTER_DIR}/M_Enamel_Plaque_Card", True, True, False),
+        ("glass_opaque", f"{MAT_MASTER_DIR}/M_Glass_OpaqueDark", True, True, False),
+        ("emissive", f"{MAT_MASTER_DIR}/M_Emissive_Bulb", True, True, False),
+        ("emissive_flicker", f"{MAT_MASTER_DIR}/M_Emissive_Bulb_Flicker", True, True, False),
+        ("glass", f"{MAT_MASTER_DIR}/M_Glass_Dirty", False, True, False),
+    )
+    m_map = masters or {}
+    fixed = 0
+    for key, mat_path, want_nanite, want_ism, want_skel in specs:
+        mat = m_map.get(key)
+        if mat is None and asset_exists(mat_path):
+            mat = asset_load(mat_path)
+        if mat is None or not isinstance(mat, unreal.Material):
+            continue
+        if _set_material_usage_flags(
+            mat,
+            nanite=want_nanite,
+            instanced_static_meshes=want_ism,
+            skeletal_mesh=want_skel,
+        ):
+            _safe_recompile_material(mat)
+            asset_save_loaded(mat, only_if_is_dirty=False)
+            fixed += 1
+    if fixed:
+        log_info(f"Updated Nanite/ISM/SkeletalMesh material usage flags on {fixed} project master material(s).")
+    return fixed
+
+
 def _safe_recompile_material(mat: Any) -> None:
     """Recompile a UE5 Material when a GPU renderer is active; under -NullRHI, defer shader compile cleanly."""
     mel = unreal.MaterialEditingLibrary
@@ -925,26 +1056,92 @@ def configure_imported_texture(
     tex: Any,
     map_type: str,
     normal_format: str = "directx",
+    max_size_override: int = 0,
+    lod_group: Optional[Any] = None,
+    allow_stream: bool = True,
+    audit_existing: bool = True,
 ) -> None:
     if tex is None:
         return
-    if _ACTIVE_BUILD_CACHE is not None and _ACTIVE_BUILD_CACHE._last_was_hit:
+    was_cache_hit = bool(_ACTIVE_BUILD_CACHE is not None and _ACTIVE_BUILD_CACHE._last_was_hit)
+    if was_cache_hit and not audit_existing:
         return
+
     tcs = unreal.TextureCompressionSettings
+    tg = getattr(unreal, "TextureGroup", None)
+    tmgs = getattr(unreal, "TextureMipGenSettings", None)
+
+    want_srgb = False
+    want_comp = None
+    want_flip_g: Optional[bool] = None
+    want_max_size = 0
+    want_lod_group = lod_group
+
     if map_type == "albedo":
-        safe_set_prop(tex, "srgb", True)
-        safe_set_prop(tex, "compression_settings", tcs.TC_DEFAULT)
+        want_srgb = True
+        want_comp = tcs.TC_DEFAULT
+        want_max_size = max_size_override if max_size_override > 0 else 2048
+        if want_lod_group is None and tg is not None:
+            want_lod_group = tg.TEXTUREGROUP_WORLD
     elif map_type == "normal":
-        safe_set_prop(tex, "srgb", False)
-        safe_set_prop(tex, "compression_settings", tcs.TC_NORMALMAP)
-        flip_g = normal_format.strip().lower() == "opengl"
-        safe_set_prop(tex, "flip_green_channel", flip_g)
+        want_srgb = False
+        want_comp = tcs.TC_NORMALMAP
+        want_flip_g = normal_format.strip().lower() == "opengl"
+        want_max_size = max_size_override if max_size_override > 0 else 2048
+        if want_lod_group is None and tg is not None:
+            want_lod_group = tg.TEXTUREGROUP_WORLD_NORMAL_MAP
     elif map_type in ("roughness", "ao", "metallic", "displacement", "mask"):
-        # Unified TC_MASKS + sRGB=False matches SAMPLERTYPE_MASKS across all MI overrides
-        safe_set_prop(tex, "srgb", False)
-        safe_set_prop(tex, "compression_settings", tcs.TC_MASKS)
+        # Unified TC_MASKS + sRGB=False matches SAMPLERTYPE_MASKS across all MI overrides;
+        # cap linear masks at 1024 (or 512 for small props/decals) for RTX 4060 8GB VRAM hygiene.
+        want_srgb = False
+        want_comp = tcs.TC_MASKS
+        want_max_size = max_size_override if max_size_override > 0 else 1024
+        if want_lod_group is None and tg is not None:
+            want_lod_group = tg.TEXTUREGROUP_WORLD_SPECULAR
     else:
-        safe_set_prop(tex, "srgb", False)
+        want_srgb = False
+        want_max_size = max_size_override if max_size_override > 0 else 0
+
+    want_never_stream = not bool(allow_stream)
+    want_mip_gen = (
+        tmgs.TMGS_FROM_TEXTURE_GROUP
+        if (tmgs is not None and allow_stream)
+        else (tmgs.TMGS_NO_MIPMAPS if (tmgs is not None and not allow_stream) else None)
+    )
+
+    if was_cache_hit:
+        # Fast no-op audit on cached textures: only mutate & save when a setting violates our budget.
+        needs_update = False
+        if bool(safe_get_prop(tex, "srgb", want_srgb)) != want_srgb:
+            needs_update = True
+        if want_comp is not None and safe_get_prop(tex, "compression_settings") != want_comp:
+            needs_update = True
+        if want_flip_g is not None and bool(safe_get_prop(tex, "flip_green_channel", want_flip_g)) != want_flip_g:
+            needs_update = True
+        cur_max = int(safe_get_prop(tex, "max_texture_size", 0) or 0)
+        if want_max_size > 0 and (cur_max == 0 or cur_max > want_max_size):
+            needs_update = True
+        if bool(safe_get_prop(tex, "never_stream", False)) != want_never_stream:
+            needs_update = True
+        if want_lod_group is not None and safe_get_prop(tex, "lod_group") != want_lod_group:
+            needs_update = True
+        if want_mip_gen is not None and safe_get_prop(tex, "mip_gen_settings") != want_mip_gen:
+            needs_update = True
+        if not needs_update:
+            return
+
+    safe_set_prop(tex, "srgb", want_srgb)
+    if want_comp is not None:
+        safe_set_prop(tex, "compression_settings", want_comp)
+    if want_flip_g is not None:
+        safe_set_prop(tex, "flip_green_channel", want_flip_g)
+    if want_max_size > 0:
+        safe_set_prop(tex, "max_texture_size", int(want_max_size))
+    safe_set_prop(tex, "never_stream", want_never_stream)
+    if want_mip_gen is not None:
+        safe_set_prop(tex, "mip_gen_settings", want_mip_gen)
+    if want_lod_group is not None:
+        safe_set_prop(tex, "lod_group", want_lod_group)
 
     if hasattr(tex, "post_edit_change"):
         try:
@@ -957,7 +1154,7 @@ def configure_imported_texture(
 def import_all_textures_and_media(
     asset_manifest: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Import 12 PBR sets, 8 RGBA decals, 2 HDRIs, and 15 WAV files."""
+    """Import 12 PBR sets (skipping unused 4K displacement maps), 8 RGBA decals, 2 HDRIs, and WAV audio."""
     imported: Dict[str, Any] = {
         "pbr": {},      # mat_id -> {map_type: Texture2D}
         "decals": {},   # dec_id -> {map_type: Texture2D}
@@ -965,12 +1162,16 @@ def import_all_textures_and_media(
         "audio": {},    # audio_id -> SoundWave
     }
 
-    # 1. 12 PBR material sets
+    # 1. 12 PBR material sets (skip unused 4K displacement maps -> saves ~450-650 MB VRAM & cook bloat)
+    skipped_disp = 0
     for mat_id, mat in asset_manifest.get("materials", {}).items():
         dest_dir = mat.get("ue5_content_dir", f"/Game/Textures/{mat_id}")
         normal_fmt = mat.get("normal_format", "directx")
         mat_texs: Dict[str, Any] = {}
         for map_type, rel_path in mat.get("maps", {}).items():
+            if map_type == "displacement":
+                skipped_disp += 1
+                continue
             src = resolve_raw_path(rel_path)
             if not src.is_file():
                 log_warn(f"Skipping missing texture {src}")
@@ -982,8 +1183,10 @@ def import_all_textures_and_media(
                 mat_texs[map_type] = tex
         imported["pbr"][mat_id] = mat_texs
         log_info(f"Imported PBR set '{mat_id}' ({len(mat_texs)} maps, normal={normal_fmt})")
+    if skipped_disp:
+        log_info(f"Skipped {skipped_disp} unused 4K displacement texture(s) for RTX 4060 8GB VRAM hygiene.")
 
-    # 2. 8 RGBA leak decals
+    # 2. 8 RGBA leak decals (albedo/normal capped at 1024, roughness mask capped at 512 for VRAM hygiene)
     for dec_id, dec in asset_manifest.get("decals", {}).items():
         dest_dir = dec.get("ue5_content_dir", "/Game/Textures/Decals")
         normal_fmt = dec.get("normal_format", "directx")
@@ -995,12 +1198,13 @@ def import_all_textures_and_media(
             asset_name = f"T_Decal_{dec_id}_{map_type}"
             tex = run_import_task(src, dest_dir, asset_name)
             if tex is not None:
-                configure_imported_texture(tex, map_type, normal_fmt)
+                dec_cap = 512 if map_type in ("roughness", "ao", "metallic", "mask") else 1024
+                configure_imported_texture(tex, map_type, normal_fmt, max_size_override=dec_cap)
                 dec_texs[map_type] = tex
         imported["decals"][dec_id] = dec_texs
     log_info(f"Imported {len(imported['decals'])} decal texture sets.")
 
-    # 3. 2K Night Sky HDRIs
+    # 3. Night Sky HDRIs (streamable, capped at 1024 for dim 0.07 interior SkyLight fill)
     ensure_dir(HDRI_DEST_DIR)
     for hdri_id, hdri in asset_manifest.get("hdris", {}).items():
         src = resolve_raw_path(hdri["file"])
@@ -1009,8 +1213,17 @@ def import_all_textures_and_media(
         dest_name = Path(hdri["file"]).stem
         tex_cube = run_import_task(src, HDRI_DEST_DIR, dest_name)
         if tex_cube is not None:
-            if not (_ACTIVE_BUILD_CACHE is not None and _ACTIVE_BUILD_CACHE._last_was_hit):
+            was_hit = bool(_ACTIVE_BUILD_CACHE is not None and _ACTIVE_BUILD_CACHE._last_was_hit)
+            cur_max = int(safe_get_prop(tex_cube, "max_texture_size", 0) or 0)
+            if (not was_hit) or cur_max == 0 or cur_max > 1024 or bool(safe_get_prop(tex_cube, "never_stream", False)):
                 safe_set_prop(tex_cube, "srgb", False)
+                safe_set_prop(tex_cube, "max_texture_size", 1024)
+                safe_set_prop(tex_cube, "never_stream", False)
+                if hasattr(tex_cube, "post_edit_change"):
+                    try:
+                        tex_cube.post_edit_change()
+                    except Exception:
+                        pass
                 asset_save_loaded(tex_cube, only_if_is_dirty=False)
             imported["hdris"][hdri_id] = tex_cube
     log_info(f"Imported/cached {len(imported['hdris'])} night sky HDRIs.")
@@ -1045,7 +1258,7 @@ def import_round4_flowmusic_audio(imported: Dict[str, Any]) -> None:
     Saved/Audio_Round4/*.wav (48kHz PCM16) and import into /Game/Audio/.
     Falls back to existing RawAssets/Audio WAVs if ffmpeg or source OGGs are unavailable.
     """
-    sfx_src_dir = PROJECT_DIR.parent / "public" / "audio" / "sfx"
+    sfx_src_dir = PROJECT_DIR / "SourceAudio" / "sfx"
     AUDIO_R4_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     ensure_dir(AUDIO_DEST_DIR)
     ffmpeg_exe = shutil.which("ffmpeg")
@@ -1164,7 +1377,248 @@ def build_fbx_import_options(build_nanite: bool = True) -> Any:
     return options
 
 
-def build_interchange_fbx_pipeline() -> Optional[Any]:
+def build_fbx_skeletal_import_options(skeleton: Any = None) -> Any:
+    """Build deterministic UE 5.9 legacy FbxImportUI options for SkeletalMesh import (no materials/textures/physics)."""
+    options = unreal.FbxImportUI()
+    safe_set_prop(options, "import_mesh", True)
+    safe_set_prop(options, "import_as_skeletal", True)
+    safe_set_prop(options, "import_materials", False)
+    safe_set_prop(options, "import_textures", False)
+    safe_set_prop(options, "import_animations", False)
+    safe_set_prop(options, "create_physics_asset", False)
+    safe_set_prop(options, "import_rigid_mesh", False)
+    safe_set_prop(options, "automated_import_should_detect_type", False)
+    if hasattr(unreal, "FBXImportType"):
+        safe_set_prop(options, "mesh_type_to_import", unreal.FBXImportType.FBXIT_SKELETAL_MESH)
+    if skeleton is not None:
+        safe_set_prop(options, "skeleton", skeleton)
+
+    sk_data = safe_get_prop(options, "skeletal_mesh_import_data")
+    if sk_data is not None:
+        safe_set_prop(sk_data, "import_morph_targets", False)
+        safe_set_prop(sk_data, "update_skeleton_reference_pose", True)
+        safe_set_prop(sk_data, "use_t0_as_ref_pose", False)
+        safe_set_prop(sk_data, "preserve_smoothing_groups", True)
+        safe_set_prop(sk_data, "import_meshes_in_bone_hierarchy", True)
+        safe_set_prop(sk_data, "convert_scene", True)
+        safe_set_prop(sk_data, "convert_scene_unit", True)
+        safe_set_prop(sk_data, "import_uniform_scale", 1.0)
+        if hasattr(unreal, "FBXNormalImportMethod"):
+            safe_set_prop(
+                sk_data,
+                "normal_import_method",
+                unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS_AND_TANGENTS,
+            )
+    return options
+
+
+def build_fbx_anim_import_options(skeleton: Any) -> Any:
+    """Build deterministic UE 5.9 legacy FbxImportUI options for AnimSequence FBX import bound to a Skeleton."""
+    options = unreal.FbxImportUI()
+    safe_set_prop(options, "import_mesh", False)
+    safe_set_prop(options, "import_as_skeletal", False)
+    safe_set_prop(options, "import_materials", False)
+    safe_set_prop(options, "import_textures", False)
+    safe_set_prop(options, "import_animations", True)
+    safe_set_prop(options, "create_physics_asset", False)
+    safe_set_prop(options, "automated_import_should_detect_type", False)
+    if hasattr(unreal, "FBXImportType"):
+        safe_set_prop(options, "mesh_type_to_import", unreal.FBXImportType.FBXIT_ANIMATION)
+    if skeleton is not None:
+        safe_set_prop(options, "skeleton", skeleton)
+
+    anim_data = safe_get_prop(options, "anim_sequence_import_data")
+    if anim_data is not None:
+        if hasattr(unreal, "FBXAnimationLengthImportType"):
+            safe_set_prop(
+                anim_data,
+                "animation_length",
+                unreal.FBXAnimationLengthImportType.FBXALIT_EXPORTED_TIME,
+            )
+        safe_set_prop(anim_data, "import_meshes_in_bone_hierarchy", False)
+        safe_set_prop(anim_data, "import_custom_attribute", False)
+        safe_set_prop(anim_data, "import_bone_tracks", True)
+        safe_set_prop(anim_data, "remove_redundant_keys", False)
+        safe_set_prop(anim_data, "convert_scene", True)
+        safe_set_prop(anim_data, "convert_scene_unit", True)
+        safe_set_prop(anim_data, "import_uniform_scale", 1.0)
+        safe_set_prop(anim_data, "use_default_sample_rate", False)
+    return options
+
+
+def build_interchange_skeletal_pipeline(import_anims_only: bool = False, skeleton: Any = None) -> Optional[Any]:
+    """
+    Create or configure an InterchangeGenericAssetsPipeline asset for UE 5.5-5.9+
+    SkeletalMesh or AnimSequence FBX import (fallback if Interchange.FeatureFlags.Import.FBX is enabled).
+    """
+    pipeline_cls = getattr(unreal, "InterchangeGenericAssetsPipeline", None)
+    if pipeline_cls is None:
+        return None
+
+    pipeline: Optional[Any] = None
+    ensure_dir(INTERCHANGE_DEST_DIR)
+    pipe_name = "PTDemo_FBXAnimPipeline" if import_anims_only else "PTDemo_FBXSkeletalPipeline"
+    pipe_path = f"{INTERCHANGE_DEST_DIR}/{pipe_name}"
+    if asset_exists(pipe_path):
+        pipeline = asset_load(pipe_path)
+
+    if pipeline is None:
+        api = get_asset_api()
+        default_engine_pipe = "/Interchange/Pipelines/DefaultAssetsPipeline"
+        if api is not None and hasattr(api, "duplicate_asset") and asset_exists(default_engine_pipe):
+            try:
+                pipeline = api.duplicate_asset(default_engine_pipe, pipe_path)
+            except Exception:
+                pipeline = None
+
+    if pipeline is None:
+        try:
+            pipeline = pipeline_cls()
+        except Exception:
+            return None
+
+    safe_set_prop(pipeline, "asset_type_sub_folders", False)
+    safe_set_prop(pipeline, "import_offset_uniform_scale", 1.0)
+
+    common_meshes = safe_get_prop(pipeline, "common_meshes_properties")
+    if common_meshes is not None:
+        safe_set_prop(common_meshes, "auto_detect_mesh_type", False)
+        force_enum = getattr(unreal, "InterchangeForceMeshType", None)
+        if force_enum is not None:
+            sk_val = getattr(force_enum, "IFMT_SKELETAL_MESH", None) or getattr(force_enum, "SKELETAL_MESH", None)
+            if sk_val is not None:
+                safe_set_prop(common_meshes, "force_all_mesh_as_type", sk_val)
+        safe_set_prop(common_meshes, "recompute_normals", False)
+        safe_set_prop(common_meshes, "recompute_tangents", False)
+        safe_set_prop(common_meshes, "use_mikk_t_space", True)
+
+    common_sk = safe_get_prop(pipeline, "common_skeletal_meshes_and_animations_properties")
+    if common_sk is not None:
+        safe_set_prop(common_sk, "import_only_animations", bool(import_anims_only))
+        safe_set_prop(common_sk, "update_skeleton_reference_pose", not bool(import_anims_only))
+        if skeleton is not None:
+            safe_set_prop(common_sk, "skeleton", skeleton)
+
+    mesh_pipe = safe_get_prop(pipeline, "mesh_pipeline")
+    if mesh_pipe is not None:
+        safe_set_prop(mesh_pipe, "import_static_meshes", False)
+        safe_set_prop(mesh_pipe, "import_skeletal_meshes", not bool(import_anims_only))
+        safe_set_prop(mesh_pipe, "create_physics_asset", False)
+        safe_set_prop(mesh_pipe, "import_morph_targets", False)
+
+    mat_pipe = safe_get_prop(pipeline, "material_pipeline")
+    if mat_pipe is not None:
+        safe_set_prop(mat_pipe, "import_materials", False)
+        nested_tex_pipe = safe_get_prop(mat_pipe, "texture_pipeline")
+        if nested_tex_pipe is not None:
+            safe_set_prop(nested_tex_pipe, "import_textures", False)
+
+    top_tex_pipe = safe_get_prop(pipeline, "texture_pipeline")
+    if top_tex_pipe is not None:
+        safe_set_prop(top_tex_pipe, "import_textures", False)
+
+    anim_pipe = safe_get_prop(pipeline, "animation_pipeline")
+    if anim_pipe is not None:
+        safe_set_prop(anim_pipe, "import_animations", bool(import_anims_only))
+        safe_set_prop(anim_pipe, "import_bone_tracks", bool(import_anims_only))
+        safe_set_prop(anim_pipe, "remove_redundant_keys", False)
+
+    asset_save_loaded(pipeline, only_if_is_dirty=False)
+    return pipeline
+
+
+def _import_typed_fbx_via_interchange(
+    src: Path,
+    dest_dir: str,
+    dest_name: str,
+    pipeline: Optional[Any],
+    expected_class: Any,
+) -> Optional[Any]:
+    """Import a SkeletalMesh or AnimSequence FBX via UE 5.5-5.9+ InterchangeManager."""
+    ic_cls = getattr(unreal, "InterchangeManager", None)
+    params_cls = getattr(unreal, "ImportAssetParameters", None)
+    if ic_cls is None or params_cls is None:
+        return None
+
+    ensure_dir(dest_dir)
+    before_assets = set(asset_list(dest_dir, recursive=True))
+
+    source_data = ic_cls.create_source_data(str(src))
+    if source_data is None:
+        return None
+
+    params = params_cls()
+    safe_set_prop(params, "is_automated", True)
+    safe_set_prop(params, "replace_existing", True)
+    safe_set_prop(params, "destination_name", dest_name)
+
+    if pipeline is not None:
+        attached = False
+        try:
+            pipe_path = pipeline.get_path_name()
+            if pipe_path and not pipe_path.startswith("/Engine/Transient"):
+                params.override_pipelines.append(unreal.SoftObjectPath(pipe_path))
+                attached = True
+        except Exception:
+            attached = False
+        if not attached:
+            try:
+                params.override_pipelines.append(pipeline)
+            except Exception:
+                pass
+
+    ic_mgr = ic_cls.get_interchange_manager_scripted()
+    if ic_mgr is None:
+        return None
+
+    ok = ic_mgr.import_asset(dest_dir, source_data, params)
+    if not ok:
+        log_warn(f"Interchange import_asset returned False for '{dest_name}'.")
+
+    for cp in (f"{dest_dir}/{dest_name}", f"{dest_dir}/{src.stem}"):
+        if asset_exists(cp):
+            obj = asset_load(cp)
+            if obj is not None and isinstance(obj, expected_class):
+                return obj
+
+    after_assets = asset_list(dest_dir, recursive=True)
+    for ap in after_assets:
+        if ap in before_assets:
+            continue
+        obj = asset_load(ap)
+        if obj is not None and isinstance(obj, expected_class):
+            return obj
+
+    for ap in after_assets:
+        if dest_name.lower() in ap.lower() or src.stem.lower() in ap.lower():
+            obj = asset_load(ap)
+            if obj is not None and isinstance(obj, expected_class):
+                return obj
+    return None
+
+
+def _normalize_imported_asset_path(obj: Any, expected_path: str) -> Any:
+    """If UE's FBX factory suffixed a take/mesh name (e.g. AS_Lin_PatrolWalk_Anim), rename to exact expected_path."""
+    if obj is None or not IN_UNREAL:
+        return obj
+    try:
+        actual_pkg = str(obj.get_path_name()).split(".", 1)[0]
+    except Exception:
+        return obj
+    if actual_pkg == expected_path:
+        return obj
+    api = get_asset_api()
+    if api is not None and hasattr(api, "rename_asset"):
+        try:
+            if asset_exists(expected_path):
+                asset_delete(expected_path)
+            if api.rename_asset(actual_pkg, expected_path):
+                reloaded = asset_load(expected_path)
+                if reloaded is not None:
+                    return reloaded
+        except Exception as exc:
+            log_warn(f"Failed to normalize imported asset path '{actual_pkg}' -> '{expected_path}': {exc}")
+    return obj
     """
     Create or configure an InterchangeGenericAssetsPipeline asset for UE 5.5-5.9+
     so FBX static meshes import cleanly (combined, Nanite enabled, no extra materials/textures,
@@ -1547,7 +2001,12 @@ def build_master_arch_material(default_texs: Dict[str, Any]) -> Any:
     for sampler in (tex_albedo, tex_normal, tex_rough, tex_ao, tex_metal):
         mel.connect_material_expressions(uv_mul, "", sampler, "UVs")
 
-    # --- Localized World-Space Wet Puddle Mask (PuddleStrength=0 off by default; enabled on terrazzo floor) ---
+    # --- Localized World-Space Wet Puddle Mask (Static-switched OFF by default -> saves ~120 ALU/px on >92% of pixels!) ---
+    # Only MI_Floor_TerrazzoWorn & MI_Floor_TerrazzoWetPuddle flip bUseWetPuddle=True; all walls/ceilings/props compile out Noise!
+    use_wet_puddle = mel.create_material_expression(mat, unreal.MaterialExpressionStaticBoolParameter, -1420, 1080)
+    safe_set_prop(use_wet_puddle, "parameter_name", "bUseWetPuddle")
+    safe_set_prop(use_wet_puddle, "default_value", False)
+
     world_pos = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -1420, 1180)
     puddle_scale = create_scalar_param(mat, "PuddleScale", 0.0020, -1420, 1300)
     puddle_pos = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -1200, 1200)
@@ -1560,6 +2019,8 @@ def build_master_arch_material(default_texs: Dict[str, Any]) -> Any:
     safe_set_prop(noise_node, "turbulence", False)
     safe_set_prop(noise_node, "output_min", 0.0)
     safe_set_prop(noise_node, "output_max", 1.0)
+    if hasattr(unreal, "NoiseFunction") and hasattr(unreal.NoiseFunction, "NOISEFUNCTION_GRADIENT_TEX3D"):
+        safe_set_prop(noise_node, "noise_function", unreal.NoiseFunction.NOISEFUNCTION_GRADIENT_TEX3D)
     mel.connect_material_expressions(puddle_pos, "", noise_node, "Position")
 
     puddle_bias = create_scalar_param(mat, "PuddleBias", -0.52, -980, 1360)
@@ -1580,7 +2041,7 @@ def build_master_arch_material(default_texs: Dict[str, Any]) -> Any:
     mel.connect_material_expressions(puddle_sat, "", wet_mask, "A")
     mel.connect_material_expressions(puddle_strength, "", wet_mask, "B")
 
-    # --- Base Color: Lerp(Albedo, Albedo * BaseColorTint, TintStrength) + Localized Wet Puddle Darkening (0.62x) ---
+    # --- Base Color: Lerp(Albedo, Albedo * BaseColorTint, TintStrength) + Static-Switched Wet Puddle Darkening ---
     base_tint = create_vector_param(mat, "BaseColorTint", (1.0, 1.0, 1.0, 1.0), -640, -520)
     tint_strength = create_scalar_param(mat, "TintStrength", 0.5, -640, -340)
     albedo_tinted = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -440, -420)
@@ -1597,13 +2058,19 @@ def build_master_arch_material(default_texs: Dict[str, Any]) -> Any:
     mel.connect_material_expressions(dry_albedo, "", wet_albedo, "A")
     mel.connect_material_expressions(wet_darken, "", wet_albedo, "B")
 
-    final_albedo = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, 120, -320)
-    mel.connect_material_expressions(dry_albedo, "", final_albedo, "A")
-    mel.connect_material_expressions(wet_albedo, "", final_albedo, "B")
-    mel.connect_material_expressions(wet_mask, "", final_albedo, "Alpha")
+    wet_lerp_albedo = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, 120, -320)
+    mel.connect_material_expressions(dry_albedo, "", wet_lerp_albedo, "A")
+    mel.connect_material_expressions(wet_albedo, "", wet_lerp_albedo, "B")
+    mel.connect_material_expressions(wet_mask, "", wet_lerp_albedo, "Alpha")
+
+    final_albedo = mel.create_material_expression(mat, unreal.MaterialExpressionStaticSwitch, 280, -320)
+    safe_set_prop(final_albedo, "default_value", False)
+    mel.connect_material_expressions(wet_lerp_albedo, "", final_albedo, "True")
+    mel.connect_material_expressions(dry_albedo, "", final_albedo, "False")
+    mel.connect_material_expressions(use_wet_puddle, "", final_albedo, "Value")
     mel.connect_material_property(final_albedo, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
-    # --- Normal: Lerp(Flat(0,0,1), NormalTex, NormalStrength) -> Mirror-Flat Wet Puddle Normal ---
+    # --- Normal: Lerp(Flat(0,0,1), NormalTex, NormalStrength) -> Static-Switched Wet Puddle Normal ---
     flat_normal = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -600, -80)
     safe_set_prop(flat_normal, "constant", unreal.LinearColor(0.0, 0.0, 1.0, 1.0))
     norm_strength = create_scalar_param(mat, "NormalStrength", 1.0, -600, 100)
@@ -1617,13 +2084,19 @@ def build_master_arch_material(default_texs: Dict[str, Any]) -> Any:
     mel.connect_material_expressions(wet_mask, "", wet_norm_alpha, "A")
     mel.connect_material_expressions(wet_norm_factor, "", wet_norm_alpha, "B")
 
-    final_normal = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, 120, 0)
-    mel.connect_material_expressions(dry_normal, "", final_normal, "A")
-    mel.connect_material_expressions(flat_normal, "", final_normal, "B")
-    mel.connect_material_expressions(wet_norm_alpha, "", final_normal, "Alpha")
+    wet_lerp_normal = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, 120, 0)
+    mel.connect_material_expressions(dry_normal, "", wet_lerp_normal, "A")
+    mel.connect_material_expressions(flat_normal, "", wet_lerp_normal, "B")
+    mel.connect_material_expressions(wet_norm_alpha, "", wet_lerp_normal, "Alpha")
+
+    final_normal = mel.create_material_expression(mat, unreal.MaterialExpressionStaticSwitch, 280, 0)
+    safe_set_prop(final_normal, "default_value", False)
+    mel.connect_material_expressions(wet_lerp_normal, "", final_normal, "True")
+    mel.connect_material_expressions(dry_normal, "", final_normal, "False")
+    mel.connect_material_expressions(use_wet_puddle, "", final_normal, "Value")
     mel.connect_material_property(final_normal, "", unreal.MaterialProperty.MP_NORMAL)
 
-    # --- Roughness: Saturate(RoughTex.R * RoughnessMult + RoughnessAdd) -> Mirror Wet Puddle (0.025) ---
+    # --- Roughness: Saturate(RoughTex.R * RoughnessMult + RoughnessAdd) -> Static-Switched Wet Puddle ---
     rough_mult = create_scalar_param(mat, "RoughnessMult", 1.0, -640, 380)
     rough_add = create_scalar_param(mat, "RoughnessAdd", 0.0, -480, 460)
     rough_m = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -480, 310)
@@ -1636,10 +2109,16 @@ def build_master_arch_material(default_texs: Dict[str, Any]) -> Any:
     mel.connect_material_expressions(rough_a, "", dry_rough, "")
 
     wet_rough = create_scalar_param(mat, "WetRoughness", 0.025, -140, 440)
-    final_rough = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, 120, 340)
-    mel.connect_material_expressions(dry_rough, "", final_rough, "A")
-    mel.connect_material_expressions(wet_rough, "", final_rough, "B")
-    mel.connect_material_expressions(wet_mask, "", final_rough, "Alpha")
+    wet_lerp_rough = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, 120, 340)
+    mel.connect_material_expressions(dry_rough, "", wet_lerp_rough, "A")
+    mel.connect_material_expressions(wet_rough, "", wet_lerp_rough, "B")
+    mel.connect_material_expressions(wet_mask, "", wet_lerp_rough, "Alpha")
+
+    final_rough = mel.create_material_expression(mat, unreal.MaterialExpressionStaticSwitch, 280, 340)
+    safe_set_prop(final_rough, "default_value", False)
+    mel.connect_material_expressions(wet_lerp_rough, "", final_rough, "True")
+    mel.connect_material_expressions(dry_rough, "", final_rough, "False")
+    mel.connect_material_expressions(use_wet_puddle, "", final_rough, "Value")
     mel.connect_material_property(final_rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
 
     # --- Ambient Occlusion: Lerp(1.0, AOTex.R, AOStrength) ---
@@ -1652,7 +2131,7 @@ def build_master_arch_material(default_texs: Dict[str, Any]) -> Any:
     mel.connect_material_expressions(ao_str, "", final_ao, "Alpha")
     mel.connect_material_property(final_ao, "", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
 
-    # --- Metallic: Saturate(MetallicTex.R * UseMetallicMap + Metallic) ---
+    # --- Metallic: Static-Switched MetallicTex (skips VRAM texture fetch on ~90% dielectric surfaces!) ---
     use_metal_map = create_scalar_param(mat, "UseMetallicMap", 0.0, -640, 960)
     metal_scalar = create_scalar_param(mat, "Metallic", 0.0, -460, 1020)
     metal_tex_m = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -460, 900)
@@ -1661,8 +2140,16 @@ def build_master_arch_material(default_texs: Dict[str, Any]) -> Any:
     metal_add = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, -260, 930)
     mel.connect_material_expressions(metal_tex_m, "", metal_add, "A")
     mel.connect_material_expressions(metal_scalar, "", metal_add, "B")
-    final_metal = mel.create_material_expression(mat, unreal.MaterialExpressionSaturate, -80, 930)
-    mel.connect_material_expressions(metal_add, "", final_metal, "")
+    metal_mapped = mel.create_material_expression(mat, unreal.MaterialExpressionSaturate, -80, 930)
+    mel.connect_material_expressions(metal_add, "", metal_mapped, "")
+    metal_scalar_sat = mel.create_material_expression(mat, unreal.MaterialExpressionSaturate, -80, 1030)
+    mel.connect_material_expressions(metal_scalar, "", metal_scalar_sat, "")
+
+    final_metal = mel.create_material_expression(mat, unreal.MaterialExpressionStaticSwitchParameter, 120, 950)
+    safe_set_prop(final_metal, "parameter_name", "bUseMetallicMap")
+    safe_set_prop(final_metal, "default_value", False)
+    mel.connect_material_expressions(metal_mapped, "", final_metal, "True")
+    mel.connect_material_expressions(metal_scalar_sat, "", final_metal, "False")
     mel.connect_material_property(final_metal, "", unreal.MaterialProperty.MP_METALLIC)
 
     # --- Fresnel Grazing Rim Sheen (exp=4.5 -> subtle specular boost + whisper cool-teal damp glint) ---
@@ -1699,9 +2186,10 @@ def build_master_arch_material(default_texs: Dict[str, Any]) -> Any:
     mel.connect_material_property(rim_emissive, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
     mel.layout_material_expressions(mat)
+    _set_material_usage_flags(mat, nanite=True, instanced_static_meshes=True, skeletal_mesh=True)
     _safe_recompile_material(mat)
     asset_save_loaded(mat, only_if_is_dirty=False)
-    log_info("Built master material: /Game/Materials/Master/M_Arch_Master (Fresnel Rim + Localized Puddles)")
+    log_info("Built master material: /Game/Materials/Master/M_Arch_Master (StaticSwitch Puddles/Metallic + Nanite/ISM/SkeletalMesh)")
     return mat
 
 
@@ -1781,9 +2269,10 @@ def build_master_paper_subsurface_material(default_texs: Dict[str, Any]) -> Any:
     mel.connect_material_property(sss_opac, "", unreal.MaterialProperty.MP_OPACITY)
 
     mel.layout_material_expressions(mat)
+    _set_material_usage_flags(mat, nanite=True, instanced_static_meshes=True)
     _safe_recompile_material(mat)
     asset_save_loaded(mat, only_if_is_dirty=False)
-    log_info("Built master material: /Game/Materials/Master/M_Paper_Subsurface (MSM_SUBSURFACE)")
+    log_info("Built master material: /Game/Materials/Master/M_Paper_Subsurface (MSM_SUBSURFACE + Nanite/ISM)")
     return mat
 
 
@@ -1903,9 +2392,115 @@ def build_master_skin_sss_material(default_texs: Dict[str, Any]) -> Any:
     mel.connect_material_property(rim_em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
     mel.layout_material_expressions(mat)
+    _set_material_usage_flags(mat, nanite=True, instanced_static_meshes=True, skeletal_mesh=True)
     _safe_recompile_material(mat)
     asset_save_loaded(mat, only_if_is_dirty=False)
-    log_info("Built master material: /Game/Materials/Master/M_Skin_SSS (MSM_SUBSURFACE + Fresnel Rim)")
+    log_info("Built master material: /Game/Materials/Master/M_Skin_SSS (MSM_SUBSURFACE + Fresnel Rim + Nanite/ISM/SkeletalMesh)")
+    return mat
+
+
+def build_master_ghost_hair_material(default_texs: Dict[str, Any]) -> Any:
+    """
+    Build M_Ghost_Hair_Masked (/Game/Materials/Master/M_Ghost_Hair_Masked) for Lin Suqiu's
+    layered alpha-card hair on SK_Ghost_LinSuqiu & SM_Ghost_LinSuqiu:
+      - BLEND_MASKED, two_sided=True, used_with_skeletal_mesh=True, opacity_mask_clip_value=0.33
+      - AlbedoTex (BaseColor * TintColor), AlphaTex.R (grayscale OpacityMask safe under BC compression),
+        NormalTex (scaled by NormalStrength), RoughnessTex.R (remapped [RoughnessMin..RoughnessMax])
+      - Subtle Fresnel wet cold-cyan/pale rim light so dark ink-black hair stays readable against
+        dark 1F/6F corridors without glowing artificially.
+    """
+    mel = unreal.MaterialEditingLibrary
+    mat = get_or_create_asset(
+        "M_Ghost_Hair_Masked",
+        MAT_MASTER_DIR,
+        unreal.Material,
+        unreal.MaterialFactoryNew(),
+    )
+    mel.delete_all_material_expressions(mat)
+    safe_set_prop(mat, "blend_mode", unreal.BlendMode.BLEND_MASKED)
+    safe_set_prop(mat, "shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    safe_set_prop(mat, "two_sided", True)
+    safe_set_prop(mat, "opacity_mask_clip_value", 0.33)
+
+    mst = unreal.MaterialSamplerType
+    default_mask_tex = default_texs.get("roughness") or default_texs.get("ao")
+    tex_albedo = create_tex_param(mat, "AlbedoTex", default_texs.get("albedo"), mst.SAMPLERTYPE_COLOR, -760, -340)
+    tex_alpha = create_tex_param(mat, "AlphaTex", default_mask_tex, mst.SAMPLERTYPE_MASKS, -760, -40)
+    tex_normal = create_tex_param(mat, "NormalTex", default_texs.get("normal"), mst.SAMPLERTYPE_NORMAL, -760, 260)
+    tex_rough = create_tex_param(mat, "RoughnessTex", default_mask_tex, mst.SAMPLERTYPE_MASKS, -760, 560)
+
+    # BaseColor: AlbedoTex.RGB * TintColor.RGB
+    tint_col = create_vector_param(mat, "TintColor", (1.0, 1.0, 1.0, 1.0), -500, -480)
+    base_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -240, -360)
+    mel.connect_material_expressions(tex_albedo, "RGB", base_mul, "A")
+    mel.connect_material_expressions(tint_col, "RGB", base_mul, "B")
+    mel.connect_material_property(base_mul, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    # OpacityMask: Saturate(AlphaTex.R * AlphaScale) using R channel of grayscale mask texture
+    alpha_scale = create_scalar_param(mat, "AlphaScale", 1.0, -500, 40)
+    alpha_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -300, -20)
+    mel.connect_material_expressions(tex_alpha, "R", alpha_mul, "A")
+    mel.connect_material_expressions(alpha_scale, "", alpha_mul, "B")
+    alpha_sat = mel.create_material_expression(mat, unreal.MaterialExpressionSaturate, -120, -20)
+    mel.connect_material_expressions(alpha_mul, "", alpha_sat, "")
+    mel.connect_material_property(alpha_sat, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+
+    # Normal: Lerp(Flat(0,0,1), NormalTex.RGB, NormalStrength)
+    flat_n = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -500, 200)
+    safe_set_prop(flat_n, "constant", unreal.LinearColor(0.0, 0.0, 1.0, 1.0))
+    norm_str = create_scalar_param(mat, "NormalStrength", 1.0, -500, 340)
+    final_norm = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -180, 260)
+    mel.connect_material_expressions(flat_n, "", final_norm, "A")
+    mel.connect_material_expressions(tex_normal, "RGB", final_norm, "B")
+    mel.connect_material_expressions(norm_str, "", final_norm, "Alpha")
+    mel.connect_material_property(final_norm, "", unreal.MaterialProperty.MP_NORMAL)
+
+    # Roughness: Lerp(RoughnessMin, RoughnessMax, Saturate(RoughnessTex.R))
+    r_min = create_scalar_param(mat, "RoughnessMin", 0.34, -500, 480)
+    r_max = create_scalar_param(mat, "RoughnessMax", 0.56, -500, 580)
+    r_sat = mel.create_material_expression(mat, unreal.MaterialExpressionSaturate, -500, 680)
+    mel.connect_material_expressions(tex_rough, "R", r_sat, "")
+    final_rough = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -180, 560)
+    mel.connect_material_expressions(r_min, "", final_rough, "A")
+    mel.connect_material_expressions(r_max, "", final_rough, "B")
+    mel.connect_material_expressions(r_sat, "", final_rough, "Alpha")
+    mel.connect_material_property(final_rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    # Restrained Fresnel wet cold-cyan silhouette rim + low BaseSpecular so hair stays
+    # deep obsidian jet-black under direct flashlight (zero ashy grey-brown dielectric blowout!)
+    fresnel = mel.create_material_expression(mat, unreal.MaterialExpressionFresnel, -680, 880)
+    safe_set_prop(fresnel, "exponent", 5.0)
+    safe_set_prop(fresnel, "base_reflect_fraction", 0.012)
+    rim_int = create_scalar_param(mat, "RimIntensity", 0.34, -680, 1020)
+    rim_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -460, 920)
+    mel.connect_material_expressions(fresnel, "", rim_mul, "A")
+    mel.connect_material_expressions(rim_int, "", rim_mul, "B")
+    rim_sat = mel.create_material_expression(mat, unreal.MaterialExpressionSaturate, -300, 920)
+    mel.connect_material_expressions(rim_mul, "", rim_sat, "")
+
+    base_spec = create_scalar_param(mat, "BaseSpecular", 0.10, -320, 800)
+    spec_gain = create_scalar_param(mat, "SpecularRimGain", 0.08, -320, 1040)
+    spec_delta = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -140, 920)
+    mel.connect_material_expressions(rim_sat, "", spec_delta, "A")
+    mel.connect_material_expressions(spec_gain, "", spec_delta, "B")
+    spec_sum = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, 10, 880)
+    mel.connect_material_expressions(base_spec, "", spec_sum, "A")
+    mel.connect_material_expressions(spec_delta, "", spec_sum, "B")
+    final_spec = mel.create_material_expression(mat, unreal.MaterialExpressionSaturate, 140, 880)
+    mel.connect_material_expressions(spec_sum, "", final_spec, "")
+    mel.connect_material_property(final_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+
+    rim_col = create_vector_param(mat, "RimColor", (0.016, 0.032, 0.048, 1.0), -320, 1140)
+    rim_em = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 40, 1060)
+    mel.connect_material_expressions(rim_sat, "", rim_em, "A")
+    mel.connect_material_expressions(rim_col, "RGB", rim_em, "B")
+    mel.connect_material_property(rim_em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+    mel.layout_material_expressions(mat)
+    _set_material_usage_flags(mat, nanite=True, instanced_static_meshes=True, skeletal_mesh=True)
+    _safe_recompile_material(mat)
+    asset_save_loaded(mat, only_if_is_dirty=False)
+    log_info("Built master material: /Game/Materials/Master/M_Ghost_Hair_Masked (BLEND_MASKED + TwoSided + Wet Rim + SkeletalMesh)")
     return mat
 
 
@@ -1951,9 +2546,10 @@ def build_master_paper_card_material(default_tex: Any) -> Any:
     mel.connect_material_property(sss_final, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
 
     mel.layout_material_expressions(mat)
+    _set_material_usage_flags(mat, nanite=True, instanced_static_meshes=True)
     _safe_recompile_material(mat)
     asset_save_loaded(mat, only_if_is_dirty=False)
-    log_info("Built master material: /Game/Materials/Master/M_Paper_Subsurface_Card (MSM_TWO_SIDED_FOLIAGE)")
+    log_info("Built master material: /Game/Materials/Master/M_Paper_Subsurface_Card (MSM_TWO_SIDED_FOLIAGE + Nanite/ISM)")
     return mat
 
 
@@ -1988,9 +2584,10 @@ def build_master_enamel_card_material(default_tex: Any) -> Any:
     mel.connect_material_property(plaque_metal, "", unreal.MaterialProperty.MP_METALLIC)
 
     mel.layout_material_expressions(mat)
+    _set_material_usage_flags(mat, nanite=True, instanced_static_meshes=True)
     _safe_recompile_material(mat)
     asset_save_loaded(mat, only_if_is_dirty=False)
-    log_info("Built master material: /Game/Materials/Master/M_Enamel_Plaque_Card")
+    log_info("Built master material: /Game/Materials/Master/M_Enamel_Plaque_Card (Nanite/ISM)")
     return mat
 
 
@@ -2060,9 +2657,278 @@ def build_master_flicker_light_function() -> Any:
     return mat
 
 
+MPC_CORRIDOR_LIGHTING_NAME = "MPC_CorridorLighting"
+
+
+def ensure_corridor_lighting_mpc() -> Any:
+    """
+    Create or load /Game/Materials/Master/MPC_CorridorLighting with:
+      - Scalar 'CeilingEmissiveMult' (default 1.0): global corridor dim/blackout sync
+      - Vector 'GhostProxFlicker' (default (0, 0, -99999, 0)): RGB = GhostWorldLoc.XYZ, A = active_strength (0..1)
+        for zero-draw-call HISM-safe GPU proximity ceiling bulb flicker.
+    """
+    ensure_dir(MAT_MASTER_DIR)
+    mpc_path = f"{MAT_MASTER_DIR}/{MPC_CORRIDOR_LIGHTING_NAME}"
+    mpc = asset_load(mpc_path) if asset_exists(mpc_path) else None
+    if mpc is None:
+        mpc = get_or_create_asset(
+            MPC_CORRIDOR_LIGHTING_NAME,
+            MAT_MASTER_DIR,
+            unreal.MaterialParameterCollection,
+            unreal.MaterialParameterCollectionFactoryNew(),
+        )
+    if mpc is not None:
+        dirty = False
+        existing_scalars = list(safe_get_prop(mpc, "scalar_parameters") or [])
+        has_scalar = any(
+            str(safe_get_prop(sp_ex, "parameter_name") or "") == "CeilingEmissiveMult"
+            for sp_ex in existing_scalars
+        )
+        if not has_scalar:
+            sp = unreal.CollectionScalarParameter()
+            safe_set_prop(sp, "parameter_name", "CeilingEmissiveMult")
+            safe_set_prop(sp, "default_value", 1.0)
+            existing_scalars.append(sp)
+            safe_set_prop(mpc, "scalar_parameters", existing_scalars)
+            dirty = True
+
+        existing_vecs = list(safe_get_prop(mpc, "vector_parameters") or [])
+        has_vec = any(
+            str(safe_get_prop(vp_ex, "parameter_name") or "") == "GhostProxFlicker"
+            for vp_ex in existing_vecs
+        )
+        if not has_vec:
+            vp = unreal.CollectionVectorParameter()
+            safe_set_prop(vp, "parameter_name", "GhostProxFlicker")
+            safe_set_prop(vp, "default_value", unreal.LinearColor(0.0, 0.0, -99999.0, 0.0))
+            existing_vecs.append(vp)
+            safe_set_prop(mpc, "vector_parameters", existing_vecs)
+            dirty = True
+
+        if dirty:
+            if hasattr(mpc, "post_edit_change"):
+                try:
+                    mpc.post_edit_change()
+                except Exception:
+                    pass
+            asset_save_loaded(mpc, only_if_is_dirty=False)
+            log_info(
+                f"Updated MaterialParameterCollection: {mpc_path} (CeilingEmissiveMult=1.0, GhostProxFlicker=(0,0,-99999,0))"
+            )
+    return mpc
+
+
+def _wire_ceiling_power_gate(mat: Any, mel: Any, em_node: Any, mpc: Any, x0: int = -120, y0: int = 160) -> Any:
+    """
+    Gate emissive by UseCeilingPower (default 0.0 so LEDs/flashlight lens stay unaffected):
+      - Global corridor power via MPC_CorridorLighting.CeilingEmissiveMult
+      - Zero-draw-call HISM-safe GPU proximity flicker via MPC_CorridorLighting.GhostProxFlicker:
+          dist = length(AbsoluteWorldPosition.XY - GhostProxFlicker.RG)
+          prox = saturate(1.0 - dist / 420.0) * saturate(GhostProxFlicker.A)
+          phase = dot(floor((AbsoluteWorldPosition.XY + (80,80)) / 160.0), (12.9898, 78.233))
+          wave = sin(t*19.3 + ph) * sin(t*43.7 + ph*1.7) + sin(t*7.9 + ph*0.6)
+          chase (A > 0.85) dips sharper [0.08..1.12]; patrol dips milder [0.25..1.05]
+          prox_mult = lerp(1.0, wave_dip, prox)
+        When GhostProxFlicker.A == 0 or dist >= 420, prox_mult == 1.0 (100% identical to before).
+    """
+    if mpc is None:
+        return em_node
+
+    def _const(val: float, cx: int, cy: int) -> Any:
+        n = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, cx, cy)
+        safe_set_prop(n, "r", float(val))
+        return n
+
+    def _mask(src: Any, r: bool, g: bool, b: bool, a: bool, cx: int, cy: int) -> Any:
+        m = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, cx, cy)
+        safe_set_prop(m, "r", r)
+        safe_set_prop(m, "g", g)
+        safe_set_prop(m, "b", b)
+        safe_set_prop(m, "a", a)
+        mel.connect_material_expressions(src, "", m, "")
+        return m
+
+    def _rad_sine(in_expr: Any, cx: int, cy: int) -> Any:
+        sn = mel.create_material_expression(mat, unreal.MaterialExpressionSine, cx, cy)
+        # UE MaterialExpressionSine defaults to period=1.0 (2*pi*x); set 2*pi so input is standard radians.
+        safe_set_prop(sn, "period", 2.0 * math.pi)
+        mel.connect_material_expressions(in_expr, "", sn, "")
+        return sn
+
+    # 1) Global corridor power multiplier (CeilingEmissiveMult)
+    cp_ceil = mel.create_material_expression(mat, unreal.MaterialExpressionCollectionParameter, x0 - 260, y0 + 20)
+    safe_set_prop(cp_ceil, "collection", mpc)
+    safe_set_prop(cp_ceil, "parameter_name", "CeilingEmissiveMult")
+    if hasattr(cp_ceil, "post_edit_change"):
+        try:
+            cp_ceil.post_edit_change()
+        except Exception:
+            pass
+
+    # 2) Ghost proximity vector parameter (RGB = GhostWorldLoc.XYZ, A = active_strength 0..1)
+    py = y0 + 320
+    cp_ghost = mel.create_material_expression(mat, unreal.MaterialExpressionCollectionParameter, x0 - 1500, py + 120)
+    safe_set_prop(cp_ghost, "collection", mpc)
+    safe_set_prop(cp_ghost, "parameter_name", "GhostProxFlicker")
+    if hasattr(cp_ghost, "post_edit_change"):
+        try:
+            cp_ghost.post_edit_change()
+        except Exception:
+            pass
+
+    world_pos = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, x0 - 1500, py - 40)
+    wp_xy = _mask(world_pos, True, True, False, False, x0 - 1320, py - 40)
+    ghost_xy = _mask(cp_ghost, True, True, False, False, x0 - 1320, py + 100)
+    ghost_a_raw = _mask(cp_ghost, False, False, False, True, x0 - 1320, py + 220)
+    ghost_a = mel.create_material_expression(mat, unreal.MaterialExpressionSaturate, x0 - 1160, py + 220)
+    mel.connect_material_expressions(ghost_a_raw, "", ghost_a, "")
+
+    # 2D horizontal distance dist = sqrt(dx^2 + dy^2 + 1e-4)
+    delta_xy = mel.create_material_expression(mat, unreal.MaterialExpressionSubtract, x0 - 1140, py + 20)
+    mel.connect_material_expressions(wp_xy, "", delta_xy, "A")
+    mel.connect_material_expressions(ghost_xy, "", delta_xy, "B")
+    delta_sq = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x0 - 1000, py + 20)
+    mel.connect_material_expressions(delta_xy, "", delta_sq, "A")
+    mel.connect_material_expressions(delta_xy, "", delta_sq, "B")
+    dx2 = _mask(delta_sq, True, False, False, False, x0 - 860, py - 10)
+    dy2 = _mask(delta_sq, False, True, False, False, x0 - 860, py + 70)
+    dist_sq = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, x0 - 720, py + 20)
+    mel.connect_material_expressions(dx2, "", dist_sq, "A")
+    mel.connect_material_expressions(dy2, "", dist_sq, "B")
+    dist_sq_safe = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, x0 - 580, py + 20)
+    mel.connect_material_expressions(dist_sq, "", dist_sq_safe, "A")
+    mel.connect_material_expressions(_const(0.0001, x0 - 720, py + 110), "", dist_sq_safe, "B")
+    dist_node = mel.create_material_expression(mat, unreal.MaterialExpressionSquareRoot, x0 - 440, py + 20)
+    mel.connect_material_expressions(dist_sq_safe, "", dist_node, "")
+
+    # prox = saturate(1.0 - dist / 420.0) * saturate(GhostProxFlicker.A)
+    dist_norm = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x0 - 300, py + 20)
+    mel.connect_material_expressions(dist_node, "", dist_norm, "A")
+    mel.connect_material_expressions(_const(1.0 / 420.0, x0 - 440, py + 110), "", dist_norm, "B")
+    dist_inv = mel.create_material_expression(mat, unreal.MaterialExpressionOneMinus, x0 - 160, py + 20)
+    mel.connect_material_expressions(dist_norm, "", dist_inv, "")
+    dist_falloff = mel.create_material_expression(mat, unreal.MaterialExpressionSaturate, x0 - 40, py + 20)
+    mel.connect_material_expressions(dist_inv, "", dist_falloff, "")
+    prox = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x0 + 100, py + 60)
+    mel.connect_material_expressions(dist_falloff, "", prox, "A")
+    mel.connect_material_expressions(ghost_a, "", prox, "B")
+
+    # 3) Quantized per-fixture phase offset (half-cell biased 160cm grid aligns cleanly with 320cm corridor bays & 114cm tubes)
+    wy = py + 360
+    cell_bias = mel.create_material_expression(mat, unreal.MaterialExpressionConstant2Vector, x0 - 1500, wy)
+    safe_set_prop(cell_bias, "r", 80.0)
+    safe_set_prop(cell_bias, "g", 80.0)
+    wp_biased = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, x0 - 1320, wy)
+    mel.connect_material_expressions(wp_xy, "", wp_biased, "A")
+    mel.connect_material_expressions(cell_bias, "", wp_biased, "B")
+    wp_cell_f = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x0 - 1180, wy)
+    mel.connect_material_expressions(wp_biased, "", wp_cell_f, "A")
+    mel.connect_material_expressions(_const(1.0 / 160.0, x0 - 1320, wy + 90), "", wp_cell_f, "B")
+    wp_cell = mel.create_material_expression(mat, unreal.MaterialExpressionFloor, x0 - 1040, wy)
+    mel.connect_material_expressions(wp_cell_f, "", wp_cell, "")
+    cell_x = _mask(wp_cell, True, False, False, False, x0 - 900, wy - 40)
+    cell_y = _mask(wp_cell, False, True, False, False, x0 - 900, wy + 50)
+    ph_x = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x0 - 740, wy - 40)
+    mel.connect_material_expressions(cell_x, "", ph_x, "A")
+    mel.connect_material_expressions(_const(12.9898, x0 - 900, wy - 120), "", ph_x, "B")
+    ph_y = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x0 - 740, wy + 50)
+    mel.connect_material_expressions(cell_y, "", ph_y, "A")
+    mel.connect_material_expressions(_const(78.233, x0 - 900, wy + 130), "", ph_y, "B")
+    ph = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, x0 - 580, wy)
+    mel.connect_material_expressions(ph_x, "", ph, "A")
+    mel.connect_material_expressions(ph_y, "", ph, "B")
+
+    # 4) Multi-frequency irregular flicker wave: sin(t*19.3 + ph) * sin(t*43.7 + ph*1.7) + sin(t*7.9 + ph*0.6)
+    t_node = mel.create_material_expression(mat, unreal.MaterialExpressionTime, x0 - 1040, wy + 240)
+
+    def _wave_term(t_freq: float, ph_scale: float, ty: int) -> Any:
+        tm = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x0 - 740, ty)
+        mel.connect_material_expressions(t_node, "", tm, "A")
+        mel.connect_material_expressions(_const(t_freq, x0 - 900, ty + 50), "", tm, "B")
+        if abs(ph_scale - 1.0) > 1e-4:
+            pm = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x0 - 580, ty + 60)
+            mel.connect_material_expressions(ph, "", pm, "A")
+            mel.connect_material_expressions(_const(ph_scale, x0 - 740, ty + 90), "", pm, "B")
+        else:
+            pm = ph
+        arg = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, x0 - 420, ty)
+        mel.connect_material_expressions(tm, "", arg, "A")
+        mel.connect_material_expressions(pm, "", arg, "B")
+        return _rad_sine(arg, x0 - 280, ty)
+
+    s_a = _wave_term(19.3, 1.0, wy + 180)
+    s_b = _wave_term(43.7, 1.7, wy + 310)
+    s_c = _wave_term(7.9, 0.6, wy + 440)
+
+    s_ab = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x0 - 120, wy + 240)
+    mel.connect_material_expressions(s_a, "", s_ab, "A")
+    mel.connect_material_expressions(s_b, "", s_ab, "B")
+    wave_raw = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, x0 + 20, wy + 300)
+    mel.connect_material_expressions(s_ab, "", wave_raw, "A")
+    mel.connect_material_expressions(s_c, "", wave_raw, "B")
+
+    # Normalize wave_raw [-2..+2] -> wave_norm [0..1]
+    w_scale = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x0 + 160, wy + 300)
+    mel.connect_material_expressions(wave_raw, "", w_scale, "A")
+    mel.connect_material_expressions(_const(0.28, x0 + 20, wy + 390), "", w_scale, "B")
+    w_bias = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, x0 + 300, wy + 300)
+    mel.connect_material_expressions(w_scale, "", w_bias, "A")
+    mel.connect_material_expressions(_const(0.50, x0 + 160, wy + 390), "", w_bias, "B")
+    wave_norm = mel.create_material_expression(mat, unreal.MaterialExpressionSaturate, x0 + 440, wy + 300)
+    mel.connect_material_expressions(w_bias, "", wave_norm, "")
+
+    # 5) Remap wave_norm to patrol [0.25..1.05] vs chase (A > 0.85) [0.08..1.12]
+    chase_sub = mel.create_material_expression(mat, unreal.MaterialExpressionSubtract, x0 - 80, py + 240)
+    mel.connect_material_expressions(ghost_a, "", chase_sub, "A")
+    mel.connect_material_expressions(_const(0.82, x0 - 220, py + 290), "", chase_sub, "B")
+    chase_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x0 + 60, py + 240)
+    mel.connect_material_expressions(chase_sub, "", chase_mul, "A")
+    mel.connect_material_expressions(_const(12.0, x0 - 80, py + 310), "", chase_mul, "B")
+    chase_t = mel.create_material_expression(mat, unreal.MaterialExpressionSaturate, x0 + 200, py + 240)
+    mel.connect_material_expressions(chase_mul, "", chase_t, "")
+
+    dip_min = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, x0 + 360, py + 170)
+    mel.connect_material_expressions(_const(0.25, x0 + 200, py + 140), "", dip_min, "A")
+    mel.connect_material_expressions(_const(0.08, x0 + 200, py + 200), "", dip_min, "B")
+    mel.connect_material_expressions(chase_t, "", dip_min, "Alpha")
+
+    dip_max = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, x0 + 360, py + 290)
+    mel.connect_material_expressions(_const(1.05, x0 + 200, py + 280), "", dip_max, "A")
+    mel.connect_material_expressions(_const(1.12, x0 + 200, py + 340), "", dip_max, "B")
+    mel.connect_material_expressions(chase_t, "", dip_max, "Alpha")
+
+    wave_dip = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, x0 + 540, py + 240)
+    mel.connect_material_expressions(dip_min, "", wave_dip, "A")
+    mel.connect_material_expressions(dip_max, "", wave_dip, "B")
+    mel.connect_material_expressions(wave_norm, "", wave_dip, "Alpha")
+
+    prox_mult = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, x0 + 700, py + 120)
+    mel.connect_material_expressions(_const(1.0, x0 + 540, py + 60), "", prox_mult, "A")
+    mel.connect_material_expressions(wave_dip, "", prox_mult, "B")
+    mel.connect_material_expressions(prox, "", prox_mult, "Alpha")
+
+    # 6) Combine CeilingEmissiveMult * prox_mult and gate by UseCeilingPower
+    ceil_combined = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x0 + 20, y0 + 20)
+    mel.connect_material_expressions(cp_ceil, "", ceil_combined, "A")
+    mel.connect_material_expressions(prox_mult, "", ceil_combined, "B")
+
+    c_one = _const(1.0, x0 - 220, y0 - 80)
+    use_cp = create_scalar_param(mat, "UseCeilingPower", 0.0, x0 - 220, y0 + 130)
+    lerp_p = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, x0 + 180, y0)
+    mel.connect_material_expressions(c_one, "", lerp_p, "A")
+    mel.connect_material_expressions(ceil_combined, "", lerp_p, "B")
+    mel.connect_material_expressions(use_cp, "", lerp_p, "Alpha")
+
+    gated = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x0 + 350, y0 - 80)
+    mel.connect_material_expressions(em_node, "", gated, "A")
+    mel.connect_material_expressions(lerp_p, "", gated, "B")
+    return gated
+
+
 def build_master_emissive_flicker_material() -> Any:
-    """Build M_Emissive_Bulb_Flicker synced in real-time to M_LightFunction_Flicker."""
+    """Build M_Emissive_Bulb_Flicker synced in real-time to M_LightFunction_Flicker & MPC_CorridorLighting."""
     mel = unreal.MaterialEditingLibrary
+    mpc = ensure_corridor_lighting_mpc()
     mat = get_or_create_asset(
         "M_Emissive_Bulb_Flicker",
         MAT_MASTER_DIR,
@@ -2084,15 +2950,17 @@ def build_master_emissive_flicker_material() -> Any:
     em_flicker = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -100, 0)
     mel.connect_material_expressions(em_base, "", em_flicker, "A")
     mel.connect_material_expressions(wave, "", em_flicker, "B")
+    em_final = _wire_ceiling_power_gate(mat, mel, em_flicker, mpc, x0=120, y0=120)
 
     mel.connect_material_property(tint, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    mel.connect_material_property(em_flicker, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.connect_material_property(em_final, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
     mel.layout_material_expressions(mat)
+    _set_material_usage_flags(mat, nanite=True, instanced_static_meshes=True)
     _safe_recompile_material(mat)
     asset_save_loaded(mat, only_if_is_dirty=False)
-    log_info("Built master material: /Game/Materials/Master/M_Emissive_Bulb_Flicker")
+    log_info("Built master material: /Game/Materials/Master/M_Emissive_Bulb_Flicker (MPC_CorridorLighting + Nanite/ISM)")
     return mat
 
 
@@ -2359,6 +3227,8 @@ def build_master_glass_material(rain_tex: Optional[Any] = None) -> Any:
     safe_set_prop(gnoise, "levels", 2)
     safe_set_prop(gnoise, "output_min", 0.0)
     safe_set_prop(gnoise, "output_max", 1.0)
+    if hasattr(unreal, "NoiseFunction") and hasattr(unreal.NoiseFunction, "NOISEFUNCTION_GRADIENT_TEX3D"):
+        safe_set_prop(gnoise, "noise_function", unreal.NoiseFunction.NOISEFUNCTION_GRADIENT_TEX3D)
     mel.connect_material_expressions(gpos, "", gnoise, "Position")
 
     rough_min = create_scalar_param(mat, "GlassRoughnessMin", 0.03, -420, 120)
@@ -2424,9 +3294,11 @@ def build_master_glass_material(rain_tex: Optional[Any] = None) -> Any:
     mel.connect_material_property(opac_lerp, "", unreal.MaterialProperty.MP_OPACITY)
 
     mel.layout_material_expressions(mat)
+    # Translucent glass MUST stay non-Nanite, but needs ISM flag for batched SM_Ceiling_Bay_Beam HISMs!
+    _set_material_usage_flags(mat, nanite=False, instanced_static_meshes=True)
     _safe_recompile_material(mat)
     asset_save_loaded(mat, only_if_is_dirty=False)
-    log_info("Built master material: /Game/Materials/Master/M_Glass_Dirty (with animated raindrop streak sheen)")
+    log_info("Built master material: /Game/Materials/Master/M_Glass_Dirty (raindrop sheen + ISM)")
     return mat
 
 
@@ -2455,9 +3327,11 @@ def build_master_opaque_glass_material() -> Any:
 
     gnoise = mel.create_material_expression(mat, unreal.MaterialExpressionNoise, -580, 240)
     safe_set_prop(gnoise, "scale", 1.0)
-    safe_set_prop(gnoise, "levels", 3)
+    safe_set_prop(gnoise, "levels", 2)
     safe_set_prop(gnoise, "output_min", 0.0)
     safe_set_prop(gnoise, "output_max", 1.0)
+    if hasattr(unreal, "NoiseFunction") and hasattr(unreal.NoiseFunction, "NOISEFUNCTION_GRADIENT_TEX3D"):
+        safe_set_prop(gnoise, "noise_function", unreal.NoiseFunction.NOISEFUNCTION_GRADIENT_TEX3D)
     mel.connect_material_expressions(gpos, "", gnoise, "Position")
 
     rough_min = create_scalar_param(mat, "GlassRoughnessMin", 0.05, -420, 120)
@@ -2473,15 +3347,17 @@ def build_master_opaque_glass_material() -> Any:
     mel.connect_material_property(rough_lerp, "", unreal.MaterialProperty.MP_ROUGHNESS)
 
     mel.layout_material_expressions(mat)
+    _set_material_usage_flags(mat, nanite=True, instanced_static_meshes=True)
     _safe_recompile_material(mat)
     asset_save_loaded(mat, only_if_is_dirty=False)
-    log_info("Built master material: /Game/Materials/Master/M_Glass_OpaqueDark")
+    log_info("Built master material: /Game/Materials/Master/M_Glass_OpaqueDark (Fast 2-oct LUT + Nanite/ISM)")
     return mat
 
 
 def build_master_emissive_material() -> Any:
-    """Build M_Emissive_Bulb for warm caged corridor bulbs & distant exterior lit windows."""
+    """Build M_Emissive_Bulb for warm caged corridor bulbs (opt-in MPC_CorridorLighting dimming) & indicator LEDs."""
     mel = unreal.MaterialEditingLibrary
+    mpc = ensure_corridor_lighting_mpc()
     mat = get_or_create_asset(
         "M_Emissive_Bulb",
         MAT_MASTER_DIR,
@@ -2491,21 +3367,23 @@ def build_master_emissive_material() -> Any:
     mel.delete_all_material_expressions(mat)
     safe_set_prop(mat, "blend_mode", unreal.BlendMode.BLEND_OPAQUE)
 
-    tint = create_vector_param(mat, "EmissiveTint", (1.0, 0.70, 0.34, 1.0), -520, -100)
-    intensity = create_scalar_param(mat, "EmissiveIntensity", 18.0, -520, 80)
+    tint = create_vector_param(mat, "EmissiveTint", (1.0, 0.78, 0.48, 1.0), -520, -100)
+    intensity = create_scalar_param(mat, "EmissiveIntensity", 12.0, -520, 80)
     rough = create_scalar_param(mat, "Roughness", 0.16, -520, 180)
     em_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -240, 0)
     mel.connect_material_expressions(tint, "RGB", em_mul, "A")
     mel.connect_material_expressions(intensity, "", em_mul, "B")
+    em_final = _wire_ceiling_power_gate(mat, mel, em_mul, mpc, x0=0, y0=120)
 
     mel.connect_material_property(tint, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    mel.connect_material_property(em_mul, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.connect_material_property(em_final, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
     mel.layout_material_expressions(mat)
+    _set_material_usage_flags(mat, nanite=True, instanced_static_meshes=True)
     _safe_recompile_material(mat)
     asset_save_loaded(mat, only_if_is_dirty=False)
-    log_info("Built master material: /Game/Materials/Master/M_Emissive_Bulb")
+    log_info("Built master material: /Game/Materials/Master/M_Emissive_Bulb (MPC_CorridorLighting + Nanite/ISM)")
     return mat
 
 
@@ -2628,8 +3506,10 @@ def build_all_material_instances(
     first_decal = next(iter(decal_map.values())) if decal_map else {}
 
     rain_tex = generate_and_import_rain_texture()
+    ensure_corridor_lighting_mpc()
     m_arch = _build_or_load_master("M_Arch_Master", build_master_arch_material, default_arch_texs)
     m_skin_sss = _build_or_load_master("M_Skin_SSS", build_master_skin_sss_material, default_arch_texs)
+    m_ghost_hair = _build_or_load_master("M_Ghost_Hair_Masked", build_master_ghost_hair_material, default_arch_texs)
     m_paper_sss = _build_or_load_master("M_Paper_Subsurface", build_master_paper_subsurface_material, default_arch_texs)
     m_paper_card = _build_or_load_master(
         "M_Paper_Subsurface_Card",
@@ -2644,14 +3524,15 @@ def build_all_material_instances(
     m_glass = _build_or_load_master("M_Glass_Dirty", build_master_glass_material, rain_tex=rain_tex)
     m_glass_opaque = _build_or_load_master("M_Glass_OpaqueDark", build_master_opaque_glass_material)
     m_rain_streak = _build_or_load_master("M_Rain_Streak", build_master_rain_streak_material, rain_tex)
-    m_emissive = _build_or_load_master("M_Emissive_Bulb", build_master_emissive_material)
+    m_emissive = _build_or_load_master("M_Emissive_Bulb", build_master_emissive_material, extra_fp="corridor_mpc_v2_ghost_prox")
     m_flicker_lf = _build_or_load_master("M_LightFunction_Flicker", build_master_flicker_light_function)
-    m_emissive_flicker = _build_or_load_master("M_Emissive_Bulb_Flicker", build_master_emissive_flicker_material)
+    m_emissive_flicker = _build_or_load_master("M_Emissive_Bulb_Flicker", build_master_emissive_flicker_material, extra_fp="corridor_mpc_v2_ghost_prox")
     m_decal = _build_or_load_master("M_Decal_Leak", build_master_decal_material, first_decal)
 
     masters: Dict[str, Any] = {
         "arch": m_arch,
         "skin_sss": m_skin_sss,
+        "ghost_hair": m_ghost_hair,
         "paper_sss": m_paper_sss,
         "paper_card": m_paper_card,
         "enamel_card": m_enamel_card,
@@ -2663,6 +3544,8 @@ def build_all_material_instances(
         "emissive_flicker": m_emissive_flicker,
         "decal": m_decal,
     }
+
+    ensure_project_master_usage_flags(masters)
 
     pbr_meta_table = asset_manifest.get("materials", {})
     catalog = mesh_manifest.get("material_catalog", {})
@@ -2687,7 +3570,10 @@ def build_all_material_instances(
                 "catalog": catalog,
                 "puddles": PUDDLE_PRESETS,
                 "rim": FRESNEL_RIM_PRESETS,
-                "rain_v": 2,
+                "rain_v": 3,
+                "corridor_mpc_v": 1,
+                "wet_decal_rough_v": 1,
+                "static_switch_opt_v": 2,
                 "masters_rebuilt": cache.stats["masters_rebuilt"] if cache else 1,
                 "assets_imported": cache.stats["assets_imported"] if cache else 1,
             },
@@ -2814,9 +3700,13 @@ def build_all_material_instances(
             mel.set_material_instance_texture_parameter_value(mic, "MetallicTex", tex_set["metallic"])
             mel.set_material_instance_scalar_parameter_value(mic, "UseMetallicMap", 1.0)
             mel.set_material_instance_scalar_parameter_value(mic, "Metallic", 0.15)
+            if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+                mel.set_material_instance_static_switch_parameter_value(mic, "bUseMetallicMap", True)
         else:
             mel.set_material_instance_scalar_parameter_value(mic, "UseMetallicMap", 0.0)
             mel.set_material_instance_scalar_parameter_value(mic, "Metallic", target_metal)
+            if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+                mel.set_material_instance_static_switch_parameter_value(mic, "bUseMetallicMap", False)
 
         # Art-directed overrides for P.T. / 1999 damp Chinese tenement tonal contrast
         rough_mult = float(meta.get("suggested_roughness_mult", 1.0))
@@ -2853,9 +3743,11 @@ def build_all_material_instances(
         mel.set_material_instance_scalar_parameter_value(mic, "UV_Tiling_U", uv_tile)
         mel.set_material_instance_scalar_parameter_value(mic, "UV_Tiling_V", uv_tile)
 
-        # Localized Wet Puddle Mask (enabled on MI_Floor_TerrazzoWorn ONLY)
+        # Localized Wet Puddle Mask (enabled on MI_Floor_TerrazzoWorn ONLY via StaticSwitch -> 0 noise cost elsewhere!)
         if slot_name in PUDDLE_PRESETS:
             p_str, p_scale, p_bias, p_contrast, wet_r, wet_dark, wet_nflat = PUDDLE_PRESETS[slot_name]
+            if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+                mel.set_material_instance_static_switch_parameter_value(mic, "bUseWetPuddle", p_str > 0.0)
             mel.set_material_instance_scalar_parameter_value(mic, "PuddleStrength", p_str)
             mel.set_material_instance_scalar_parameter_value(mic, "PuddleScale", p_scale)
             mel.set_material_instance_scalar_parameter_value(mic, "PuddleBias", p_bias)
@@ -2864,6 +3756,8 @@ def build_all_material_instances(
             mel.set_material_instance_scalar_parameter_value(mic, "WetAlbedoDarken", wet_dark)
             mel.set_material_instance_scalar_parameter_value(mic, "WetNormalFlatten", wet_nflat)
         else:
+            if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+                mel.set_material_instance_static_switch_parameter_value(mic, "bUseWetPuddle", False)
             mel.set_material_instance_scalar_parameter_value(mic, "PuddleStrength", 0.0)
 
         # Fresnel grazing rim sheen (chains, iron bars, wet green dado, doorways legible in P.T. darkness)
@@ -2893,20 +3787,22 @@ def build_all_material_instances(
 
     bulb_warm = create_material_instance("MI_Emissive_Bulb_WarmPool", MAT_INST_DIR, m_emissive)
     mel.set_material_instance_vector_parameter_value(
-        bulb_warm, "EmissiveTint", unreal.LinearColor(1.0, 0.78, 0.46, 1.0)
+        bulb_warm, "EmissiveTint", unreal.LinearColor(1.0, 0.86, 0.64, 1.0)
     )
-    mel.set_material_instance_scalar_parameter_value(bulb_warm, "EmissiveIntensity", 12.0)
+    mel.set_material_instance_scalar_parameter_value(bulb_warm, "EmissiveIntensity", 9.5)
     mel.set_material_instance_scalar_parameter_value(bulb_warm, "Roughness", 0.16)
+    mel.set_material_instance_scalar_parameter_value(bulb_warm, "UseCeilingPower", 1.0)
     mel.update_material_instance(bulb_warm)
     asset_save_loaded(bulb_warm, only_if_is_dirty=False)
     mi_lookup["MI_Emissive_Bulb_WarmPool"] = bulb_warm
 
     bulb_flicker = create_material_instance("MI_Emissive_Bulb_Flicker", MAT_INST_DIR, m_emissive_flicker)
     mel.set_material_instance_vector_parameter_value(
-        bulb_flicker, "EmissiveTint", unreal.LinearColor(0.74, 0.90, 0.80, 1.0)
+        bulb_flicker, "EmissiveTint", unreal.LinearColor(0.80, 0.94, 0.86, 1.0)
     )
-    mel.set_material_instance_scalar_parameter_value(bulb_flicker, "EmissiveIntensity", 6.5)
+    mel.set_material_instance_scalar_parameter_value(bulb_flicker, "EmissiveIntensity", 6.0)
     mel.set_material_instance_scalar_parameter_value(bulb_flicker, "Roughness", 0.18)
+    mel.set_material_instance_scalar_parameter_value(bulb_flicker, "UseCeilingPower", 1.0)
     mel.update_material_instance(bulb_flicker)
     asset_save_loaded(bulb_flicker, only_if_is_dirty=False)
     mi_lookup["MI_Emissive_Bulb_Flicker"] = bulb_flicker
@@ -2969,8 +3865,10 @@ def build_all_material_instances(
         if dec_texs.get("roughness") is not None:
             mel.set_material_instance_texture_parameter_value(mic, "DecalRoughness", dec_texs["roughness"])
         dec_opacity = 0.44 if dec_id == "Leaking012A" else 0.56
+        # Wet floor seepage decals get low roughness (~0.10-0.18) so UE5 Lumen traces sharp reflections below 0.40 cutoff
+        dec_rough = 0.18 if dec_id in ("Leaking003", "Leaking012A", "Leaking016A") else 0.42
         mel.set_material_instance_scalar_parameter_value(mic, "DecalOpacity", dec_opacity)
-        mel.set_material_instance_scalar_parameter_value(mic, "DecalRoughnessMult", 0.42)
+        mel.set_material_instance_scalar_parameter_value(mic, "DecalRoughnessMult", dec_rough)
         mel.update_material_instance(mic)
         asset_save_loaded(mic, only_if_is_dirty=False)
         decal_mi_lookup[dec_id] = mic
@@ -3140,6 +4038,7 @@ def import_and_build_clutter_assets(
                 "props": sorted(prop_mesh_names),
                 "mats": sorted(prop_mi_names),
                 "cn": sorted(cn_decal_names),
+                "tex_budget_opt_v": 2,
                 "masters_rebuilt": cache.stats["masters_rebuilt"] if cache else 1,
             },
             sort_keys=True,
@@ -3202,7 +4101,9 @@ def import_and_build_clutter_assets(
                 continue
             tex = run_import_task(src, dest_dir, f"T_{mat_id}_{map_type}")
             if tex is not None:
-                configure_imported_texture(tex, map_type, normal_fmt)
+                # Small 1999 clutter props: cap albedo/normal at 1024 and linear masks at 512 for 8GB VRAM hygiene
+                prop_cap = 512 if map_type in ("roughness", "ao", "metallic", "mask") else 1024
+                configure_imported_texture(tex, map_type, normal_fmt, max_size_override=prop_cap)
                 tex_set[map_type] = tex
                 prop_tex_total += 1
 
@@ -3284,11 +4185,17 @@ def import_and_build_clutter_assets(
             mel.set_material_instance_texture_parameter_value(mic, "MetallicTex", tex_set["metallic"])
             mel.set_material_instance_scalar_parameter_value(mic, "UseMetallicMap", 1.0)
             mel.set_material_instance_scalar_parameter_value(mic, "Metallic", 0.0)
+            if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+                mel.set_material_instance_static_switch_parameter_value(mic, "bUseMetallicMap", True)
         else:
             mel.set_material_instance_scalar_parameter_value(mic, "UseMetallicMap", 0.0)
             mel.set_material_instance_scalar_parameter_value(
                 mic, "Metallic", float(spec.get("metallic_scalar", 0.0))
             )
+            if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+                mel.set_material_instance_static_switch_parameter_value(mic, "bUseMetallicMap", False)
+        if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+            mel.set_material_instance_static_switch_parameter_value(mic, "bUseWetPuddle", False)
 
         rim_i, rim_rgb = prop_rim_overrides.get(mat_id, (0.10, (0.012, 0.022, 0.030)))
         mel.set_material_instance_scalar_parameter_value(mic, "RimIntensity", rim_i)
@@ -3415,7 +4322,8 @@ def import_and_build_clutter_assets(
         tex = run_import_task(src, DECAL_CN_TEX_DEST_DIR, f"T_{dec_id}")
         if tex is None:
             continue
-        configure_imported_texture(tex, "albedo", "directx")
+        # Cap CN folk wall notices/couplets/footprints at 1024 (razor sharp CJK text, trims 1536 bloat)
+        configure_imported_texture(tex, "albedo", "directx", max_size_override=1024)
         result["cn_decal_textures"][dec_id] = tex
 
         is_paper = bool(dspec.get("is_subsurface_paper", False))
@@ -3647,11 +4555,23 @@ def spawn_clutter_and_cn_decals(
                 if hasattr(unreal, "ComponentMobility"):
                     safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
                 safe_set_prop(smc, "cast_shadow", bool(inst.get("cast_shadow", True)))
+                safe_set_prop(smc, "affect_distance_field_lighting", False)
+                safe_set_prop(smc, "generate_overlap_events", False)
+                if hasattr(unreal, "CanBeCharacterBase"):
+                    safe_set_prop(smc, "can_character_step_up_on", unreal.CanBeCharacterBase.ECB_NO)
+                safe_set_prop(smc, "ld_max_draw_distance", 1800.0)
+                if hasattr(smc, "set_cull_distance"):
+                    try:
+                        smc.set_cull_distance(1800.0)
+                    except Exception:
+                        pass
                 if not bool(inst.get("collision", True)) and hasattr(unreal, "CollisionEnabled"):
                     try:
                         smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+                        smc.set_collision_profile_name("NoCollision", False)
                     except Exception:
                         pass
+                    safe_set_prop(smc, "can_ever_affect_navigation", False)
             actor.set_actor_scale3d(unreal.Vector(float(scale[0]), float(scale[1]), float(scale[2])))
             prop_count += 1
             if inst["id"] == "Prop_LeakBucket_Bay3N":
@@ -3689,7 +4609,7 @@ def spawn_clutter_and_cn_decals(
                 if comp is not None:
                     safe_set_prop(comp, "decal_material", mi)
                     safe_set_prop(comp, "decal_size", unreal.Vector(float(size[0]), float(size[1]), float(size[2])))
-                    safe_set_prop(comp, "fade_screen_size", 0.0005)
+                    safe_set_prop(comp, "fade_screen_size", 0.012)
                 cn_count += 1
         elif plane_sm is not None:
             # Mount crisp wall-flush quad 0.45cm proud along wall_normal (zero Z-fighting, upright text, real SSS!)
@@ -3723,11 +4643,23 @@ def spawn_clutter_and_cn_decals(
                     if hasattr(unreal, "ComponentMobility"):
                         safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
                     safe_set_prop(smc, "cast_shadow", False)
+                    safe_set_prop(smc, "affect_distance_field_lighting", False)
+                    safe_set_prop(smc, "generate_overlap_events", False)
+                    if hasattr(unreal, "CanBeCharacterBase"):
+                        safe_set_prop(smc, "can_character_step_up_on", unreal.CanBeCharacterBase.ECB_NO)
+                    safe_set_prop(smc, "ld_max_draw_distance", 1800.0)
+                    if hasattr(smc, "set_cull_distance"):
+                        try:
+                            smc.set_cull_distance(1800.0)
+                        except Exception:
+                            pass
                     if hasattr(unreal, "CollisionEnabled"):
                         try:
                             smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+                            smc.set_collision_profile_name("NoCollision", False)
                         except Exception:
                             pass
+                        safe_set_prop(smc, "can_ever_affect_navigation", False)
                 actor.set_actor_scale3d(unreal.Vector(*card_scale))
                 cn_count += 1
 
@@ -4131,14 +5063,17 @@ def import_and_build_character_assets(
     arch_mi_lookup: Dict[str, Any],
 ) -> Dict[str, Any]:
     """
-    Import SM_FP_Hands_Flashlight.fbx & SM_Ghost_LinSuqiu.fbx natively NON-NANITE
-    (100% undecimated fingers, hair, dress & SSS skin), build M_Skin_SSS (warm human
-    preset for Chen Mo hands + cold bloodless preset for Lin Suqiu) and Fresnel-enabled
-    M_Arch_Master / M_Emissive_Bulb instances, and bind every material slot cleanly.
+    Import SM_FP_Hands_Flashlight.fbx, SM_Ghost_LinSuqiu.fbx (natively NON-NANITE),
+    plus optional SK_Ghost_LinSuqiu.fbx (SkeletalMesh) and Anims/AS_Lin_*.fbx (AnimSequences).
+    Builds M_Skin_SSS (Chen Mo & Lin Suqiu skin), M_Ghost_Hair_Masked (two-sided masked alpha hair
+    when T_MAT_Ghost_Hair_alpha.png exists, graceful M_Arch_Master fallback otherwise), and
+    M_Arch_Master / M_Emissive_Bulb instances, binding every StaticMesh & SkeletalMesh slot cleanly.
     """
     result: Dict[str, Any] = {
         "meshes": {},
         "mis": {},
+        "skeletal_meshes": {},
+        "anims": {},
     }
     if char_manifest is None:
         return result
@@ -4147,20 +5082,60 @@ def import_and_build_character_assets(
     m_arch = masters["arch"]
     m_skin_sss = masters["skin_sss"]
     m_emissive = masters["emissive"]
+    m_ghost_hair = masters.get("ghost_hair") or asset_load(f"{MAT_MASTER_DIR}/M_Ghost_Hair_Masked")
 
     ensure_dir(MAT_CHAR_DIR)
     ensure_dir(CHAR_TEX_DEST_DIR)
     ensure_dir(CHAR_MESH_DEST_DIR)
 
+    def _resolve_char_map_sources(mat_id: str, spec: Dict[str, Any]) -> Dict[str, Path]:
+        resolved: Dict[str, Path] = {}
+        for m_type, rel_p in spec.get("maps", {}).items():
+            resolved[m_type] = resolve_raw_path(rel_p, base_is_project=True)
+        mat_subdir = RAW_ASSETS_DIR / "Characters" / "Textures" / mat_id
+        if mat_subdir.is_dir():
+            for m_type in ("albedo", "alpha", "normal", "roughness", "ao", "metallic"):
+                cands = [mat_subdir / f"T_{mat_id}_{m_type}.png"]
+                if m_type == "normal":
+                    cands.append(mat_subdir / f"T_{mat_id}_normal_dx.png")
+                for cand in cands:
+                    if cand.is_file():
+                        resolved[m_type] = cand
+                        break
+        if mat_id == "MAT_Ghost_Hair" and "alpha" not in resolved:
+            alt_alpha = RAW_ASSETS_DIR / "Characters" / "Textures" / "T_Ghost_Hair_alpha.png"
+            if alt_alpha.is_file():
+                resolved["alpha"] = alt_alpha
+        return resolved
+
     cache = _ACTIVE_BUILD_CACHE
     char_mat_items = list(char_manifest.get("character_materials", {}).items())
     char_mesh_items = list(char_manifest.get("meshes", {}).items())
+    resolved_maps_by_mat: Dict[str, Dict[str, Path]] = {
+        mat_id: _resolve_char_map_sources(mat_id, spec) for mat_id, spec in char_mat_items
+    }
+    hair_alpha_src = resolved_maps_by_mat.get("MAT_Ghost_Hair", {}).get("alpha")
+    has_hair_alpha = bool(hair_alpha_src is not None and hair_alpha_src.is_file() and m_ghost_hair is not None)
+
+    sk_ghost_fbx = RAW_ASSETS_DIR / "Characters" / "SK_Ghost_LinSuqiu.fbx"
+    has_sk_ghost = sk_ghost_fbx.is_file()
+    anims_raw_dir = RAW_ASSETS_DIR / "Characters" / "Anims"
+    anim_fbx_files: List[Path] = (
+        sorted(anims_raw_dir.glob("AS_Lin_*.fbx")) if (has_sk_ghost and anims_raw_dir.is_dir()) else []
+    )
+
     char_fp = BuildCache.sha256_text(
         json.dumps(
             {
                 "mats": sorted(k for k, _ in char_mat_items),
                 "meshes": sorted(k for k, _ in char_mesh_items),
                 "masters_rebuilt": cache.stats["masters_rebuilt"] if cache else 1,
+                "ghost_rim_v": 3,
+                "tex_budget_opt_v": 3,
+                "has_hair_alpha": has_hair_alpha,
+                "has_sk_ghost": has_sk_ghost,
+                "anim_stems": [p.stem for p in anim_fbx_files],
+                "sk_ghost_pipeline_v": 2,
             },
             sort_keys=True,
         )
@@ -4169,8 +5144,7 @@ def import_and_build_character_assets(
         all_char_ok = True
         for mat_id, spec in char_mat_items:
             dest_dir = spec.get("ue5_content_dir", f"{CHAR_TEX_DEST_DIR}/{mat_id}")
-            for map_type, rel_path in spec.get("maps", {}).items():
-                src = resolve_raw_path(rel_path, base_is_project=True)
+            for map_type, src in resolved_maps_by_mat.get(mat_id, {}).items():
                 if src.is_file() and not cache.is_asset_cached(src, f"{dest_dir}/T_{mat_id}_{map_type}"):
                     all_char_ok = False
                     break
@@ -4182,10 +5156,24 @@ def import_and_build_character_assets(
                 if src.is_file() and not cache.is_asset_cached(src, f"{CHAR_MESH_DEST_DIR}/{mesh_id}"):
                     all_char_ok = False
                     break
+        if all_char_ok and has_sk_ghost:
+            if not cache.is_asset_cached(sk_ghost_fbx, f"{CHAR_MESH_DEST_DIR}/SK_Ghost_LinSuqiu"):
+                all_char_ok = False
+        if all_char_ok and anim_fbx_files:
+            for anim_fbx in anim_fbx_files:
+                if not cache.is_asset_cached(anim_fbx, f"{CHAR_ANIM_DEST_DIR}/{anim_fbx.stem}"):
+                    all_char_ok = False
+                    break
+
         expected_char_paths = [
             f"{MAT_CHAR_DIR}/{spec.get('ue5_material_instance', f'MI_{mat_id}')}"
             for mat_id, spec in char_mat_items
         ] + [f"{CHAR_MESH_DEST_DIR}/{mesh_id}" for mesh_id, _ in char_mesh_items]
+        if has_sk_ghost:
+            expected_char_paths.append(f"{CHAR_MESH_DEST_DIR}/SK_Ghost_LinSuqiu")
+        for anim_fbx in anim_fbx_files:
+            expected_char_paths.append(f"{CHAR_ANIM_DEST_DIR}/{anim_fbx.stem}")
+
         if all_char_ok and cache.is_mi_group_cached("characters_all", char_fp, expected_char_paths):
             for mat_id, spec in char_mat_items:
                 mi_name = spec.get("ue5_material_instance", f"MI_{mat_id}")
@@ -4194,11 +5182,23 @@ def import_and_build_character_assets(
                 result["mis"][mi_name] = mic
             for mesh_id, _ in char_mesh_items:
                 result["meshes"][mesh_id] = asset_load(f"{CHAR_MESH_DEST_DIR}/{mesh_id}")
-            skipped_ctex = sum(len(s.get("maps", {})) for _, s in char_mat_items)
-            cache.stats["assets_skipped"] += skipped_ctex + len(char_mesh_items)
+            if has_sk_ghost:
+                sk_cached = asset_load(f"{CHAR_MESH_DEST_DIR}/SK_Ghost_LinSuqiu")
+                if sk_cached is not None:
+                    result["skeletal_meshes"]["SK_Ghost_LinSuqiu"] = sk_cached
+            for anim_fbx in anim_fbx_files:
+                anim_cached = asset_load(f"{CHAR_ANIM_DEST_DIR}/{anim_fbx.stem}")
+                if anim_cached is not None:
+                    result["anims"][anim_fbx.stem] = anim_cached
+            skipped_ctex = sum(len(m) for m in resolved_maps_by_mat.values())
+            cache.stats["assets_skipped"] += (
+                skipped_ctex + len(char_mesh_items) + (1 if has_sk_ghost else 0) + len(anim_fbx_files)
+            )
             cache.stats["mis_skipped"] += len(char_mat_items)
             log_info(
-                f"Cache HIT: loaded {len(result['meshes'])} character meshes & {len(char_mat_items)} character MIs (0 reimports)."
+                f"Cache HIT: loaded {len(result['meshes'])} character SMs, "
+                f"{len(result['skeletal_meshes'])} SKs, {len(result['anims'])} anims & "
+                f"{len(char_mat_items)} character MIs (0 reimports)."
             )
             return result
 
@@ -4208,14 +5208,50 @@ def import_and_build_character_assets(
         normal_fmt = spec.get("normal_format", "directx")
         mi_name = spec.get("ue5_material_instance", f"MI_{mat_id}")
         tex_set: Dict[str, Any] = {}
-        for map_type, rel_path in spec.get("maps", {}).items():
-            src = resolve_raw_path(rel_path, base_is_project=True)
+        for map_type, src in resolved_maps_by_mat.get(mat_id, {}).items():
             if not src.is_file():
                 log_warn(f"Missing character texture: {src}")
                 continue
             tex = run_import_task(src, dest_dir, f"T_{mat_id}_{map_type}")
             if tex is not None:
-                configure_imported_texture(tex, map_type, normal_fmt)
+                # Keep close-up FP viewmodel & upgraded 2K Lin Suqiu hero maps sharp (2048); trim minor parts (512-1024)
+                tg = getattr(unreal, "TextureGroup", None)
+                char_lod = None
+                if tg is not None:
+                    if map_type == "albedo":
+                        char_lod = tg.TEXTUREGROUP_CHARACTER
+                    elif map_type == "normal":
+                        char_lod = tg.TEXTUREGROUP_CHARACTER_NORMAL_MAP
+                    else:
+                        char_lod = tg.TEXTUREGROUP_CHARACTER_SPECULAR
+                small_char_slot = mat_id in ("MAT_FP_ClipboardClip", "MAT_Ghost_Eyes", "MAT_Ghost_Shoes")
+                cfg_map_type = "mask" if map_type == "alpha" else map_type
+                if map_type == "alpha":
+                    char_cap = 2048
+                elif small_char_slot:
+                    char_cap = 512
+                elif map_type in ("roughness", "ao", "metallic", "mask"):
+                    char_cap = (
+                        1024
+                        if mat_id in ("MAT_FP_HandSkin", "MAT_FP_FlashlightBody", "MAT_Ghost_FaceSkin", "MAT_Ghost_Hair")
+                        else 512
+                    )
+                else:
+                    char_cap = (
+                        2048
+                        if mat_id
+                        in (
+                            "MAT_FP_HandSkin",
+                            "MAT_FP_Sleeve",
+                            "MAT_FP_FlashlightBody",
+                            "MAT_Ghost_FaceSkin",
+                            "MAT_Ghost_BodySkin",
+                            "MAT_Ghost_Dress",
+                            "MAT_Ghost_Hair",
+                        )
+                        else 1024
+                    )
+                configure_imported_texture(tex, cfg_map_type, normal_fmt, max_size_override=char_cap, lod_group=char_lod)
                 tex_set[map_type] = tex
                 tex_total += 1
 
@@ -4234,7 +5270,41 @@ def import_and_build_character_assets(
             result["mis"][mi_name] = mic
             continue
 
-        # 2) Photoreal Subsurface Scattering Skin (M_Skin_SSS)
+        # 2) Two-Sided Masked Alpha Hair (M_Ghost_Hair_Masked) when T_MAT_Ghost_Hair_alpha.png exists
+        if mat_id == "MAT_Ghost_Hair" and tex_set.get("alpha") is not None and m_ghost_hair is not None:
+            mic = create_material_instance(mi_name, MAT_CHAR_DIR, m_ghost_hair)
+            if tex_set.get("albedo") is not None:
+                mel.set_material_instance_texture_parameter_value(mic, "AlbedoTex", tex_set["albedo"])
+            mel.set_material_instance_texture_parameter_value(mic, "AlphaTex", tex_set["alpha"])
+            if tex_set.get("normal") is not None:
+                mel.set_material_instance_texture_parameter_value(mic, "NormalTex", tex_set["normal"])
+            if tex_set.get("roughness") is not None:
+                mel.set_material_instance_texture_parameter_value(mic, "RoughnessTex", tex_set["roughness"])
+            mel.set_material_instance_vector_parameter_value(
+                mic, "TintColor", unreal.LinearColor(0.55, 0.58, 0.64, 1.0)
+            )
+            mel.set_material_instance_scalar_parameter_value(mic, "AlphaScale", 1.0)
+            mel.set_material_instance_scalar_parameter_value(
+                mic, "NormalStrength", float(spec.get("normal_strength", 1.15))
+            )
+            mel.set_material_instance_scalar_parameter_value(mic, "RoughnessMin", 0.34)
+            mel.set_material_instance_scalar_parameter_value(mic, "RoughnessMax", 0.56)
+            mel.set_material_instance_scalar_parameter_value(mic, "BaseSpecular", 0.10)
+            mel.set_material_instance_scalar_parameter_value(mic, "SpecularRimGain", 0.08)
+            mel.set_material_instance_scalar_parameter_value(mic, "RimIntensity", 0.34)
+            mel.set_material_instance_vector_parameter_value(
+                mic, "RimColor", unreal.LinearColor(0.016, 0.032, 0.048, 1.0)
+            )
+            mel.update_material_instance(mic)
+            asset_save_loaded(mic, only_if_is_dirty=False)
+            result["mis"][mat_id] = mic
+            result["mis"][mi_name] = mic
+            log_info(
+                f"Wired {mi_name} -> M_Ghost_Hair_Masked (two-sided masked alpha hair + wet cold-cyan rim)."
+            )
+            continue
+
+        # 3) Photoreal Subsurface Scattering Skin (M_Skin_SSS)
         if spec.get("is_skin_sss", False):
             mic = create_material_instance(mi_name, MAT_CHAR_DIR, m_skin_sss)
             if tex_set.get("albedo") is not None:
@@ -4273,15 +5343,15 @@ def import_and_build_character_assets(
                 mel.set_material_instance_vector_parameter_value(
                     mic, "SubsurfaceColor", unreal.LinearColor(sss_rgb[0] * 0.48, sss_rgb[1] * 0.48, sss_rgb[2] * 0.48, 1.0)
                 )
-                mel.set_material_instance_scalar_parameter_value(mic, "SubsurfaceStrength", 0.22)
-                mel.set_material_instance_scalar_parameter_value(mic, "SubsurfaceOpacity", 0.86)
+                mel.set_material_instance_scalar_parameter_value(mic, "SubsurfaceStrength", 0.14)
+                mel.set_material_instance_scalar_parameter_value(mic, "SubsurfaceOpacity", 0.88)
                 rim_rgb = spec.get("rim_color_rgb", [0.16, 0.30, 0.48])
-                # Crisp icy-cyan moonlight Fresnel rim carving silhouette out of the dark window bars!
-                mel.set_material_instance_scalar_parameter_value(mic, "RimIntensity", 0.44)
+                # Grounded bloodless silhouette rim (toned down from 0.44 so Lin Suqiu's face never glows neon-cyan!)
+                mel.set_material_instance_scalar_parameter_value(mic, "RimIntensity", 0.18)
                 mel.set_material_instance_vector_parameter_value(
                     mic,
                     "RimColor",
-                    unreal.LinearColor(rim_rgb[0] * 0.12, rim_rgb[1] * 0.13, rim_rgb[2] * 0.16, 1.0),
+                    unreal.LinearColor(rim_rgb[0] * 0.08, rim_rgb[1] * 0.09, rim_rgb[2] * 0.11, 1.0),
                 )
             else:
                 # Warm natural human MPFB2 skin for Chen Mo's hands (authentic dermal tone & knuckle texture)
@@ -4346,11 +5416,17 @@ def import_and_build_character_assets(
             mel.set_material_instance_texture_parameter_value(mic, "MetallicTex", tex_set["metallic"])
             mel.set_material_instance_scalar_parameter_value(mic, "UseMetallicMap", 1.0)
             mel.set_material_instance_scalar_parameter_value(mic, "Metallic", 0.0)
+            if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+                mel.set_material_instance_static_switch_parameter_value(mic, "bUseMetallicMap", True)
         else:
             mel.set_material_instance_scalar_parameter_value(mic, "UseMetallicMap", 0.0)
             mel.set_material_instance_scalar_parameter_value(
                 mic, "Metallic", float(spec.get("metallic_scalar", 0.0))
             )
+            if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+                mel.set_material_instance_static_switch_parameter_value(mic, "bUseMetallicMap", False)
+        if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+            mel.set_material_instance_static_switch_parameter_value(mic, "bUseWetPuddle", False)
 
         is_ghost = "Ghost" in mat_id
         rim_i = float(spec.get("rim_intensity", 0.14))
@@ -4491,6 +5567,264 @@ def import_and_build_character_assets(
         log_info(
             f"Imported non-Nanite character mesh '{mesh_id}' ({mspec.get('triangles', 0)} tris), bound {bound}/{len(static_mats)} slots."
         )
+
+    # Import rigged SK_Ghost_LinSuqiu.fbx (SkeletalMesh) + Anims/AS_Lin_*.fbx (AnimSequences) when present
+    if has_sk_ghost:
+        use_interchange = is_interchange_fbx_enabled()
+        sk_name = "SK_Ghost_LinSuqiu"
+        sk_ue5_path = f"{CHAR_MESH_DEST_DIR}/{sk_name}"
+        existing_skel = None
+        existing_skel_path = f"{CHAR_MESH_DEST_DIR}/{sk_name}_Skeleton"
+        if asset_exists(existing_skel_path):
+            cand_skel = asset_load(existing_skel_path)
+            if cand_skel is not None and isinstance(cand_skel, unreal.Skeleton):
+                existing_skel = cand_skel
+        # Pass existing_skel + update_skeleton_reference_pose=True so FbxSkeletalMeshImport.cpp:2286
+        # calls Skeleton->UpdateReferencePoseFromMesh(SkeletalMesh) cleanly on incremental reimport!
+        sk_opts = build_fbx_skeletal_import_options(skeleton=existing_skel)
+        sk_mesh = None
+        sk_reimported = False
+
+        prev_char_entry = cache.data.get("mi_groups", {}).get("characters_all") if cache is not None else None
+        char_fp_changed = not (isinstance(prev_char_entry, dict) and prev_char_entry.get("fingerprint") == char_fp)
+        if char_fp_changed and cache is not None:
+            cache.data.get("assets", {}).pop(sk_ue5_path, None)
+
+        if cache is not None and cache.is_asset_cached(sk_ghost_fbx, sk_ue5_path):
+            cand_sk = asset_load(sk_ue5_path)
+            if cand_sk is not None and isinstance(cand_sk, unreal.SkeletalMesh):
+                sk_mesh = cand_sk
+                cache.stats["assets_skipped"] += 1
+
+        if sk_mesh is None:
+            before_sk = set(asset_list(CHAR_MESH_DEST_DIR, recursive=False))
+            sk_imported_by_task = False
+            if use_interchange:
+                sk_pipe = build_interchange_skeletal_pipeline(import_anims_only=False, skeleton=existing_skel)
+                sk_mesh = _import_typed_fbx_via_interchange(
+                    sk_ghost_fbx, CHAR_MESH_DEST_DIR, sk_name, sk_pipe, unreal.SkeletalMesh
+                )
+                if sk_mesh is None:
+                    log_warn(f"Interchange returned no SkeletalMesh for '{sk_name}'; falling back to FbxImportUI.")
+                    sk_mesh = run_import_task(
+                        sk_ghost_fbx,
+                        CHAR_MESH_DEST_DIR,
+                        sk_name,
+                        options=sk_opts,
+                        expected_class=unreal.SkeletalMesh,
+                    )
+                    sk_imported_by_task = sk_mesh is not None
+            else:
+                sk_mesh = run_import_task(
+                    sk_ghost_fbx,
+                    CHAR_MESH_DEST_DIR,
+                    sk_name,
+                    options=sk_opts,
+                    expected_class=unreal.SkeletalMesh,
+                )
+                sk_imported_by_task = sk_mesh is not None
+                if sk_mesh is None:
+                    for ap in asset_list(CHAR_MESH_DEST_DIR, recursive=False):
+                        if ap in before_sk:
+                            continue
+                        obj = asset_load(ap)
+                        if obj is not None and isinstance(obj, unreal.SkeletalMesh):
+                            sk_mesh = obj
+                            break
+                if sk_mesh is None and hasattr(unreal, "InterchangeManager"):
+                    log_warn(f"Legacy FbxImportUI returned no SkeletalMesh for '{sk_name}'; trying Interchange fallback.")
+                    sk_pipe = build_interchange_skeletal_pipeline(import_anims_only=False, skeleton=existing_skel)
+                    sk_mesh = _import_typed_fbx_via_interchange(
+                        sk_ghost_fbx, CHAR_MESH_DEST_DIR, sk_name, sk_pipe, unreal.SkeletalMesh
+                    )
+            if sk_mesh is not None:
+                sk_mesh = _normalize_imported_asset_path(sk_mesh, sk_ue5_path)
+                sk_reimported = True
+                if cache is not None:
+                    cache.record_asset(sk_ghost_fbx, sk_ue5_path)
+                    if not sk_imported_by_task:
+                        cache.stats["assets_imported"] += 1
+
+        if sk_mesh is not None:
+            ghost_sk_slot_map = {
+                "MAT_Ghost_FaceSkin": "MI_Ghost_FaceSkin",
+                "MAT_Ghost_BodySkin": "MI_Ghost_BodySkin",
+                "MAT_Ghost_Dress": "MI_Ghost_Dress",
+                "MAT_Ghost_Hair": "MI_Ghost_Hair",
+                "MAT_Ghost_Eyes": "MI_Ghost_Eyes",
+                "MAT_Ghost_Shoes": "MI_Ghost_Shoes",
+            }
+            sk_mats = list(safe_get_prop(sk_mesh, "materials") or [])
+            updated_sk_mats = []
+            sk_bound = 0
+            for idx, sk_slot in enumerate(sk_mats):
+                sname = str(safe_get_prop(sk_slot, "material_slot_name", "") or "")
+                imp_name = str(safe_get_prop(sk_slot, "imported_material_slot_name", "") or "")
+                clean = sname.split(".")[0]
+                clean_imp = imp_name.split(".")[0]
+                chosen = None
+                for key_cand in (sname, clean, imp_name, clean_imp):
+                    if not key_cand:
+                        continue
+                    mapped_mi = ghost_sk_slot_map.get(key_cand)
+                    if mapped_mi and combined_mi.get(mapped_mi) is not None:
+                        chosen = combined_mi[mapped_mi]
+                        break
+                    if combined_mi.get(key_cand) is not None:
+                        chosen = combined_mi[key_cand]
+                        break
+                if chosen is None:
+                    probe = f"{sname} {imp_name}"
+                    for gslot, gmi in ghost_sk_slot_map.items():
+                        if gslot in probe and combined_mi.get(gmi) is not None:
+                            chosen = combined_mi[gmi]
+                            break
+                if chosen is not None:
+                    safe_set_prop(sk_slot, "material_interface", chosen)
+                    sk_bound += 1
+                else:
+                    log_warn(f"Unmatched SkeletalMesh slot [{idx}] '{sname}' (imp='{imp_name}') on '{sk_name}'")
+                updated_sk_mats.append(sk_slot)
+            if updated_sk_mats:
+                safe_set_prop(sk_mesh, "materials", updated_sk_mats)
+
+            # Generous bounds extension so skeletal frustum culling never pops Lin Suqiu at screen edges
+            pos_ext = unreal.Vector(45.0, 45.0, 45.0)
+            neg_ext = unreal.Vector(45.0, 45.0, 20.0)
+            if not safe_set_prop(sk_mesh, "positive_bounds_extension", pos_ext):
+                if hasattr(sk_mesh, "set_positive_bounds_extension"):
+                    try:
+                        sk_mesh.set_positive_bounds_extension(pos_ext)
+                    except Exception:
+                        pass
+            if not safe_set_prop(sk_mesh, "negative_bounds_extension", neg_ext):
+                if hasattr(sk_mesh, "set_negative_bounds_extension"):
+                    try:
+                        sk_mesh.set_negative_bounds_extension(neg_ext)
+                    except Exception:
+                        pass
+
+            if hasattr(sk_mesh, "post_edit_change"):
+                try:
+                    sk_mesh.post_edit_change()
+                except Exception:
+                    pass
+            asset_save_loaded(sk_mesh, only_if_is_dirty=False)
+
+            sk_skeleton = safe_get_prop(sk_mesh, "skeleton")
+            if sk_skeleton is None:
+                for skel_cand in (
+                    f"{CHAR_MESH_DEST_DIR}/{sk_name}_Skeleton",
+                    f"{CHAR_MESH_DEST_DIR}/SK_Ghost_LinSuqiu_Skeleton",
+                ):
+                    if asset_exists(skel_cand):
+                        skel_obj = asset_load(skel_cand)
+                        if skel_obj is not None and isinstance(skel_obj, unreal.Skeleton):
+                            sk_skeleton = skel_obj
+                            break
+            if sk_skeleton is not None:
+                asset_save_loaded(sk_skeleton, only_if_is_dirty=False)
+
+            result["skeletal_meshes"][sk_name] = sk_mesh
+            log_info(
+                f"Imported SkeletalMesh '{sk_name}' (bound {sk_bound}/{len(sk_mats)} slots, "
+                f"skeleton={sk_skeleton.get_name() if sk_skeleton else 'None'}, "
+                f"strategy={'Interchange' if use_interchange else 'Legacy FbxImportUI'})."
+            )
+
+            # Import all AS_Lin_*.fbx AnimSequences bound to SK_Ghost_LinSuqiu_Skeleton
+            if anim_fbx_files and sk_skeleton is not None:
+                ensure_dir(CHAR_ANIM_DEST_DIR)
+                anim_opts = build_fbx_anim_import_options(sk_skeleton)
+                anim_pipe = (
+                    build_interchange_skeletal_pipeline(import_anims_only=True, skeleton=sk_skeleton)
+                    if use_interchange
+                    else None
+                )
+                for anim_fbx in anim_fbx_files:
+                    anim_name = anim_fbx.stem
+                    anim_ue5_path = f"{CHAR_ANIM_DEST_DIR}/{anim_name}"
+                    anim_seq = None
+
+                    if (
+                        not sk_reimported
+                        and cache is not None
+                        and cache.is_asset_cached(anim_fbx, anim_ue5_path)
+                    ):
+                        cand_anim = asset_load(anim_ue5_path)
+                        if cand_anim is not None and isinstance(cand_anim, unreal.AnimSequence):
+                            anim_seq = cand_anim
+                            cache.stats["assets_skipped"] += 1
+
+                    if anim_seq is None:
+                        before_anims = set(asset_list(CHAR_ANIM_DEST_DIR, recursive=False))
+                        anim_imported_by_task = False
+                        if use_interchange:
+                            anim_seq = _import_typed_fbx_via_interchange(
+                                anim_fbx, CHAR_ANIM_DEST_DIR, anim_name, anim_pipe, unreal.AnimSequence
+                            )
+                            if anim_seq is None:
+                                log_warn(f"Interchange returned no AnimSequence for '{anim_name}'; trying FbxImportUI.")
+                                anim_seq = run_import_task(
+                                    anim_fbx,
+                                    CHAR_ANIM_DEST_DIR,
+                                    anim_name,
+                                    options=anim_opts,
+                                    expected_class=unreal.AnimSequence,
+                                )
+                                anim_imported_by_task = anim_seq is not None
+                        else:
+                            # Direct AssetImportTask when sk_reimported forces fresh bind even if FBX hash unchanged
+                            if sk_reimported and cache is not None:
+                                cache.data.get("assets", {}).pop(anim_ue5_path, None)
+                            anim_seq = run_import_task(
+                                anim_fbx,
+                                CHAR_ANIM_DEST_DIR,
+                                anim_name,
+                                options=anim_opts,
+                                expected_class=unreal.AnimSequence,
+                            )
+                            anim_imported_by_task = anim_seq is not None
+                            if anim_seq is None:
+                                for ap in asset_list(CHAR_ANIM_DEST_DIR, recursive=False):
+                                    if ap in before_anims:
+                                        continue
+                                    obj = asset_load(ap)
+                                    if obj is not None and isinstance(obj, unreal.AnimSequence):
+                                        anim_seq = obj
+                                        break
+                            if anim_seq is None and hasattr(unreal, "InterchangeManager"):
+                                log_warn(
+                                    f"Legacy FbxImportUI returned no AnimSequence for '{anim_name}'; trying Interchange fallback."
+                                )
+                                if anim_pipe is None:
+                                    anim_pipe = build_interchange_skeletal_pipeline(
+                                        import_anims_only=True, skeleton=sk_skeleton
+                                    )
+                                anim_seq = _import_typed_fbx_via_interchange(
+                                    anim_fbx, CHAR_ANIM_DEST_DIR, anim_name, anim_pipe, unreal.AnimSequence
+                                )
+
+                        if anim_seq is not None:
+                            anim_seq = _normalize_imported_asset_path(anim_seq, anim_ue5_path)
+                            asset_save_loaded(anim_seq, only_if_is_dirty=False)
+                            if cache is not None:
+                                cache.record_asset(anim_fbx, anim_ue5_path)
+                                if not anim_imported_by_task:
+                                    cache.stats["assets_imported"] += 1
+
+                    if anim_seq is not None:
+                        result["anims"][anim_name] = anim_seq
+                    else:
+                        log_err(f"Failed to import AnimSequence '{anim_name}' from {anim_fbx}")
+
+                log_info(
+                    f"Imported/loaded {len(result['anims'])}/{len(anim_fbx_files)} Lin Suqiu AnimSequences into {CHAR_ANIM_DEST_DIR}."
+                )
+            elif anim_fbx_files:
+                log_warn("Skipped AnimSequence import: SK_Ghost_LinSuqiu skeleton could not be resolved.")
+        else:
+            log_err(f"Failed to import SkeletalMesh '{sk_name}' from {sk_ghost_fbx}")
 
     if cache is not None:
         cache.record_mi_group("characters_all", char_fp)
@@ -7401,10 +8735,10 @@ def build_playable_pawn_and_gamemode(
                         safe_set_prop(light_obj, "mobility", unreal.ComponentMobility.MOVABLE)
                     if hasattr(unreal, "LightUnits"):
                         safe_set_prop(light_obj, "intensity_units", unreal.LightUnits.CANDELAS)
-                    safe_set_prop(light_obj, "intensity", 46.0)
+                    safe_set_prop(light_obj, "intensity", 42.0)
                     safe_set_prop(light_obj, "use_temperature", True)
-                    safe_set_prop(light_obj, "temperature", 4500.0)
-                    safe_set_prop(light_obj, "light_color", make_rgb_color(194, 226, 206))
+                    safe_set_prop(light_obj, "temperature", 4700.0)
+                    safe_set_prop(light_obj, "light_color", make_rgb_color(232, 248, 238))
                     safe_set_prop(light_obj, "attenuation_radius", 460.0)
                     safe_set_prop(light_obj, "source_radius", 6.0)
                     safe_set_prop(light_obj, "soft_source_radius", 10.0)
@@ -7421,16 +8755,9 @@ def build_playable_pawn_and_gamemode(
                     hum_wav = audio_map.get("AMB_FluorescentHum_Loop")
                     if hum_wav is not None:
                         safe_set_prop(aud_obj, "sound", hum_wav)
-                    safe_set_prop(aud_obj, "volume_multiplier", 0.36)
-                    safe_set_prop(aud_obj, "auto_activate", True)
-                    safe_set_prop(aud_obj, "allow_spatialization", True)
-                    safe_set_prop(aud_obj, "override_attenuation", True)
-                    att = safe_get_prop(aud_obj, "attenuation_overrides")
-                    if att is not None:
-                        safe_set_prop(att, "spatialize", True)
-                        safe_set_prop(att, "attenuation_shape_extents", unreal.Vector(110.0, 0.0, 0.0))
-                        safe_set_prop(att, "falloff_distance", 560.0)
-                        safe_set_prop(aud_obj, "attenuation_overrides", att)
+                    audio_mix_director.configure_flicker_lamp_audio(
+                        _fw_ctx(), aud_obj, (imported or {}).get("audio_mix")
+                    )
 
         _bp_assert_clean_compile(flicker_bp, "BP_FlickerLamp")
         asset_save_loaded(flicker_bp, only_if_is_dirty=False)
@@ -7668,8 +8995,8 @@ def spawn_lighting_and_atmosphere(
             safe_set_prop(c, "intensity_units", units_cd)
         safe_set_prop(c, "intensity", 24.0)
         safe_set_prop(c, "use_temperature", True)
-        safe_set_prop(c, "temperature", 2650.0)
-        safe_set_prop(c, "light_color", make_rgb_color(255, 206, 140))
+        safe_set_prop(c, "temperature", 3000.0)
+        safe_set_prop(c, "light_color", make_rgb_color(255, 250, 242))
         safe_set_prop(c, "attenuation_radius", 410.0)
         safe_set_prop(c, "source_radius", 16.0)
         safe_set_prop(c, "cast_shadows", False)
@@ -7688,10 +9015,10 @@ def spawn_lighting_and_atmosphere(
         set_movable(c)
         if units_cd is not None:
             safe_set_prop(c, "intensity_units", units_cd)
-        safe_set_prop(c, "intensity", 82.0)
+        safe_set_prop(c, "intensity", 72.0)
         safe_set_prop(c, "use_temperature", True)
-        safe_set_prop(c, "temperature", 2520.0)
-        safe_set_prop(c, "light_color", make_rgb_color(255, 210, 150))
+        safe_set_prop(c, "temperature", 2950.0)
+        safe_set_prop(c, "light_color", make_rgb_color(255, 250, 242))
         safe_set_prop(c, "attenuation_radius", 435.0)
         safe_set_prop(c, "source_radius", 6.0)
         safe_set_prop(c, "soft_source_radius", 9.0)
@@ -8036,27 +9363,27 @@ def spawn_lighting_and_atmosphere(
 
             # Moody Bloom, tunnel-vision vignette (0.55), chromatic fringe (0.35), fine analog grain (0.20)
             safe_set_prop(settings, "override_bloom_intensity", True)
-            safe_set_prop(settings, "bloom_intensity", 0.42)
+            safe_set_prop(settings, "bloom_intensity", 0.36)
             safe_set_prop(settings, "override_bloom_threshold", True)
-            safe_set_prop(settings, "bloom_threshold", 1.05)
+            safe_set_prop(settings, "bloom_threshold", 1.20)
             safe_set_prop(settings, "override_vignette_intensity", True)
-            safe_set_prop(settings, "vignette_intensity", 0.55)
+            safe_set_prop(settings, "vignette_intensity", 0.42)
             safe_set_prop(settings, "override_scene_fringe_intensity", True)
-            safe_set_prop(settings, "scene_fringe_intensity", 0.35)
+            safe_set_prop(settings, "scene_fringe_intensity", 0.0)
             safe_set_prop(settings, "override_film_grain_intensity", True)
-            safe_set_prop(settings, "film_grain_intensity", 0.20)
+            safe_set_prop(settings, "film_grain_intensity", 0.03)
             safe_set_prop(settings, "override_motion_blur_amount", True)
             safe_set_prop(settings, "motion_blur_amount", 0.0)
             safe_set_prop(settings, "override_ambient_occlusion_intensity", True)
-            safe_set_prop(settings, "ambient_occlusion_intensity", 0.72)
+            safe_set_prop(settings, "ambient_occlusion_intensity", 0.62)
             safe_set_prop(settings, "override_ambient_occlusion_radius", True)
             safe_set_prop(settings, "ambient_occlusion_radius", 110.0)
 
-            # High-detail Lumen GI & reflection quality for crisp mirror puddles
+            # RTX 4060 8GB balanced Lumen GI & reflection quality (scales with Settings presets)
             safe_set_prop(settings, "override_lumen_reflection_quality", True)
-            safe_set_prop(settings, "lumen_reflection_quality", 1.5)
+            safe_set_prop(settings, "lumen_reflection_quality", 1.0)
             safe_set_prop(settings, "override_lumen_scene_lighting_quality", True)
-            safe_set_prop(settings, "lumen_scene_lighting_quality", 1.25)
+            safe_set_prop(settings, "lumen_scene_lighting_quality", 1.0)
 
             safe_set_prop(ppv, "settings", settings)
 
@@ -8514,8 +9841,14 @@ def import_colab_drops_incremental(
                     if tex_set.get("metallic") is not None:
                         mel.set_material_instance_texture_parameter_value(mic, "MetallicTex", tex_set["metallic"])
                         mel.set_material_instance_scalar_parameter_value(mic, "UseMetallicMap", 1.0)
+                        if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+                            mel.set_material_instance_static_switch_parameter_value(mic, "bUseMetallicMap", True)
                     else:
                         mel.set_material_instance_scalar_parameter_value(mic, "UseMetallicMap", 0.0)
+                        if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+                            mel.set_material_instance_static_switch_parameter_value(mic, "bUseMetallicMap", False)
+                    if hasattr(mel, "set_material_instance_static_switch_parameter_value"):
+                        mel.set_material_instance_static_switch_parameter_value(mic, "bUseWetPuddle", False)
                     mel.set_material_instance_scalar_parameter_value(mic, "PuddleStrength", 0.0)
                     mel.set_material_instance_scalar_parameter_value(mic, "UV_Tiling_U", 1.0)
                     mel.set_material_instance_scalar_parameter_value(mic, "UV_Tiling_V", 1.0)
@@ -8636,6 +9969,7 @@ def build_pt_demo_level(
     colab_assets: Optional[Dict[str, Any]] = None,
     dirty_only_save: bool = True,
     retro_mat: Optional[Any] = None,
+    blender_props: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Create /Game/Maps/L_1F_PTDemo using Full Original 6-Room 1F Topology + Full 1F Mechanics + 540p Retro Pass."""
     ensure_dir("/Game/Maps")
@@ -8659,6 +9993,9 @@ def build_pt_demo_level(
     elif ell is not None and hasattr(ell, "get_editor_world"):
         world = ell.get_editor_world()
 
+    # 0) Guarantee Nanite + ISM usage flags on all project master materials (fast no-op if already set)
+    ensure_project_master_usage_flags()
+
     # 1) Build/import 1F giant brush-paint signs & room/resident enamel plaques
     sign_mis = build_1f_original_level.ensure_1f_sign_assets(_fw_ctx())
 
@@ -8674,6 +10011,7 @@ def build_pt_demo_level(
         clutter_assets=clutter_assets,
         meshes=meshes,
         char_manifest=char_manifest,
+        blender_props=blender_props,
     )
 
     # 3) Spawn all Full Original 1F Interactive Gameplay Blueprints (7 Doors, Key, 6 Batteries, Note, 4 Meters,
@@ -8718,6 +10056,81 @@ def build_pt_demo_level(
 
     asset_save_directory(CONTENT_ROOT, only_if_is_dirty=dirty_only_save, recursive=True)
     log_info(f"Saved Full Original 1F level {MAP_PATH} (dirty_only_save={dirty_only_save}).")
+
+
+def build_6f_prologue_level_map(
+    imported: Dict[str, Any],
+    meshes: Dict[str, Any],
+    mi_lookup: Dict[str, Any],
+    decal_mi_lookup: Dict[str, Any],
+    bps: Dict[str, Any],
+    clutter_assets: Optional[Dict[str, Any]] = None,
+    char_manifest: Optional[Dict[str, Any]] = None,
+    dirty_only_save: bool = True,
+    retro_mat: Optional[Any] = None,
+    blender_props: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Create /Game/Maps/L_6F_Prologue using Original 6F Double-Ring Topology + Tutorial & Full Mechanics."""
+    ensure_dir("/Game/Maps")
+    level_sub = get_subsystem("LevelEditorSubsystem")
+    ell = getattr(unreal, "EditorLevelLibrary", None)
+    new_level_ok = False
+    if not asset_exists(MAP_6F_PATH):
+        if level_sub is not None and hasattr(level_sub, "new_level"):
+            new_level_ok = bool(level_sub.new_level(MAP_6F_PATH))
+        elif ell is not None and hasattr(ell, "new_level"):
+            new_level_ok = bool(ell.new_level(MAP_6F_PATH))
+
+    if not new_level_ok:
+        if level_sub is not None and hasattr(level_sub, "load_level") and asset_exists(MAP_6F_PATH):
+            level_sub.load_level(MAP_6F_PATH)
+
+    u_sub = get_subsystem("UnrealEditorSubsystem")
+    world = None
+    if u_sub is not None and hasattr(u_sub, "get_editor_world"):
+        world = u_sub.get_editor_world()
+    elif ell is not None and hasattr(ell, "get_editor_world"):
+        world = ell.get_editor_world()
+
+    sign_mis_6f = build_6f_prologue_level.ensure_6f_sign_assets(_fw_ctx())
+    world_anchors_6f = build_6f_prologue_level.populate_6f_prologue_world(
+        _fw_ctx(),
+        world,
+        bps,
+        imported,
+        sign_mis_6f,
+        mi_lookup=mi_lookup,
+        decal_mi_lookup=decal_mi_lookup,
+        clutter_assets=clutter_assets,
+        meshes=meshes,
+        char_manifest=char_manifest,
+        blender_props=blender_props,
+    )
+    build_1f_mechanics.spawn_1f_mechanics_actors(
+        _fw_ctx(),
+        world_anchors_6f,
+        bps,
+        imported,
+        mi_lookup,
+        retro_mat=retro_mat,
+    )
+    gm_bp = bps.get("gamemode")
+    if gm_bp is not None and world is not None:
+        try:
+            ws = world.get_world_settings()
+            if ws is not None:
+                safe_set_prop(ws, "default_game_mode", gm_bp.generated_class())
+                log_info("Bound GM_PTDemo to L_6F_Prologue WorldSettings.")
+        except Exception as exc:
+            log_warn(f"Failed to bind L_6F_Prologue WorldSettings GameMode: {exc}")
+
+    if level_sub is not None and hasattr(level_sub, "save_current_level"):
+        level_sub.save_current_level()
+    elif ell is not None and hasattr(ell, "save_current_level"):
+        ell.save_current_level()
+
+    asset_save_directory(CONTENT_ROOT, only_if_is_dirty=dirty_only_save, recursive=True)
+    log_info(f"Saved Original 6F Prologue level {MAP_6F_PATH} (dirty_only_save={dirty_only_save}).")
 
 
 # ---------------------------------------------------------------------------
@@ -9164,7 +10577,9 @@ def _load_existing_assets_fast(
     for mat_id, mat in asset_manifest.get("materials", {}).items():
         dest_dir = mat.get("ue5_content_dir", f"/Game/Textures/{mat_id}")
         imported["pbr"][mat_id] = {
-            mt: asset_load(f"{dest_dir}/T_{mat_id}_{mt}") for mt in mat.get("maps", {}).keys()
+            mt: asset_load(f"{dest_dir}/T_{mat_id}_{mt}")
+            for mt in mat.get("maps", {}).keys()
+            if mt != "displacement"
         }
     for dec_id, dec in asset_manifest.get("decals", {}).items():
         dest_dir = dec.get("ue5_content_dir", "/Game/Textures/Decals")
@@ -9189,6 +10604,7 @@ def _load_existing_assets_fast(
     masters = {
         "arch": asset_load(f"{MAT_MASTER_DIR}/M_Arch_Master"),
         "skin_sss": asset_load(f"{MAT_MASTER_DIR}/M_Skin_SSS"),
+        "ghost_hair": asset_load(f"{MAT_MASTER_DIR}/M_Ghost_Hair_Masked"),
         "paper_sss": asset_load(f"{MAT_MASTER_DIR}/M_Paper_Subsurface"),
         "paper_card": asset_load(f"{MAT_MASTER_DIR}/M_Paper_Subsurface_Card"),
         "enamel_card": asset_load(f"{MAT_MASTER_DIR}/M_Enamel_Plaque_Card"),
@@ -9226,7 +10642,7 @@ def _load_existing_assets_fast(
             clutter_assets["cn_decal_mis"][did] = asset_load(f"{MAT_DECAL_CN_DIR}/MI_{did}")
             clutter_assets["cn_decal_textures"][did] = asset_load(f"{DECAL_CN_TEX_DEST_DIR}/T_{did}")
 
-    char_assets: Dict[str, Any] = {"meshes": {}, "mis": {}}
+    char_assets: Dict[str, Any] = {"meshes": {}, "mis": {}, "skeletal_meshes": {}, "anims": {}}
     if char_manifest:
         for mid in char_manifest.get("meshes", {}).keys():
             char_assets["meshes"][mid] = asset_load(f"{CHAR_MESH_DEST_DIR}/{mid}")
@@ -9235,6 +10651,17 @@ def _load_existing_assets_fast(
             mobj = asset_load(f"{MAT_CHAR_DIR}/{mname}")
             char_assets["mis"][cid] = mobj
             char_assets["mis"][mname] = mobj
+    sk_ghost_path = f"{CHAR_MESH_DEST_DIR}/SK_Ghost_LinSuqiu"
+    if asset_exists(sk_ghost_path):
+        sk_obj = asset_load(sk_ghost_path)
+        if sk_obj is not None:
+            char_assets["skeletal_meshes"]["SK_Ghost_LinSuqiu"] = sk_obj
+    for anim_path in asset_list(CHAR_ANIM_DEST_DIR, recursive=False):
+        anim_stem = str(anim_path).split(".", 1)[0].rsplit("/", 1)[-1]
+        if anim_stem.startswith("AS_Lin_"):
+            anim_obj = asset_load(anim_path)
+            if anim_obj is not None:
+                char_assets["anims"][anim_stem] = anim_obj
 
     return imported, meshes, masters, mi_lookup, decal_mi_lookup, clutter_assets, char_assets
 
@@ -9302,7 +10729,9 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
             imported, meshes, masters, mi_lookup, decal_mi_lookup, clutter_assets, char_assets = (
                 _load_existing_assets_fast(asset_manifest, mesh_manifest, clutter_manifest, char_manifest)
             )
+            audio_mix_director.run_audio_mix_pass(_fw_ctx(), imported)
             bps = _load_existing_blueprints_fast()
+            blender_props = blender_1f_props.ensure_blender_1f_props_assets(_fw_ctx(), masters=masters)
             _retro_mpc, retro_mat = build_1f_mechanics.build_retro540p_postprocess_assets(_fw_ctx())
             colab_assets = import_colab_drops_incremental(masters, mi_lookup)
             build_pt_demo_level(
@@ -9319,6 +10748,19 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
                 colab_assets=colab_assets,
                 dirty_only_save=True,
                 retro_mat=retro_mat,
+                blender_props=blender_props,
+            )
+            build_6f_prologue_level_map(
+                imported,
+                meshes,
+                mi_lookup,
+                decal_mi_lookup,
+                bps,
+                clutter_assets=clutter_assets,
+                char_manifest=char_manifest,
+                dirty_only_save=True,
+                retro_mat=retro_mat,
+                blender_props=blender_props,
             )
             build_game_framework.build_main_menu_level(
                 _fw_ctx(), mesh_manifest, imported, meshes, mi_lookup, bps, char_assets=char_assets
@@ -9330,6 +10772,8 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
             )
             build_game_framework.import_framework_audio(_fw_ctx(), imported)
             build_1f_mechanics.import_1f_full_audio(_fw_ctx(), imported)
+            audio_mix_director.run_audio_mix_pass(_fw_ctx(), imported)
+            blender_props = blender_1f_props.ensure_blender_1f_props_assets(_fw_ctx(), masters=masters)
             _retro_mpc, retro_mat = build_1f_mechanics.build_retro540p_postprocess_assets(_fw_ctx())
             hud_texs = build_1f_mechanics.generate_and_import_1f_full_hud_textures(_fw_ctx())
             menu_texs = build_game_framework.generate_and_import_menu_hud_textures(_fw_ctx())
@@ -9342,6 +10786,7 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
                 hud_texs=hud_texs,
                 mi_lookup=mi_lookup,
                 menu_texs=menu_texs,
+                blender_props=blender_props,
             )
             colab_assets = import_colab_drops_incremental(masters, mi_lookup)
             build_pt_demo_level(
@@ -9358,9 +10803,25 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
                 colab_assets=colab_assets,
                 dirty_only_save=True,
                 retro_mat=retro_mat,
+                blender_props=blender_props,
+            )
+            build_6f_prologue_level_map(
+                imported,
+                meshes,
+                mi_lookup,
+                decal_mi_lookup,
+                bps,
+                clutter_assets=clutter_assets,
+                char_manifest=char_manifest,
+                dirty_only_save=True,
+                retro_mat=retro_mat,
+                blender_props=blender_props,
             )
             build_game_framework.build_main_menu_level(
                 _fw_ctx(), mesh_manifest, imported, meshes, mi_lookup, bps, char_assets=char_assets
+            )
+            build_tape_desk.build_tape_desk_all(
+                _fw_ctx(), bps, imported, mi_lookup=mi_lookup, retro_mat=retro_mat
             )
         elif scope == "materials-only":
             log_info("[Scope=materials-only] Loading existing textures/meshes; updating changed materials only...")
@@ -9377,6 +10838,7 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
             # incremental (default) or full
             imported = import_all_textures_and_media(asset_manifest)
             build_1f_mechanics.import_1f_full_audio(_fw_ctx(), imported)
+            audio_mix_director.run_audio_mix_pass(_fw_ctx(), imported)
             meshes = import_all_meshes(mesh_manifest)
             mi_lookup, decal_mi_lookup, masters = build_all_material_instances(
                 asset_manifest, mesh_manifest, imported
@@ -9385,6 +10847,7 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
             bind_materials_to_meshes(mesh_manifest, meshes, mi_lookup)
             clutter_assets = import_and_build_clutter_assets(clutter_manifest, masters, mi_lookup)
             char_assets = import_and_build_character_assets(char_manifest, masters, mi_lookup)
+            blender_props = blender_1f_props.ensure_blender_1f_props_assets(_fw_ctx(), masters=masters)
             colab_assets = import_colab_drops_incremental(masters, mi_lookup)
             hud_texs = build_1f_mechanics.generate_and_import_1f_full_hud_textures(_fw_ctx())
             menu_texs = build_game_framework.generate_and_import_menu_hud_textures(_fw_ctx())
@@ -9397,6 +10860,7 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
                 hud_texs=hud_texs,
                 mi_lookup=mi_lookup,
                 menu_texs=menu_texs,
+                blender_props=blender_props,
             )
             build_pt_demo_level(
                 asset_manifest,
@@ -9412,6 +10876,19 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
                 colab_assets=colab_assets,
                 dirty_only_save=(scope != "full"),
                 retro_mat=retro_mat,
+                blender_props=blender_props,
+            )
+            build_6f_prologue_level_map(
+                imported,
+                meshes,
+                mi_lookup,
+                decal_mi_lookup,
+                bps,
+                clutter_assets=clutter_assets,
+                char_manifest=char_manifest,
+                dirty_only_save=(scope != "full"),
+                retro_mat=retro_mat,
+                blender_props=blender_props,
             )
             build_game_framework.build_main_menu_level(
                 _fw_ctx(), mesh_manifest, imported, meshes, mi_lookup, bps, char_assets=char_assets
@@ -9424,6 +10901,8 @@ def run_build_pipeline(scope: str = "incremental", force_reimport: bool = False)
         # Level-transition phosphor curtain (L_Loading). Must run after the
         # framework (GI.GotoLoading) and all maps exist.
         if scope in ("incremental", "full", "gameplay-only", "level-only"):
+            import build_case02
+            build_case02.assemble()
             try:
                 build_transition.build_transition(_fw_ctx())
             except Exception as exc:

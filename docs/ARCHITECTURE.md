@@ -1,102 +1,88 @@
 # 《幸福里 404：夜间抄表守则》系统架构说明
 
-> 本文档面向所有人类开发者与 AI Agent，用最短篇幅讲清核心模块如何协同工作。
-> 文件清单与超大文件精确行号请直接查阅 [CODEBASE_MAP.md](./CODEBASE_MAP.md)（由 `npm run codemap` 自动维护）。
+> 本文档面向所有人类开发者与 AI Agent，说明当前 **UE 5.9 唯一官方版 + Electron 极简启动器** 的模块职责与运行链路。
+> 全仓文件清单与超大文件函数行号索引请查阅 [CODEBASE_MAP.md](./CODEBASE_MAP.md)（由 `npm run codemap` 自动维护）。
 
 ---
 
-## 1. 整体分层与数据流
+## 1. 整体架构与边界
+
+项目已收敛为双层清晰职责：
+1. **游戏主体（`ue5-demo/`）**：Unreal Engine 5.9 纯蓝图 + Python 无头装配管线（免 Visual Studio，Zen/DDC 锁定 `E:\UE_DDC` 护 C 盘），承载全部《千禧梦》中式梦核写实 3D 渲染、剧情、音频与关卡逻辑。
+2. **桌面启动器与公网下载页（`src/` + `desktop/`）**：React 19 + Vite 8 + Tailwind CSS v4 + Electron 35.7.5，仅负责公网 Windows 安装包下载引导、UE 5.9 独立运行包的清单检测/断点下载/SHA-256 校验/原子部署/启动回切，以及启动器自身的 `.blockmap` 差量自更新与启动异常回滚。
 
 ```mermaid
 flowchart TD
-  App["src/App.tsx\n标题页 / 序章 / 阶段切换 / 全局弹窗"] --> Preview["src/components/CorridorPreview.tsx\n总控协调层 · 离散流程状态 & 20Hz 逻辑回调"]
-  Preview --> Scene["src/components/Corridor3DScene.tsx\nThree.js WebGL2 3D 引擎 · rAF 主循环"]
-  Preview --> Store["src/utils/gameStore.ts\n外部可变状态中心（零 React 依赖）"]
-  Scene -->|"高频位姿 60Hz"| Pose["src/utils/playerPoseStore.ts\n玩家 x/z/yaw/pitch 广播"]
-  Scene -->|"onFixedStep(1/20s)"| Preview
-  Scene -->|"离散交互 / 遥测回调"| Preview
-  Store -->|"useGameSelector 量化订阅"| HUD["src/components/hud/*\n心率 / 电量 / 禁忌 / 准星 / 路标 / 对讲机"]
-  Pose --> Radar["CircularRadarMinimap & HudWaypointBeacon"]
-  Preview --> Audio["src/audio/ambientAudio.ts\nWeb Audio 程序化环境音 & 惊吓音效"]
-  Preview --> Engines["src/utils/*Engine.ts\n纯函数玩法引擎（规则 / 女鬼 / 心率 / 电量 / 教学 / 序章 / 存档）"]
-  Scene --> Builders["src/scene/* + floorBlueprints.ts + buildingLayouts.ts\n7 层编译 / 静态合批 / GLB 模板 / 动态门扇 / 后期着色"]
-  App -.->|"window.desktopGame"| Desktop["desktop/*.cjs\nElectron 壳 · 首启全屏 · blockmap 差量自动更新"]
+  Pages["GitHub Pages 公网下载页\nsrc/App.tsx (isDesktop=false)"] -->|"下载 Xingfuli404-Setup-latest.exe"| Setup["Windows NSIS 安装程序\ndesktop/ + electron-builder"]
+  Setup --> Electron["Electron 桌面启动器\ndesktop/main.cjs + preload.cjs"]
+  Electron --> LauncherUI["千禧梦楷体启动界面\nsrc/App.tsx + UpdatePromptModal"]
+  Electron --> Updater["启动器差量自更新\ndesktop/updater.cjs + updateDiff.cjs\nlatest.json + .blockmap + 回滚守护"]
+  Electron --> Runtime["UE 5.9 运行包管理器\ndesktop/ue5Runtime.cjs\nue5-runtime.json + Range 续传 + SHA-256 + 原子替换"]
+  Runtime -->|"spawn Xingfuli404Demo.exe\n退出后恢复启动器"| UE5["UE 5.9 Win64 Shipping 客户端\nue5-demo/ (Lumen + Nanite)"]
 ```
 
 ---
 
-## 2. 双循环与“零高频重渲染”架构
+## 2. UE 5.9 游戏主体管线（`ue5-demo/`）
 
-游戏严格分离**高频运行态**与**离散 UI 态**：
+### 2.1 七图主流程与存档状态
+默认启动链由 `ue5-demo/Config/DefaultEngine.ini` 与 `DefaultGame.ini` 驱动：
 
-| 频率 | 驱动源 | 负责内容 | 状态承载 |
-| :--- | :--- | :--- | :--- |
-| **60Hz rAF** | `Corridor3DScene.tsx` | 相机控制、WASD 移动与圆形碰撞、准星射线/视线遮挡、门扇开合动画、女鬼步进与 GLB 骨骼动画、手电/灯光池、后期 Pass、推门/死亡演出 | 局部 `ref` / 预分配 Scratch 对象 + `playerPoseStore.ts` |
-| **20Hz 固定步长** | `fixedStep.ts`（由 rAF 驱动回调 `onFixedStep`） | 心率与急性压力演算、电量消耗、暗处幻觉、规则 3/4 禁忌判定、对讲机节拍、应急电池补给、音频同步 | `gameStore.ts`（值变化才通知订阅者 & 同步 `document.body.dataset`） |
-| **离散事件** | 用户交互 / 阶段切换 | 楼层切换、已查电表集合、钥匙/门开关、弹窗开关、存档检查点、教程步骤、三结局结算 | `CorridorPreview.tsx` / `App.tsx` 的 `React.useState` |
+```mermaid
+flowchart LR
+  Boot["boot_rain_1999.mp4\n原生 MoviePlayer 启动雨景"] --> Cinema["L_OpeningCinema\n26s 实机入场电影 + 后台加载条"]
+  Cinema --> Menu["L_MainMenu\n1999 实景全楷体主菜单"]
+  Menu -->|"开始巡楼"| Desk["L_TapeDesk\nBlender 第四幕选带桌"]
+  Menu -->|"00 号带 / T 自动选择"| Desk
+  Desk -->|"自行入机，CRT 播放"| TapeLoad["选带桌内显示加载条\n加载 12 项依赖"]
+  TapeLoad -->|"00"| F6["L_6F_Prologue\n6F 老周失联序章 (404 开放)"]
+  TapeLoad -->|"01"| F1["L_1F_PTDemo\n1F 六室全机制实景巡楼"]
+  TapeLoad -->|"02"| F2["L_2F_BeanMill\n2F 豆腐坊调查"]
+  F2 --> Ready
+  F2 -->|"交班，不改一楼存档"| Desk
+  Menu -->|"继续巡楼"| Loading["L_Loading\n同一套进度条与加载逻辑"]
+  Loading --> F1
+  F6 --> Ready["完成关卡流送，检查图形管线与出生视角\n进度条显示 100% 后开放操作"]
+  F1 --> Ready
+```
 
-> **关键约束**：绝不可在 20Hz 或 rAF 回调里调用 `CorridorPreview` 的 `setState`；HUD 子组件通过 `useGameSelector` 订阅量化后的单字段，避免整树重渲染。
+- **单一真相源（编辑器构建期）**：`ue5-demo/Data/story_floors.json` 存放全楼拓扑、守则、老周 6 页台账笔记、对讲机脚本与三结局文案；`ue5-demo/SourceAudio/` 存放 52 条真实 Flow Music / CC0 音轨（严禁手写合成音频）。
+- **无头构建管线**：`ue5-demo/run_build_demo.ps1` 驱动 `ue5-demo/scripts/build_pt_demo.py` 及子模块（`build_1f_original_level.py`、`build_1f_mechanics.py`、`build_case02.py`、`build_6f_prologue_level.py`、`build_game_framework.py`、`build_tape_desk.py`、`build_transition.py`、`hm_player_rig.py`、`millennium_assets.py`、`corridor_flicker_director.py`、`ui_theme.py` 等），默认 `-Mode incremental` + `-NullRHI` 零显卡负载构建，并将 `UE-LocalDataCachePath` 锁定到 `E:\UE_DDC`。
+- **三大已接入外购资产（均在 `.gitignore` 保护的 `ue5-demo/Content/` 内）**：
+  - `/Game/HorrorMechanics/`：全身第一人称骨骼 `SK_PlayerCharacterH` 与手电 `SM_Flashlight` 等核心蓝图/资产。
+  - `/Game/Meshes/Props_90s_CN/`：Blender 无头提取的 7 套 1999 贴图完整中式怀旧家具 Nanite FBX。
+  - `/Game/PalmetroCity/AdditionalContent/FutureCity/VOL4_Trash/Meshes/LP/`：1F/6F 实景低面杂物。
 
----
-
-## 3. 核心子系统管线
-
-### 3.1 七层楼体编译与碰撞管线
-1. **声明式蓝图**：`src/utils/floorBlueprints.ts` 定义 1F–7F 的 11×11 网格（`CELL_SIZE = 3.2m`，总计 35.2m × 35.2m）及房间、门、钥匙、电表、配电闸、衣柜、笔记、标识。
-2. **楼层编译器**：`src/utils/buildingLayouts.ts` 的 `compileFloorLayout(floor)` 将网格编译为墙体线段、地板/天花板、门洞、楼梯间附楼（`stairwell`）及 2 阶段 BFS 可达性校验数据。
-3. **动态门扇单一真相源**：`src/utils/doorGeometry.ts` 统一计算房门、楼梯防火门、1F 单元门与电表箱门在任意开合角度下的真实门缝中心、净宽与动态碰撞 AABB，玩家碰撞与女鬼寻路完全共享同一套几何。
-4. **3D 合批与共享模板**：
-   - `src/scene/staticFloorBatcher.ts` + `propBatchUtils.ts` 将静态墙地顶与细碎零件合批降 Draw Call。
-   - `src/scene/propModelsLoader.ts` 加载 `public/models/prop_*.glb`（7 类 90 年代道具），标记 `sharedPropGeometry` / `sharedPropMaterial` 防止换层误释放。
-   - `src/utils/sceneWarmupEngine.ts` 在首屏遮罩下预编译所有 Shader 与后期 RenderTarget，避免运行时卡顿。
-
-### 3.2 第一人称鼠标、指针锁定与准星交互
-- **视角过滤**：`src/utils/cameraLookEngine.ts` 处理指针锁定后的防抖跳变过滤、死区、平滑与加速度。
-- **锁定生命周期**：Esc / Alt-Tab 失锁立即回调 `onPointerLockStateChange(false, 'lost')` 暂停游戏并恢复系统光标；双击画面暂停并打开设置；恢复游戏时在用户点击中重新锁指针。
-- **准星附近交互**：`src/utils/interactionFocus.ts` 统一按「前向半空间 + 距离上限 + 准星夹角误差」排序候选目标，再结合 2D 视线遮挡（墙体/门扇）确定唯一可交互物，驱动 `HudCrosshair` 放大与底部交互提示。
-
-### 3.3 女鬼 AI、衣柜躲避与演出
-- **AI 引擎**：`src/utils/ghostEngine.ts`（纯函数）驱动 `hidden` / `corner_peek` / `flicker_approach` / `pursuing` / `wardrobe_stalk` 状态机，支持网格 BFS 寻路、主动推开关闭房门及离开后延迟释放。
-- **表现层**：`src/scene/ghostPresentation.ts` + `corridorModels.ts`（`lin_suqiu.glb` 骨骼动画，预热期预先建好 `lunge_jumpscare` action）。
-- **换层与死亡演出**：`src/scene/fireDoorTransition.ts` 驱动常闭式防火门与推门换层过场；签错异常表立即触发 3D 突脸 + 白闪压黑后进入静态结算框。
-
-### 3.4 叙事、序章、教学与三结局
-- **叙事数据**：`src/data/gameData.ts`（4 幕开场、守则条款）、`src/data/storyClues.ts`（6 页老周笔记、住户门锚点）、`src/data/endings.ts`（`normal` 侥幸下班 / `true` 404 结案 / `hidden` 顶替）。
-- **对讲机与规则**：`src/utils/walkieTalkieEngine.ts`（何所长逐层漏风）、`src/utils/ruleEngine.ts`（7 层电表异常判定、`MASTER_METER_ID = 'meter-7f-master'`、规则 3/4 禁忌）。
-- **新手引导**：`src/utils/prologueEngine.ts`（6F 老周失联之夜防呆序章 + 不计档假死亡演练）与 `src/utils/tutorialEngine.ts`（1F 7 步持久化触发式教学）。
-
-### 3.5 Electron 桌面端与自动更新
-详见 [docs/update-system.md](./update-system.md)。核心模块位于 `desktop/`：
-- `main.cjs` + `preload.cjs`：自定义 `app://` 协议离线加载 `desktop/app/`，强制独显 + D3D11 ANGLE 加速，向渲染层暴露 `window.desktopGame`。
-- `displayMode.cjs`：新装/升级后首启强制全屏，同版本内记忆全屏/窗口偏好。
-- `updater.cjs` + `updateDiff.cjs` + `updateManifest.cjs` + `updateSwapScript.cjs`：`.blockmap` 差量下载 + SHA-256 校验 + 独立 `cmd` 进程静默安装与自动拉起 + 失败回拉旧版 + 启动异常回滚。
+### 2.2 Win64 Shipping 独立打包与 2 GB 红线
+`ue5-demo/package_ue5_shipping.ps1` 与 `ue5-demo/Config/DefaultGame.ini` 共同保障免引擎独立运行包体积严格低于 **2000 MiB**（GitHub Release 单文件 2 GiB 上限）：
+- **显式七图 Cook（严禁 `-allmaps`）**：`BuildCookRun` 仅传入 `-map=L_OpeningCinema+L_MainMenu+L_TapeDesk+L_Loading+L_1F_PTDemo+L_6F_Prologue+L_2F_BeanMill`，并在 `DefaultGame.ini` 通过 `bCookAll=False` 与 `+DirectoriesToNeverCook` 屏蔽 `PalmetroCity/Maps`、`HorrorMechanics/{Demo,Maps,Tutorials}` 等无关演示地图（避免误把 2.9+ GiB 第三方素材全量打进包内）。
+- **NonUFS 影片校验**：`DefaultGame.ini` 声明 `+DirectoriesToAlwaysStageAsNonUFS=(Path="Movies")`，脚本在 Cook 前与 Stage 后双重核对 `boot_rain_1999.mp4` 与 `opening_cinema_1999.mp4`。
+- **产物与清单**：默认输出 `E:\UE_Builds\Xingfuli404-UE5-Win64-<version>.zip`（裁剪 `.pdb`、硬门槛 `< 2000 MiB`）及精确 SHA-256 清单 `E:\UE_Builds\ue5-runtime.json`，由 `scripts/publish-ue5-runtime.mjs` 原子上传至 `latest` Release。
 
 ---
 
-## 4. URL 调试与自动化验收参数一览
+## 3. Electron 桌面启动器与自动更新（`src/` + `desktop/`）
 
-仅在 `localhost` 或 Electron 环境下生效（公网 GitHub Pages 为纯下载着陆页）：
+详细更新机制见 [docs/update-system.md](./update-system.md)。
 
-| 参数 | 取值 | 作用 | 解析位置 |
-| :--- | :--- | :--- | :--- |
-| `autostart` | `1` | 跳过标题页直接开始 1F 巡楼 | `src/App.tsx` |
-| `prologue` | `1` | 直接进入 6F 序章 | `src/App.tsx` |
-| `intro` | `1` | 直接播放 4 幕开场过场 | `src/App.tsx` |
-| `skipboot` | `1` | 跳过标题 CRT 启动动画与进楼推门过场 | `src/App.tsx`, `corridorUrlParams.ts` |
-| `logo` | `ink` | 标题主视觉切换全骨白浓墨候选版（默认 `ember`） | `src/App.tsx` |
-| `floor` | `1`–`7` | 直接出生到指定楼层 | `src/utils/corridorUrlParams.ts` |
-| `pos` | `x,z[,yaw]` | 覆盖出生点坐标与朝向（自动防穿墙） | `src/components/Corridor3DScene.tsx` |
-| `noghost` | `1` | 隐藏女鬼、禁用刷新与追击（并跳过序章） | `Corridor3DScene.tsx`, `prologueEngine.ts` |
-| `ghost` | `1` | 开局强制在前方刷鬼 | `src/components/Corridor3DScene.tsx` |
-| `notriggers` | `1` | 关闭随机恐怖事件调度（性能/截图验收用） | `src/utils/corridorUrlParams.ts` |
-| `debugmeters` | `1` | 开局标完本层全部电表（便于测上楼动线） | `src/utils/corridorUrlParams.ts` |
-| `doortransition` | `0` / `swap` | 关闭推门过场 / 强制重放换层档位推门过场 | `src/utils/corridorUrlParams.ts` |
-| `battery` | `0`–`100` | 指定初始手电电量 | `src/utils/corridorUrlParams.ts` |
-| `stress` | `0`–`1` | 指定初始急性压力 | `src/utils/corridorUrlParams.ts` |
-| `taboo` | `red` / `opera` | 开局直接进入红灯禁令 / 戏腔禁令 | `src/utils/corridorUrlParams.ts` |
+| 模块 | 职责 |
+| :--- | :--- |
+| `desktop/main.cjs` | 自定义 `app://` 协议离线托管 `desktop/app/`、单实例锁、`displayMode.cjs` 首启全屏策略、不强占独显显存以把 RTX 4060 8 GB 留给 UE5 |
+| `desktop/preload.cjs` | 通过 `contextBridge` 安全暴露 `window.desktopGame`（全屏、退出、`updater`、`ue5` 全套 IPC，含 `openLogs`） |
+| `desktop/ue5Runtime.cjs` | 本地安装探测优先级（`userData` ≥ `bundled` → `bundled` → 开发态 `XFL_UE5_LOCAL_DIR`）、`ue5-runtime.json` 校验、磁盘空间预检、已校验 `.zip` 缓存复用、HTTP `Range` 断点续传 + 30s 断流超时 + 镜像回退 + 自动重试、SHA-256 校验、防路径穿越原子解压替换、UE5 进程启动/异常退出码诊断与日志目录打开 |
+| `desktop/updater.cjs` + `updateDiff.cjs` + `updateManifest.cjs` + `updateSwapScript.cjs` | 启动器 NSIS `.blockmap` 差量下载、SHA-256 校验、静默覆盖安装重启、失败回拉与连续启动异常自动回滚守护 |
+| `src/App.tsx` + `src/utils/desktopUe5Bridge.ts` + `src/utils/desktopUpdater.ts` | 《千禧梦》楷体单页启动器（桌面态）与纯 Windows 安装包下载页（公网 GitHub Pages），已安装玩家在任何检查报错下始终保留「进入幸福里 404」入口 |
+| `src/components/UpdatePromptModal.tsx` + `UpdateProgressBar.tsx` | 与启动器视觉统一的启动器更新弹窗与后台下载浮条 |
 
 ---
 
-## 5. QA 探针契约（`document.body.dataset`）
+## 4. 启动器调试与环境变量一览
 
-`src/utils/gameStore.ts` 中的 `collectGameplayDataset()` 会按「仅变化时写入」策略将关键运行态同步到 `document.body.dataset`，供 `scripts/verify-*.mjs` 自动化校验。**严禁重命名或删除既有 dataset 键名**；如需新增观测字段，只做向后兼容的追加并补充 `gameStore.test.ts`。
+- **渲染层 URL 参数**：
+  - `?noue5auto=1`：本次启动抑制「自动直进 UE5 游戏」（即使已勾选 `autoLaunchUe5`）。
+- **Electron 环境变量**：
+  - `ELECTRON_START_URL`：指向本地 `http://localhost:3000` 进行热重载联调。
+  - `XFL_UE5_LOCAL_DIR`：指定本地免打包 UE5 Shipping 目录（覆盖自动探测）。
+  - `XFL_UE5_FEED_URL`：覆盖默认 `ue5-runtime.json` 清单地址。
+  - `XFL_UE5_DISABLE_AUTO_CHECK=1`：禁用开机 4.5s 自动检测 UE5 运行包更新。
+  - `XINGFULI_UPDATE_DISABLE=1` / `XINGFULI_UPDATE_DEV=1` / `XINGFULI_UPDATE_FEED`：调试启动器自更新器。

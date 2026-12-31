@@ -13,15 +13,18 @@ const {
   UE5_INSTALLED_META_FILE,
   UE5_RUNTIME_DIR_NAME,
   buildUe5LaunchArgs,
+  checkFreeDiskSpace,
   computeFileSha256,
   computeRuntimeStatus,
   createUe5RuntimeController,
   deriveUe5FeedUrl,
   extractZipArchive,
   loadUe5FeedUrl,
+  parseContentRangeStart,
   parseUe5Manifest,
   readUe5Preferences,
   resolveInstalledRuntime,
+  resolveUe5LogsDir,
   swapDirectoryAtomic,
   validateUe5Manifest,
   verifyDownloadedArchive,
@@ -716,4 +719,209 @@ test('controller end-to-end: check, SHA mismatch cleanup, full install, cancel, 
   const blocked = await controller.downloadAndInstall();
   assert.equal(blocked.stage, 'error');
   assert.match(blocked.error, /过旧/);
+});
+
+// ---------------------------------------------------------------------------
+// 8. Download resilience: Range 206 resume, idle stall retry, mirror fallback,
+//    cached zip reuse on extract retry, disk-space guard, and crash exit diagnostics
+// ---------------------------------------------------------------------------
+test('parseContentRangeStart, checkFreeDiskSpace, resolveUe5LogsDir, and manifest mirrors', (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  assert.equal(parseContentRangeStart('bytes 1024-2047/2048'), 1024);
+  assert.equal(parseContentRangeStart('bytes 0-99/*'), 0);
+  assert.equal(parseContentRangeStart('invalid'), -1);
+
+  const manifest = parseUe5Manifest(
+    makeValidRawManifest({
+      mirrors: [
+        'https://mirror1.example.com/ue5.zip',
+        'http://insecure.example.com/ue5.zip',
+        'https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-UE5-Win64-3.1.0.zip',
+      ],
+    }),
+  );
+  assert.deepEqual(manifest.mirrors, ['https://mirror1.example.com/ue5.zip']);
+
+  const lowDisk = checkFreeDiskSpace(root, 1024 * 1024 * 500, {
+    mkdirSync: () => {},
+    statfsSync: () => ({ bsize: 4096, bavail: 10 }),
+  });
+  assert.equal(lowDisk.ok, false);
+  assert.match(lowDisk.error, /磁盘可用空间不足/);
+
+  const logsDir = path.join(root, 'Xingfuli404Demo', 'Saved', 'Logs');
+  fs.mkdirSync(logsDir, { recursive: true });
+  assert.equal(resolveUe5LogsDir(root), logsDir);
+});
+
+test('controller resumes via HTTP 206 after stream idle-stall, falls back to mirror, and reuses cached zip on extract retry', async (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const userDataDir = path.join(root, 'userData');
+  fs.mkdirSync(userDataDir, { recursive: true });
+
+  const zipBytes = Buffer.from('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-UE5-RESUME-PAYLOAD', 'utf8');
+  const splitAt = 20;
+  const validSha = sha256Hex(zipBytes);
+  const mirrorUrl = 'https://mirror.example.com/Xingfuli404-UE5-Win64-3.1.0.zip';
+  const manifestPayload = makeValidRawManifest({
+    version: '3.1.0',
+    size: zipBytes.length,
+    sha256: validSha,
+    mirrors: [mirrorUrl],
+  });
+
+  const downloadRequests = [];
+  const seenStages = [];
+  let downloadAttempt = 0;
+
+  const mockFetch = async (url, init = {}) => {
+    if (String(url).endsWith('ue5-runtime.json')) {
+      return { ok: true, status: 200, json: async () => manifestPayload };
+    }
+    downloadAttempt += 1;
+    downloadRequests.push({ url: String(url), range: init.headers && init.headers.Range });
+
+    // Attempt 1: deliver first `splitAt` bytes then stall forever -> triggers idle timeout
+    if (downloadAttempt === 1) {
+      let sent = false;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (k) => (k.toLowerCase() === 'content-length' ? String(zipBytes.length) : null) },
+        body: new ReadableStream({
+          pull(controller) {
+            if (!sent) {
+              sent = true;
+              controller.enqueue(new Uint8Array(zipBytes.subarray(0, splitAt)));
+              return;
+            }
+            return new Promise((_resolve, reject) => {
+              if (init.signal) {
+                init.signal.addEventListener(
+                  'abort',
+                  () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })),
+                  { once: true },
+                );
+              }
+            });
+          },
+        }),
+      };
+    }
+
+    // Attempt 2 (mirror URL with Range header): return 206 Partial Content for remaining bytes
+    const rest = zipBytes.subarray(splitAt);
+    return {
+      ok: true,
+      status: 206,
+      headers: {
+        get: (k) => {
+          const lower = k.toLowerCase();
+          if (lower === 'content-range') return `bytes ${splitAt}-${zipBytes.length - 1}/${zipBytes.length}`;
+          if (lower === 'content-length') return String(rest.length);
+          return null;
+        },
+      },
+      body: makeWebReadableStream([rest]),
+    };
+  };
+
+  let extractAttempts = 0;
+  const mockExtract = async (_zipPath, destDir) => {
+    extractAttempts += 1;
+    if (extractAttempts === 1) {
+      throw new Error('AV temporarily locked staging dir');
+    }
+    fs.mkdirSync(destDir, { recursive: true });
+    fs.writeFileSync(path.join(destDir, 'Xingfuli404Demo.exe'), 'MZ-RESUMED-UE5', 'utf8');
+    return { ok: true, method: 'mock' };
+  };
+
+  const controller = createUe5RuntimeController({
+    userDataDir,
+    bundledDir: '',
+    launcherVersion: '3.1.0',
+    isPackaged: true,
+    env: {},
+    fetchImpl: mockFetch,
+    extractImpl: mockExtract,
+    streamIdleTimeoutMs: 40,
+    maxDownloadRetries: 2,
+    retryDelayMs: 5,
+    onBroadcast: (s) => seenStages.push(s.stage),
+  });
+
+  await controller.check({ silent: false });
+
+  // First downloadAndInstall: stalls on attempt 1 -> retries via mirror + Range 206 -> verifies -> fails extract (keeps verified zip!)
+  const firstRun = await controller.downloadAndInstall();
+  assert.equal(firstRun.stage, 'error');
+  assert.match(firstRun.error, /AV temporarily locked/);
+  assert.equal(downloadRequests.length, 2);
+  assert.equal(downloadRequests[1].url, mirrorUrl);
+  assert.equal(downloadRequests[1].range, `bytes=${splitAt}-`);
+  assert.ok(seenStages.includes('verifying'));
+
+  const cachedZip = path.join(userDataDir, 'ue5-downloads', manifestPayload.assetName);
+  assert.equal(fs.existsSync(cachedZip), true, 'verified zip must be retained on extract error for zero-redownload retry');
+
+  // Second downloadAndInstall: reuses cached verified zip with ZERO extra HTTP calls!
+  const secondRun = await controller.downloadAndInstall();
+  assert.equal(secondRun.stage, 'ready');
+  assert.equal(downloadRequests.length, 2, 'must not re-download verified zip on extract retry');
+  assert.equal(fs.existsSync(cachedZip), false, 'zip cleaned up after successful install');
+});
+
+test('controller surfaces crash diagnostics on non-zero UE5 exit code while keeping isReady=true, and opens logs dir', async (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const userDataDir = path.join(root, 'userData');
+  const runtimeDir = path.join(userDataDir, UE5_RUNTIME_DIR_NAME);
+  writeFakeRuntime(runtimeDir, { version: '3.1.0' });
+  const logsDir = path.join(runtimeDir, 'Xingfuli404Demo', 'Saved', 'Logs');
+  fs.mkdirSync(logsDir, { recursive: true });
+
+  let activeChild = null;
+  const openedPaths = [];
+  const controller = createUe5RuntimeController({
+    userDataDir,
+    bundledDir: '',
+    launcherVersion: '3.1.0',
+    isPackaged: true,
+    env: {},
+    shellImpl: {
+      openPath: async (p) => {
+        openedPaths.push(p);
+        return '';
+      },
+      showItemInFolder: () => {},
+    },
+    spawnImpl: () => {
+      const child = new EventEmitter();
+      activeChild = child;
+      process.nextTick(() => child.emit('spawn'));
+      return child;
+    },
+  });
+
+  const launchRes = await controller.launch();
+  assert.equal(launchRes.ok, true);
+  assert.equal(controller.getState().stage, 'running');
+
+  // Simulate immediate DX12 crash (exit code 3)
+  activeChild.emit('exit', 3, null);
+  const crashedState = controller.getState();
+  assert.equal(crashedState.stage, 'error');
+  assert.equal(crashedState.isReady, true, 'installed client must remain launchable after crash');
+  assert.equal(crashedState.lastExitCode, 3);
+  assert.match(crashedState.error, /退出码 3/);
+
+  const opened = await controller.openLogs();
+  assert.equal(opened, true);
+  assert.deepEqual(openedPaths, [logsDir]);
 });

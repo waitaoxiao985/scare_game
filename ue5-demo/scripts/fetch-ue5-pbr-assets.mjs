@@ -34,7 +34,7 @@ const DECALS_DIR = path.join(TEXTURES_DIR, 'Decals');
 const HDRI_DIR = path.join(RAW_ASSETS_DIR, 'HDRI');
 const AUDIO_DIR = path.join(RAW_ASSETS_DIR, 'Audio');
 const MANIFEST_PATH = path.join(RAW_ASSETS_DIR, 'asset_manifest.json');
-const SOURCE_AUDIO_ROOT = path.join(REPO_ROOT, 'public', 'audio');
+const SOURCE_AUDIO_ROOT = path.join(UE5_DEMO_DIR, 'SourceAudio');
 
 const USER_AGENT = 'Xingfuli404-UE5PBRScout/1.0 (https://github.com/xingfuli404)';
 const FORCE = process.argv.includes('--force');

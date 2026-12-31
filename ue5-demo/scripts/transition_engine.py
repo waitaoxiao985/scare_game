@@ -1,96 +1,56 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-《幸福里 404》UE 5.9 · 关卡过渡进度引擎（纯逻辑，零 UE 依赖，可独立单测）
-------------------------------------------------------------------------------
-规则（与 three.js SceneWarmupOverlay 的「真实进度 + 蠕动下限」语义对齐）：
-  - display 向 target 平滑趋近，速率与差值成正比（差得越远走得越快）。
-  - target 由两段取小：
-        time_pct  = elapsed / min_duration            （最短停留时长的线性时间轴）
-        load_pct  = 包加载完成 ? 100 : 90             （包未就绪时条最多到 90%）
-  - 静默蠕动：target 长时间不变且 display < 95 时，以极慢速度向上爬，
-    保证进度条「看起来是活的」，但永远不超过 target + creep_ahead。
-  - 完成（display >= 100 且包就绪且时间轴走完）才允许切入目标关卡。
-用法：
-    e = TransitionEngine(min_duration=1.2)
-    e.step(dt, loaded) -> dict(pct, seg, done)
-"""
+"""One tick is not one unit. Units are completed loads, world, streaming and verified render passes."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+# These dependencies are shared by 1F and the 6F prologue, including their pawn and HUD.
+# Soft paths avoid dragging game content into L_MainMenu. The GI keeps them resident across travel.
+PRELOAD = tuple(f"/Game/Blueprints/{n}.{n}_C" for n in (
+    "BP_Door_1F", "BP_KeyPickup_1F", "BP_MeterBox_1F", "BP_StoryNote_1F",
+    "BP_Wardrobe_1F", "BP_LinSuqiuAI", "BP_TabooDirector_1F", "BP_TutorialDirector_1F",
+    "BP_BatteryPickup_1F", "PC_PTGameController", "BP_PTHorrorHUD", "BP_PTPlayerPawn",
+))
+CASE02_PRELOAD = tuple(f"/Game/Blueprints/{n}.{n}_C" for n in (
+    "BP_BeanCase02", "HUD_BeanCase02", "GM_BeanCase02", "BP_PTPlayerPawn", "PC_PTGameController",
+)) + tuple(f"/Game/Meshes/{folder}/SM_{name}.SM_{name}" for folder,name in (
+    ("BlenderProps_1F","Blender_Door_Iron_Leaf"), ("BlenderProps_1F","Blender_Door_Wood_Leaf"),
+    ("BlenderProps_1F","Blender_MeterBox_90s"), ("BlenderProps_1F","Blender_Wardrobe_Body"),
+    ("Props_90s_CN","CN90s_CabinetTVSet"), ("Props_90s_CN","CN90s_SewingMachine"),
+    ("Props_90s_CN","CN90s_RetroFridge"),
+))
+assert len(set(CASE02_PRELOAD)) == len(PRELOAD)
+BATCHES = 10
+PRESENTS_PER_BATCH = 6
+TOTAL = len(PRELOAD) + 2 + BATCHES
+TOLERANCE = .025  # normalized LDR luminance, ignoring small flicker and quantization
+assert TOTAL == 24
 
 
-@dataclass
-class TransitionEngine:
-    min_duration: float = 1.2
-    load_cap: float = 90.0
-    creep_ahead: float = 10.0
-    creep_speed: float = 1.15      # pct / s, same as three.js 1.15 * dt
-    creep_after: float = 0.22      # s of target silence before creeping
-    display: float = 0.0
-    elapsed: float = 0.0
-    loaded: bool = False
-    _target: float = 0.0
-    _last_target_change: float = 0.0
-    _field_kwargs: dict = field(default_factory=dict, repr=False)
+def percent(done):
+    return min(TOTAL, max(0, done)) * 100. / TOTAL
 
-    def reset(self, min_duration: float | None = None) -> None:
-        if min_duration is not None:
-            self.min_duration = max(0.0, float(min_duration))
-        self.display = 0.0
-        self.elapsed = 0.0
-        self.loaded = False
-        self._target = 0.0
-        self._last_target_change = 0.0
 
-    def _compute_target(self) -> float:
-        time_pct = 100.0 if self.min_duration <= 0 else min(100.0, 100.0 * self.elapsed / self.min_duration)
-        load_pct = 100.0 if self.loaded else self.load_cap
-        return min(time_pct, load_pct)
-
-    def step(self, dt: float, loaded: bool) -> dict:
-        dt = min(0.1, max(0.0, float(dt)))
-        self.elapsed += dt
-        self.loaded = bool(loaded)
-        target = self._compute_target()
-        if target != self._target:
-            self._target = target
-            self._last_target_change = self.elapsed
-
-        cur = self.display
-        if cur < target:
-            diff = target - cur
-            speed = max(52.0, diff * 16.0) if target >= 99 else max(20.0, diff * 7.5)
-            cur = min(target, cur + speed * dt)
-
-        silent = self.elapsed - self._last_target_change
-        if cur < 95.0 and silent > self.creep_after:
-            cur = min(min(95.0, target + self.creep_ahead), cur + self.creep_speed * dt)
-
-        self.display = max(0.0, min(100.0, cur))
-        done = self.loaded and self.elapsed >= self.min_duration and self.display >= 99.5
-        return {"pct": round(self.display), "seg": round(self.display / 100.0 * 24), "done": done}
+def advance(samples, *, pso_jobs, draws, camera_valid, changed):
+    """Reference for the generated graph. Neither wall time nor a timeout can unlock the level."""
+    if pso_jobs:
+        return 0
+    if draws < PRESENTS_PER_BATCH:
+        return samples
+    if changed or not camera_valid:
+        return 0
+    return min(BATCHES, samples + 1)
 
 
 if __name__ == "__main__":
-    # Smoke: never finishes before min_duration even if already loaded.
-    e = TransitionEngine(min_duration=1.2)
-    t = 0.0
-    out = None
-    while t < 5.0:
-        out = e.step(1 / 60, True)
-        t += 1 / 60
-        if out["done"]:
-            break
-    print(f"loaded-immediately: done at {t:.2f}s pct={out['pct']} seg={out['seg']}")
-    assert t >= 1.2, "finished before min_duration"
-    e2 = TransitionEngine(min_duration=1.2)
-    t = 0.0
-    while t < 5.0:
-        out = e2.step(1 / 60, False)
-        t += 1 / 60
-        assert out["pct"] <= 95
-        if out["done"]:
-            raise SystemExit("finished while package not loaded")
-    print(f"never-loaded: stays at {out['pct']}% (cap respected)")
-    print("transition_engine OK")
+    assert len(set(PRELOAD)) == len(PRELOAD)
+    assert percent(0) == 0 and percent(TOTAL) == 100
+    assert all(i <= percent(i) < 100 for i in range(TOTAL))
+    s = 0
+    def sample(pso=0, drawn=PRESENTS_PER_BATCH, ok=True, shifted=False):
+        return advance(s, pso_jobs=pso, draws=drawn, camera_valid=ok, changed=shifted)
+    for _ in range(500):
+        assert sample(pso=1) == sample(drawn=0) == sample(ok=False) == 0
+    for _ in range(BATCHES-1):
+        s = sample()
+    assert sample(drawn=PRESENTS_PER_BATCH-1) == BATCHES-1
+    assert sample(pso=1) == sample(shifted=True) == sample(ok=False) == 0
+    assert sample() == BATCHES and percent(len(PRELOAD)+2+sample()) == 100.
+    print('24 units: 12 dependencies, world, streaming, 10 verified camera batches. OK')

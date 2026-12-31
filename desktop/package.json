@@ -1,7 +1,7 @@
 {
   "name": "xingfuli-404-desktop",
-  "version": "3.1.0",
-  "description": "幸福里 404：夜间抄表守则 — 独立 PC 单机游戏客户端",
+  "version": "3.2.0",
+  "description": "幸福里 404：夜间抄表守则 — 虚幻引擎 5.9 桌面启动器与自动更新客户端",
   "author": "幸福里 404 工作室",
   "main": "main.cjs",
   "private": true,
@@ -33,9 +33,6 @@
       "updateManifest.cjs",
       "updateDiff.cjs",
       "updateSwapScript.cjs",
-      "rfc6455.cjs",
-      "multiplayerServer.cjs",
-      "mpCoreBundle.cjs",
       "update-config.json",
       "build/**/*",
       "app/**/*"

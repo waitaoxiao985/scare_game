@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, protocol, net, session } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, protocol, net } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -13,26 +13,14 @@ const APP_SCHEME = 'app';
 const APP_HOST = 'xingfuli404';
 const APP_DIST_DIR = path.join(__dirname, 'app');
 
-// Unlock discrete GPU & native D3D11 ANGLE WebGL2 performance for standalone PC client.
-// Pass --software-gl only for headless diagnostics.
-if (!process.argv.includes('--software-gl')) {
-  app.commandLine.appendSwitch('ignore-gpu-blocklist');
-  app.commandLine.appendSwitch('enable-gpu-rasterization');
-  app.commandLine.appendSwitch('enable-zero-copy');
-  app.commandLine.appendSwitch('force_high_performance_gpu');
-  app.commandLine.appendSwitch('disable-renderer-backgrounding');
-  app.commandLine.appendSwitch('disable-background-timer-throttling');
-  if (process.platform === 'win32') {
-    app.commandLine.appendSwitch('use-gl', 'angle');
-    app.commandLine.appendSwitch('use-angle', 'd3d11');
-  }
+// Minimalist UE 5.9 launcher window: avoid pinning the discrete GPU VRAM (e.g. RTX 4060 8GB)
+// while Unreal Engine 5.9 runs in foreground. Only apply software GL when explicitly requested.
+if (process.argv.includes('--software-gl')) {
+  app.disableHardwareAcceleration();
 }
 
-// Allow first-frame Web Audio playback (title BGM & boot audio) immediately on standalone launch without a click.
-app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
-
-// Register secure custom protocol before app ready so WebGL2, ES Modules,
-// Web Audio, and localStorage persist cleanly without file:// CORS restrictions.
+// Register secure custom protocol before app ready so ES Modules and localStorage work cleanly
+// without file:// restrictions.
 protocol.registerSchemesAsPrivileged([
   {
     scheme: APP_SCHEME,
@@ -55,14 +43,6 @@ if (!gotSingleInstanceLock) {
 let mainWindow = null;
 let displayModeReady = false;
 let startupFullscreenPending = false;
-let multiplayerServerMod = null;
-
-function getMultiplayerServerMod() {
-  if (!multiplayerServerMod) {
-    multiplayerServerMod = require('./multiplayerServer.cjs');
-  }
-  return multiplayerServerMod;
-}
 
 // ---------- 显示模式（全屏 / 窗口）偏好：默认全屏，选择持久化到 userData ----------
 function persistDisplayMode(fullscreen) {
@@ -129,7 +109,7 @@ function createGameWindow() {
     minWidth: 1024,
     minHeight: 600,
     title: '幸福里 404：夜间抄表守则',
-    backgroundColor: '#050706',
+    backgroundColor: '#0c0e0d',
     show: false,
     autoHideMenuBar: true,
     // 玩家未选择过时默认全屏启动；安装/升级后的首启由一次性标记强制全屏。
@@ -140,7 +120,6 @@ function createGameWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      backgroundThrottling: false,
       spellcheck: false,
       additionalArguments: [`--app-version=${app.getVersion()}`],
     },
@@ -210,14 +189,6 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
-  // 允许联机空间语音所需的麦克风 / 媒体权限
-  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    callback(permission === 'media' || permission === 'mediaKeySystem');
-  });
-  session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
-    return permission === 'media' || permission === 'mediaKeySystem';
-  });
-
   protocol.handle(APP_SCHEME, (request) => {
     const filePath = resolveAssetPath(request.url);
     return net.fetch(pathToFileURL(filePath).toString());
@@ -244,33 +215,6 @@ app.whenReady().then(() => {
     event.returnValue = app.getVersion();
   });
 
-  // 联机模式：房主一键开房、停服、状态与云端 LLM API 连通性校验
-  ipcMain.handle('mp:verify-llm', async (_event, config) => {
-    try {
-      const mp = getMultiplayerServerMod();
-      return await mp.verifyLlmConfig(config);
-    } catch (err) {
-      return { ok: false, latencyMs: 0, model: config?.model || '', error: String(err?.message || err) };
-    }
-  });
-
-  ipcMain.handle('mp:start-host', async (_event, options) => {
-    const mp = getMultiplayerServerMod();
-    return mp.startHostServer(options);
-  });
-
-  ipcMain.handle('mp:stop-host', async () => {
-    if (!multiplayerServerMod) return { ok: true, running: false };
-    return multiplayerServerMod.stopHostServer();
-  });
-
-  ipcMain.handle('mp:host-status', () => {
-    if (!multiplayerServerMod) {
-      return { running: false, port: 0, roomCode: '', wsUrl: '', lanUrls: [], playerCount: 0, phase: 'idle' };
-    }
-    return multiplayerServerMod.getHostStatus();
-  });
-
   // Self-updater: silent check on launch, renderer drives download/apply over IPC.
   initUpdater();
 
@@ -288,9 +232,6 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   disposeUe5Runtime();
-  if (multiplayerServerMod) {
-    void multiplayerServerMod.stopHostServer();
-  }
 });
 
 app.on('window-all-closed', () => {

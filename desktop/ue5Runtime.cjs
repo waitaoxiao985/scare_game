@@ -33,18 +33,22 @@ const DEFAULT_EXE_REL_PATH = 'Xingfuli404Demo.exe';
 const DEFAULT_DEV_BUILD_DIR = 'E:\\UE_Builds\\Xingfuli404_UE5\\Windows';
 const DEFAULT_CHECK_DELAY_MS = 4500;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 30000;
+const DEFAULT_DOWNLOAD_MAX_RETRIES = 2;
+const DEFAULT_RETRY_DELAY_MS = 800;
 const PROGRESS_THROTTLE_MS = 150;
 
 const VALID_ACTIVE_STAGES = new Set([
   'checking',
   'downloading',
+  'verifying',
   'extracting',
   'launching',
   'running',
   'error',
 ]);
 
-const BUSY_STAGES = new Set(['downloading', 'extracting', 'launching', 'running']);
+const BUSY_STAGES = new Set(['downloading', 'verifying', 'extracting', 'launching', 'running']);
 
 function loadElectron() {
   try {
@@ -278,6 +282,23 @@ function validateUe5Manifest(raw) {
       ? raw.notes.trim()
       : '';
 
+  const mirrors = [];
+  if (Array.isArray(raw.mirrors)) {
+    for (const entry of raw.mirrors) {
+      if (typeof entry !== 'string') continue;
+      const trimmedMirror = entry.trim();
+      if (!trimmedMirror) continue;
+      try {
+        const parsedMirror = new URL(trimmedMirror);
+        if (parsedMirror.protocol === 'https:' && parsedMirror.toString() !== parsedUrl.toString()) {
+          mirrors.push(parsedMirror.toString());
+        }
+      } catch {
+        /* ignore malformed optional mirror */
+      }
+    }
+  }
+
   return {
     ok: true,
     manifest: {
@@ -286,6 +307,7 @@ function validateUe5Manifest(raw) {
       engineVersion,
       assetName,
       url: parsedUrl.toString(),
+      mirrors,
       size,
       sha256,
       exeRelPath,
@@ -516,18 +538,23 @@ function computeRuntimeStatus({ installed = null, remote = null, preference = nu
   const totalBytes = transientTotal || (remote && remote.size > 0 ? remote.size : 0);
 
   const downloadedBytes =
-    stage === 'downloading' || stage === 'extracting'
+    stage === 'downloading' || stage === 'verifying' || stage === 'extracting'
       ? Math.max(0, Number(transient && transient.downloadedBytes) || 0)
       : 0;
   const rawProgress = Number(transient && transient.progress);
   const progress =
-    stage === 'downloading' || stage === 'extracting'
+    stage === 'downloading' || stage === 'verifying' || stage === 'extracting'
       ? Math.max(0, Math.min(1, Number.isFinite(rawProgress) ? rawProgress : 0))
       : 0;
   const bytesPerSec =
     stage === 'downloading'
       ? Math.max(0, Number(transient && transient.bytesPerSec) || 0)
       : 0;
+  const resumed = stage === 'downloading' && Boolean(transient && transient.resumed === true);
+  const lastExitCode =
+    transient && typeof transient.lastExitCode === 'number' && Number.isFinite(transient.lastExitCode)
+      ? transient.lastExitCode
+      : null;
 
   return {
     stage,
@@ -538,6 +565,8 @@ function computeRuntimeStatus({ installed = null, remote = null, preference = nu
     downloadedBytes,
     totalBytes,
     bytesPerSec,
+    resumed,
+    lastExitCode,
     notes: (remote && remote.notes) || (installed && installed.notes) || '',
     error: stage === 'error' ? String((transient && transient.error) || '操作失败，请稍后重试。') : '',
     autoLaunchUe5: Boolean(preference && preference.autoLaunchUe5 === true),
@@ -743,9 +772,79 @@ function swapDirectoryAtomic(stagingDir, targetDir, backupDir, fsImpl = fs) {
   removePathSafe(backupDir, fsImpl);
 }
 
+/**
+ * 解析 HTTP Content-Range 头的起始字节偏移（如 `bytes 1024-2047/2048` -> 1024）。
+ */
+function parseContentRangeStart(headerValue) {
+  if (typeof headerValue !== 'string') return -1;
+  const match = headerValue.trim().match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
+  if (!match) return -1;
+  const start = Number(match[1]);
+  return Number.isSafeInteger(start) && start >= 0 ? start : -1;
+}
+
+function formatGiBOrMiB(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  const gb = 1024 * 1024 * 1024;
+  if (bytes >= gb) return `${(bytes / gb).toFixed(2)} GB`;
+  return `${Math.ceil(bytes / (1024 * 1024))} MB`;
+}
+
+/**
+ * 预检安装磁盘可用空间（仅在 fs.statfsSync 可用时执行；不可用时保守放行）。
+ */
+function checkFreeDiskSpace(targetDir, requiredBytes, fsImpl = fs) {
+  if (!targetDir || !Number.isFinite(requiredBytes) || requiredBytes <= 0) {
+    return { ok: true, freeBytes: null };
+  }
+  if (typeof fsImpl.statfsSync !== 'function') {
+    return { ok: true, freeBytes: null };
+  }
+  try {
+    fsImpl.mkdirSync(targetDir, { recursive: true });
+    const statfs = fsImpl.statfsSync(targetDir);
+    const blockSize = Number(statfs && statfs.bsize);
+    const availBlocks = Number(statfs && statfs.bavail);
+    if (!Number.isFinite(blockSize) || !Number.isFinite(availBlocks) || blockSize <= 0) {
+      return { ok: true, freeBytes: null };
+    }
+    const freeBytes = blockSize * availBlocks;
+    if (freeBytes < requiredBytes) {
+      return {
+        ok: false,
+        freeBytes,
+        error: `磁盘可用空间不足（需要约 ${formatGiBOrMiB(requiredBytes)}，当前剩余 ${formatGiBOrMiB(freeBytes)}），请清理空间后重试。`,
+      };
+    }
+    return { ok: true, freeBytes };
+  } catch {
+    return { ok: true, freeBytes: null };
+  }
+}
+
+function resolveUe5LogsDir(installDir, fsImpl = fs) {
+  if (!installDir) return '';
+  const candidates = [
+    path.join(installDir, 'Xingfuli404Demo', 'Saved', 'Logs'),
+    path.join(installDir, 'Saved', 'Logs'),
+    path.join(installDir, 'Xingfuli404Demo', 'Saved', 'Crashes'),
+    path.join(installDir, 'Saved', 'Crashes'),
+    installDir,
+  ];
+  for (const dir of candidates) {
+    try {
+      if (fsImpl.existsSync(dir)) return dir;
+    } catch {
+      /* ignore */
+    }
+  }
+  return '';
+}
+
 function describeNetworkError(error) {
   const message = error && error.message ? String(error.message) : '';
   if (!message) return '无法连接虚幻 5 更新服务器，请稍后重试。';
+  if (/stall/i.test(message)) return '虚幻 5 客户端下载长时间无响应，请点击重试继续断点续传。';
   if (/abort|timeout/i.test(message)) return '连接虚幻 5 更新服务器超时，请检查网络后重试。';
   if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ERR_INTERNET_DISCONNECTED|fetch failed/i.test(message)) {
     return '无法连接虚幻 5 更新服务器，请检查网络连接。';
@@ -782,6 +881,15 @@ function createUe5RuntimeController(options = {}) {
   const requestTimeoutMs = Number.isFinite(options.requestTimeoutMs)
     ? options.requestTimeoutMs
     : DEFAULT_REQUEST_TIMEOUT_MS;
+  const streamIdleTimeoutMs = Number.isFinite(options.streamIdleTimeoutMs)
+    ? Math.max(10, options.streamIdleTimeoutMs)
+    : DEFAULT_STREAM_IDLE_TIMEOUT_MS;
+  const maxDownloadRetries = Number.isInteger(options.maxDownloadRetries) && options.maxDownloadRetries >= 0
+    ? options.maxDownloadRetries
+    : DEFAULT_DOWNLOAD_MAX_RETRIES;
+  const retryDelayMs = Number.isFinite(options.retryDelayMs)
+    ? Math.max(0, options.retryDelayMs)
+    : DEFAULT_RETRY_DELAY_MS;
   const feedUrl = options.feedUrl || loadUe5FeedUrl({
     env,
     fsImpl,
@@ -936,125 +1044,372 @@ function createUe5RuntimeController(options = {}) {
       const backupDir = path.join(userDataDir, UE5_BACKUP_DIR_NAME);
 
       fsImpl.mkdirSync(downloadsDir, { recursive: true });
-      removePathSafe(partPath, fsImpl);
-      removePathSafe(zipPath, fsImpl);
 
-      downloadController = new AbortController();
-      recompute(
-        {
-          stage: 'downloading',
-          progress: 0,
-          downloadedBytes: 0,
-          totalBytes: remote.size,
-          bytesPerSec: 0,
-          error: '',
-        },
-        true,
-      );
+      const waitBackoff = (ms) => new Promise((resolve) => {
+        if (ms <= 0) {
+          resolve();
+          return;
+        }
+        const timer = setTimeout(resolve, ms);
+        if (typeof timer.unref === 'function') timer.unref();
+      });
 
-      let writeStream = null;
-      let reader = null;
+      let zipVerified = false;
       try {
-        if (typeof fetchImpl !== 'function') {
-          throw new Error('网络下载引擎不可用。');
-        }
-        const response = await fetchImpl(remote.url, {
-          cache: 'no-store',
-          signal: downloadController.signal,
-        });
-        if (!response.ok || !response.body) {
-          throw new Error(`虚幻 5 安装包下载失败（HTTP ${response.status}）。`);
-        }
-
-        const headerTotal = Number(response.headers && response.headers.get && response.headers.get('content-length'));
-        const expectedTotal = remote.size > 0
-          ? remote.size
-          : Number.isFinite(headerTotal) && headerTotal > 0
-            ? headerTotal
-            : 0;
-
-        writeStream = fsImpl.createWriteStream(partPath);
-        const hash = crypto.createHash('sha256');
-        reader = response.body.getReader();
-
-        let downloadedBytes = 0;
-        let lastBroadcastAt = Date.now();
-        let speedWindowStart = lastBroadcastAt;
-        let speedWindowBytes = 0;
-        let smoothedSpeed = 0;
-
-        while (true) {
-          if (downloadCancelled) {
-            throw Object.assign(new Error('下载已取消'), { name: 'AbortError' });
-          }
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (!value || value.byteLength === 0) continue;
-
-          const chunk = Buffer.isBuffer(value)
-            ? value
-            : Buffer.from(value.buffer, value.byteOffset, value.byteLength);
-          hash.update(chunk);
-          if (!writeStream.write(chunk)) {
-            await once(writeStream, 'drain');
-          }
-
-          downloadedBytes += chunk.byteLength;
-          speedWindowBytes += chunk.byteLength;
-
-          const now = Date.now();
-          const dtBroadcast = now - lastBroadcastAt;
-          if (dtBroadcast >= PROGRESS_THROTTLE_MS) {
-            const dtSpeed = Math.max(1, now - speedWindowStart);
-            const instantSpeed = (speedWindowBytes * 1000) / dtSpeed;
-            smoothedSpeed =
-              smoothedSpeed > 0 ? smoothedSpeed * 0.65 + instantSpeed * 0.35 : instantSpeed;
-            if (dtSpeed >= 500) {
-              speedWindowStart = now;
-              speedWindowBytes = 0;
-            }
-            lastBroadcastAt = now;
+        // 1. Reuse an already-downloaded verified archive if present (e.g. retrying after transient extract failure)
+        if (isFileSafe(zipPath, fsImpl)) {
+          const cachedStat = fsImpl.statSync(zipPath);
+          if (cachedStat.size === remote.size) {
             recompute(
               {
-                stage: 'downloading',
-                progress: expectedTotal > 0 ? Math.min(0.99, downloadedBytes / expectedTotal) : 0,
-                downloadedBytes,
-                totalBytes: expectedTotal,
-                bytesPerSec: Math.round(smoothedSpeed),
+                stage: 'verifying',
+                progress: 1,
+                downloadedBytes: remote.size,
+                totalBytes: remote.size,
+                bytesPerSec: 0,
                 error: '',
               },
               true,
             );
+            const cachedCheck = await verifyDownloadedArchive(zipPath, remote);
+            if (cachedCheck.ok) {
+              zipVerified = true;
+            } else {
+              removePathSafe(zipPath, fsImpl);
+            }
+          } else {
+            removePathSafe(zipPath, fsImpl);
           }
         }
-
-        writeStream.end();
-        await once(writeStream, 'finish');
-        writeStream = null;
-        reader = null;
 
         if (downloadCancelled) {
           throw Object.assign(new Error('下载已取消'), { name: 'AbortError' });
         }
 
-        // Exact size & SHA-256 verification before renaming or extracting
-        const stat = fsImpl.statSync(partPath);
-        const computedSha = hash.digest('hex').toLowerCase();
-        if (stat.size !== remote.size || computedSha !== remote.sha256) {
-          removePathSafe(partPath, fsImpl);
-          throw new Error(
-            stat.size !== remote.size
-              ? `安装包大小校验失败（期望 ${remote.size} 字节，实际 ${stat.size} 字节），已清理损坏文件。`
-              : '安装包 SHA-256 校验失败，已清理损坏文件，请重新下载。',
-          );
+        // 2. Check available disk space before downloading/extracting
+        let existingPartSize = 0;
+        if (!zipVerified && isFileSafe(partPath, fsImpl)) {
+          try {
+            const pStat = fsImpl.statSync(partPath);
+            if (pStat.size > 0 && pStat.size <= remote.size) {
+              existingPartSize = pStat.size;
+            } else {
+              removePathSafe(partPath, fsImpl);
+            }
+          } catch {
+            removePathSafe(partPath, fsImpl);
+          }
+        }
+        const remainingDownloadBytes = zipVerified ? 0 : Math.max(0, remote.size - existingPartSize);
+        const estimatedExtractBytes = Math.ceil(remote.size * 1.45);
+        const spaceCheck = checkFreeDiskSpace(
+          userDataDir,
+          remainingDownloadBytes + estimatedExtractBytes,
+          fsImpl,
+        );
+        if (!spaceCheck.ok) {
+          throw new Error(spaceCheck.error);
         }
 
-        fsImpl.renameSync(partPath, zipPath);
+        // 3. Stream download with HTTP Range resume, mirror fallback, idle-stall timeout, and bounded retries
+        if (!zipVerified) {
+          if (typeof fetchImpl !== 'function') {
+            throw new Error('网络下载引擎不可用。');
+          }
+          const candidateUrls = [
+            remote.url,
+            ...(Array.isArray(remote.mirrors) ? remote.mirrors : []),
+          ];
 
+          let downloadedOk = false;
+          let lastDownloadError = null;
+          let urlIndex = 0;
+
+          for (let attempt = 0; attempt <= maxDownloadRetries && !downloadedOk; attempt += 1) {
+            if (downloadCancelled) {
+              throw Object.assign(new Error('下载已取消'), { name: 'AbortError' });
+            }
+            if (attempt > 0) {
+              await waitBackoff(retryDelayMs * attempt);
+              if (downloadCancelled) {
+                throw Object.assign(new Error('下载已取消'), { name: 'AbortError' });
+              }
+            }
+
+            // Re-inspect partial file before every attempt so retries resume cleanly
+            let resumeOffset = 0;
+            if (isFileSafe(partPath, fsImpl)) {
+              try {
+                const st = fsImpl.statSync(partPath);
+                if (st.size > 0 && st.size < remote.size) {
+                  resumeOffset = st.size;
+                } else if (st.size === remote.size) {
+                  // Partial already holds full byte count — verify directly without re-downloading!
+                  recompute(
+                    {
+                      stage: 'verifying',
+                      progress: 1,
+                      downloadedBytes: remote.size,
+                      totalBytes: remote.size,
+                      bytesPerSec: 0,
+                      error: '',
+                    },
+                    true,
+                  );
+                  const partCheck = await verifyDownloadedArchive(partPath, remote);
+                  if (partCheck.ok) {
+                    fsImpl.renameSync(partPath, zipPath);
+                    downloadedOk = true;
+                    zipVerified = true;
+                    break;
+                  }
+                  removePathSafe(partPath, fsImpl);
+                  resumeOffset = 0;
+                } else {
+                  removePathSafe(partPath, fsImpl);
+                }
+              } catch {
+                removePathSafe(partPath, fsImpl);
+              }
+            }
+
+            const targetUrl = candidateUrls[urlIndex % candidateUrls.length];
+            const attemptController = new AbortController();
+            downloadController = attemptController;
+            let idleTimedOut = false;
+            let idleTimer = null;
+            const armIdleTimer = () => {
+              if (idleTimer) clearTimeout(idleTimer);
+              idleTimer = setTimeout(() => {
+                idleTimedOut = true;
+                try {
+                  attemptController.abort();
+                } catch {
+                  /* ignore */
+                }
+              }, streamIdleTimeoutMs);
+              if (typeof idleTimer.unref === 'function') idleTimer.unref();
+            };
+            const clearIdleTimer = () => {
+              if (idleTimer) {
+                clearTimeout(idleTimer);
+                idleTimer = null;
+              }
+            };
+
+            let writeStream = null;
+            let reader = null;
+            try {
+              const reqHeaders = {};
+              if (resumeOffset > 0) {
+                reqHeaders.Range = `bytes=${resumeOffset}-`;
+              }
+
+              recompute(
+                {
+                  stage: 'downloading',
+                  progress: remote.size > 0 ? Math.min(0.99, resumeOffset / remote.size) : 0,
+                  downloadedBytes: resumeOffset,
+                  totalBytes: remote.size,
+                  bytesPerSec: 0,
+                  resumed: resumeOffset > 0,
+                  error: '',
+                },
+                true,
+              );
+
+              armIdleTimer();
+              const response = await fetchImpl(targetUrl, {
+                cache: 'no-store',
+                headers: reqHeaders,
+                signal: attemptController.signal,
+              });
+
+              if (response.status === 416 && resumeOffset > 0) {
+                clearIdleTimer();
+                removePathSafe(partPath, fsImpl);
+                lastDownloadError = new Error('断点续传范围失效，正在重新下载。');
+                continue;
+              }
+
+              if ((!response.ok && response.status !== 206) || !response.body) {
+                clearIdleTimer();
+                urlIndex += 1;
+                throw new Error(`虚幻 5 安装包下载失败（HTTP ${response.status}）。`);
+              }
+
+              const contentRange =
+                response.headers && typeof response.headers.get === 'function'
+                  ? response.headers.get('content-range')
+                  : null;
+              const acceptedResume =
+                resumeOffset > 0 &&
+                response.status === 206 &&
+                (contentRange ? parseContentRangeStart(contentRange) === resumeOffset : true);
+
+              let downloadedBytes = acceptedResume ? resumeOffset : 0;
+              if (!acceptedResume && resumeOffset > 0) {
+                removePathSafe(partPath, fsImpl);
+              }
+
+              const headerTotal = Number(
+                response.headers && typeof response.headers.get === 'function'
+                  ? response.headers.get('content-length')
+                  : 0,
+              );
+              const expectedTotal = remote.size > 0
+                ? remote.size
+                : Number.isFinite(headerTotal) && headerTotal > 0
+                  ? downloadedBytes + headerTotal
+                  : 0;
+
+              writeStream = fsImpl.createWriteStream(partPath, {
+                flags: acceptedResume ? 'a' : 'w',
+              });
+              const inlineHash = acceptedResume ? null : crypto.createHash('sha256');
+              reader = response.body.getReader();
+
+              let lastBroadcastAt = Date.now();
+              let speedWindowStart = lastBroadcastAt;
+              let speedWindowBytes = 0;
+              let smoothedSpeed = 0;
+
+              while (true) {
+                if (downloadCancelled) {
+                  throw Object.assign(new Error('下载已取消'), { name: 'AbortError' });
+                }
+                armIdleTimer();
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (!value || value.byteLength === 0) continue;
+
+                const chunk = Buffer.isBuffer(value)
+                  ? value
+                  : Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+                if (inlineHash) inlineHash.update(chunk);
+                if (!writeStream.write(chunk)) {
+                  await once(writeStream, 'drain');
+                }
+
+                downloadedBytes += chunk.byteLength;
+                speedWindowBytes += chunk.byteLength;
+
+                const now = Date.now();
+                const dtBroadcast = now - lastBroadcastAt;
+                if (dtBroadcast >= PROGRESS_THROTTLE_MS) {
+                  const dtSpeed = Math.max(1, now - speedWindowStart);
+                  const instantSpeed = (speedWindowBytes * 1000) / dtSpeed;
+                  smoothedSpeed =
+                    smoothedSpeed > 0 ? smoothedSpeed * 0.65 + instantSpeed * 0.35 : instantSpeed;
+                  if (dtSpeed >= 500) {
+                    speedWindowStart = now;
+                    speedWindowBytes = 0;
+                  }
+                  lastBroadcastAt = now;
+                  recompute(
+                    {
+                      stage: 'downloading',
+                      progress: expectedTotal > 0 ? Math.min(0.99, downloadedBytes / expectedTotal) : 0,
+                      downloadedBytes,
+                      totalBytes: expectedTotal,
+                      bytesPerSec: Math.round(smoothedSpeed),
+                      resumed: acceptedResume,
+                      error: '',
+                    },
+                    true,
+                  );
+                }
+              }
+
+              clearIdleTimer();
+              writeStream.end();
+              await once(writeStream, 'finish');
+              writeStream = null;
+              reader = null;
+
+              if (downloadCancelled) {
+                throw Object.assign(new Error('下载已取消'), { name: 'AbortError' });
+              }
+
+              // Exact size & SHA-256 verification before renaming or extracting
+              recompute(
+                {
+                  stage: 'verifying',
+                  progress: 1,
+                  downloadedBytes: remote.size,
+                  totalBytes: remote.size,
+                  bytesPerSec: 0,
+                  error: '',
+                },
+                true,
+              );
+
+              const stat = fsImpl.statSync(partPath);
+              const computedSha = inlineHash
+                ? inlineHash.digest('hex').toLowerCase()
+                : await computeFileSha256(partPath);
+
+              if (stat.size !== remote.size || computedSha !== remote.sha256) {
+                removePathSafe(partPath, fsImpl);
+                const corruptErr = new Error(
+                  stat.size !== remote.size
+                    ? `安装包大小校验失败（期望 ${remote.size} 字节，实际 ${stat.size} 字节），已清理损坏文件。`
+                    : '安装包 SHA-256 校验失败，已清理损坏文件，请重新下载。',
+                );
+                corruptErr.noRetry = true;
+                throw corruptErr;
+              }
+
+              fsImpl.renameSync(partPath, zipPath);
+              downloadedOk = true;
+              zipVerified = true;
+            } catch (attemptErr) {
+              clearIdleTimer();
+              if (reader) {
+                try {
+                  await reader.cancel();
+                } catch {
+                  /* ignore */
+                }
+              }
+              if (writeStream) {
+                try {
+                  writeStream.destroy();
+                } catch {
+                  /* ignore */
+                }
+              }
+
+              if (downloadCancelled) {
+                removePathSafe(partPath, fsImpl);
+                throw Object.assign(new Error('下载已取消'), { name: 'AbortError' });
+              }
+              if (attemptErr && attemptErr.noRetry) {
+                throw attemptErr;
+              }
+              lastDownloadError = idleTimedOut
+                ? new Error('download stream stalled timeout')
+                : attemptErr;
+              urlIndex += 1;
+              // Keep .part intact across transient drops so next retry resumes via Range!
+            } finally {
+              clearIdleTimer();
+              if (downloadController === attemptController) {
+                downloadController = null;
+              }
+            }
+          }
+
+          if (!downloadedOk) {
+            throw lastDownloadError || new Error('虚幻 5 安装包下载失败，请稍后重试。');
+          }
+        }
+
+        // 4. Atomic extract + exe containment check + directory swap
         recompute(
           {
             stage: 'extracting',
-            progress: 1,
+            progress: 0,
             downloadedBytes: remote.size,
             totalBytes: remote.size,
             bytesPerSec: 0,
@@ -1088,29 +1443,18 @@ function createUe5RuntimeController(options = {}) {
 
         swapDirectoryAtomic(stagingDir, runtimeDir, backupDir, fsImpl);
         removePathSafe(zipPath, fsImpl);
+        removePathSafe(partPath, fsImpl);
 
         refreshLocalMetadata();
         return recompute({ stage: null, error: '', progress: 0, downloadedBytes: 0, bytesPerSec: 0 }, true);
       } catch (err) {
-        if (reader) {
-          try {
-            await reader.cancel();
-          } catch {
-            /* ignore */
-          }
-        }
-        if (writeStream) {
-          try {
-            writeStream.destroy();
-          } catch {
-            /* ignore */
-          }
-        }
-        removePathSafe(partPath, fsImpl);
-        removePathSafe(zipPath, fsImpl);
         removePathSafe(stagingDir, fsImpl);
+        if (!zipVerified) {
+          removePathSafe(zipPath, fsImpl);
+        }
 
         if (downloadCancelled || (err && err.name === 'AbortError')) {
+          removePathSafe(partPath, fsImpl);
           refreshLocalMetadata();
           return recompute({ stage: null, error: '', progress: 0, downloadedBytes: 0, bytesPerSec: 0 }, true);
         }
@@ -1170,12 +1514,24 @@ function createUe5RuntimeController(options = {}) {
     return false;
   }
 
+  async function openLogs() {
+    refreshLocalMetadata();
+    if (!installed) return false;
+    const logsDir = resolveUe5LogsDir(installed.installDir, fsImpl);
+    if (!logsDir) return false;
+    if (shellImpl && typeof shellImpl.openPath === 'function') {
+      await shellImpl.openPath(logsDir);
+      return true;
+    }
+    return false;
+  }
+
   async function launch(explicitWindow) {
     if (runningChild || currentState.stage === 'launching' || currentState.stage === 'running') {
       return { ok: false, error: '虚幻 5 客户端已在运行中。' };
     }
-    if (currentState.stage === 'downloading' || currentState.stage === 'extracting') {
-      return { ok: false, error: '正在下载或解压虚幻 5 客户端，请稍候。' };
+    if (currentState.stage === 'downloading' || currentState.stage === 'verifying' || currentState.stage === 'extracting') {
+      return { ok: false, error: '正在下载、校验或解压虚幻 5 客户端，请稍候。' };
     }
 
     refreshLocalMetadata();
@@ -1247,6 +1603,7 @@ function createUe5RuntimeController(options = {}) {
       }
 
       let resolved = false;
+      let launchedAt = 0;
       const done = (result) => {
         if (resolved) return;
         resolved = true;
@@ -1254,8 +1611,9 @@ function createUe5RuntimeController(options = {}) {
       };
 
       const onSpawned = () => {
+        launchedAt = Date.now();
         runningChild = child;
-        recompute({ stage: 'running', error: '' }, true);
+        recompute({ stage: 'running', error: '', lastExitCode: null }, true);
         hideLauncherWindow();
         done({ ok: true });
       };
@@ -1266,17 +1624,35 @@ function createUe5RuntimeController(options = {}) {
         runningChild = null;
         restoreLauncherWindow(fullscreen);
         const message = `启动虚幻 5 客户端失败：${String(err && err.message ? err.message : err)}`;
-        recompute({ stage: 'error', error: message }, true);
+        recompute({ stage: 'error', error: message, lastExitCode: null }, true);
         done({ ok: false, error: message });
       });
 
-      child.once('exit', () => {
+      child.once('exit', (code, signal) => {
         if (runningChild === child) {
           runningChild = null;
         }
         refreshLocalMetadata();
         restoreLauncherWindow(fullscreen);
-        recompute({ stage: null, error: '' }, true);
+        const abnormal = (typeof code === 'number' && code !== 0) || Boolean(signal);
+        if (abnormal) {
+          const elapsedSec = launchedAt > 0 ? Math.round((Date.now() - launchedAt) / 1000) : 0;
+          const exitDetail = signal
+            ? `信号 ${signal}`
+            : `退出码 ${code}${elapsedSec <= 15 ? '，启动阶段异常中断' : ''}`;
+          const message = `《幸福里 404》异常退出（${exitDetail}）。请确认显卡支持 DirectX 12，或点击「日志目录」排查。`;
+          recompute(
+            {
+              stage: 'error',
+              error: message,
+              lastExitCode: typeof code === 'number' ? code : null,
+            },
+            true,
+          );
+          done({ ok: false, error: message });
+          return;
+        }
+        recompute({ stage: null, error: '', lastExitCode: 0 }, true);
         done({ ok: true });
       });
 
@@ -1321,6 +1697,7 @@ function createUe5RuntimeController(options = {}) {
     launch,
     setAutoLaunch,
     openFolder,
+    openLogs,
     scheduleSilentCheck,
     dispose,
     feedUrl,
@@ -1372,6 +1749,7 @@ function initUe5Runtime(options = {}) {
       singletonController.setAutoLaunch(Boolean(enabled)),
     );
     ipcMain.handle('ue5:open-folder', () => singletonController.openFolder());
+    ipcMain.handle('ue5:open-logs', () => singletonController.openLogs());
   }
 
   if (options.autoCheck !== false && process.env.XFL_UE5_DISABLE_AUTO_CHECK !== '1') {
@@ -1404,6 +1782,9 @@ module.exports = {
   resolveContainedPath,
   validateUe5Manifest,
   parseUe5Manifest,
+  parseContentRangeStart,
+  checkFreeDiskSpace,
+  resolveUe5LogsDir,
   readUe5Preferences,
   writeUe5Preferences,
   resolveInstalledRuntime,

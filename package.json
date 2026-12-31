@@ -1,14 +1,13 @@
 {
   "name": "xingfuli-404",
   "private": true,
-  "version": "3.1.0",
-  "description": "幸福里 404：夜间抄表守则 — React + TypeScript + Three.js 复古 3D 像素风中式民俗规则怪谈恐怖游戏",
+  "version": "3.2.0",
+  "description": "幸福里 404：夜间抄表守则 — 虚幻引擎 5.9 千禧梦核第一人称中式心理恐怖游戏与专属桌面启动器",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js release",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/run-tests.mjs",
@@ -16,41 +15,27 @@
     "check": "node scripts/run-tests.mjs --check",
     "codemap": "node scripts/generate-code-map.mjs",
     "icons:generate": "node scripts/generate-app-icons.mjs",
-    "build:mp-server": "node scripts/build-mp-server.mjs",
-    "mp:server": "node scripts/mp-server.mjs",
-    "godot:sync-assets": "node scripts/sync-godot-assets.mjs",
-    "godot:export-sp": "node node_modules/tsx/dist/cli.mjs scripts/export-godot-singleplayer-data.ts",
-    "godot:play": "node scripts/launch-godot.mjs",
-    "godot:editor": "node scripts/launch-godot.mjs --editor",
     "dist:win": "node scripts/build-exe.mjs",
     "publish:update": "node scripts/publish-update.mjs",
-    "dist:mac": "node scripts/build-exe.mjs --mac",
-    "dist:linux": "node scripts/build-exe.mjs --linux"
+    "ue5:build": "pwsh -NoProfile -ExecutionPolicy Bypass -File ue5-demo/run_build_demo.ps1",
+    "ue5:play": "pwsh -NoProfile -ExecutionPolicy Bypass -File ue5-demo/run_build_demo.ps1 -Play",
+    "ue5:package": "pwsh -NoProfile -ExecutionPolicy Bypass -File ue5-demo/package_ue5_shipping.ps1",
+    "ue5:publish": "node scripts/publish-ue5-runtime.mjs"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
-    "@types/three": "^0.187.0",
-    "@vitejs/plugin-react": "^6.1.1",
-    "dotenv": "^17.2.3",
-    "express": "^4.21.2",
     "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "three": "^0.187.0",
     "vite": "^8.3.0"
   },
   "devDependencies": {
-    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "autoprefixer": "^10.4.21",
-    "esbuild": "^0.28.0",
+    "@types/react": "^19.0.1",
+    "@types/react-dom": "^19.0.1",
+    "@vitejs/plugin-react": "^6.1.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "vite-plugin-pwa": "^2.0.0"
+    "typescript": "^7.0.2"
   }
 }

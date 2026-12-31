@@ -5,7 +5,7 @@
  * 与 `desktop/ue5Runtime.cjs` + `desktop/preload.cjs` 的 `window.desktopGame.ue5` 契约严格对齐。
  */
 
-import type { DesktopGameBridge } from './gameSettings';
+import type { DesktopGameBridge } from './launcherEnv';
 
 export type Ue5RuntimeStage =
   | 'not-installed'
@@ -13,12 +13,15 @@ export type Ue5RuntimeStage =
   | 'ready'
   | 'update-available'
   | 'downloading'
+  | 'verifying'
   | 'extracting'
   | 'launching'
   | 'running'
   | 'error';
 
 export type Ue5InstallSource = 'none' | 'userData' | 'bundled' | 'dev';
+
+export const DEFAULT_UE5_SIZE_FALLBACK = '~760 MB';
 
 export interface Ue5RuntimeState {
   stage: Ue5RuntimeStage;
@@ -30,6 +33,8 @@ export interface Ue5RuntimeState {
   downloadedBytes: number;
   totalBytes: number;
   bytesPerSec: number;
+  resumed?: boolean;
+  lastExitCode?: number | null;
   notes: string;
   error: string;
   autoLaunchUe5: boolean;
@@ -55,14 +60,8 @@ export interface DesktopUe5Api {
   launch: () => Promise<Ue5LaunchResult>;
   setAutoLaunch: (enabled: boolean) => Promise<Ue5RuntimeState>;
   openFolder: () => Promise<boolean>;
+  openLogs?: () => Promise<boolean>;
   onState: (cb: (state: Ue5RuntimeState) => void) => () => void;
-}
-
-declare module './gameSettings' {
-  interface DesktopGameBridge {
-    /** 桌面客户端虚幻 5.9 次世代版运行时桥（仅 Electron 打包版存在） */
-    ue5?: DesktopUe5Api;
-  }
 }
 
 export type Ue5TitlePillTone = 'neutral' | 'ready' | 'update' | 'active' | 'error';
@@ -138,6 +137,30 @@ export function formatUe5Speed(bytesPerSec: number | undefined): string {
 }
 
 /**
+ * 格式化下载剩余时间估算。
+ */
+export function formatUe5Eta(
+  remainingBytes: number | undefined,
+  bytesPerSec: number | undefined
+): string {
+  if (
+    typeof remainingBytes !== 'number' ||
+    typeof bytesPerSec !== 'number' ||
+    !Number.isFinite(remainingBytes) ||
+    !Number.isFinite(bytesPerSec) ||
+    remainingBytes <= 0 ||
+    bytesPerSec < 1024
+  ) {
+    return '—';
+  }
+  const seconds = remainingBytes / bytesPerSec;
+  if (seconds < 60) return `${Math.max(1, Math.ceil(seconds))} 秒`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.round(seconds % 60);
+  return rest > 0 ? `${minutes} 分 ${rest} 秒` : `${minutes} 分`;
+}
+
+/**
  * 计算安全的 0..100 整数百分比进度。
  */
 export function resolveUe5ProgressPercent(
@@ -204,9 +227,11 @@ export function formatUe5ProgressLabel(state: Ue5RuntimeState | null | undefined
       }
       return `下载中 ${percent}%${speedText}`;
     }
+    case 'verifying':
+      return '正在校验安装包 SHA-256 完整性…';
     case 'extracting': {
       const percent = resolveUe5ProgressPercent(state);
-      return percent > 0
+      return percent > 0 && percent < 100
         ? `SHA-256 校验通过 · 解压安装中 ${percent}%`
         : 'SHA-256 校验通过 · 正在解压安装…';
     }
@@ -226,10 +251,40 @@ export function formatUe5ProgressLabel(state: Ue5RuntimeState | null | undefined
       return state.error?.trim() || '操作未能完成，请检查网络或磁盘空间后重试。';
     case 'not-installed':
     default: {
-      const sizeText = state.totalBytes > 0 ? formatUe5Bytes(state.totalBytes) : '~450 MB';
+      const sizeText = state.totalBytes > 0 ? formatUe5Bytes(state.totalBytes) : DEFAULT_UE5_SIZE_FALLBACK;
       return `未安装 · 下载体积约 ${sizeText}`;
     }
   }
+}
+
+export type Ue5PrimaryActionKind =
+  | 'checking'
+  | 'launch'
+  | 'launching'
+  | 'update'
+  | 'download'
+  | 'busy';
+
+/**
+ * 决定主按钮簇状态：已安装就绪时即使遇到网络检查错误（stage === 'error' 且 isReady === true），
+ * 仍必须保留「进入幸福里 404」主按钮，绝不退化成“下载并安装”。
+ */
+export function resolveUe5PrimaryAction(
+  state: Pick<Ue5RuntimeState, 'stage' | 'isReady' | 'hasUpdate'> | null | undefined
+): Ue5PrimaryActionKind {
+  if (!state || state.stage === 'checking') return 'checking';
+  if (
+    state.stage === 'downloading' ||
+    state.stage === 'verifying' ||
+    state.stage === 'extracting' ||
+    state.stage === 'running'
+  ) {
+    return 'busy';
+  }
+  if (state.stage === 'launching') return 'launching';
+  if (state.stage === 'update-available') return 'update';
+  if (state.stage === 'ready' || state.isReady) return 'launch';
+  return 'download';
 }
 
 /**
@@ -244,6 +299,8 @@ export function resolveUe5TitlePill(state: Ue5RuntimeState | null | undefined): 
       return { text: '检查中', tone: 'neutral' };
     case 'downloading':
       return { text: `下载中 ${resolveUe5ProgressPercent(state)}%`, tone: 'active' };
+    case 'verifying':
+      return { text: '校验中', tone: 'active' };
     case 'extracting':
       return { text: '解压中', tone: 'active' };
     case 'launching':

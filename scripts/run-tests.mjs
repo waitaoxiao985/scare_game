@@ -23,7 +23,6 @@ const DESKTOP_UNIT_TESTS = [
   'desktop/updateManifest.test.cjs',
   'desktop/displayMode.test.cjs',
   'desktop/updateDiff.test.cjs',
-  'desktop/multiplayerServer.test.cjs',
   'desktop/ue5Runtime.test.cjs',
 ];
 

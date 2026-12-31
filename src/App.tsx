@@ -1,1400 +1,699 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ambientAudio } from './audio/ambientAudio';
-import { ArchiveModal } from './components/ArchiveModal';
-import { ClipboardModal, type ClipboardPatrolSummary } from './components/ClipboardModal';
-import { CorridorPreview } from './components/CorridorPreview';
-import { CoverStage } from './components/CoverStage';
-import { OfflineIndicator } from './components/DesktopClientModal';
-import { MinimalTitleScreen } from './components/MinimalTitleScreen';
-import { MultiplayerArena3D } from './components/MultiplayerArena3D';
-import { MultiplayerHud } from './components/MultiplayerHud';
-import { MultiplayerLobbyModal } from './components/MultiplayerLobbyModal';
-import { OpeningIntroOverlay } from './components/OpeningIntroOverlay';
-import { PrologueBriefingOverlay } from './components/PrologueBriefingOverlay';
-import { SettingsModal } from './components/SettingsModal';
-import { TapeDeskOverlay } from './components/TapeDeskOverlay';
-import { Ue5EditionModal } from './components/Ue5EditionModal';
-import { UpdatePromptModal } from './components/UpdatePromptModal';
+import {
+  AlertTriangle,
+  Download,
+  ExternalLink,
+  FileWarning,
+  FolderOpen,
+  Maximize2,
+  Minimize2,
+  Play,
+  Power,
+  RefreshCw,
+  RotateCw,
+  ShieldCheck,
+} from 'lucide-react';
 import { UpdateProgressBar } from './components/UpdateProgressBar';
-import { TitleBootLoader } from './components/TitleBootLoader';
-import { COVER_PRESETS, LIGHTING_MOODS } from './data/gameData';
-import { useFullscreenState } from './hooks/usePWAInstall';
+import { UpdatePromptModal } from './components/UpdatePromptModal';
 import {
-  clearRunCheckpoint,
-  loadRunCheckpoint,
-  type RunCheckpoint,
-} from './utils/archiveStore';
-import {
-  COVER_CAROUSEL_INTERVAL_MS,
-  COVER_VOLTAGE_SWAP_MS,
-  nextCoverSlideIndex,
-  type CoverConfig,
-} from './utils/coverRenderer';
-import {
+  DEFAULT_UE5_SIZE_FALLBACK,
+  formatUe5Bytes,
+  formatUe5Eta,
+  formatUe5InstallSource,
+  formatUe5ProgressLabel,
+  formatUe5Speed,
+  formatUe5VersionTag,
   getDesktopUe5Api,
+  resolveUe5PrimaryAction,
+  resolveUe5ProgressPercent,
   shouldAutoLaunchUe5OnBoot,
-  shouldDirectLaunchUe5OnTitleClick,
   type Ue5RuntimeState,
 } from './utils/desktopUe5Bridge';
-import { getDesktopUpdater, markBootHealthy, maybeCheckForUpdates } from './utils/desktopUpdater';
 import {
+  getDesktopUpdater,
+  isUpdateVisible,
+  markBootHealthy,
+  requestUpdatePanel,
+  useUpdaterView,
+} from './utils/desktopUpdater';
+import {
+  APP_VERSION,
   getDesktopBridge,
-  isWebDownloadOnlyMode,
-  loadGameSettings,
-  saveGameSettings,
-  type GameSettings,
-} from './utils/gameSettings';
-import {
-  loadPrologueCompleted,
-  savePrologueCompleted,
-} from './utils/prologueEngine';
-import {
-  loadOpeningCinemaSeen,
-  saveOpeningCinemaSeen,
-  shouldAutoPlayOpeningCinema,
-} from './utils/openingCinemaEngine';
-import { parseCorruptIntroFromUrl } from './utils/corridorUrlParams';
-import { resolvePrimaryTitleAction } from './utils/titleMenuNav';
-import {
-  resolveTitleAudioSync,
-  shouldTriggerTitleGestureAudio,
-} from './utils/titleAudioState';
-import { TAPE_PROLOGUE_FLOOR, type TapeDeskMode } from './utils/tapeDeskEngine';
-import { mpClientStore } from './multiplayer/mpClientStore';
-import { mpWsClient } from './multiplayer/mpWsClient';
-
-type GamePhase =
-  | 'title'
-  | 'intro'
-  | 'tape_desk'
-  | 'playing'
-  | 'paused'
-  | 'gameover'
-  | 'multiplayer_lobby'
-  | 'multiplayer_playing';
-type RunMode = 'patrol' | 'prologue';
-
-interface TapeDeskSessionState {
-  mode: TapeDeskMode;
-  activeFloor: number;
-  previousFloor?: number;
-  clearedFloors: number[];
-  deathLabel?: string;
-  skipRoomIntro?: boolean;
-  pendingCheckpoint?: RunCheckpoint | null;
-}
-
-function buildClearedFloorsUpTo(maxClearedFloor: number, includePrologue = false): number[] {
-  const out: number[] = [];
-  if (includePrologue) {
-    out.push(TAPE_PROLOGUE_FLOOR);
-  }
-  const capped = Math.min(7, Math.max(0, Math.floor(maxClearedFloor)));
-  for (let f = 1; f <= capped; f++) {
-    out.push(f);
-  }
-  return out;
-}
-
-function parseInitialTapeDeskFromUrl(): TapeDeskSessionState | null {
-  if (typeof window === 'undefined' || isWebDownloadOnlyMode()) return null;
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('autostart') === '1' || params.get('prologue') === '1') return null;
-  if (params.get('desk') !== '1') return null;
-  const rawMode = params.get('deskmode');
-  const mode: TapeDeskMode =
-    rawMode === 'death_retry' || rawMode === 'floor_advance' || rawMode === 'start'
-      ? rawMode
-      : 'start';
-  const rawFloorParam = params.get('floor');
-  const rawFloor = rawFloorParam !== null ? Number(rawFloorParam) : Number.NaN;
-  const defaultFloor = mode === 'floor_advance' ? 2 : 1;
-  const activeFloor = Number.isFinite(rawFloor)
-    ? Math.max(TAPE_PROLOGUE_FLOOR, Math.min(7, Math.round(rawFloor)))
-    : defaultFloor;
-  const skipRoomIntro = params.get('skiproom') === '1';
-
-  if (mode === 'floor_advance') {
-    const prevFloor = Math.max(TAPE_PROLOGUE_FLOOR, activeFloor - 1);
-    return {
-      mode,
-      activeFloor,
-      previousFloor: prevFloor,
-      clearedFloors:
-        prevFloor === TAPE_PROLOGUE_FLOOR
-          ? [TAPE_PROLOGUE_FLOOR]
-          : buildClearedFloorsUpTo(prevFloor, loadPrologueCompleted()),
-      skipRoomIntro,
-      pendingCheckpoint: null,
-    };
-  }
-  if (mode === 'death_retry') {
-    return {
-      mode,
-      activeFloor,
-      clearedFloors: buildClearedFloorsUpTo(activeFloor - 1, loadPrologueCompleted()),
-      deathLabel:
-        activeFloor === TAPE_PROLOGUE_FLOOR
-          ? '00 · 序章 录像带走带卡滞'
-          : `${activeFloor}F 录像带走带卡滞`,
-      skipRoomIntro,
-      pendingCheckpoint: null,
-    };
-  }
-  return {
-    mode: 'start',
-    activeFloor,
-    clearedFloors:
-      activeFloor === TAPE_PROLOGUE_FLOOR
-        ? []
-        : buildClearedFloorsUpTo(activeFloor - 1, loadPrologueCompleted()),
-    skipRoomIntro,
-    pendingCheckpoint: null,
-  };
-}
-
-const WINDOWS_SETUP_EXE_URL =
-  'https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe';
-const WINDOWS_RELEASES_URL = 'https://github.com/waitaoxiao985/scare_game/releases/latest';
-/** 版本徽章与 package.json 单一来源，随发版自动同步，避免再次漂移。 */
-const APP_DISPLAY_VERSION = `v${__APP_VERSION__}`;
-
-const BASE_COVER_VISUALS: Omit<CoverConfig, 'presetId' | 'moodId'> = {
-  pixelStrength: 42,
-  crtStrength: 55,
-  flashlightEnabled: true,
-};
-
-const CAROUSEL_IMAGE_URLS = COVER_PRESETS.map((p) => p.imageUrl);
+  LATEST_SETUP_DOWNLOAD_URL,
+  REPO_RELEASES_URL,
+} from './utils/launcherEnv';
 
 export default function App() {
-  const webDownloadOnly = useMemo(() => isWebDownloadOnlyMode(), []);
-  const willAutoPlayOpeningAfterBoot = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return shouldAutoPlayOpeningCinema({
-      search: window.location.search,
-      openingSeenBefore: loadOpeningCinemaSeen(),
-      webDownloadOnly,
-    });
-  }, [webDownloadOnly]);
-
-  // 标题字内部候选（定稿）：默认「旧门牌红漆 404」；?logo=ink 切换全篇骨白浓墨的备选方案。
-  const titleLogoVariant = useMemo<'ink' | 'ember'>(() => {
-    if (typeof window === 'undefined') return 'ember';
-    return new URLSearchParams(window.location.search).get('logo') === 'ink' ? 'ink' : 'ember';
-  }, []);
-
-  const [phase, setPhase] = useState<GamePhase>(() => {
-    if (isWebDownloadOnlyMode()) return 'title';
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('mp') === '1') {
-        return 'multiplayer_lobby';
-      }
-      if (params.get('prologue') === '1') {
-        return params.get('skipboot') === '1' ? 'playing' : 'intro';
-      }
-      if (params.get('autostart') === '1') {
-        return 'playing';
-      }
-      if (params.get('desk') === '1') {
-        return 'tape_desk';
-      }
-      if (params.get('intro') === '1') {
-        return 'intro';
-      }
-      if (
-        params.get('skipboot') === '1' &&
-        shouldAutoPlayOpeningCinema({
-          search: window.location.search,
-          openingSeenBefore: loadOpeningCinemaSeen(),
-          webDownloadOnly: false,
-        })
-      ) {
-        return 'intro';
-      }
-    }
-    return 'title';
-  });
-
-  const [runMode, setRunMode] = useState<RunMode>(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('prologue') === '1') {
-        return 'prologue';
-      }
-    }
-    return 'patrol';
-  });
-
-  const [bootComplete, setBootComplete] = useState<boolean>(() => {
-    if (isWebDownloadOnlyMode()) return true;
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      if (
-        params.get('mp') === '1' ||
-        params.get('autostart') === '1' ||
-        params.get('prologue') === '1' ||
-        params.get('desk') === '1' ||
-        params.get('intro') === '1' ||
-        params.get('skipboot') === '1'
-      ) {
-        return true;
-      }
-    }
-    return false;
-  });
-
-  const [sessionKey, setSessionKey] = useState(0);
-  const [savedCheckpoint, setSavedCheckpoint] = useState<RunCheckpoint | null>(() =>
-    loadRunCheckpoint()
-  );
-  const [resumeCheckpoint, setResumeCheckpoint] = useState<RunCheckpoint | null>(null);
-  const [tapeDeskState, setTapeDeskState] = useState<TapeDeskSessionState | null>(() =>
-    parseInitialTapeDeskFromUrl()
-  );
-  const [targetFloorOverride, setTargetFloorOverride] = useState<number | null>(null);
-  const [prologueDone, setPrologueDone] = useState<boolean>(() => loadPrologueCompleted());
-  const [playTapeCorruptIntro, setPlayTapeCorruptIntro] = useState<boolean>(() =>
-    parseCorruptIntroFromUrl()
-  );
-  const [tapeIntroNonce, setTapeIntroNonce] = useState<number>(() =>
-    parseCorruptIntroFromUrl() ? 1 : 0
-  );
-  const [slideIndex, setSlideIndex] = useState(0);
-  const [voltageCutTick, setVoltageCutTick] = useState(0);
-  const [carouselCycleKey, setCarouselCycleKey] = useState(0);
-  const cutSwapTimerRef = useRef<number | null>(null);
-  const [clipboardOpen, setClipboardOpen] = useState(false);
-  const [patrolSummary, setPatrolSummary] = useState<ClipboardPatrolSummary | null>(null);
-  const [archiveOpen, setArchiveOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [ue5ModalOpen, setUe5ModalOpen] = useState(false);
-  const [ue5State, setUe5State] = useState<Ue5RuntimeState | null>(null);
-  const [ue5LaunchError, setUe5LaunchError] = useState<string | null>(null);
-  const [bootHealthyDone, setBootHealthyDone] = useState(false);
-  const [gameSettings, setGameSettings] = useState<GameSettings>(() => loadGameSettings());
-  const [audioOn, setAudioOn] = useState(false);
-  const [hasTitleGesture, setHasTitleGesture] = useState(false);
-  const [titleAudioDismissed, setTitleAudioDismissed] = useState(false);
-  const [muted, setMuted] = useState(() => ambientAudio.isMuted());
-  const [flashlightOn, setFlashlightOn] = useState(true);
-  const [stompTimestamp, setStompTimestamp] = useState(0);
-
   const desktopBridge = useMemo(() => getDesktopBridge(), []);
-  const isDesktopExe = desktopBridge !== null;
   const ue5Api = useMemo(() => getDesktopUe5Api(), []);
-  const { isFullscreen, toggleFullscreen, setFullscreen } = useFullscreenState();
+  const updater = useMemo(() => getDesktopUpdater(), []);
+  const updaterView = useUpdaterView();
+  const isDesktop = Boolean(desktopBridge && ue5Api);
 
-  // Keep Web Audio master volume & localStorage in sync with PC client settings
+  const [ue5State, setUe5State] = useState<Ue5RuntimeState | null>(null);
+  const [launchError, setLaunchError] = useState<string | null>(null);
+  const [launcherFeedback, setLauncherFeedback] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [bootHealthyReported, setBootHealthyReported] = useState(false);
+  const autoLaunchAttemptedRef = useRef(false);
+
+  // Desktop lifecycle: confirm healthy boot with Electron rollback guard before auto-launch.
   useEffect(() => {
-    saveGameSettings(gameSettings);
-    ambientAudio.setMasterVolume(gameSettings.masterVolume);
-  }, [gameSettings]);
+    if (!desktopBridge) return;
+    let alive = true;
+    void (async () => {
+      try {
+        await markBootHealthy();
+      } finally {
+        if (alive) setBootHealthyReported(true);
+      }
+    })();
 
-  const handleToggleMute = useCallback(() => {
-    const nextMuted = !ambientAudio.isMuted();
-    ambientAudio.setMuted(nextMuted);
-    setMuted(nextMuted);
-  }, []);
-
-  const handleQuitDesktop = useCallback(() => {
-    ambientAudio.stopTitleBgm(0.1);
-    ambientAudio.stop();
-    desktopBridge?.quit();
+    if (desktopBridge.isFullscreen) {
+      void desktopBridge.isFullscreen().then((val) => {
+        if (alive) setIsFullscreen(Boolean(val));
+      });
+    }
+    const unsubFs = desktopBridge.onFullscreenChanged?.((val) => {
+      setIsFullscreen(Boolean(val));
+    });
+    return () => {
+      alive = false;
+      unsubFs?.();
+    };
   }, [desktopBridge]);
 
-  const activePreset = COVER_PRESETS[slideIndex] ?? COVER_PRESETS[0];
-
-  const activeMood = useMemo(
-    () => LIGHTING_MOODS.find((m) => m.id === activePreset.recommendedMood) ?? LIGHTING_MOODS[0],
-    [activePreset.recommendedMood]
-  );
-
-  const coverConfig = useMemo<CoverConfig>(
-    () => ({
-      ...BASE_COVER_VISUALS,
-      presetId: activePreset.id,
-      moodId: activeMood.id,
-    }),
-    [activePreset.id, activeMood.id]
-  );
-
-  const transitionToSlide = useCallback((targetIndex: number) => {
-    const normalized = nextCoverSlideIndex(targetIndex, COVER_PRESETS.length, 0);
-    if (cutSwapTimerRef.current !== null) {
-      window.clearTimeout(cutSwapTimerRef.current);
-      cutSwapTimerRef.current = null;
-    }
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    setCarouselCycleKey((k) => k + 1);
-    if (reducedMotion) {
-      setSlideIndex(normalized);
-      return;
-    }
-    setVoltageCutTick((t) => t + 1);
-    cutSwapTimerRef.current = window.setTimeout(() => {
-      cutSwapTimerRef.current = null;
-      setSlideIndex(normalized);
-    }, COVER_VOLTAGE_SWAP_MS);
-  }, []);
-
-  // Auto-advance the 4-scene 16:9 background carousel every 10s while on the title screen.
-  useEffect(() => {
-    if (phase !== 'title' || !bootComplete || COVER_PRESETS.length <= 1) return;
-    const timer = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      transitionToSlide(nextCoverSlideIndex(slideIndex, COVER_PRESETS.length, 1));
-    }, COVER_CAROUSEL_INTERVAL_MS);
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, [phase, bootComplete, slideIndex, carouselCycleKey, transitionToSlide]);
-
-  useEffect(() => {
-    return () => {
-      if (cutSwapTimerRef.current !== null) {
-        window.clearTimeout(cutSwapTimerRef.current);
-      }
-    };
-  }, []);
-
-  // Mirror game shell state onto document.body.dataset.state & dataset.mode
-  useEffect(() => {
-    document.body.dataset.state = phase;
-    document.body.dataset.mode =
-      phase === 'title'
-        ? 'title'
-        : phase === 'multiplayer_lobby' || phase === 'multiplayer_playing'
-          ? 'multiplayer'
-          : runMode;
-  }, [phase, runMode]);
-
-  // 回到标题页时按 ≥30 分钟节流复查一次更新；离开/进入巡楼不会反复打接口。
-  const previousPhaseRef = useRef<GamePhase | null>(null);
-  useEffect(() => {
-    const previous = previousPhaseRef.current;
-    previousPhaseRef.current = phase;
-    if (previous === null || previous === 'title' || phase !== 'title') return;
-    if (!isDesktopExe) return;
-    maybeCheckForUpdates(30 * 60 * 1000);
-  }, [phase, isDesktopExe]);
-
-  // 更新后首次启动：预载完成即视为“启动健康”（兼容首次自动进开场电影与直接进标题页）。
-  // 先完成 markBootHealthy() 确保 Electron 自更新启动保护恒通过，随后才允许 UE 5.9 自动直进。
-  const bootHealthyReportedRef = useRef(false);
-  useEffect(() => {
-    if (!isDesktopExe || bootHealthyReportedRef.current) return;
-    if (!bootComplete) return;
-    bootHealthyReportedRef.current = true;
-    const updater = getDesktopUpdater();
-    if (updater) {
-      void updater
-        .markBootHealthy()
-        .catch(() => {})
-        .finally(() => {
-          setBootHealthyDone(true);
-        });
-    } else {
-      markBootHealthy();
-      setBootHealthyDone(true);
-    }
-  }, [bootComplete, isDesktopExe]);
-
-  // 订阅桌面端 UE 5.9 运行时状态（仅 Electron 桌面端存在）
+  // Subscribe to UE 5.9 runtime state from Electron main process.
   useEffect(() => {
     if (!ue5Api) return;
-    let cancelled = false;
-    const unsubscribe = ue5Api.onState((next) => {
-      if (!cancelled) {
-        setUe5State(next);
-        if (next.stage !== 'ready') {
-          setUe5LaunchError(null);
-        }
-      }
-    });
+    let alive = true;
     void ue5Api
       .getState()
-      .then((next) => {
-        if (!cancelled) setUe5State(next);
+      .then((initial) => {
+        if (alive && initial) setUe5State(initial);
       })
       .catch(() => {});
+    const unsub = ue5Api.onState((next) => {
+      if (alive) {
+        setUe5State(next);
+        if (next.stage !== 'error') setLaunchError(null);
+      }
+    });
     return () => {
-      cancelled = true;
-      unsubscribe();
+      alive = false;
+      unsub();
     };
   }, [ue5Api]);
 
   const handleLaunchUe5 = useCallback(async () => {
     if (!ue5Api) return;
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    setUe5LaunchError(null);
-    ambientAudio.stopTitleBgm(0.15);
-    ambientAudio.stop();
-    setAudioOn(false);
+    setLaunchError(null);
     try {
-      const result = await ue5Api.launch();
-      if (result && !result.ok) {
-        setUe5LaunchError(result.error || '虚幻 5 客户端启动失败，请重试。');
-        setUe5ModalOpen(true);
+      const res = await ue5Api.launch();
+      if (!res.ok) {
+        setLaunchError(res.error || '启动虚幻 5 客户端失败，请检查文件完整性后重试。');
       }
     } catch (err) {
-      setUe5LaunchError(
-        err instanceof Error && err.message ? err.message : '虚幻 5 客户端启动失败，请重试。'
-      );
-      setUe5ModalOpen(true);
+      setLaunchError(err instanceof Error ? err.message : '启动虚幻 5 客户端时发生未知错误。');
     }
   }, [ue5Api]);
 
-  const handleUe5PrimaryAction = useCallback(() => {
-    if (!ue5Api) return;
-    if (shouldDirectLaunchUe5OnTitleClick(ue5State)) {
-      void handleLaunchUe5();
-      return;
-    }
-    ambientAudio.playPaperFlip();
-    setUe5ModalOpen(true);
-  }, [ue5Api, ue5State, handleLaunchUe5]);
-
-  // 当用户启用「下次打开客户端自动直进虚幻 5 版」且 markBootHealthy() 已完成后，仅在本次启动自动拉起一次 UE 5.9
-  const ue5AutoLaunchAttemptedRef = useRef(false);
+  // Honor user's "auto-launch UE5 on startup" toggle safely once boot health IPC finishes.
   useEffect(() => {
-    if (!ue5Api || !bootHealthyDone || phase !== 'title' || webDownloadOnly) return;
-    const suppressFromUrl =
-      typeof window !== 'undefined' &&
-      (() => {
-        const params = new URLSearchParams(window.location.search);
-        return (
-          params.get('autostart') === '1' ||
-          params.get('prologue') === '1' ||
-          params.get('desk') === '1' ||
-          params.get('intro') === '1' ||
-          params.get('mp') === '1' ||
-          params.get('noue5auto') === '1'
-        );
-      })();
+    if (!isDesktop || !ue5State) return;
+    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const suppress = params?.get('noue5auto') === '1';
     if (
-      !shouldAutoLaunchUe5OnBoot(ue5State, ue5AutoLaunchAttemptedRef.current, {
-        bootHealthyReported: bootHealthyDone,
-        suppressFromUrl,
+      shouldAutoLaunchUe5OnBoot(ue5State, autoLaunchAttemptedRef.current, {
+        bootHealthyReported,
+        suppressFromUrl: suppress,
       })
     ) {
-      return;
+      autoLaunchAttemptedRef.current = true;
+      void handleLaunchUe5();
     }
-    ue5AutoLaunchAttemptedRef.current = true;
-    void handleLaunchUe5();
-  }, [ue5Api, ue5State, bootHealthyDone, phase, webDownloadOnly, handleLaunchUe5]);
+  }, [isDesktop, ue5State, bootHealthyReported, handleLaunchUe5]);
 
-  // `reuseWarmScene` is true when arriving from the opening cinematic: the 3D floor was already
-  // pre-warmed behind the intro, so remounting it (sessionKey bump) would throw that work away and
-  // re-introduce the load stall. Only an explicit restart rebuilds the scene from scratch.
-  const beginDirectPatrol = useCallback((reuseWarmScene = false) => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    if (typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      if (
-        url.searchParams.has('stress') ||
-        url.searchParams.has('ghost') ||
-        url.searchParams.has('intro') ||
-        url.searchParams.has('prologue')
-      ) {
-        url.searchParams.delete('stress');
-        url.searchParams.delete('ghost');
-        url.searchParams.delete('intro');
-        url.searchParams.delete('prologue');
-        window.history.replaceState({}, '', url.toString());
-      }
-    }
-    const wantsCorruptIntro = parseCorruptIntroFromUrl();
-    setPlayTapeCorruptIntro(wantsCorruptIntro);
-    if (wantsCorruptIntro) {
-      setTapeIntroNonce((n) => n + 1);
-    }
-    setClipboardOpen(false);
-    setArchiveOpen(false);
-    setSettingsOpen(false);
-    setUe5ModalOpen(false);
-    setTapeDeskState(null);
-    setTargetFloorOverride(null);
-    setFlashlightOn(true);
-    setRunMode('patrol');
-    if (!reuseWarmScene) {
-      clearRunCheckpoint();
-      setSavedCheckpoint(null);
-      setResumeCheckpoint(null);
-      setSessionKey((k) => k + 1);
-    }
-    setPhase('playing');
-    document.body.dataset.state = 'playing';
-    ambientAudio.unlock();
-    // Begin the corridor bed noise immediately so the patrol does not start in silence.
-    if (!ambientAudio.isRunning()) {
-      ambientAudio.start();
-      setAudioOn(true);
-    }
-  }, []);
+  const primaryAction = resolveUe5PrimaryAction(ue5State);
 
-  const openTapeDesk = useCallback((next: TapeDeskSessionState) => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    if (typeof document !== 'undefined' && document.pointerLockElement) {
-      document.exitPointerLock?.();
-    }
-    // 进入暗室台灯录像带桌时务必停掉楼道底噪、空间音与首页音乐，避免与 VCR 机械音打架
-    ambientAudio.stopTitleBgm(0.35);
-    ambientAudio.stop();
-    setAudioOn(false);
-    setClipboardOpen(false);
-    setArchiveOpen(false);
-    setSettingsOpen(false);
-    setUe5ModalOpen(false);
-    setRunMode('patrol');
-    setTapeDeskState(next);
-    setPhase('tape_desk');
-    document.body.dataset.state = 'tape_desk';
-    document.body.dataset.mode = 'patrol';
-  }, []);
-
-  const startPrologueTutorial = useCallback((withBriefing = true) => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    setTapeDeskState(null);
-    setTargetFloorOverride(null);
-    setClipboardOpen(false);
-    setArchiveOpen(false);
-    setSettingsOpen(false);
-    setUe5ModalOpen(false);
-    setFlashlightOn(true);
-    setPlayTapeCorruptIntro(false);
-    clearRunCheckpoint();
-    setSavedCheckpoint(null);
-    setResumeCheckpoint(null);
-    const nextPhase: GamePhase = withBriefing ? 'intro' : 'playing';
-    setRunMode('prologue');
-    setSessionKey((k) => k + 1);
-    setPhase(nextPhase);
-    document.body.dataset.state = nextPhase;
-    document.body.dataset.mode = 'prologue';
-    ambientAudio.unlock();
-    if (!ambientAudio.isRunning()) {
-      ambientAudio.start();
-      setAudioOn(true);
-    }
-  }, []);
-
-  const enterFloorFromTapeDesk = useCallback(
-    (floor: number) => {
-      const currentDesk = tapeDeskState;
-      const roundedFloor = Math.round(floor);
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
-      }
-      if (typeof window !== 'undefined') {
-        const url = new URL(window.location.href);
-        if (
-          url.searchParams.has('desk') ||
-          url.searchParams.has('deskmode') ||
-          url.searchParams.has('skiproom') ||
-          url.searchParams.has('stress') ||
-          url.searchParams.has('ghost') ||
-          url.searchParams.has('intro') ||
-          url.searchParams.has('prologue')
-        ) {
-          url.searchParams.delete('desk');
-          url.searchParams.delete('deskmode');
-          url.searchParams.delete('skiproom');
-          url.searchParams.delete('stress');
-          url.searchParams.delete('ghost');
-          url.searchParams.delete('intro');
-          url.searchParams.delete('prologue');
-          window.history.replaceState({}, '', url.toString());
-        }
-      }
-
-      // 方案 A：桌面插入「00 · 老周 11.24 失联实录」直接切入 6F 序章（跳过冗余文字简报）
-      if (roundedFloor === TAPE_PROLOGUE_FLOOR) {
-        startPrologueTutorial(false);
-        return;
-      }
-
-      const clampedFloor = Math.max(1, Math.min(7, roundedFloor));
-      let nextCheckpoint: RunCheckpoint | null = currentDesk?.pendingCheckpoint ?? null;
-      if (nextCheckpoint && nextCheckpoint.floorNumber !== clampedFloor) {
-        nextCheckpoint = null;
-      }
-      if (!nextCheckpoint && currentDesk?.mode === 'death_retry') {
-        const latestCp = loadRunCheckpoint();
-        if (latestCp && latestCp.floorNumber === clampedFloor) {
-          nextCheckpoint = latestCp;
-        }
-      }
-
-      setTapeDeskState(null);
-      setClipboardOpen(false);
-      setArchiveOpen(false);
-      setSettingsOpen(false);
-      setFlashlightOn(true);
-      setSavedCheckpoint(loadRunCheckpoint());
-      setResumeCheckpoint(nextCheckpoint);
-      setTargetFloorOverride(clampedFloor);
-      setPlayTapeCorruptIntro(true);
-      setTapeIntroNonce((n) => n + 1);
-      setRunMode('patrol');
-      setSessionKey((k) => k + 1);
-      setPhase('playing');
-      document.body.dataset.state = 'playing';
-      document.body.dataset.mode = 'patrol';
-      ambientAudio.unlock();
-      if (!ambientAudio.isRunning()) {
-        ambientAudio.start();
-        setAudioOn(true);
-      }
-    },
-    [tapeDeskState, startPrologueTutorial]
-  );
-
-  const continueFromCheckpoint = useCallback(
-    (cp?: RunCheckpoint | null) => {
-      const targetCp = cp ?? loadRunCheckpoint();
-      if (!targetCp) return;
-      const donePrologue = loadPrologueCompleted();
-      setPrologueDone(donePrologue);
-      setSavedCheckpoint(targetCp);
-      openTapeDesk({
-        mode: 'start',
-        activeFloor: targetCp.floorNumber,
-        clearedFloors: buildClearedFloorsUpTo(targetCp.floorNumber - 1, donePrologue),
-        pendingCheckpoint: targetCp,
-      });
-    },
-    [openTapeDesk]
-  );
-
-  const completePrologueBriefing = useCallback(() => {
-    setPhase('playing');
-    document.body.dataset.state = 'playing';
-    document.body.dataset.mode = 'prologue';
-    ambientAudio.unlock();
-    if (!ambientAudio.isRunning()) {
-      ambientAudio.start();
-      setAudioOn(true);
-    }
-  }, []);
-
-  const finishPrologueToTapeDesk = useCallback(() => {
-    savePrologueCompleted();
-    setPrologueDone(true);
-    if (typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('prologue')) {
-        url.searchParams.delete('prologue');
-        window.history.replaceState({}, '', url.toString());
-      }
-    }
-    // 序章完成后作废旧楼层存档，直接回到已落座开灯的暗室录像带桌：
-    // 亲手拔出「00 · 序章」封存入托盘，再拿起「01 · 1F」开始陈默正篇巡楼。
-    clearRunCheckpoint();
-    setSavedCheckpoint(null);
-    setResumeCheckpoint(null);
-    setTargetFloorOverride(null);
-    openTapeDesk({
-      mode: 'floor_advance',
-      previousFloor: TAPE_PROLOGUE_FLOOR,
-      activeFloor: 1,
-      clearedFloors: [TAPE_PROLOGUE_FLOOR],
-      skipRoomIntro: true,
-      pendingCheckpoint: null,
-    });
-  }, [openTapeDesk]);
-
-  const handleOpeningCinemaComplete = useCallback(() => {
-    saveOpeningCinemaSeen();
-    if (typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('intro')) {
-        url.searchParams.delete('intro');
-        window.history.replaceState({}, '', url.toString());
-      }
-    }
-    const donePrologue = loadPrologueCompleted();
-    setPrologueDone(donePrologue);
-    // 开场电影第 4 幕已经完成第一人称入暗室落座并开台灯，直接无缝衔接已亮灯桌面，绝不重复落座！
-    openTapeDesk({
-      mode: 'start',
-      activeFloor: donePrologue ? 1 : TAPE_PROLOGUE_FLOOR,
-      clearedFloors: donePrologue ? [TAPE_PROLOGUE_FLOOR] : [],
-      skipRoomIntro: true,
-      pendingCheckpoint: null,
-    });
-  }, [openTapeDesk]);
-
-  const replayOpeningCinema = useCallback(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    ambientAudio.stopTitleBgm(0.25);
-    ambientAudio.stop();
-    setAudioOn(false);
-    setClipboardOpen(false);
-    setArchiveOpen(false);
-    setSettingsOpen(false);
-    setUe5ModalOpen(false);
-    setTapeDeskState(null);
-    setTargetFloorOverride(null);
-    setRunMode('patrol');
-    setPhase('intro');
-    document.body.dataset.state = 'intro';
-    document.body.dataset.mode = 'patrol';
-  }, []);
-
-  const openMultiplayerLobby = useCallback(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    if (typeof document !== 'undefined' && document.pointerLockElement) {
-      document.exitPointerLock?.();
-    }
-    ambientAudio.stopTitleBgm(0.3);
-    ambientAudio.stop();
-    setAudioOn(false);
-    setClipboardOpen(false);
-    setArchiveOpen(false);
-    setSettingsOpen(false);
-    setUe5ModalOpen(false);
-    setTapeDeskState(null);
-    setTargetFloorOverride(null);
-    setPhase('multiplayer_lobby');
-    document.body.dataset.state = 'multiplayer_lobby';
-    document.body.dataset.mode = 'multiplayer';
-  }, []);
-
-  const enterMultiplayerArena = useCallback(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    ambientAudio.stopTitleBgm(0.2);
-    ambientAudio.stop();
-    setAudioOn(false);
-    setClipboardOpen(false);
-    setArchiveOpen(false);
-    setSettingsOpen(false);
-    setPhase('multiplayer_playing');
-    document.body.dataset.state = 'multiplayer_playing';
-    document.body.dataset.mode = 'multiplayer';
-  }, []);
-
-  const returnToTitleFromMultiplayer = useCallback(() => {
-    if (typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('mp')) {
-        url.searchParams.delete('mp');
-        window.history.replaceState({}, '', url.toString());
-      }
-    }
-    mpWsClient.disconnect();
-    void window.desktopGame?.multiplayer?.stopHost().catch(() => {});
-    mpClientStore.resetAll();
-    ambientAudio.stop();
-    setSavedCheckpoint(loadRunCheckpoint());
-    setPrologueDone(loadPrologueCompleted());
-    setPatrolSummary(null);
-    setPhase('title');
-    document.body.dataset.state = 'title';
-    document.body.dataset.mode = 'title';
-  }, []);
-
-  const returnToLobbyFromMultiplayer = useCallback(() => {
-    mpClientStore.resetMatchState();
-    openMultiplayerLobby();
-  }, [openMultiplayerLobby]);
-
-  const startPatrol = useCallback(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    clearRunCheckpoint();
-    setSavedCheckpoint(null);
-    setResumeCheckpoint(null);
-    const donePrologue = loadPrologueCompleted();
-    setPrologueDone(donePrologue);
-    openTapeDesk({
-      mode: 'start',
-      activeFloor: donePrologue ? 1 : TAPE_PROLOGUE_FLOOR,
-      clearedFloors: donePrologue ? [TAPE_PROLOGUE_FLOOR] : [],
-      skipRoomIntro: false,
-      pendingCheckpoint: null,
-    });
-  }, [openTapeDesk]);
-
-  const handleBootComplete = useCallback(() => {
-    setBootComplete(true);
-    const search = typeof window !== 'undefined' ? window.location.search : '';
-    const autoPlayOpening = shouldAutoPlayOpeningCinema({
-      search,
-      openingSeenBefore: loadOpeningCinemaSeen(),
-      webDownloadOnly,
-    });
-    if (autoPlayOpening) {
-      ambientAudio.stopTitleBgm(0.25);
-      ambientAudio.stop();
-      setAudioOn(false);
-      setRunMode('patrol');
-      setPhase('intro');
-      document.body.dataset.state = 'intro';
-      document.body.dataset.mode = 'patrol';
-      return;
-    }
-    if (
-      ambientAudio.isTitleBgmActive() &&
-      ambientAudio.isUnlocked() &&
-      !titleAudioDismissed
-    ) {
-      setAudioOn(true);
-    }
-  }, [titleAudioDismissed, webDownloadOnly]);
-
-  const toggleAudio = useCallback(() => {
-    if (phase === 'title') {
-      if (audioOn || ambientAudio.isTitleBgmActive()) {
-        ambientAudio.stopTitleBgm(0.35);
-        ambientAudio.stop();
-        setTitleAudioDismissed(true);
-        setAudioOn(false);
-      } else {
-        ambientAudio.unlock();
-        ambientAudio.stop();
-        ambientAudio.startTitleBgm(0.6);
-        setTitleAudioDismissed(false);
-        setHasTitleGesture(true);
-        setAudioOn(true);
-      }
-      return;
-    }
-
-    if (ambientAudio.isRunning()) {
-      ambientAudio.stop();
-      setTitleAudioDismissed(true);
-      setAudioOn(false);
-    } else {
-      ambientAudio.stopTitleBgm(0.3);
-      ambientAudio.start();
-      setTitleAudioDismissed(false);
-      setAudioOn(true);
-    }
-  }, [phase, audioOn]);
-
-  const toggleFlashlight = useCallback(() => {
-    setFlashlightOn((prev) => {
-      const next = !prev;
-      ambientAudio.playFlashlightClick(next);
-      return next;
-    });
-  }, []);
-
-  const triggerStomp = useCallback(() => {
-    setStompTimestamp(Date.now());
-  }, []);
-
-  // Global keyboard shortcuts (Title Enter/Space start handshake, F flashlight, Tab clipboard)
+  // Global keyboard shortcut: Enter launches ready client when no modal or control holds focus.
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const inInput =
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
-      if (inInput) return;
-      // 结算幕布由 CorridorPreview 自行渲染，但 App 的全局快捷键仍在：
-      // 用 dataset 标记冻结 F/Tab/标题快捷键，也顺手挡掉长按 repeat。
-      if (e.repeat || document.body.dataset.runComplete === '1') return;
-      const inTapeIntro = Boolean(document.body.dataset.tapeIntroPhase);
-
-      if (e.key === 'F11' && !isDesktopExe) {
-        e.preventDefault();
-        void toggleFullscreen();
+    if (!isDesktop) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
         return;
       }
-
+      if (primaryAction !== 'launch') return;
+      if (isUpdateVisible(updaterView.state)) return;
+      const active = document.activeElement;
       if (
-        e.key.toLowerCase() === 'f' &&
-        !inTapeIntro &&
-        phase !== 'gameover' &&
-        phase !== 'intro' &&
-        phase !== 'tape_desk' &&
-        phase !== 'multiplayer_lobby' &&
-        phase !== 'multiplayer_playing' &&
-        bootComplete &&
-        !settingsOpen &&
-        !ue5ModalOpen
+        active &&
+        active !== document.body &&
+        ['BUTTON', 'A', 'INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName)
       ) {
-        e.preventDefault();
-        toggleFlashlight();
         return;
       }
-
-      if (
-        e.key === 'Tab' &&
-        !inTapeIntro &&
-        !archiveOpen &&
-        !settingsOpen &&
-        !ue5ModalOpen &&
-        bootComplete &&
-        phase !== 'intro' &&
-        phase !== 'tape_desk' &&
-        phase !== 'multiplayer_lobby' &&
-        phase !== 'multiplayer_playing' &&
-        phase !== 'paused' &&
-        phase !== 'gameover'
-      ) {
-        e.preventDefault();
-        setClipboardOpen((prev) => {
-          ambientAudio.playPaperFlip();
-          return !prev;
-        });
-        return;
-      }
-
-      if (webDownloadOnly) return;
-
-      if (
-        phase === 'title' &&
-        bootComplete &&
-        !clipboardOpen &&
-        !archiveOpen &&
-        !settingsOpen &&
-        !ue5ModalOpen
-      ) {
-        if (e.key === 'Enter' || e.key === ' ') {
-          // 焦点在按钮/链接上时交给原生激活，避免一次回车同时触发多项。
-          if (target?.closest('button, a, [role="button"], summary')) return;
-          e.preventDefault();
-          const primaryAction = resolvePrimaryTitleAction({
-            showTutorial: !prologueDone,
-            checkpointFloor: savedCheckpoint?.floorNumber ?? null,
-            isDesktop: isDesktopExe,
-            hasContinueHandler: Boolean(savedCheckpoint),
-          });
-          if (primaryAction === 'tutorial') {
-            startPrologueTutorial(true);
-          } else if (primaryAction === 'continue' && savedCheckpoint) {
-            continueFromCheckpoint(savedCheckpoint);
-          } else {
-            startPatrol();
-          }
-        }
-      }
+      event.preventDefault();
+      void handleLaunchUe5();
     };
-
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    phase,
-    bootComplete,
-    clipboardOpen,
-    archiveOpen,
-    settingsOpen,
-    ue5ModalOpen,
-    isDesktopExe,
-    webDownloadOnly,
-    prologueDone,
-    savedCheckpoint,
-    startPrologueTutorial,
-    startPatrol,
-    continueFromCheckpoint,
-    toggleFlashlight,
-    toggleFullscreen,
-  ]);
+  }, [isDesktop, primaryAction, updaterView.state, handleLaunchUe5]);
 
-  // 首页首次有效交互解锁 Web Audio，并由纯状态机驱动首页恐怖背景音乐与局内 50Hz 底噪平滑切换
+  // Auto-clear transient "launcher is up-to-date" inline notice.
   useEffect(() => {
-    if (phase !== 'title' || hasTitleGesture || titleAudioDismissed) return;
-    const handleFirstGesture = (target: EventTarget | null, key?: string) => {
-      const el = target instanceof Element ? target : null;
-      const shouldStart = shouldTriggerTitleGestureAudio({
-        isAudioToggleTarget: Boolean(el?.closest('[data-title-audio-toggle="true"]')),
-        isStartActionTarget: Boolean(
-          el?.closest('[data-start="true"], [data-title-nav-start="true"]')
-        ),
-        key,
-        targetIsInteractiveControl: Boolean(
-          el?.closest('button, a, [role="button"], summary')
-        ),
-      });
-      if (!shouldStart) return;
-      ambientAudio.unlock();
-      setHasTitleGesture(true);
-    };
+    if (!launcherFeedback) return;
+    const timer = window.setTimeout(() => setLauncherFeedback(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [launcherFeedback]);
 
-    const onPointerDown = (e: PointerEvent) => {
-      handleFirstGesture(e.target);
-    };
-    const onKeyDownGesture = (e: KeyboardEvent) => {
-      if (e.repeat) return;
-      handleFirstGesture(e.target, e.key);
-    };
+  const handleCheckUe5 = useCallback(() => {
+    setLaunchError(null);
+    void ue5Api?.check();
+  }, [ue5Api]);
 
-    window.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('keydown', onKeyDownGesture, true);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('keydown', onKeyDownGesture, true);
-    };
-  }, [phase, hasTitleGesture, titleAudioDismissed]);
+  const handleDownloadUe5 = useCallback(() => {
+    setLaunchError(null);
+    void ue5Api?.download();
+  }, [ue5Api]);
 
-  useEffect(() => {
-    if (
-      phase === 'title' &&
-      bootComplete &&
-      !titleAudioDismissed &&
-      ambientAudio.isTitleBgmActive() &&
-      ambientAudio.isUnlocked()
-    ) {
-      if (!audioOn) {
-        setAudioOn(true);
-      }
+  const handleCancelUe5 = useCallback(() => {
+    void ue5Api?.cancel();
+  }, [ue5Api]);
+
+  const handleToggleAutoLaunch = useCallback(
+    (enabled: boolean) => {
+      void ue5Api?.setAutoLaunch(enabled);
+    },
+    [ue5Api]
+  );
+
+  const handleOpenFolder = useCallback(() => {
+    void ue5Api?.openFolder();
+  }, [ue5Api]);
+
+  const handleOpenLogs = useCallback(() => {
+    if (ue5Api?.openLogs) {
+      void ue5Api.openLogs();
+    } else {
+      void ue5Api?.openFolder();
+    }
+  }, [ue5Api]);
+
+  const handleToggleFullscreen = useCallback(() => {
+    void desktopBridge?.toggleFullscreen?.();
+  }, [desktopBridge]);
+
+  const handleCheckLauncherUpdate = useCallback(async () => {
+    if (!updater) return;
+    const current = updaterView.state;
+    if (current && (current.stage === 'available' || current.stage === 'ready' || current.stage === 'rollback')) {
+      requestUpdatePanel();
       return;
     }
-
-    const plan = resolveTitleAudioSync({
-      phase:
-        phase === 'tape_desk' ||
-        phase === 'multiplayer_lobby' ||
-        phase === 'multiplayer_playing'
-          ? 'playing'
-          : phase,
-      bootComplete,
-      hasUserGesture: hasTitleGesture,
-      titleAudioDismissed,
-      audioOn,
-      contextUnlocked: ambientAudio.isUnlocked(),
-    });
-    if (plan.titleBgmAction === 'start') {
-      ambientAudio.stop();
-      ambientAudio.startTitleBgm(1.4);
-    } else if (plan.titleBgmAction === 'stop') {
-      ambientAudio.stopTitleBgm(phase === 'intro' ? 0.25 : phase === 'title' ? 0.35 : 1.4);
-      if (phase === 'title') {
-        ambientAudio.stop();
+    setLauncherFeedback('正在检查启动器更新…');
+    try {
+      const next = await updater.check();
+      if (next.stage === 'up-to-date') {
+        setLauncherFeedback(`启动器已是最新 v${next.currentVersion || APP_VERSION}`);
+      } else if (next.stage === 'idle') {
+        setLauncherFeedback(`当前版本 v${next.currentVersion || APP_VERSION}`);
+      } else {
+        setLauncherFeedback(null);
       }
+    } catch {
+      setLauncherFeedback('启动器更新检查失败，请稍后重试。');
     }
-    if (plan.nextAudioOn !== null && plan.nextAudioOn !== audioOn) {
-      setAudioOn(plan.nextAudioOn);
-    }
-  }, [phase, bootComplete, hasTitleGesture, titleAudioDismissed, audioOn]);
+  }, [updater, updaterView.state]);
 
-  // Clean up procedural audio on unmount
-  useEffect(() => {
-    return () => {
-      ambientAudio.stopTitleBgm(0.1);
-      ambientAudio.stop();
-    };
-  }, []);
+  const stage = ue5State?.stage ?? 'checking';
+  const percent = resolveUe5ProgressPercent(ue5State);
+  const installedTag = formatUe5VersionTag(ue5State?.installedVersion);
+  const remoteTag = formatUe5VersionTag(ue5State?.remoteVersion, `v${APP_VERSION}`);
+  const sizeLabel =
+    ue5State && ue5State.totalBytes > 0
+      ? formatUe5Bytes(ue5State.totalBytes)
+      : DEFAULT_UE5_SIZE_FALLBACK;
+  const isTransferring = stage === 'downloading' || stage === 'verifying' || stage === 'extracting';
+  const isIndeterminate = stage === 'verifying' || stage === 'extracting';
+  const remainingBytes =
+    ue5State && ue5State.totalBytes > ue5State.downloadedBytes
+      ? ue5State.totalBytes - ue5State.downloadedBytes
+      : 0;
+  const canOpenFolder = Boolean(
+    ue5State && (ue5State.isReady || ue5State.installDir || stage === 'running')
+  );
+  const errorText =
+    launchError ||
+    (stage === 'error'
+      ? ue5State?.error?.trim() || '未能连接或启动虚幻 5 客户端，请检查网络或磁盘空间后重试。'
+      : '');
+  const updaterStage = updaterView.state?.stage;
+  const launcherUpdateLabel =
+    updaterStage === 'checking'
+      ? '检查中…'
+      : updaterStage === 'available'
+        ? `启动器新版 v${updaterView.state?.latestVersion || ''}`
+        : updaterStage === 'ready'
+          ? '重启安装启动器'
+          : '启动器更新';
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#050706] select-none">
-      {/* 1999 Archival Film Darkroom Mandatory Startup Preloader (first entry only) */}
-      {phase === 'title' && !bootComplete && (
-        <TitleBootLoader
-          coverImageUrl={activePreset.imageUrl}
-          coverImageUrls={CAROUSEL_IMAGE_URLS}
-          onComplete={handleBootComplete}
-        />
-      )}
+    <div className="relative flex min-h-screen w-full flex-col justify-between overflow-x-hidden overflow-y-auto bg-[#0c0e0d] text-[#f2ead8] select-none">
+      {/* Full-bleed RTX 4060 Millennium Dream UE5 backdrop (Lin Suqiu & wet terrazzo reflection on right third) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 bg-cover bg-[position:68%_center] bg-no-repeat opacity-80 sm:bg-center"
+        style={{ backgroundImage: "url('./assets/ue5-hero.webp')" }}
+      />
+      {/* Desktop: left-side warm charcoal veil keeping right 55% corridor clear; Mobile: deeper vertical legibility scrim */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 hidden sm:block"
+        style={{
+          background:
+            'linear-gradient(100deg, rgba(11, 13, 12, 0.95) 0%, rgba(13, 15, 14, 0.84) 39%, rgba(14, 17, 15, 0.36) 66%, rgba(12, 14, 13, 0.16) 100%), radial-gradient(ellipse 70% 75% at 75% 48%, rgba(226, 198, 138, 0.06) 0%, rgba(8, 10, 9, 0.52) 100%)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 sm:hidden"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(11, 13, 12, 0.78) 0%, rgba(12, 14, 13, 0.88) 48%, rgba(11, 13, 12, 0.96) 100%)',
+        }}
+      />
 
-      {/* Opening Cinema (1080p 1999 Film -> Seated Lit Tape Desk) or 2-Act Prologue Briefing */}
-      {phase === 'intro' &&
-        (runMode === 'prologue' ? (
-          <PrologueBriefingOverlay onComplete={completePrologueBriefing} />
-        ) : (
-          <OpeningIntroOverlay
-            masterVolume={gameSettings.masterVolume}
-            muted={muted}
-            onComplete={handleOpeningCinemaComplete}
-          />
-        ))}
-
-      {/* Buckshot-Style 540p Darkroom Lamp VHS Desk Hub (start / floor_advance / death_retry) */}
-      {phase === 'tape_desk' && tapeDeskState && (
-        <TapeDeskOverlay
-          mode={tapeDeskState.mode}
-          activeFloor={tapeDeskState.activeFloor}
-          previousFloor={tapeDeskState.previousFloor}
-          clearedFloors={tapeDeskState.clearedFloors}
-          deathLabel={tapeDeskState.deathLabel}
-          skipRoomIntro={tapeDeskState.skipRoomIntro}
-          onReadyToPlayFloor={enterFloorFromTapeDesk}
-          onBackToTitle={() => {
-            if (typeof window !== 'undefined') {
-              const url = new URL(window.location.href);
-              if (
-                url.searchParams.has('desk') ||
-                url.searchParams.has('deskmode') ||
-                url.searchParams.has('skiproom')
-              ) {
-                url.searchParams.delete('desk');
-                url.searchParams.delete('deskmode');
-                url.searchParams.delete('skiproom');
-                window.history.replaceState({}, '', url.toString());
-              }
-            }
-            ambientAudio.stop();
-            setTapeDeskState(null);
-            setTargetFloorOverride(null);
-            setSavedCheckpoint(loadRunCheckpoint());
-            setPrologueDone(loadPrologueCompleted());
-            setPatrolSummary(null);
-            setPhase('title');
-            document.body.dataset.state = 'title';
-            document.body.dataset.mode = 'title';
-          }}
-        />
-      )}
-
-      {/* ================= MINIMAL TITLE SCREEN (BUCKSHOT / INSCRYPTION STYLE) ================= */}
-      {/* Avoid mounting MinimalTitleScreen behind TitleBootLoader on first launch so its 380ms
-          fade-out transitions cleanly through pure cinema black straight into OpeningIntroOverlay. */}
-      {phase === 'title' && (bootComplete || !willAutoPlayOpeningAfterBoot) && (
-        <MinimalTitleScreen
-          showTutorial={!prologueDone}
-          checkpointFloor={savedCheckpoint?.floorNumber ?? null}
-          isDesktop={isDesktopExe}
-          webDownloadOnly={webDownloadOnly}
-          autoFocusPrimary={
-            bootComplete && !archiveOpen && !settingsOpen && !clipboardOpen && !ue5ModalOpen
-          }
-          downloadUrl={WINDOWS_SETUP_EXE_URL}
-          releasesUrl={WINDOWS_RELEASES_URL}
-          versionLabel={APP_DISPLAY_VERSION}
-          accentHex={activeMood.accentHex}
-          logoVariant={titleLogoVariant}
-          sceneLabel={activePreset.shortLabel}
-          activeSlideIndex={slideIndex}
-          totalSlides={COVER_PRESETS.length}
-          backdrop={
-            <CoverStage
-              preset={activePreset}
-              mood={activeMood}
-              config={coverConfig}
-              flashlightOn={flashlightOn}
-              stompTimestamp={stompTimestamp}
-              voltageCutTick={voltageCutTick}
-              preloadUrls={CAROUSEL_IMAGE_URLS}
-            />
-          }
-          onStartTutorial={() => startPrologueTutorial(true)}
-          onStartPatrol={startPatrol}
-          ue5State={ue5State}
-          hasUe5Edition={ue5Api !== null}
-          onUe5PrimaryAction={ue5Api ? handleUe5PrimaryAction : undefined}
-          onOpenUe5Modal={
-            ue5Api
-              ? () => {
-                  ambientAudio.playPaperFlip();
-                  setUe5ModalOpen(true);
-                }
-              : undefined
-          }
-          onOpenMultiplayer={openMultiplayerLobby}
-          onContinueCheckpoint={
-            savedCheckpoint ? () => continueFromCheckpoint(savedCheckpoint) : undefined
-          }
-          onReplayOpening={replayOpeningCinema}
-          onOpenArchive={() => {
-            ambientAudio.playPaperFlip();
-            setArchiveOpen(true);
-          }}
-          onOpenSettings={() => {
-            ambientAudio.playPaperFlip();
-            setSettingsOpen(true);
-          }}
-          onQuit={isDesktopExe ? handleQuitDesktop : undefined}
-        />
-      )}
-
-      {/* ================= PLAYING / PAUSED / GAMEOVER 1F–7F 3D CORRIDOR ================= */}
-      {/* Unmounted while inside HD 3D `tape_desk` so only one WebGL context & audio bed runs at a time;
-          still pre-mounted during `intro` for `prologue` so briefing hands off straight into 6F. */}
-      {(phase === 'playing' ||
-        phase === 'paused' ||
-        phase === 'gameover' ||
-        (phase === 'intro' && runMode === 'prologue')) && (
-        <CorridorPreview
-          key={sessionKey}
-          mode={runMode}
-          initialCheckpoint={runMode === 'patrol' ? resumeCheckpoint : null}
-          initialFloor={runMode === 'patrol' ? (targetFloorOverride ?? undefined) : undefined}
-          playTapeCorruptIntro={runMode === 'patrol' ? playTapeCorruptIntro : false}
-          tapeIntroNonce={tapeIntroNonce}
-          paused={phase === 'intro' || phase === 'paused'}
-          introCovering={phase === 'intro'}
-          gameOver={phase === 'gameover'}
-          clipboardOpen={clipboardOpen}
-          archiveOpen={archiveOpen}
-          settingsOpen={settingsOpen}
-          gameSettings={gameSettings}
-          isDesktopExe={isDesktopExe}
-          flashlightOn={flashlightOn}
-          stompTimestamp={stompTimestamp}
-          audioOn={audioOn}
-          onToggleFlashlight={toggleFlashlight}
-          onSetFlashlight={setFlashlightOn}
-          onToggleAudio={toggleAudio}
-          onStomp={triggerStomp}
-          onOpenClipboard={() => {
-            ambientAudio.playPaperFlip();
-            setClipboardOpen(true);
-          }}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onQuitDesktop={handleQuitDesktop}
-          onPause={() => setPhase('paused')}
-          onResume={() => setPhase('playing')}
-          onCardiacArrest={() => {
-            setClipboardOpen(false);
-            setArchiveOpen(false);
-            setSettingsOpen(false);
-            setSavedCheckpoint(loadRunCheckpoint());
-            setPhase('gameover');
-          }}
-          onRestartPatrol={() =>
-            runMode === 'prologue' ? startPrologueTutorial(false) : beginDirectPatrol(false)
-          }
-          onRetryCheckpoint={() => continueFromCheckpoint(loadRunCheckpoint())}
-          onRequestFloorAdvanceTapeDesk={(fromFloor, nextFloor, nextCheckpoint) => {
-            const donePrologue = loadPrologueCompleted();
-            setSavedCheckpoint(nextCheckpoint);
-            openTapeDesk({
-              mode: 'floor_advance',
-              activeFloor: nextFloor,
-              previousFloor: fromFloor,
-              clearedFloors: buildClearedFloorsUpTo(fromFloor, donePrologue),
-              pendingCheckpoint: nextCheckpoint,
-            });
-          }}
-          onRequestDeathRetryTapeDesk={(floor, deathLabel) => {
-            const donePrologue = loadPrologueCompleted();
-            const latestCp = loadRunCheckpoint();
-            const matchingCp = latestCp && latestCp.floorNumber === floor ? latestCp : null;
-            setSavedCheckpoint(latestCp);
-            openTapeDesk({
-              mode: 'death_retry',
-              activeFloor: floor,
-              clearedFloors: buildClearedFloorsUpTo(floor - 1, donePrologue),
-              deathLabel,
-              pendingCheckpoint: matchingCp,
-            });
-          }}
-          onCheckpointChange={setSavedCheckpoint}
-          onPatrolSummaryChange={setPatrolSummary}
-          onCompletePrologue={finishPrologueToTapeDesk}
-          onSkipPrologue={finishPrologueToTapeDesk}
-          onReturnTitle={() => {
-            setClipboardOpen(false);
-            setArchiveOpen(false);
-            setSettingsOpen(false);
-            setTapeDeskState(null);
-            setTargetFloorOverride(null);
-            setSavedCheckpoint(loadRunCheckpoint());
-            setPrologueDone(loadPrologueCompleted());
-            setPatrolSummary(null);
-            setPhase('title');
-          }}
-        />
-      )}
-
-      {/* ================= MULTIPLAYER LOBBY & 540P TOP-DOWN ARENA ================= */}
-      {phase === 'multiplayer_lobby' && (
-        <MultiplayerLobbyModal
-          onClose={returnToTitleFromMultiplayer}
-          onEnterArena={enterMultiplayerArena}
-        />
-      )}
-
-      {phase === 'multiplayer_playing' && (
-        <div className="relative h-full w-full overflow-hidden bg-[#050506]">
-          <MultiplayerArena3D className="absolute inset-0 h-full w-full" />
-          <MultiplayerHud
-            onLeaveToTitle={returnToTitleFromMultiplayer}
-            onReturnToLobby={returnToLobbyFromMultiplayer}
-          />
+      {/* Quiet Top Bar matching UE5 L_MainMenu */}
+      <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-6 pt-5 sm:px-14 sm:pt-7">
+        <div className="flex items-center gap-3 text-[12px] tracking-[0.22em] text-[#d3cab6]/85">
+          <span>一九九九 · 十一月廿七 · 幸福里四号楼</span>
         </div>
-      )}
 
-      {/* ================= AUTHENTIC GAME MODALS ================= */}
-      <ClipboardModal
-        open={clipboardOpen}
-        onClose={() => setClipboardOpen(false)}
-        isPrologue={runMode === 'prologue' && phase !== 'title'}
-        patrolSummary={phase !== 'title' ? patrolSummary : null}
-      />
-      <ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
-      <SettingsModal
-        open={settingsOpen}
-        settings={gameSettings}
-        isFullscreen={isFullscreen}
-        muted={muted}
-        isDesktopExe={isDesktopExe}
-        onChangeSettings={setGameSettings}
-        onSetFullscreen={(flag) => void setFullscreen(flag)}
-        onToggleMute={handleToggleMute}
-        onClose={() => setSettingsOpen(false)}
-      />
-      {ue5Api && (
-        <Ue5EditionModal
-          open={ue5ModalOpen}
-          state={ue5State}
-          launchError={ue5LaunchError}
-          onClose={() => {
-            setUe5LaunchError(null);
-            setUe5ModalOpen(false);
-          }}
-          onCheck={() => {
-            setUe5LaunchError(null);
-            void ue5Api
-              .check()
-              .then(setUe5State)
-              .catch(() => {});
-          }}
-          onDownload={() => {
-            setUe5LaunchError(null);
-            void ue5Api
-              .download()
-              .then(setUe5State)
-              .catch(() => {});
-          }}
-          onCancel={() => {
-            void ue5Api
-              .cancel()
-              .then(setUe5State)
-              .catch(() => {});
-          }}
-          onLaunch={() => {
-            void handleLaunchUe5();
-          }}
-          onToggleAutoLaunch={(enabled) => {
-            void ue5Api
-              .setAutoLaunch(enabled)
-              .then(setUe5State)
-              .catch(() => {});
-          }}
-          onOpenFolder={() => {
-            void ue5Api.openFolder().catch(() => {});
-          }}
-        />
-      )}
-      <UpdateProgressBar />
+        <div className="flex items-center gap-2.5">
+          <span className="font-mono-meter hidden text-[11px] tracking-[0.22em] text-[#bfb6a1]/75 md:inline">
+            UNREAL ENGINE 5.9
+          </span>
+          {isDesktop && (
+            <>
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                aria-label={isFullscreen ? '切换窗口模式' : '切换全屏模式'}
+                title={isFullscreen ? '窗口模式 (F11)' : '全屏模式 (F11)'}
+                className="flex h-8 w-8 cursor-pointer items-center justify-center border border-[#ebe4d4]/16 bg-[#121614]/70 text-[#cfc5ae] backdrop-blur-sm transition-colors hover:border-[#dfc284]/55 hover:text-[#f8f3e6]"
+              >
+                {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => desktopBridge?.quit()}
+                aria-label="退出启动器"
+                className="flex h-8 cursor-pointer items-center gap-1.5 border border-[#ebe4d4]/16 bg-[#121614]/70 px-3 text-[12px] tracking-[0.16em] text-[#cfc5ae] backdrop-blur-sm transition-colors hover:border-[#b84a3e]/60 hover:text-[#f8d0ca]"
+              >
+                <Power className="h-3.5 w-3.5" />
+                <span>退出</span>
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="relative z-10 mx-auto flex w-full max-w-[1260px] flex-1 items-center px-6 py-5 sm:px-14 sm:py-6">
+        <div className="w-full max-w-[500px] space-y-5">
+          {/* Millennium Dream KaiTi Title Lockup with Cinnabar Seal */}
+          <div className="space-y-2.5">
+            <div className="flex items-start gap-3">
+              <h1 className="font-kaiti-cn text-[42px] leading-[1.08] font-normal tracking-[0.16em] text-[#f7f0e1] sm:text-[54px]">
+                幸福里 404
+              </h1>
+              <span
+                aria-hidden="true"
+                className="font-seal-cn mt-1 inline-flex shrink-0 -rotate-3 flex-col items-center justify-center border border-[#a83c32]/70 bg-[#2b100d]/55 px-1.5 py-1 text-[13px] leading-[1.15] text-[#cf5548]"
+              >
+                <span>封</span>
+                <span>存</span>
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              <p className="font-kaiti-cn text-[16.5px] tracking-[0.34em] text-[#dfd6c2]/90">
+                夜间抄表守则
+              </p>
+              <p className="text-[13px] tracking-[0.14em] text-[#d5c39a]/85">
+                “照着木夹板上写的做，别自己拿主意。”
+              </p>
+            </div>
+
+            <p className="pt-0.5 text-[13.5px] leading-[1.82] tracking-[0.04em] text-[#cdc5b2]/85">
+              1999 年 11 月 27 日 00:05。雨夜封存待拆的幸福里 4 号楼空无一人，却处处留着刚有人住过的余温。拎起铁壳手电与老周的木夹板，走过泛黄墙皮与墨绿墙裙的长廊，查清每一户电表与 404 室的旧账。
+            </p>
+          </div>
+
+          {/* Interactive Launcher Panel (Electron Desktop) OR Pure UE5 Download Panel (Public Web) */}
+          {isDesktop ? (
+            <section
+              data-testid="ue5-launcher-panel"
+              aria-label="虚幻 5 客户端启动器"
+              className="space-y-4 border-t border-[#ebe4d4]/16 pt-5"
+            >
+              {/* Status summary line */}
+              <div
+                aria-live="polite"
+                className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#d7ceb9]"
+              >
+                <span className="inline-flex items-center gap-2.5 tracking-[0.08em]">
+                  <span
+                    aria-hidden="true"
+                    className={`h-3.5 w-[2px] shrink-0 ${
+                      errorText
+                        ? 'bg-[#c9574a]'
+                        : stage === 'ready' || stage === 'running'
+                          ? 'bg-[#dfc284]'
+                          : 'bg-[#ebe4d4]/45'
+                    }`}
+                  />
+                  <span>
+                    {errorText
+                      ? ue5State?.isReady
+                        ? '网络检查异常 · 本地客户端仍可直接启动'
+                        : '检测或安装遇到问题'
+                      : formatUe5ProgressLabel(ue5State)}
+                  </span>
+                </span>
+                <span className="font-mono-meter text-[11.5px] text-[#a9a18f]">
+                  {installedTag
+                    ? `${installedTag} · ${formatUe5InstallSource(ue5State?.installSource)}`
+                    : `最新 ${remoteTag}`}
+                </span>
+              </div>
+
+              {/* Release notes excerpt when an update is available */}
+              {stage === 'update-available' && ue5State?.notes?.trim() && (
+                <div className="border-l-2 border-[#dfc284]/55 bg-[#121614]/75 px-3.5 py-2.5 text-[12.5px] leading-6 text-[#d2cab7] backdrop-blur-sm">
+                  {ue5State.notes.trim()}
+                </div>
+              )}
+
+              {/* Error banner with direct diagnostic recovery actions */}
+              {errorText && (
+                <div
+                  role="alert"
+                  data-testid="ue5-error-banner"
+                  className="space-y-1.5 border-l-2 border-[#c9574a] bg-[#21100e]/88 px-4 py-2.5 text-[12.5px] leading-5 text-[#f2c6be] backdrop-blur-sm"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#e06a5c]" aria-hidden="true" />
+                    <span>{errorText}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4 pl-6 text-[12px] text-[#e7b5ac]">
+                    <button
+                      type="button"
+                      onClick={handleCheckUe5}
+                      className="cursor-pointer underline decoration-[#e7b5ac]/45 underline-offset-4 transition-colors hover:text-[#fff1ee]"
+                    >
+                      重新检查
+                    </button>
+                    {canOpenFolder && (
+                      <button
+                        type="button"
+                        onClick={handleOpenLogs}
+                        className="cursor-pointer underline decoration-[#e7b5ac]/45 underline-offset-4 transition-colors hover:text-[#fff1ee]"
+                      >
+                        打开日志目录
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Download / Verify / Extract Progress */}
+              {isTransferring && (
+                <div className="space-y-3 border border-[#ebe4d4]/16 bg-[#121614]/85 p-4 backdrop-blur-sm">
+                  <div className="flex items-center justify-between gap-2 text-[13px] text-[#f2ead8]">
+                    <span className="inline-flex items-center gap-2 tracking-[0.08em]">
+                      <RotateCw className="h-3.5 w-3.5 animate-spin text-[#dfc284]" aria-hidden="true" />
+                      <span>
+                        {stage === 'verifying'
+                          ? '正在校验安装包 SHA-256…'
+                          : stage === 'extracting'
+                            ? '校验通过，正在解压安装…'
+                            : '正在下载虚幻 5.9 独立客户端…'}
+                      </span>
+                      {stage === 'downloading' && ue5State?.resumed && (
+                        <span className="border border-[#dfc284]/45 bg-[#dfc284]/10 px-1.5 py-0.5 text-[10px] tracking-[0.08em] text-[#efe0b8]">
+                          断点续传
+                        </span>
+                      )}
+                    </span>
+                    <span className="font-mono-meter tabular-nums text-[#dfc284]">
+                      {isIndeterminate ? '处理中' : `${percent}%`}
+                    </span>
+                  </div>
+
+                  <div
+                    className="h-[3px] w-full overflow-hidden bg-[#ebe4d4]/14"
+                    role="progressbar"
+                    aria-label="虚幻 5 客户端安装进度"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={isIndeterminate ? undefined : percent}
+                  >
+                    <div
+                      className={
+                        isIndeterminate
+                          ? 'dream-indeterminate-bar h-full bg-[#dfc284]'
+                          : 'h-full bg-[#dfc284] transition-[width] duration-200'
+                      }
+                      style={isIndeterminate ? undefined : { width: `${Math.max(2, percent)}%` }}
+                    />
+                  </div>
+
+                  <div className="font-mono-meter flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#b4ab97]">
+                    <span>
+                      {stage === 'verifying'
+                        ? '正在核对 64 位 SHA-256 摘要，请稍候'
+                        : stage === 'extracting'
+                          ? '正在原子部署文件，请勿关闭启动器'
+                          : `${formatUe5Bytes(ue5State?.downloadedBytes)} / ${sizeLabel} · ${formatUe5Speed(
+                              ue5State?.bytesPerSec
+                            )} · 剩余 ${formatUe5Eta(remainingBytes, ue5State?.bytesPerSec)}`}
+                    </span>
+                    {stage === 'downloading' && (
+                      <button
+                        type="button"
+                        onClick={handleCancelUe5}
+                        className="cursor-pointer text-[#e6a69c] underline-offset-4 hover:underline"
+                      >
+                        取消下载
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Running indicator */}
+              {stage === 'running' && (
+                <div className="flex items-center gap-3 border-l-2 border-[#dfc284] bg-[#141916]/85 px-4 py-3.5 text-[13.5px] tracking-[0.08em] text-[#f2ead8] backdrop-blur-sm">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-[#dfc284]" aria-hidden="true" />
+                  <span>《幸福里 404》正在运行中，退出游戏后将自动回到此界面。</span>
+                </div>
+              )}
+
+              {/* Primary CTA row — installed players ALWAYS retain Launch button even on offline error */}
+              {primaryAction !== 'busy' && (
+                <div className="flex flex-wrap items-center gap-3">
+                  {primaryAction === 'launch' || primaryAction === 'launching' ? (
+                    <>
+                      <button
+                        type="button"
+                        data-testid="ue5-launch-btn"
+                        disabled={primaryAction === 'launching'}
+                        onClick={handleLaunchUe5}
+                        className="group inline-flex min-w-[230px] flex-1 cursor-pointer items-center justify-center gap-2.5 border border-[#dfc284]/75 bg-[#eee5d1] px-7 py-3.5 font-kaiti-cn text-[17px] font-semibold tracking-[0.26em] text-[#111412] transition-colors hover:bg-[#faf3e4] disabled:cursor-not-allowed disabled:opacity-70"
+                      >
+                        {primaryAction === 'launching' ? (
+                          <RotateCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                        )}
+                        <span>{primaryAction === 'launching' ? '正在进入…' : '进入幸福里 404'}</span>
+                      </button>
+                      {stage === 'error' && (
+                        <button
+                          type="button"
+                          data-testid="ue5-retry-btn"
+                          onClick={handleCheckUe5}
+                          className="inline-flex cursor-pointer items-center justify-center gap-2 border border-[#ebe4d4]/22 bg-[#141816]/80 px-5 py-3.5 text-[13.5px] tracking-[0.14em] text-[#ebe4d4] backdrop-blur-sm transition-colors hover:border-[#dfc284]/60"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>重试检查</span>
+                        </button>
+                      )}
+                    </>
+                  ) : primaryAction === 'update' ? (
+                    <>
+                      <button
+                        type="button"
+                        data-testid="ue5-update-btn"
+                        onClick={handleDownloadUe5}
+                        className="inline-flex min-w-[220px] flex-1 cursor-pointer items-center justify-center gap-2 border border-[#dfc284]/75 bg-[#eee5d1] px-6 py-3.5 font-kaiti-cn text-[16px] font-semibold tracking-[0.22em] text-[#111412] transition-colors hover:bg-[#faf3e4]"
+                      >
+                        <Download className="h-4 w-4" aria-hidden="true" />
+                        <span>更新至 {remoteTag}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="ue5-launch-installed-btn"
+                        onClick={handleLaunchUe5}
+                        className="inline-flex cursor-pointer items-center justify-center gap-2 border border-[#ebe4d4]/25 bg-[#141816]/80 px-5 py-3.5 text-[13.5px] tracking-[0.16em] text-[#ebe4d4] backdrop-blur-sm transition-colors hover:border-[#dfc284]/60"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                        <span>启动当前版</span>
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="ue5-download-btn"
+                      disabled={primaryAction === 'checking'}
+                      onClick={handleDownloadUe5}
+                      className="inline-flex min-w-[240px] flex-1 cursor-pointer items-center justify-center gap-2.5 border border-[#dfc284]/75 bg-[#eee5d1] px-7 py-3.5 font-kaiti-cn text-[16px] font-semibold tracking-[0.2em] text-[#111412] transition-colors hover:bg-[#faf3e4] disabled:cursor-not-allowed disabled:opacity-65"
+                    >
+                      {primaryAction === 'checking' ? (
+                        <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Download className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      <span>
+                        {primaryAction === 'checking'
+                          ? '正在检查版本…'
+                          : stage === 'error'
+                            ? `重试下载虚幻 5 版（${sizeLabel}）`
+                            : `下载并安装虚幻 5 版（${sizeLabel}）`}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Quiet Secondary Controls */}
+              <div className="space-y-2.5 pt-1 text-[12.5px] text-[#bfb6a1]">
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  <label className="inline-flex cursor-pointer items-center gap-2 transition-colors hover:text-[#f2ead8]">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(ue5State?.autoLaunchUe5)}
+                      onChange={(e) => handleToggleAutoLaunch(e.target.checked)}
+                      className="h-3.5 w-3.5 cursor-pointer accent-[#dfc284]"
+                    />
+                    <span className="tracking-[0.06em]">下次启动自动直进游戏</span>
+                  </label>
+
+                  <div className="flex flex-wrap items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={handleCheckUe5}
+                      className="inline-flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead8]"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>检查游戏更新</span>
+                    </button>
+                    {canOpenFolder && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleOpenFolder}
+                          className="inline-flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead8]"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>安装目录</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleOpenLogs}
+                          className="inline-flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead8]"
+                        >
+                          <FileWarning className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>日志目录</span>
+                        </button>
+                      </>
+                    )}
+                    {updater && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCheckLauncherUpdate()}
+                        className={`inline-flex cursor-pointer items-center gap-1.5 transition-colors ${
+                          updaterStage === 'available' || updaterStage === 'ready'
+                            ? 'text-[#dfc284] hover:text-[#f5e3b6]'
+                            : 'hover:text-[#f2ead8]'
+                        }`}
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{launcherUpdateLabel}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {launcherFeedback && (
+                  <p aria-live="polite" className="text-[12px] tracking-[0.06em] text-[#dfc284]/90">
+                    {launcherFeedback}
+                  </p>
+                )}
+              </div>
+            </section>
+          ) : (
+            /* Public Web Download-Only Landing Page (UE5 Exclusive) */
+            <section
+              data-testid="web-download-panel"
+              aria-label="Windows 客户端下载"
+              className="space-y-4 border-t border-[#ebe4d4]/16 pt-5"
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <a
+                  href={LATEST_SETUP_DOWNLOAD_URL}
+                  className="inline-flex min-w-[270px] flex-1 items-center justify-center gap-2 whitespace-nowrap border border-[#dfc284]/75 bg-[#eee5d1] px-5 py-3.5 font-kaiti-cn text-[15.5px] font-semibold tracking-[0.12em] text-[#111412] transition-colors hover:bg-[#faf3e4]"
+                >
+                  <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>下载 Windows 客户端（UE 5.9）</span>
+                </a>
+                <a
+                  href={REPO_RELEASES_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap border border-[#ebe4d4]/24 bg-[#141816]/75 px-4 py-3.5 text-[13.5px] tracking-[0.12em] text-[#f2ead8] backdrop-blur-sm transition-colors hover:border-[#dfc284]/60"
+                >
+                  <span>全部发行版</span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </a>
+              </div>
+
+              <div className="space-y-1.5 text-[12.5px] leading-6 tracking-[0.04em] text-[#bfb6a1]">
+                <p>· 虚幻引擎 5.9 唯一官方版：免装虚幻引擎，客户端自动校验并支持差量更新与断点续传。</p>
+                <p>· 推荐环境：Windows 10/11 64-bit · DirectX 12 · RTX 4060 或同级独显（8 GB 显存）。</p>
+                <p>· 如遇 Windows SmartScreen 提示未知发布者，选择「更多信息 → 仍要运行」即可安装。</p>
+              </div>
+            </section>
+          )}
+        </div>
+      </main>
+
+      {/* Quiet Footer */}
+      <footer className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-6 pb-5 text-[11.5px] tracking-[0.14em] text-[#a9a18f]/85 sm:px-14 sm:pb-6">
+        <span>供南字第 044 号 · v{APP_VERSION} · 虚幻引擎 5.9 唯一版</span>
+        {isDesktop ? (
+          <span className="font-mono-meter text-[#a9a18f]/75">
+            [Enter] 进入游戏 · [F11] 全屏 · [F2] 局内千禧滤镜 · [C] 拍照
+          </span>
+        ) : (
+          <span>历史旧版（Web / Godot）已封存于 GitHub Releases</span>
+        )}
+      </footer>
+
       <UpdatePromptModal />
-      <OfflineIndicator />
-    </main>
+      <UpdateProgressBar />
+    </div>
   );
 }

@@ -47,7 +47,7 @@ PROPS_TEX_DIR = PROPS_DIR / "Textures"
 DECALS_CN_DIR = RAW_ASSETS_DIR / "Decals_CN"
 MANIFEST_OUT_PATH = PROPS_DIR / "clutter_manifest.json"
 
-GODOT_MODELS_DIR = REPO_ROOT / "godot-client" / "assets" / "models"
+GODOT_MODELS_DIR = RAW_ASSETS_DIR / "SourceModels"
 BICYCLE_GLB_PATH = GODOT_MODELS_DIR / "barrier_rusted_bicycle.glb"
 COAL_CRATE_GLB_PATH = GODOT_MODELS_DIR / "prop_402_coal_crate_90s.glb"
 

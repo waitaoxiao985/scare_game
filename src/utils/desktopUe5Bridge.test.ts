@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  DEFAULT_UE5_SIZE_FALLBACK,
   formatUe5Bytes,
+  formatUe5Eta,
   formatUe5InstallSource,
   formatUe5ProgressLabel,
   formatUe5Speed,
   formatUe5VersionTag,
   getDesktopUe5Api,
+  resolveUe5PrimaryAction,
   resolveUe5ProgressPercent,
   resolveUe5TitlePill,
   shouldAutoLaunchUe5OnBoot,
@@ -81,6 +84,11 @@ describe('desktopUe5Bridge pure helpers', () => {
     assert.equal(formatUe5Speed(800), '800 B/s');
     assert.equal(formatUe5Speed(640 * 1024), '640 KB/s');
     assert.equal(formatUe5Speed(12.5 * 1024 * 1024), '12.5 MB/s');
+
+    assert.equal(formatUe5Eta(0, 1024 * 1024), '—');
+    assert.equal(formatUe5Eta(1024 * 1024, 500), '—');
+    assert.equal(formatUe5Eta(10 * 1024 * 1024, 2 * 1024 * 1024), '5 秒');
+    assert.equal(formatUe5Eta(90 * 1024 * 1024, 1 * 1024 * 1024), '1 分 30 秒');
   });
 
   it('resolveUe5ProgressPercent clamps progress and falls back to downloadedBytes / totalBytes', () => {
@@ -106,7 +114,7 @@ describe('desktopUe5Bridge pure helpers', () => {
   it('formatUe5ProgressLabel and resolveUe5TitlePill cover every runtime stage', () => {
     assert.equal(
       formatUe5ProgressLabel(makeState({ stage: 'not-installed', totalBytes: 0 })),
-      '未安装 · 下载体积约 ~450 MB'
+      `未安装 · 下载体积约 ${DEFAULT_UE5_SIZE_FALLBACK}`
     );
     assert.deepEqual(resolveUe5TitlePill(makeState({ stage: 'not-installed' })), {
       text: 'UE 5.9',
@@ -129,8 +137,16 @@ describe('desktopUe5Bridge pure helpers', () => {
       tone: 'active',
     });
 
+    const verifying = makeState({ stage: 'verifying', progress: 1 });
+    assert.equal(formatUe5ProgressLabel(verifying), '正在校验安装包 SHA-256 完整性…');
+    assert.deepEqual(resolveUe5TitlePill(verifying), { text: '校验中', tone: 'active' });
+
     const extracting = makeState({ stage: 'extracting', progress: 0.8 });
     assert.equal(formatUe5ProgressLabel(extracting), 'SHA-256 校验通过 · 解压安装中 80%');
+    assert.equal(
+      formatUe5ProgressLabel(makeState({ stage: 'extracting', progress: 0 })),
+      'SHA-256 校验通过 · 正在解压安装…'
+    );
     assert.deepEqual(resolveUe5TitlePill(extracting), { text: '解压中', tone: 'active' });
 
     const ready = makeState({ stage: 'ready', installedVersion: '3.1.0', isReady: true });
@@ -231,6 +247,7 @@ describe('desktopUe5Bridge pure helpers', () => {
       'checking',
       'update-available',
       'downloading',
+      'verifying',
       'extracting',
       'launching',
       'running',
@@ -251,6 +268,21 @@ describe('desktopUe5Bridge pure helpers', () => {
       shouldAutoLaunchUe5OnBoot(makeState({ ...readyAuto, error: '启动失败' }), false),
       false
     );
+  });
+
+  it('resolveUe5PrimaryAction preserves Play CTA on error when already installed', () => {
+    assert.equal(resolveUe5PrimaryAction(null), 'checking');
+    assert.equal(resolveUe5PrimaryAction(makeState({ stage: 'checking', isReady: false })), 'checking');
+    assert.equal(resolveUe5PrimaryAction(makeState({ stage: 'not-installed', isReady: false })), 'download');
+    assert.equal(resolveUe5PrimaryAction(makeState({ stage: 'error', isReady: false })), 'download');
+    assert.equal(resolveUe5PrimaryAction(makeState({ stage: 'error', isReady: true })), 'launch');
+    assert.equal(resolveUe5PrimaryAction(makeState({ stage: 'ready', isReady: true })), 'launch');
+    assert.equal(resolveUe5PrimaryAction(makeState({ stage: 'launching', isReady: false })), 'launching');
+    assert.equal(resolveUe5PrimaryAction(makeState({ stage: 'update-available', isReady: true, hasUpdate: true })), 'update');
+    assert.equal(resolveUe5PrimaryAction(makeState({ stage: 'downloading', isReady: false })), 'busy');
+    assert.equal(resolveUe5PrimaryAction(makeState({ stage: 'verifying', isReady: false })), 'busy');
+    assert.equal(resolveUe5PrimaryAction(makeState({ stage: 'extracting', isReady: false })), 'busy');
+    assert.equal(resolveUe5PrimaryAction(makeState({ stage: 'running', isReady: false })), 'busy');
   });
 
   it('formats version tags and install sources cleanly', () => {

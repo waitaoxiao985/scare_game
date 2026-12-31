@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Xingfuli 404 (1999) - Opening Cinema (102 s) + 3D Darkroom Tape Desk module.
+Xingfuli 404 (1999) - Opening Cinema and Act IV darkroom tape selection and playback.
 
 Builds (0 C++, purely procedural Blueprints, same style as build_game_framework.py):
   1. Tape Desk audio: ffmpeg transcode of public/audio/sfx/*.ogg -> /Game/Audio/SFX_TD_*
@@ -25,6 +25,8 @@ except ImportError:
     unreal = None  # type: ignore
 
 import build_game_framework as BGF
+import tape_playback as film
+from flow_nodes import Graph
 
 CINEMA_MAP_PATH = "/Game/Maps/L_OpeningCinema"
 TAPE_MAP_PATH = "/Game/Maps/L_TapeDesk"
@@ -89,9 +91,9 @@ CINEMA_FILE_REL = "Content/Movies/opening_cinema_1999.mp4"
 CINEMA_FILE_TOKEN = "./Movies/opening_cinema_1999.mp4"
 
 TAPE_TITLES: List[Tuple[str, str, str]] = [
-    ("00", "序章", "1F 实景教程"),
+    ("00", "序章", "6F 实景教程"),
     ("01", "巡楼", "幸福里 1F 正式巡楼"),
-    ("02", "贰层", "封存 · 尚未启封"),
+    ("02", "贰层", "幸福里 2F 豆腐坊"),
     ("03", "叁层", "封存 · 尚未启封"),
     ("04", "肆层", "封存 · 尚未启封"),
     ("05", "伍层", "封存 · 尚未启封"),
@@ -126,7 +128,7 @@ NEW_BP_NAMES: Tuple[str, ...] = (
 # ---------------------------------------------------------------------------
 def import_tape_desk_audio(ctx: Any, imported: Dict[str, Any]) -> Dict[str, Any]:
     audio_map = imported.setdefault("audio", {})
-    src_dir = ctx.PROJECT_DIR.parent / "public" / "audio" / "sfx"
+    src_dir = ctx.PROJECT_DIR / "SourceAudio" / "sfx"
     out_dir = ctx.PROJECT_DIR / "Saved" / "Audio_TapeDesk"
     out_dir.mkdir(parents=True, exist_ok=True)
     ctx.ensure_dir(ctx.AUDIO_DEST_DIR)
@@ -176,127 +178,51 @@ def import_tape_desk_audio(ctx: Any, imported: Dict[str, Any]) -> Dict[str, Any]
 
 
 # ---------------------------------------------------------------------------
-# 2) Chinese textures (Pillow, system python) - zero tofu
+# 2) Chinese textures (Pillow, system python) - 100% pure KaiTi + Millennium Dream palette
 # ---------------------------------------------------------------------------
 _GEN_SCRIPT = r'''
-import io, os, sys
+import sys
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 out_dir = Path(sys.argv[1])
 out_dir.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(out_dir.resolve().parents[1] / "scripts"))
 import ui_theme as T
+
 TAPES = [
-    ("00", "序章", "1F 实景教程"),
-    ("01", "巡楼", "幸福里 1F 正式巡楼"),
-    ("02", "贰层", "封存 · 尚未启封"),
-    ("03", "叁层", "封存 · 尚未启封"),
-    ("04", "肆层", "封存 · 尚未启封"),
-    ("05", "伍层", "封存 · 尚未启封"),
-    ("06", "陆层", "封存 · 尚未启封"),
-    ("07", "柒层", "封存 · 尚未启封"),
+    ("00", "序章", "6F 失联夜 · 实景教学"),
+    ("01", "巡楼", "幸福里 1F · 正式巡楼"),
+    ("02", "贰层", "幸福里 2F · 豆腐坊"),
+    ("03", "叁层", "档案封存 · 尚未启封"),
+    ("04", "肆层", "档案封存 · 尚未启封"),
+    ("05", "伍层", "档案封存 · 尚未启封"),
+    ("06", "陆层", "档案封存 · 尚未启封"),
+    ("07", "柒层", "档案封存 · 尚未启封"),
 ]
 
-def save_if_changed(pil_img, path):
-    buf = io.BytesIO()
-    pil_img.save(buf, format="PNG")
-    data = buf.getvalue()
-    p = Path(path)
-    if not p.is_file() or p.read_bytes() != data:
-        p.write_bytes(data)
+SH = (1, 1, T.SHADOW)
+SH_DEEP = (1, 2, T.SHADOW_DEEP)
+RUST_ACCENT = (140, 59, 50, 236)
 
-def load_font(size, bold=False):
-    candidates = [
-        "C:/Windows/Fonts/msyhbd.ttc" if bold else "C:/Windows/Fonts/msyh.ttc",
-        "C:/Windows/Fonts/simsun.ttc",
-        "C:/Windows/Fonts/simhei.ttf",
-        "C:/Windows/Fonts/arial.ttf",
-    ]
-    for fp in candidates:
-        if os.path.isfile(fp):
-            try:
-                return ImageFont.truetype(fp, size)
-            except Exception:
-                pass
-    return ImageFont.load_default()
-
-def draw_centered(draw, cx, y, text, font, fill):
-    bb = draw.textbbox((0, 0), text, font=font)
-    draw.text((cx - (bb[2] - bb[0]) / 2, y), text, font=font, fill=fill)
-
-# --- 8 VHS sticker labels (512x256, world-space, opaque paper stock) ---
+# --- 8 VHS sticker labels (512x256, world-space, aged warm archival paper + 100% KaiTi!) ---
 for code, title, sub in TAPES:
-    # Aged white stock and large red lettering survive the real Retro pixel grid.
-    img = Image.new("RGBA", (512, 256), (220, 214, 197, 255))
+    img = Image.new("RGBA", (512, 256), (224, 216, 196, 255))
+    T.apply_paper_grain(img, (0, 0, 512, 256), seed_str="vhs_lbl_" + code, amp=6, aged_edge=True)
     d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, 511, 255], outline=(28, 22, 16, 255), width=10)
-    d.rectangle([18, 18, 493, 100], fill=(12, 13, 16, 255))
-    draw_centered(d, 256, 28, "VHS · 1999", load_font(36, bold=True), (220, 214, 197, 255))
-    draw_centered(d, 142, 96, code, load_font(116, bold=True), (132, 14, 12, 255))
-    d.text((268, 102), title, font=load_font(96, bold=True), fill=(132, 14, 12, 255))
-    d.text((268, 224), sub, font=load_font(20, bold=True), fill=(30, 22, 14, 255))
-    save_if_changed(img, out_dir / ("T_TapeLabel_%s.png" % code))
-
-# --- HUD strips (three.js-aligned: deep green scrim, 1px hairline, serif cream/gold) ---
-# Header: compact top-left tag like the original tape desk ("档案暗室 · 启封播放")
-img = T.new(620, 92)
-d = ImageDraw.Draw(img)
-T.panel(d, [2, 2, 472, 82], fill=(8, 16, 12, 216), outline=T.LINE_SOFT, radius=2, width=1)
-d.ellipse([16, 17, 27, 28], fill=T.RED)
-T.text_l(d, 36, 10, "档案暗室 · 启封播放", T.serif(24, 600), T.GOLD)
-T.text_l(d, 18, 48, "1999 · 夜班抄表 · 请挑选一盒磁带插入录像机", T.serif(15, 500), T.MUTED)
-T.save_if_changed(img, out_dir / "T_TD_Header.png")
-
-# Bottom key-hint bar
-img = T.new(1040, 56)
-d = ImageDraw.Draw(img)
-T.panel(d, [2, 2, 1037, 53], fill=(8, 16, 12, 214), outline=T.LINE_SOFT, radius=2, width=1)
-T.text_fit_c(d, 520, 15, "鼠标点击磁带 / [0]-[7] 选带  ·  [E] 或点击录像机插入  ·  [L] 台灯  ·  [F2] 540p/高清  ·  [Esc] 主菜单", 1004, 18, T.CREAM, 500)
-T.save_if_changed(img, out_dir / "T_TD_Hint.png")
-
-# Selection readout (top-right)
-for code, title, sub in TAPES:
-    img = T.new(520, 64)
+    d.rectangle([0, 0, 511, 255], outline=(32, 25, 19, 255), width=8)
+    d.rectangle([16, 16, 495, 92], fill=(16, 15, 14, 255))
+    T.gold_rule(img, 24, 488, 92, (224, 198, 138, 168), fade="both")
     d = ImageDraw.Draw(img)
-    T.panel(d, [2, 2, 517, 61], fill=(8, 16, 12, 218), outline=T.LINE, radius=2, width=1)
-    T.accent(d, 2, 3, 60, T.RED, 4)
-    head = "已选 %s · %s" % (code, title)
-    f_head = T.serif(22, 700)
-    T.text_l(d, 20, 14, head, f_head, T.GOLD)
-    w_head = int(d.textlength(head, font=f_head))
-    tail = " —— %s" % sub
-    f_tail = T.fit_font(d, tail, 512 - (20 + w_head + 4), 17, 500)
-    T.text_l(d, 20 + w_head + 4, 19, tail, f_tail, T.CREAM)
-    T.save_if_changed(img, out_dir / ("T_TD_Sel_%s.png" % code))
+    T.text_tracked(d, (256, 34), "VHS · 1999 · 城南供电所", T.serif(32), (236, 224, 196, 255), anchor="ma", tracking=3.0)
+    T.text(d, (132, 156), code, T.numeral(108, True), (146, 28, 22, 255), anchor="mm")
+    d.line([(238, 108), (238, 236)], fill=(120, 96, 72, 160), width=2)
+    T.text(d, (258, 106), title, T.serif(88), (146, 28, 22, 255), anchor="la")
+    T.text(d, (260, 210), sub, T.fit_font(d, sub, 230, 22, 500, "kai"), (36, 28, 22, 255), anchor="la")
+    T.save_if_changed(img, out_dir / ("T_TapeLabel_%s.png" % code))
 
-img = T.new(520, 64)
-d = ImageDraw.Draw(img)
-T.panel(d, [2, 2, 517, 61], fill=(8, 16, 12, 218), outline=T.LINE_SOFT, radius=2, width=1)
-T.text_c(d, 260, 14, "正在插入录像机……", T.serif(24, 600), T.BRIGHT)
-T.save_if_changed(img, out_dir / "T_TD_Inserting.png")
-
-img = T.new(620, 76)
-d = ImageDraw.Draw(img)
-T.panel(d, [2, 2, 617, 73], fill=(22, 12, 10, 228), outline=(150, 72, 60, 190), radius=2, width=1)
-T.accent(d, 2, 3, 72, T.RED, 4)
-T.text_l(d, 26, 9, "此带封存 · 尚未启封", T.serif(25, 700), T.RED_BRIGHT)
-T.text_l(d, 26, 44, "请改选 00 序章 或 01 巡楼", T.serif(17, 500), T.MUTED)
-T.save_if_changed(img, out_dir / "T_TD_Sealed.png")
-
-img = T.new(360, 52)
-d = ImageDraw.Draw(img)
-T.panel(d, [2, 2, 357, 49], fill=(8, 16, 12, 214), outline=T.LINE_SOFT, radius=2, width=1)
-T.text_c(d, 180, 15, "台灯已关 · 按 [L] 重新点亮", T.serif(18, 500), T.MUTED)
-T.save_if_changed(img, out_dir / "T_TD_LampOff.png")
-
-# --- Opening Cinema skip hint ---
-img = T.new(520, 56)
-d = ImageDraw.Draw(img)
-T.panel(d, [2, 2, 517, 53], fill=(8, 12, 10, 202), outline=T.LINE_SOFT, radius=2, width=1)
-T.text_c(d, 260, 15, "按 Space / Esc / 鼠标点击 跳过", T.serif(20, 500), T.CREAM)
-T.save_if_changed(img, out_dir / "T_OC_Skip.png")
-
+from loading_textures import tape_overlays
+tape_overlays(out_dir, TAPES)
 print("TAPEDESK_PNGS_OK")
 '''
 
@@ -327,10 +253,15 @@ def generate_and_import_tape_desk_textures(ctx: Any) -> Dict[str, Any]:
             tex = ctx.run_import_task(png, TAPE_TEX_DIR, png.stem)
             if tex is not None:
                 texs[f"label_{code}"] = tex
-    hud_names = ["T_TD_Header", "T_TD_Hint", "T_TD_Inserting", "T_TD_Sealed", "T_TD_LampOff", "T_OC_Skip"]
+    hud_names = ["T_TD_Header", "T_TD_Hint", "T_TD_Inserting", "T_TD_Sealed", "T_TD_LampOff", "T_OC_LoadBar_Frame", "T_OC_Skip", "T_OC_EnteringMenu"]
     hud_names += [f"T_TD_Sel_{code}" for code, _t, _s in TAPE_TITLES]
+    # Use the same rain title as the engine startup movie during map travel.
+    # The native splash is a 24-bit bitmap, so it also works with no video decoder.
+    splash = ctx.PROJECT_DIR / "Content" / "Splash" / "Splash.bmp"
+    if splash.is_file():
+        hud_names.append("T_OC_Arrival")
     for name in hud_names:
-        png = src_dir / f"{name}.png"
+        png = splash if name == "T_OC_Arrival" else src_dir / f"{name}.png"
         if not png.is_file():
             ctx.log_warn(f"Missing Tape Desk HUD PNG: {png}")
             continue
@@ -338,9 +269,16 @@ def generate_and_import_tape_desk_textures(ctx: Any) -> Dict[str, Any]:
         if tex is not None:
             if not (ctx._ACTIVE_BUILD_CACHE is not None and ctx._ACTIVE_BUILD_CACHE._last_was_hit):
                 ctx.safe_set_prop(tex, "srgb", True)
+                ctx.safe_set_prop(tex, "never_stream", True)
+                if hasattr(unreal, "TextureMipGenSettings"):
+                    ctx.safe_set_prop(tex, "mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
                 if hasattr(unreal, "TextureCompressionSettings"):
-                    ctx.safe_set_prop(tex, "compression_settings", unreal.TextureCompressionSettings.TC_EDITOR_ICON)
+                    ctx.safe_set_prop(tex, "compression_settings", getattr(unreal.TextureCompressionSettings, "TC_EDITOR_ICON", unreal.TextureCompressionSettings.TC_DEFAULT))
+                if hasattr(unreal, "TextureGroup"):
+                    ctx.safe_set_prop(tex, "lod_group", unreal.TextureGroup.TEXTUREGROUP_UI)
+                ctx.asset_save_loaded(tex, only_if_is_dirty=False)
             texs[name] = tex
+    film.import_plates(ctx, unreal, TAPE_HUD_TEX_DIR, texs)
     return texs
 
 
@@ -654,19 +592,25 @@ def _gi_save_data(ed: Any, bel: Any, gi_cls_path: str, as_pin: Any, tag: str, ct
     return bel.find_result_pin(n)
 
 
-def _set_cursor_flags(eg: Any, ed: Any, bel: Any, in_exec: Any, tag: str, ctx: Any) -> Any:
-    """Show mouse cursor + enable click/mouse-over events on the local PlayerController."""
+def _set_cursor_flags(eg: Any, ed: Any, bel: Any, in_exec: Any, tag: str, ctx: Any, show_cursor: bool = True) -> Any:
+    """Show/hide mouse cursor + set GameAndUIEx input mode on the local PlayerController."""
     n_gpc = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerController")
     ctx._bp_set_pin(n_gpc, "PlayerIndex", "0")
     pc_pin = bel.find_result_pin(n_gpc)
+    val = "true" if show_cursor else "false"
     cur = in_exec
     for prop in ("bShowMouseCursor", "bEnableClickEvents", "bEnableMouseOverEvents"):
         n_s = bel.create_node_from_reference(eg, f"set PlayerController.{prop}", unreal.Vector2D(0, 0))
         ctx._bp_wire(cur, bel.find_execute_pin(n_s), f"{tag}.{prop}")
         ctx._bp_wire(pc_pin, bel.find_self_pin(n_s), f"{tag}.{prop}Self")
-        ctx._bp_set_pin(n_s, prop, "true")
+        ctx._bp_set_pin(n_s, prop, val)
         cur = bel.find_then_pin(n_s)
-    return cur
+    n_im = ed.add_call_function_node("/Script/UMG.WidgetBlueprintLibrary.SetInputMode_GameAndUIEx")
+    ctx._bp_wire(cur, bel.find_execute_pin(n_im), f"{tag}.IMUI")
+    ctx._bp_wire(pc_pin, bel.find_input_pin(n_im, "PlayerController"), f"{tag}.IMPC")
+    ctx._bp_set_pin(n_im, "bHideCursorDuringCapture", "false")
+    ctx._bp_set_pin(n_im, "bFlushInput", "false")
+    return bel.find_then_pin(n_im)
 
 
 def build_tape_desk_blueprints(
@@ -677,6 +621,7 @@ def build_tape_desk_blueprints(
     mats: Dict[str, Any],
     media: Dict[str, Any],
 ) -> Dict[str, Any]:
+    import build_transition as curtain
     asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
     bel = unreal.BlueprintEditorLibrary
     bge = unreal.BlueprintGraphEditor
@@ -716,7 +661,7 @@ def build_tape_desk_blueprints(
             ("bOpened", t_bool, "false"),
             ("bFinished", t_bool, "false"),
             ("Elapsed", t_float, "0.0"),
-            ("FailSafeSeconds", t_float, "112.0"),
+            ("FailSafeSeconds", t_float, "32.0"),
         ):
             ed.add_member_variable(vn, vt, vd)
         bel.compile_blueprint(dir_bp)
@@ -761,7 +706,7 @@ def build_tape_desk_blueprints(
                     ctx.safe_set_prop(cam_c, "constrain_aspect_ratio", False)
         bel.compile_blueprint(dir_bp)
 
-        # --- BeginPlay: seen -> straight to Tape Desk; else open + play media ---
+        # --- BeginPlay: seen -> straight to Main Menu; else open + play media & warm up streaming ---
         n_bp = bel.create_entry_point(eg, "entry self.ReceiveBeginPlay", unreal.Vector2D(0, 0))
         t_g, f_g, as_g = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_then_pin(n_bp), "OC.GI", ctx)
         sd_p = _gi_save_data(ed, bel, gi_cls_path, as_g, "OC.SD", ctx)
@@ -771,7 +716,9 @@ def build_tape_desk_blueprints(
         n_seen = ed.add_get_member_variable_node("OpeningCinemaSeen", sg_cls_path)
         ctx._bp_wire(sd_p, bel.find_self_pin(n_seen), "OC.SeenSelf")
         t_seen, f_seen = _branch(ed, bel, t_v, bel.find_result_pin(n_seen), "OC.BrSeen", ctx)
-        BGF.wire_goto_loading(ed, bel, t_seen, "L_TapeDesk", "OC.Skip", ctx, gi_cls_path, as_g)
+        # OpenLevel in BeginPlay can leave the new window blank through the entire
+        # menu load. PC_OpeningCinema first presents the arrival card for one frame.
+        _set_bool(ed, bel, "bFinished", "true", t_seen, "OC.Returning", ctx)
 
         # play path (SaveData invalid OR not seen yet)
         n_mp = ed.add_get_member_variable_node("MediaPlayer")
@@ -785,9 +732,13 @@ def build_tape_desk_blueprints(
         n_play = ed.add_call_function_node("/Script/MediaAssets.MediaPlayer.Play")
         ctx._bp_wire(p_play, bel.find_execute_pin(n_play), "OC.Play")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("MediaPlayer")), bel.find_input_pin(n_play, "self"), "OC.PlaySelf")
-        # 诊断日志：证明导演 BeginPlay 的开播分支确实执行（冒烟时写入游戏日志）
+        # Trigger real background texture streaming warmup while the intro movie plays
+        n_warm = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.ExecuteConsoleCommand")
+        ctx._bp_wire(bel.find_then_pin(n_play), bel.find_execute_pin(n_warm), "OC.WarmStream")
+        ctx._bp_set_pin(n_warm, "Command", "r.Streaming.FramesForFullUpdate 1")
+        # Diagnostic log: confirms intro movie playback & background warmup started
         n_log = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.PrintString")
-        ctx._bp_wire(bel.find_then_pin(n_play), bel.find_execute_pin(n_log), "OC.LogPlay")
+        ctx._bp_wire(bel.find_then_pin(n_warm), bel.find_execute_pin(n_log), "OC.LogPlay")
         ctx._bp_set_pin(n_log, "InString", "OC_PLAY_START")
         ctx._bp_set_pin(n_log, "bPrintToScreen", "false")
         ctx._bp_set_pin(n_log, "bPrintToLog", "true")
@@ -831,8 +782,12 @@ def build_tape_desk_blueprints(
         # Guard against double-finish: bFinished starts False, so the FIRST call must take the Else pin.
         _t_already, t_nf = _branch(ed, bel, bel.find_then_pin(n_fin), bel.find_result_pin(ed.add_get_member_variable_node("bFinished")), "OC.FinBr", ctx)
         p1 = _set_bool(ed, bel, "bFinished", "true", t_nf, "OC.FinSet", ctx)
+        # Restore default texture streaming cadence so gameplay doesn't suffer FramesForFullUpdate=1 overhead!
+        n_rst_s = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.ExecuteConsoleCommand")
+        ctx._bp_wire(p1, bel.find_execute_pin(n_rst_s), "OC.RstStream")
+        ctx._bp_set_pin(n_rst_s, "Command", "r.Streaming.FramesForFullUpdate 5")
         n_close = ed.add_call_function_node("/Script/MediaAssets.MediaPlayer.Close")
-        ctx._bp_wire(p1, bel.find_execute_pin(n_close), "OC.Close")
+        ctx._bp_wire(bel.find_then_pin(n_rst_s), bel.find_execute_pin(n_close), "OC.Close")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("MediaPlayer")), bel.find_input_pin(n_close, "self"), "OC.CloseSelf")
         t_g2, f_g2, as_g2 = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_then_pin(n_close), "OC.FinGI", ctx)
         sd2 = _gi_save_data(ed, bel, gi_cls_path, as_g2, "OC.FinSD", ctx)
@@ -843,19 +798,19 @@ def build_tape_desk_blueprints(
         n_persist = ed.add_call_function_node(f"{gi_cls_path}.PersistSave")
         ctx._bp_wire(bel.find_then_pin(n_set_seen), bel.find_execute_pin(n_persist), "OC.Persist")
         ctx._bp_wire(as_g2, bel.find_self_pin(n_persist), "OC.PersistSelf")
-        BGF.wire_goto_loading(ed, bel, bel.find_then_pin(n_persist), "L_TapeDesk", "OC.FinOpen", ctx, gi_cls_path, as_g2)
-        _open_level(ed, bel, f_g2, "L_TapeDesk", "OC.FinOpenNoGI", ctx)
+        # PC_OpeningCinema observes bFinished after the synchronous save and
+        # applies the same presentation barrier on playback end or decode failure.
 
         ctx._bp_assert_clean_compile(dir_bp, "BP_OpeningCinemaDirector")
         cdo = unreal.get_default_object(dir_bp.generated_class())
-        # Actor Blueprints do NOT tick by default -> the end-of-playback / fail-safe Tick must be enabled!
+        # PC_OpeningCinema owns end-of-playback + failsafe polling (Actor CDO can_ever_tick is read-only in UE 5.9 Python)
         try:
             tick_fn = cdo.get_editor_property("primary_actor_tick")
-            tick_fn.set_editor_property("can_ever_tick", True)
-            tick_fn.set_editor_property("start_with_tick_enabled", True)
-            cdo.set_editor_property("primary_actor_tick", tick_fn)
-        except Exception as exc:
-            ctx.log_warn(f"Could not enable Tick on BP_OpeningCinemaDirector: {exc}")
+            if tick_fn is not None:
+                ctx.safe_set_prop(tick_fn, "start_with_tick_enabled", True)
+                cdo.set_editor_property("primary_actor_tick", tick_fn)
+        except Exception:
+            pass
         if media.get("media_player") is not None:
             ctx.safe_set_prop(cdo, "MediaPlayer", media["media_player"])
         if media.get("media_source") is not None:
@@ -867,7 +822,7 @@ def build_tape_desk_blueprints(
         dir_cls_path = ""
 
     # ------------------------------------------------------------------
-    # PC_OpeningCinema
+    # PC_OpeningCinema (drives live background load bar 0..100% -> unlocks skip)
     # ------------------------------------------------------------------
     pc_oc = _new_bp(ctx, "PC_OpeningCinema", unreal.PlayerController)
     if pc_oc is not None:
@@ -875,15 +830,23 @@ def build_tape_desk_blueprints(
         ed = bge.get_graph_editor(eg)
         for vn, vt, vd in (
             ("Elapsed", t_float, "0.0"),
-            ("SkipAfterSeconds", t_float, "1.2"),
-            ("FailSafeSeconds", t_float, "112.0"),
+            ("SkipAfterSeconds", t_float, "5.5"),
+            ("LoadTargetSeconds", t_float, "5.5"),
+            ("LoadProgressPct", t_float, "0.0"),
+            ("bLoadComplete", t_bool, "false"),
+            ("bHasStartedPlaying", t_bool, "false"),
+            ("bEnteringMenu", t_bool, "false"),
+            ("bMenuOpened", t_bool, "false"),
+            ("MenuQueueFrames", t_int, "0"),
+            ("FailSafeSeconds", t_float, "32.0"),
             ("DirectorClassRef", t_actor_cls, ""),
         ):
             ed.add_member_variable(vn, vt, vd)
         bel.compile_blueprint(pc_oc)
 
         n_bp = bel.create_entry_point(eg, "entry self.ReceiveBeginPlay", unreal.Vector2D(0, 0))
-        _prev_then = _set_cursor_flags(eg, ed, bel, bel.find_then_pin(n_bp), "OCPC", ctx)
+        # Hide cursor during initial loading; show once bLoadComplete unlocks skip
+        _prev_then = _set_cursor_flags(eg, ed, bel, bel.find_then_pin(n_bp), "OCPC", ctx, show_cursor=False)
         n_gac = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetActorOfClass")
         ctx._bp_wire(_prev_then, bel.find_execute_pin(n_gac), "OCPC.GAC")
         ctx._bp_wire(
@@ -895,7 +858,7 @@ def build_tape_desk_blueprints(
         ctx._bp_wire(bel.find_then_pin(n_gac), bel.find_execute_pin(n_vt), "OCPC.VT")
         ctx._bp_wire(bel.find_result_pin(n_gac), bel.find_input_pin(n_vt, "NewViewTarget"), "OCPC.VTTarget")
         ctx._bp_set_pin(n_vt, "BlendTime", "0.0")
-        # 诊断日志 + 兜底自动退出：PC Tick 不可用时，靠 Timer 在片尾后强制切到暗室桌（不依赖 Tick / 轮询链）
+        # 诊断日志 + 兜底自动退出：片尾 28s 后自动切入主菜单（匹配新版 26s 实机过场片）
         n_plog = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.PrintString")
         ctx._bp_wire(bel.find_then_pin(n_vt), bel.find_execute_pin(n_plog), "OCPC.Log")
         ctx._bp_set_pin(n_plog, "InString", "OCPC_BEGINPLAY_TIMER")
@@ -905,20 +868,69 @@ def build_tape_desk_blueprints(
         ctx._bp_wire(bel.find_then_pin(n_plog), bel.find_execute_pin(n_tmr), "OCPC.Timer")
         ctx._bp_wire(bel.find_result_pin(n_gac), bel.find_input_pin(n_tmr, "Object"), "OCPC.TimerObj")
         ctx._bp_set_pin(n_tmr, "FunctionName", "FinishCinema")
-        ctx._bp_set_pin(n_tmr, "Time", "104.0")
+        ctx._bp_set_pin(n_tmr, "Time", "28.0")
         ctx._bp_set_pin(n_tmr, "bLooping", "false")
 
         n_tick = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 400))
+        n_dt_cl = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FMin")
+        ctx._bp_wire(bel.find_output_pin(n_tick, "DeltaSeconds"), bel.find_input_pin(n_dt_cl, "A"), "OCPC.DtA")
+        ctx._bp_set_pin(n_dt_cl, "B", "0.10")
         n_add = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Add_DoubleDouble")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("Elapsed")), bel.find_input_pin(n_add, "A"), "OCPC.El.A")
-        ctx._bp_wire(bel.find_output_pin(n_tick, "DeltaSeconds"), bel.find_input_pin(n_add, "B"), "OCPC.El.B")
+        ctx._bp_wire(bel.find_result_pin(n_dt_cl), bel.find_input_pin(n_add, "B"), "OCPC.El.B")
         n_set_el = ed.add_set_member_variable_node("Elapsed")
         ctx._bp_wire(bel.find_then_pin(n_tick), bel.find_execute_pin(n_set_el), "OCPC.El.Exec")
         ctx._bp_wire(bel.find_result_pin(n_add), bel.find_input_pin(n_set_el, "Elapsed"), "OCPC.El.Val")
+        el_now = bel.find_output_pin(n_set_el, "Output_Get")
 
-        # PlayerController always ticks (Actor BP Tick is NOT guaranteed) -> poll playback end + fail-safe here.
+        # Advance LoadProgressPct = smoothstep(Elapsed / LoadTargetSeconds) * 100 & bLoadComplete
+        n_ldiv = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Divide_DoubleDouble")
+        ctx._bp_wire(el_now, bel.find_input_pin(n_ldiv, "A"), "OCPC.Ld.DivA")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("LoadTargetSeconds")), bel.find_input_pin(n_ldiv, "B"), "OCPC.Ld.DivB")
+        n_lu = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FClamp")
+        ctx._bp_wire(bel.find_result_pin(n_ldiv), bel.find_input_pin(n_lu, "Value"), "OCPC.Ld.UV")
+        ctx._bp_set_pin(n_lu, "Min", "0.0")
+        ctx._bp_set_pin(n_lu, "Max", "1.0")
+        u_p = bel.find_result_pin(n_lu)
+        n_uu = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Multiply_DoubleDouble")
+        ctx._bp_wire(u_p, bel.find_input_pin(n_uu, "A"), "OCPC.Ld.UUA")
+        ctx._bp_wire(u_p, bel.find_input_pin(n_uu, "B"), "OCPC.Ld.UUB")
+        n_n2u = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Multiply_DoubleDouble")
+        ctx._bp_wire(u_p, bel.find_input_pin(n_n2u, "A"), "OCPC.Ld.N2UA")
+        ctx._bp_set_pin(n_n2u, "B", "-2.0")
+        n_3m = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Add_DoubleDouble")
+        ctx._bp_wire(bel.find_result_pin(n_n2u), bel.find_input_pin(n_3m, "A"), "OCPC.Ld.3MA")
+        ctx._bp_set_pin(n_3m, "B", "3.0")
+        n_sm = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Multiply_DoubleDouble")
+        ctx._bp_wire(bel.find_result_pin(n_uu), bel.find_input_pin(n_sm, "A"), "OCPC.Ld.SmA")
+        ctx._bp_wire(bel.find_result_pin(n_3m), bel.find_input_pin(n_sm, "B"), "OCPC.Ld.SmB")
+        n_lmul = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Multiply_DoubleDouble")
+        ctx._bp_wire(bel.find_result_pin(n_sm), bel.find_input_pin(n_lmul, "A"), "OCPC.Ld.MulA")
+        ctx._bp_set_pin(n_lmul, "B", "100.0")
+        n_lclp = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.FClamp")
+        ctx._bp_wire(bel.find_result_pin(n_lmul), bel.find_input_pin(n_lclp, "Value"), "OCPC.Ld.ClpV")
+        ctx._bp_set_pin(n_lclp, "Min", "0.0")
+        ctx._bp_set_pin(n_lclp, "Max", "100.0")
+        n_set_lp = ed.add_set_member_variable_node("LoadProgressPct")
+        ctx._bp_wire(bel.find_then_pin(n_set_el), bel.find_execute_pin(n_set_lp), "OCPC.Ld.SetPct")
+        ctx._bp_wire(bel.find_result_pin(n_lclp), bel.find_input_pin(n_set_lp, "LoadProgressPct"), "OCPC.Ld.PctV")
+        n_lge = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.GreaterEqual_DoubleDouble")
+        ctx._bp_wire(el_now, bel.find_input_pin(n_lge, "A"), "OCPC.Ld.GeA")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("LoadTargetSeconds")), bel.find_input_pin(n_lge, "B"), "OCPC.Ld.GeB")
+        n_set_lc = ed.add_set_member_variable_node("bLoadComplete")
+        ctx._bp_wire(bel.find_then_pin(n_set_lp), bel.find_execute_pin(n_set_lc), "OCPC.Ld.SetDone")
+        ctx._bp_wire(bel.find_result_pin(n_lge), bel.find_input_pin(n_set_lc, "bLoadComplete"), "OCPC.Ld.DoneV")
+        # Reveal mouse cursor once bLoadComplete unlocks skip so player can click anywhere to skip cleanly
+        n_gpc_c = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerController")
+        ctx._bp_set_pin(n_gpc_c, "PlayerIndex", "0")
+        n_sc_c = bel.create_node_from_reference(eg, "set PlayerController.bShowMouseCursor", unreal.Vector2D(0, 0))
+        ctx._bp_wire(bel.find_then_pin(n_set_lc), bel.find_execute_pin(n_sc_c), "OCPC.Ld.Cursor")
+        ctx._bp_wire(bel.find_result_pin(n_gpc_c), bel.find_self_pin(n_sc_c), "OCPC.Ld.CurSelf")
+        ctx._bp_wire(bel.find_output_pin(n_set_lc, "Output_Get"), bel.find_input_pin(n_sc_c, "bShowMouseCursor"), "OCPC.Ld.CurVal")
+
+        # PlayerController always ticks -> poll playback start latch + end-of-playback + fail-safe here.
         n_pgac = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetActorOfClass")
-        ctx._bp_wire(bel.find_then_pin(n_set_el), bel.find_execute_pin(n_pgac), "OCPC.Poll.GAC")
+        ctx._bp_wire(bel.find_then_pin(n_sc_c), bel.find_execute_pin(n_pgac), "OCPC.Poll.GAC")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("DirectorClassRef")), bel.find_input_pin(n_pgac, "ActorClass"), "OCPC.Poll.Cls")
         n_pcast = bel.create_node_from_reference(eg, f"cast {dir_cls_path}", unreal.Vector2D(0, 0))
         ctx._bp_wire(bel.find_then_pin(n_pgac), bel.find_execute_pin(n_pcast), "OCPC.Poll.Cast")
@@ -931,27 +943,52 @@ def build_tape_desk_blueprints(
             if p_as is not None:
                 ctx._bp_wire(p_as, bel.find_self_pin(n_c), f"{tag}.FinSelf")
 
+        finished = ed.add_get_member_variable_node("bFinished", dir_cls_path)
+        ctx._bp_wire(p_as, bel.find_self_pin(finished), "OCPC.FinishedSelf")
+        ending, playing = _branch(ed, bel, bel.find_then_pin(n_pcast), bel.find_result_pin(finished), "OCPC.Ending", ctx)
+        card = _set_bool(ed, bel, "bHasStartedPlaying", "false", ending, "OCPC.ShowCard", ctx)
+        card = _set_bool(ed, bel, "bEnteringMenu", "true", card, "OCPC.SetEntering", ctx)
+        n_not_open = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Not_PreBool")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bMenuOpened")), bel.find_input_pin(n_not_open, "A"), "OCPC.NotOpen")
+        t_unopened, _f_opened = _branch(ed, bel, card, bel.find_result_pin(n_not_open), "OCPC.BrNotOpen", ctx)
+        n_add_mq = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Add_IntInt")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("MenuQueueFrames")), bel.find_input_pin(n_add_mq, "A"), "OCPC.MQAddA")
+        ctx._bp_set_pin(n_add_mq, "B", "1")
+        n_set_mq = ed.add_set_member_variable_node("MenuQueueFrames")
+        ctx._bp_wire(t_unopened, bel.find_execute_pin(n_set_mq), "OCPC.MQSet")
+        ctx._bp_wire(bel.find_result_pin(n_add_mq), bel.find_input_pin(n_set_mq, "MenuQueueFrames"), "OCPC.MQVal")
+        mq_now = bel.find_output_pin(n_set_mq, "Output_Get")
+        # Wait 3 rendered frames so DX12 swapchain visibly presents ArrivalTex + EnteringMenuTex before OpenLevel blocks.
+        go, _wait = _branch(ed, bel, bel.find_then_pin(n_set_mq), _int_ge(ed, bel, mq_now, "3", "OCPC.MQGe3", ctx), "OCPC.Queue", ctx)
+        p_mo = _set_bool(ed, bel, "bMenuOpened", "true", go, "OCPC.MarkOpened", ctx)
+        _open_level(ed, bel, p_mo, "L_MainMenu", "OCPC.OpenMenu", ctx)
+
         n_pfs = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Greater_DoubleDouble")
-        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("Elapsed")), bel.find_input_pin(n_pfs, "A"), "OCPC.Poll.FS.A")
+        ctx._bp_wire(el_now, bel.find_input_pin(n_pfs, "A"), "OCPC.Poll.FS.A")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("FailSafeSeconds")), bel.find_input_pin(n_pfs, "B"), "OCPC.Poll.FS.B")
-        t_pfs, f_pfs = _branch(ed, bel, bel.find_then_pin(n_pcast), bel.find_result_pin(n_pfs), "OCPC.Poll.BrFS", ctx)
+        t_pfs, f_pfs = _branch(ed, bel, playing, bel.find_result_pin(n_pfs), "OCPC.Poll.BrFS", ctx)
         _fin(t_pfs, "OCPC.Poll.FS")
-        n_pg5 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Greater_DoubleDouble")
-        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("Elapsed")), bel.find_input_pin(n_pg5, "A"), "OCPC.Poll.G5.A")
-        ctx._bp_set_pin(n_pg5, "B", "5.0")
-        t_pg5, _f_pg5 = _branch(ed, bel, f_pfs, bel.find_result_pin(n_pg5), "OCPC.Poll.BrG5", ctx)
+
+        # Latch bHasStartedPlaying once MediaPlayer.IsPlaying() is True (prevents slow-disk >5s premature abort!)
         n_pbop = ed.add_get_member_variable_node("bOpened", dir_cls_path)
         if p_as is not None:
             ctx._bp_wire(p_as, bel.find_self_pin(n_pbop), "OCPC.Poll.BopSelf")
-        t_pb, _f_pb = _branch(ed, bel, t_pg5, bel.find_result_pin(n_pbop), "OCPC.Poll.BrOpen", ctx)
+        t_pb, _f_pb = _branch(ed, bel, f_pfs, bel.find_result_pin(n_pbop), "OCPC.Poll.BrOpen", ctx)
         n_pmp = ed.add_get_member_variable_node("MediaPlayer", dir_cls_path)
         if p_as is not None:
             ctx._bp_wire(p_as, bel.find_self_pin(n_pmp), "OCPC.Poll.MpSelf")
         n_pisp = ed.add_call_function_node("/Script/MediaAssets.MediaPlayer.IsPlaying")
         ctx._bp_wire(bel.find_result_pin(n_pmp), bel.find_input_pin(n_pisp, "self"), "OCPC.Poll.IsP")
-        n_pnot = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Not_PreBool")
-        ctx._bp_wire(bel.find_result_pin(n_pisp), bel.find_input_pin(n_pnot, "A"), "OCPC.Poll.Not")
-        t_pend, _f_pend = _branch(ed, bel, t_pb, bel.find_result_pin(n_pnot), "OCPC.Poll.BrEnd", ctx)
+        t_playing, f_not_playing = _branch(ed, bel, t_pb, bel.find_result_pin(n_pisp), "OCPC.Poll.BrIsP", ctx)
+        _set_bool(ed, bel, "bHasStartedPlaying", "true", t_playing, "OCPC.Poll.Latch", ctx)
+        # Only end on !IsPlaying() AFTER we observed playback start (and Elapsed > 3.0s)
+        n_pg3 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Greater_DoubleDouble")
+        ctx._bp_wire(el_now, bel.find_input_pin(n_pg3, "A"), "OCPC.Poll.G3.A")
+        ctx._bp_set_pin(n_pg3, "B", "3.0")
+        n_end_cond = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.BooleanAND")
+        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("bHasStartedPlaying")), bel.find_input_pin(n_end_cond, "A"), "OCPC.Poll.EndA")
+        ctx._bp_wire(bel.find_result_pin(n_pg3), bel.find_input_pin(n_end_cond, "B"), "OCPC.Poll.EndB")
+        t_pend, _f_pend = _branch(ed, bel, f_not_playing, bel.find_result_pin(n_end_cond), "OCPC.Poll.BrEnd", ctx)
         _fin(t_pend, "OCPC.Poll.End")
 
         for key in ("SpaceBar", "Escape", "LeftMouseButton"):
@@ -981,14 +1018,19 @@ def build_tape_desk_blueprints(
         out["pc_cinema"] = pc_oc
 
     # ------------------------------------------------------------------
-    # HUD_OpeningCinema
+    # HUD_OpeningCinema (live 24-segment warm-gold loading bar over intro movie -> skip pill)
     # ------------------------------------------------------------------
     hud_oc = _new_bp(ctx, "HUD_OpeningCinema", unreal.HUD)
     if hud_oc is not None:
         heg = bel.find_event_graph(hud_oc)
         hed = bge.get_graph_editor(heg)
+        hed.add_member_variable("ArrivalTex", t_tex, "")
+        hed.add_member_variable("EnteringMenuTex", t_tex, "")
+        hed.add_member_variable("LoadBarFrameTex", t_tex, "")
         hed.add_member_variable("SkipHintTex", t_tex, "")
         bel.compile_blueprint(hud_oc)
+        pc_oc_cls_path = pc_oc.generated_class().get_path_name()
+
         n_draw = bel.create_entry_point(heg, "entry self.ReceiveDrawHUD", unreal.Vector2D(0, 0))
         n_fx = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.Conv_IntToDouble")
         n_fy = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.Conv_IntToDouble")
@@ -998,23 +1040,85 @@ def build_tape_desk_blueprints(
         fy_p = bel.find_result_pin(n_fy)
         n_gpc = hed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerController")
         ctx._bp_set_pin(n_gpc, "PlayerIndex", "0")
-        n_cast = bel.create_node_from_reference(heg, f"cast {pc_oc.generated_class().get_path_name()}", unreal.Vector2D(0, 0))
+        n_cast = bel.create_node_from_reference(heg, f"cast {pc_oc_cls_path}", unreal.Vector2D(0, 0))
         ctx._bp_wire(bel.find_then_pin(n_draw), bel.find_execute_pin(n_cast), "OCH.Cast")
         ctx._bp_wire(bel.find_result_pin(n_gpc), bel.find_input_pin(n_cast, "Object"), "OCH.CastObj")
         as_pin = ctx._bp_cast_obj_pin(n_cast)
-        n_el = hed.add_get_member_variable_node("Elapsed", pc_oc.generated_class().get_path_name())
+
+        started = hed.add_get_member_variable_node("bHasStartedPlaying", pc_oc_cls_path)
+        ctx._bp_wire(as_pin, bel.find_self_pin(started), "OCH.StartedSelf")
+        footage, card = _branch(hed, bel, bel.find_then_pin(n_cast), bel.find_result_pin(started), "OCH.Playing", ctx)
+        p_card = BGF._hud_draw_tex_norm(hed, bel, card, "ArrivalTex", fx_p, fy_p,
+                                        0.0, 0.0, 1.0, 1.0, "(R=1.0,G=1.0,B=1.0,A=1.0)", "OCH.Card", ctx)
+        n_ent = hed.add_get_member_variable_node("bEnteringMenu", pc_oc_cls_path)
         if as_pin is not None:
-            ctx._bp_wire(as_pin, bel.find_self_pin(n_el), "OCH.ElSelf")
-        n_sk = hed.add_get_member_variable_node("SkipAfterSeconds", pc_oc.generated_class().get_path_name())
+            ctx._bp_wire(as_pin, bel.find_self_pin(n_ent), "OCH.EntSelf")
+        t_ent, _f_ent = _branch(hed, bel, p_card, bel.find_result_pin(n_ent), "OCH.BrEnt", ctx)
+        BGF._hud_draw_tex_norm(
+            hed, bel, t_ent, "EnteringMenuTex", fx_p, fy_p,
+            0.25, 0.865, 0.50, 58.0 / 720.0, "(R=1.0,G=1.0,B=1.0,A=0.98)", "OCH.Entering", ctx,
+        )
+        n_lc = hed.add_get_member_variable_node("bLoadComplete", pc_oc_cls_path)
         if as_pin is not None:
-            ctx._bp_wire(as_pin, bel.find_self_pin(n_sk), "OCH.SkSelf")
-        n_ge = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.GreaterEqual_DoubleDouble")
-        ctx._bp_wire(bel.find_result_pin(n_el), bel.find_input_pin(n_ge, "A"), "OCH.Ge.A")
-        ctx._bp_wire(bel.find_result_pin(n_sk), bel.find_input_pin(n_ge, "B"), "OCH.Ge.B")
-        t_show, _f_show = _branch(hed, bel, bel.find_then_pin(n_cast), bel.find_result_pin(n_ge), "OCH.Br", ctx)
-        BGF._hud_draw_tex_norm(hed, bel, t_show, "SkipHintTex", fx_p, fy_p, 0.30, 0.885, 0.40, 0.075, "(R=1.0,G=1.0,B=1.0,A=0.92)", "OCH.Skip", ctx)
+            ctx._bp_wire(as_pin, bel.find_self_pin(n_lc), "OCH.LcSelf")
+        t_ready, f_loading = _branch(hed, bel, footage, bel.find_result_pin(n_lc), "OCH.BrReady", ctx)
+
+        # Branch True (100% loaded): draw sleek Millennium Dream ready-to-skip pill
+        BGF._hud_draw_tex_norm(
+            hed, bel, t_ready, "SkipHintTex", fx_p, fy_p,
+            0.25, 0.896, 0.50, 0.0806, "(R=1.0,G=1.0,B=1.0,A=0.96)", "OCH.Skip", ctx,
+        )
+
+        # Branch False (loading in background): draw bottom bar frame + live 24-segment warm-gold fill
+        p_bar = BGF._hud_draw_tex_norm(
+            hed, bel, f_loading, "LoadBarFrameTex", fx_p, fy_p,
+            0.0, 622.0 / 720.0, 1.0, 98.0 / 720.0, "(R=1.0,G=1.0,B=1.0,A=0.98)", "OCH.BarBg", ctx,
+        )
+        n_lp = hed.add_get_member_variable_node("LoadProgressPct", pc_oc_cls_path)
+        if as_pin is not None:
+            ctx._bp_wire(as_pin, bel.find_self_pin(n_lp), "OCH.LpSelf")
+        n_seg = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.Multiply_DoubleDouble")
+        ctx._bp_wire(bel.find_result_pin(n_lp), bel.find_input_pin(n_seg, "A"), "OCH.SegA")
+        ctx._bp_set_pin(n_seg, "B", "0.24")
+        n_seg_c = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.FClamp")
+        ctx._bp_wire(bel.find_result_pin(n_seg), bel.find_input_pin(n_seg_c, "Value"), "OCH.SegClV")
+        ctx._bp_set_pin(n_seg_c, "Min", "0.0")
+        ctx._bp_set_pin(n_seg_c, "Max", "24.0")
+        seg_val_p = bel.find_result_pin(n_seg_c)
+
+        # Matches T_OC_LoadBar_Frame pixel geometry (1280x720 ref): bx0=320, bw=640, by0=662, pad=5, bh=3, gap=3
+        # IMPORTANT: Use Greater_DoubleDouble(A=seg_val_p, B=f"{i}.0") because UE5 rejects literal default on pin A!
+        oc_bx0, oc_bw, oc_by0, oc_pad, oc_bh, oc_gap, oc_n = 320.0, 640.0, 662.0, 5.0, 3.0, 3.0, 24
+        oc_seg_w = (oc_bw - oc_pad * 2.0 - oc_gap * (oc_n - 1)) / oc_n
+        oc_gold = "(R=0.79,G=0.51,B=0.13,A=0.98)"
+        cur_seg_pins = [p_bar]
+        for i in range(oc_n):
+            n_gt = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.Greater_DoubleDouble")
+            ctx._bp_wire(seg_val_p, bel.find_input_pin(n_gt, "A"), f"OCH.Gt{i}A")
+            ctx._bp_set_pin(n_gt, "B", f"{i}.0")
+            n_br = hed.add_branch_node()
+            ctx._bp_wire_all(cur_seg_pins, bel.find_execute_pin(n_br), f"OCH.Br{i}.Exec")
+            ctx._bp_wire(bel.find_result_pin(n_gt), bel.find_condition_pin(n_br), f"OCH.Br{i}.Cond")
+            n_dr = hed.add_call_function_node("/Script/Engine.HUD.DrawRect")
+            ctx._bp_wire(bel.find_then_pin(n_br), bel.find_execute_pin(n_dr), f"OCH.Rect{i}")
+            x0 = (oc_bx0 + oc_pad + i * (oc_seg_w + oc_gap)) / 1280.0
+            y0 = (oc_by0 + oc_pad) / 720.0
+            ctx._bp_wire(BGF._add_mul(hed, bel, fx_p, f"{x0:.6f}", f"OCH.X{i}", ctx), bel.find_input_pin(n_dr, "ScreenX"), f"OCH.RX{i}")
+            ctx._bp_wire(BGF._add_mul(hed, bel, fy_p, f"{y0:.6f}", f"OCH.Y{i}", ctx), bel.find_input_pin(n_dr, "ScreenY"), f"OCH.RY{i}")
+            ctx._bp_wire(BGF._add_mul(hed, bel, fx_p, f"{oc_seg_w / 1280.0:.6f}", f"OCH.W{i}", ctx), bel.find_input_pin(n_dr, "ScreenW"), f"OCH.RW{i}")
+            ctx._bp_wire(BGF._add_mul(hed, bel, fy_p, f"{oc_bh / 720.0:.6f}", f"OCH.H{i}", ctx), bel.find_input_pin(n_dr, "ScreenH"), f"OCH.RH{i}")
+            ctx._bp_set_pin(n_dr, "RectColor", oc_gold)
+            cur_seg_pins = [bel.find_then_pin(n_dr), bel.find_else_pin(n_br)]
+
         ctx._bp_assert_clean_compile(hud_oc, "HUD_OpeningCinema")
         cdo = unreal.get_default_object(hud_oc.generated_class())
+        arrival = texs.get("T_OC_Arrival") or texs.get("T_OC_LoadBar_Frame")
+        if arrival is not None:
+            ctx.safe_set_prop(cdo, "ArrivalTex", arrival)
+        if texs.get("T_OC_EnteringMenu") is not None:
+            ctx.safe_set_prop(cdo, "EnteringMenuTex", texs["T_OC_EnteringMenu"])
+        if texs.get("T_OC_LoadBar_Frame") is not None:
+            ctx.safe_set_prop(cdo, "LoadBarFrameTex", texs["T_OC_LoadBar_Frame"])
         if texs.get("T_OC_Skip") is not None:
             ctx.safe_set_prop(cdo, "SkipHintTex", texs["T_OC_Skip"])
         ctx.asset_save_loaded(hud_oc, only_if_is_dirty=False)
@@ -1153,6 +1257,20 @@ def build_tape_desk_blueprints(
         lamp_cls_path = ""
 
     # ------------------------------------------------------------------
+    return build_transport(ctx, out, gi_cls_path, audio_map, texs)
+
+
+def build_transport(ctx, out, gi_cls_path, audio_map, texs):
+    """Rebuild just the tape controls and HUD without touching the opening movie."""
+    import build_transition as curtain
+    bel, bge = unreal.BlueprintEditorLibrary, unreal.BlueprintGraphEditor
+    t_bool = bel.get_basic_type_by_name("bool")
+    t_int = bel.get_basic_type_by_name("int")
+    t_float = bel.get_basic_type_by_name("float")
+    t_sound = bel.get_object_reference_type(unreal.SoundBase)
+    t_tex = bel.get_object_reference_type(unreal.Texture2D)
+    t_actor_cls = bel.get_class_reference_type(unreal.Actor)
+    lamp_cls_path = out["lamp"].generated_class().get_path_name() if out.get("lamp") else ""
     # PC_TapeDesk
     # ------------------------------------------------------------------
     pc_td = _new_bp(ctx, "PC_TapeDesk", unreal.PlayerController)
@@ -1163,10 +1281,14 @@ def build_tape_desk_blueprints(
             ("SelectedTape", t_int, "-1"),
             ("HoverTape", t_int, "-1"),
             ("PendingIndex", t_int, "-1"),
-            ("bHoverVCR", t_bool, "false"),
+            ("bDeskLit", t_bool, "true"),
+            ("bTransportSound", t_bool, "false"),
             ("bInserting", t_bool, "false"),
+            ("bLoadingTape", t_bool, "false"),
+            ("bOpened", t_bool, "false"),
+            ("CompletedLoads", t_int, "-1"),
             ("InsertTimer", t_float, "0.0"),
-            ("InsertDelay", t_float, "1.8"),
+            ("InsertDelay", t_float, str(12 * film.SHEETS / film.FPS)),
             ("bShowSealed", t_bool, "false"),
             ("SealedTimer", t_float, "0.0"),
             ("CameraClassRef", t_actor_cls, ""),
@@ -1191,9 +1313,9 @@ def build_tape_desk_blueprints(
             ctx._bp_wire(in_exec, bel.find_execute_pin(nc), f"{tag}->{name}")
             return bel.find_then_pin(nc)
 
-        # --- BeginPlay: mouse cursor + fixed camera ---
+        # --- BeginPlay: mouse cursor + GameAndUIEx + fixed camera + sync Retro540p & Audio ---
         n_bp = bel.create_entry_point(eg, "entry self.ReceiveBeginPlay", unreal.Vector2D(0, 0))
-        _prev_then = _set_cursor_flags(eg, ed, bel, bel.find_then_pin(n_bp), "TDPC", ctx)
+        _prev_then = _set_cursor_flags(eg, ed, bel, bel.find_then_pin(n_bp), "TDPC", ctx, show_cursor=True)
         n_gac = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetActorOfClass")
         ctx._bp_wire(_prev_then, bel.find_execute_pin(n_gac), "TDPC.GAC")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("CameraClassRef")), bel.find_input_pin(n_gac, "ActorClass"), "TDPC.CamCls")
@@ -1201,66 +1323,73 @@ def build_tape_desk_blueprints(
         ctx._bp_wire(bel.find_then_pin(n_gac), bel.find_execute_pin(n_vt), "TDPC.VT")
         ctx._bp_wire(bel.find_result_pin(n_gac), bel.find_input_pin(n_vt, "NewViewTarget"), "TDPC.VTTarget")
         ctx._bp_set_pin(n_vt, "BlendTime", "0.0")
+        t_gi_bp, _f_gi_bp, as_gi_bp = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_then_pin(n_vt), "TDPC.GI", ctx)
+        n_aq_td = ed.add_call_function_node(f"{gi_cls_path}.ApplyQualityAndAudio")
+        ctx._bp_wire(t_gi_bp, bel.find_execute_pin(n_aq_td), "TDPC.ApplyQ")
+        ctx._bp_wire(as_gi_bp, bel.find_self_pin(n_aq_td), "TDPC.GISelf")
 
-        # --- UpdateHover: cursor trace -> HoverTape / bHoverVCR ---
-        n_hr = ed.add_call_function_node("/Script/Engine.PlayerController.GetHitResultUnderCursorByChannel")
-        ctx._bp_set_pin(n_hr, "TraceChannel", "TraceTypeQuery1")
-        n_brk = ed.add_call_function_node("/Script/Engine.GameplayStatics.BreakHitResult")
-        ctx._bp_wire(bel.find_output_pin(n_hr, "HitResult"), bel.find_input_pin(n_brk, "Hit"), "TDPC.Brk")
-        hit_actor_p = bel.find_output_pin(n_brk, "HitActor")
-        cur = _set_int(ed, bel, "HoverTape", "-1", bel.find_then_pin(ce["UpdateHover"]), "TDPC.HovClr", ctx)
-        cur = _set_bool(ed, bel, "bHoverVCR", "false", cur, "TDPC.VcrClr", ctx)
-        # A miss leaves HitActor None: guard before ActorHasTag so the trace never spams
-        # "Accessed None trying to read ... HitActor" warnings every tick.
-        n_hvalid = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.IsValid")
-        ctx._bp_wire(hit_actor_p, bel.find_input_pin(n_hvalid, "Object"), "TDPC.HitV.Obj")
-        _t_hv, _f_hv = _branch(ed, bel, cur, bel.find_result_pin(n_hvalid), "TDPC.BrHitV", ctx)
-        cur = _t_hv
-        for i in range(8):
-            n_tag = ed.add_call_function_node("/Script/Engine.Actor.ActorHasTag")
-            ctx._bp_wire(hit_actor_p, bel.find_input_pin(n_tag, "self"), f"TDPC.Tag{i}.Self")
-            ctx._bp_set_pin(n_tag, "Tag", f"TapeIdx{i}")
-            t_i, f_i = _branch(ed, bel, cur, bel.find_result_pin(n_tag), f"TDPC.Br{i}", ctx)
-            _set_int(ed, bel, "HoverTape", str(i), t_i, f"TDPC.Set{i}", ctx)
-            cur = f_i
-        n_vtag = ed.add_call_function_node("/Script/Engine.Actor.ActorHasTag")
-        ctx._bp_wire(hit_actor_p, bel.find_input_pin(n_vtag, "self"), "TDPC.VTag.Self")
-        ctx._bp_set_pin(n_vtag, "Tag", "TapeDeskVCR")
-        t_v, _f_v = _branch(ed, bel, cur, bel.find_result_pin(n_vtag), "TDPC.BrV", ctx)
-        _set_bool(ed, bel, "bHoverVCR", "true", t_v, "TDPC.SetV", ctx)
+        # The Blender desk uses its original Act IV projection, including the low 00 sleeve.
+        graph = Graph(ctx, ed, bel)
+        gi = gi_cls_path, as_gi_bp
+        # In -game, even non-streaming UI textures may still be editor checkerboards.
+        compiled = graph.finish_editor_assets(bel.find_then_pin(n_aq_td), textures=True)
+        auto, _ = graph.test(compiled, graph.var("bPlayPrologueTape", gi))
+        auto = graph.assign(auto, "bPlayPrologueTape", "false", gi)
+        _self("DoInsert", graph.assign(auto, "SelectedTape", 0), "TDPC.Auto00")
+        film.hover(ctx, BGF, ed, bel, bel.find_then_pin(ce["UpdateHover"]))
+
+        def idle_input(entry):
+            return graph.test(bel.find_output_pin(entry, "Pressed"), graph.var("bInserting"))[1]
 
         # --- DoInsert ---
         t_busy, _f_busy = _branch(ed, bel, bel.find_then_pin(ce["DoInsert"]), bel.find_result_pin(ed.add_get_member_variable_node("bInserting")), "TDPC.Ins.Busy", ctx)
         sel_p = bel.find_result_pin(ed.add_get_member_variable_node("SelectedTape"))
         t_sel, _f_sel = _branch(ed, bel, _f_busy, _int_ge(ed, bel, sel_p, "0", "TDPC.Ins.Ge", ctx), "TDPC.Ins.Sel", ctx)
-        p = _set_bool(ed, bel, "bInserting", "true", t_sel, "TDPC.Ins.Set", ctx)
-        p = _set_float(ed, bel, "InsertTimer", "0.0", p, "TDPC.Ins.Tmr", ctx)
-        n_set_pi = ed.add_set_member_variable_node("PendingIndex")
-        ctx._bp_wire(p, bel.find_execute_pin(n_set_pi), "TDPC.Ins.PI")
-        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("SelectedTape")), bel.find_input_pin(n_set_pi, "PendingIndex"), "TDPC.Ins.PIVal")
-        p = _play2d(ed, bel, bel.find_then_pin(n_set_pi), "SndInsert", "0.95", "1.0", "TDPC.Ins.Snd", ctx)
-        _play2d(ed, bel, p, "SndRewind", "0.55", "1.0", "TDPC.Ins.Snd2", ctx)
+        p = graph.assign(t_sel, "PendingIndex", sel_p)
+        sealed, playable = graph.test(p, graph.calc("Greater_IntInt", A=graph.var("PendingIndex"), B=2))
+        p = graph.assign(playable, "bShowSealed", "false")
+        p = graph.assign(p, "bTransportSound", "false")
+        p = graph.assign(p, "bInserting", "true")
+        p = graph.assign(p, "InsertTimer", "0.0")
+        n_gpc_ins = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerController")
+        ctx._bp_set_pin(n_gpc_ins, "PlayerIndex", "0")
+        cur = bel.create_node_from_reference(eg, "set PlayerController.bShowMouseCursor", unreal.Vector2D(0, 0))
+        ctx._bp_wire(bel.find_result_pin(n_gpc_ins), bel.find_self_pin(cur), "TDPC.Ins.CurSelf")
+        ctx._bp_set_pin(cur, "bShowMouseCursor", "false")
+        _play2d(ed, bel, graph.chain(p, cur), "SndPick", "0.85", "1.0", "TDPC.Pick", ctx)
 
-        # --- DoResolve: 00 -> tutorial, 01 -> patrol, 02..07 -> sealed toast ---
-        p_r = _set_bool(ed, bel, "bInserting", "false", bel.find_then_pin(ce["DoResolve"]), "TDPC.Res.Set", ctx)
+        # Only commit a tape once playback has begun on the CRT.
+        p_r = bel.find_then_pin(ce["DoResolve"])
         pi_p = bel.find_result_pin(ed.add_get_member_variable_node("PendingIndex"))
         t_00, f_00 = _branch(ed, bel, p_r, _int_eq(ed, bel, pi_p, "0", "TDPC.Res.Eq0", ctx), "TDPC.Res.Br0", ctx)
         t_g0, _f_g0, as_g0 = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, t_00, "TDPC.Res.GI0", ctx)
-        n_tut = ed.add_call_function_node(f"{gi_cls_path}.StartTutorial")
+        n_tut = ed.add_call_function_node(f"{gi_cls_path}.PrepareTutorialTape")
         ctx._bp_wire(t_g0, bel.find_execute_pin(n_tut), "TDPC.Res.Tut")
         ctx._bp_wire(as_g0, bel.find_self_pin(n_tut), "TDPC.Res.TutSelf")
         t_01, f_01 = _branch(ed, bel, f_00, _int_eq(ed, bel, pi_p, "1", "TDPC.Res.Eq1", ctx), "TDPC.Res.Br1", ctx)
         t_g1, _f_g1, as_g1 = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, t_01, "TDPC.Res.GI1", ctx)
-        n_pat = ed.add_call_function_node(f"{gi_cls_path}.StartNewPatrol")
+        n_pat = ed.add_call_function_node(f"{gi_cls_path}.PreparePatrolTape")
         ctx._bp_wire(t_g1, bel.find_execute_pin(n_pat), "TDPC.Res.Pat")
         ctx._bp_wire(as_g1, bel.find_self_pin(n_pat), "TDPC.Res.PatSelf")
-        p_s = _set_bool(ed, bel, "bShowSealed", "true", f_01, "TDPC.Res.Sealed", ctx)
+        # The 02 investigation must preserve an existing 01 slot, including its meter count.
+        second, other = graph.test(f_01,graph.calc("EqualEqual_IntInt",A=pi_p,B=2))
+        entered, _, second_gi = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, second, "TDPC.Res.GI2", ctx)
+        case = graph.assign(entered, "bStartInTutorialMode", "false", (gi_cls_path,second_gi))
+        case = graph.assign(case, "PendingTargetLevel", "L_2F_BeanMill", (gi_cls_path,second_gi))
+        prepared = graph.assign([bel.find_then_pin(n_pat), bel.find_then_pin(n_tut), case], "bLoadingTape", "true")
+        ready, _, load_gi = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, prepared, "TDPC.Load", ctx)
+        ready = graph.assign(ready, "TransitionStage", 0, (gi_cls_path, load_gi))
+        graph.assign(ready, "TransitionDisplayPct", 0., (gi_cls_path, load_gi))
+        sealed = graph.assign([sealed, other], "SelectedTape", "-1")
+        p_s = _set_bool(ed, bel, "bShowSealed", "true", sealed, "TDPC.Res.Sealed", ctx)
         p_s = _set_float(ed, bel, "SealedTimer", "3.2", p_s, "TDPC.Res.SealedT", ctx)
         _play2d(ed, bel, p_s, "SndEject", "0.90", "1.0", "TDPC.Res.Snd", ctx)
 
         # --- ToggleLamp ---
         n_lg = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetActorOfClass")
-        ctx._bp_wire(bel.find_then_pin(ce["ToggleLamp"]), bel.find_execute_pin(n_lg), "TDPC.Lamp.GAC")
+        toggle = graph.assign(bel.find_then_pin(ce["ToggleLamp"]), "bDeskLit",
+                              graph.calc("Not_PreBool", A=graph.var("bDeskLit")))
+        ctx._bp_wire(toggle, bel.find_execute_pin(n_lg), "TDPC.Lamp.GAC")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("LampClassRef")), bel.find_input_pin(n_lg, "ActorClass"), "TDPC.Lamp.Cls")
         n_lcast = bel.create_node_from_reference(eg, f"cast {lamp_cls_path}", unreal.Vector2D(0, 0))
         ctx._bp_wire(bel.find_then_pin(n_lg), bel.find_execute_pin(n_lcast), "TDPC.Lamp.Cast")
@@ -1275,11 +1404,13 @@ def build_tape_desk_blueprints(
         # --- Tick: insert timer + sealed toast timer + hover refresh ---
         n_tick = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 1400))
         dt_pin = bel.find_output_pin(n_tick, "DeltaSeconds")
-        p_t = _self("UpdateHover", bel.find_then_pin(n_tick), "TDPC.Tk.Hov")
+        loading, p_t = graph.test(bel.find_then_pin(n_tick), graph.var("bLoadingTape"))
+        curtain.load_step(ctx, ed, bel, eg, gi_cls_path, loading)
         t_ins, f_ins = _branch(ed, bel, p_t, bel.find_result_pin(ed.add_get_member_variable_node("bInserting")), "TDPC.Tk.Ins", ctx)
         n_add = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Add_DoubleDouble")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("InsertTimer")), bel.find_input_pin(n_add, "A"), "TDPC.Tk.A")
-        ctx._bp_wire(dt_pin, bel.find_input_pin(n_add, "B"), "TDPC.Tk.B")
+        dt = graph.calc("FClamp", Value=dt_pin, Min=0., Max=.083333)
+        ctx._bp_wire(dt, bel.find_input_pin(n_add, "B"), "TDPC.Tk.B")
         n_st = ed.add_set_member_variable_node("InsertTimer")
         ctx._bp_wire(t_ins, bel.find_execute_pin(n_st), "TDPC.Tk.Set")
         ctx._bp_wire(bel.find_result_pin(n_add), bel.find_input_pin(n_st, "InsertTimer"), "TDPC.Tk.SetVal")
@@ -1288,6 +1419,11 @@ def build_tape_desk_blueprints(
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("InsertDelay")), bel.find_input_pin(n_ge, "B"), "TDPC.Tk.Ge.B")
         t_done, _f_done = _branch(ed, bel, bel.find_then_pin(n_st), bel.find_result_pin(n_ge), "TDPC.Tk.Done", ctx)
         _self("DoResolve", t_done, "TDPC.Tk.Res")
+        # Existing transport foley starts as the slot opens. No rewind before playback.
+        cue = graph.calc("GreaterEqual_DoubleDouble", A=graph.var("InsertTimer"), B=31/film.FPS)
+        fire, _ = graph.test(_f_done, graph.calc("BooleanAND", A=cue, B=graph.calc("Not_PreBool", A=graph.var("bTransportSound"))))
+        _play2d(ed, bel, graph.assign(fire, "bTransportSound", "true"), "SndInsert", "0.95", "1.0", "TDPC.Insert", ctx)
+        f_ins = _self("UpdateHover", f_ins, "TDPC.Tk.Hov")
         t_sealed, f_sealed = _branch(ed, bel, f_ins, bel.find_result_pin(ed.add_get_member_variable_node("bShowSealed")), "TDPC.Tk.Sl", ctx)
         n_sub = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Subtract_DoubleDouble")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("SealedTimer")), bel.find_input_pin(n_sub, "A"), "TDPC.Tk.S.A")
@@ -1301,43 +1437,32 @@ def build_tape_desk_blueprints(
         t_off, _f_off = _branch(ed, bel, bel.find_then_pin(n_ss), bel.find_result_pin(n_le), "TDPC.Tk.Off", ctx)
         _set_bool(ed, bel, "bShowSealed", "false", t_off, "TDPC.Tk.Clr", ctx)
 
-        # --- Keyboard: [0]-[7] select, [E]/[Enter] insert, [L] lamp, [Esc] menu, [F2] retro ---
-        key_names = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven"]
-        for i, kn_name in enumerate(key_names):
-            kn = bel.create_entry_point(eg, f"entry Key|{kn_name}", unreal.Vector2D(0, 2000 + i * 120))
+        # Selecting a playable tape starts the transport immediately.
+        for i, key in enumerate(("Zero","One","Two","Three","Four","Five","Six","Seven")):
+            kn = bel.create_entry_point(eg, f"entry Key|{key}", unreal.Vector2D(0, 2000+i*120))
             BGF._set_input_key_flags(kn, execute_when_paused=False, consume_input=True)
-            p_k = _set_int(ed, bel, "SelectedTape", str(i), bel.find_output_pin(kn, "Pressed"), f"TDPC.K{i}", ctx)
-            p_k = _set_int(ed, bel, "HoverTape", str(i), p_k, f"TDPC.KH{i}", ctx)
-            _play2d(ed, bel, p_k, "SndPick", "0.85", "1.0", f"TDPC.KS{i}", ctx)
-        for kn_name, fn in (("E", "DoInsert"), ("Enter", "DoInsert"), ("L", "ToggleLamp")):
-            kn = bel.create_entry_point(eg, f"entry Key|{kn_name}", unreal.Vector2D(0, 3200))
-            BGF._set_input_key_flags(kn, execute_when_paused=False, consume_input=True)
-            _self(fn, bel.find_output_pin(kn, "Pressed"), f"TDPC.K_{kn_name}")
+            _self("DoInsert", graph.assign(idle_input(kn), "SelectedTape", i), f"TDPC.K{i}")
+        lamp = bel.create_entry_point(eg, "entry Key|L", unreal.Vector2D(0, 3200))
+        BGF._set_input_key_flags(lamp, execute_when_paused=False, consume_input=True)
+        _self("ToggleLamp", idle_input(lamp), "TDPC.Lamp")
         kn_esc = bel.create_entry_point(eg, "entry Key|Escape", unreal.Vector2D(0, 3400))
         BGF._set_input_key_flags(kn_esc, execute_when_paused=False, consume_input=True)
-        t_ge, _f_ge, as_ge = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_output_pin(kn_esc, "Pressed"), "TDPC.Esc.GI", ctx)
+        t_ge, _f_ge, as_ge = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, idle_input(kn_esc), "TDPC.Esc.GI", ctx)
         n_ret = ed.add_call_function_node(f"{gi_cls_path}.ReturnToMainMenu")
         ctx._bp_wire(t_ge, bel.find_execute_pin(n_ret), "TDPC.Esc.Ret")
         ctx._bp_wire(as_ge, bel.find_self_pin(n_ret), "TDPC.Esc.Self")
         kn_f2 = bel.create_entry_point(eg, "entry Key|F2", unreal.Vector2D(0, 3600))
         BGF._set_input_key_flags(kn_f2, execute_when_paused=False, consume_input=True)
-        t_gf, _f_gf, as_gf = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_output_pin(kn_f2, "Pressed"), "TDPC.F2.GI", ctx)
+        t_gf, _f_gf, as_gf = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, idle_input(kn_f2), "TDPC.F2.GI", ctx)
         n_tog = ed.add_call_function_node(f"{gi_cls_path}.ToggleRetro540p")
         ctx._bp_wire(t_gf, bel.find_execute_pin(n_tog), "TDPC.F2.Tog")
         ctx._bp_wire(as_gf, bel.find_self_pin(n_tog), "TDPC.F2.Self")
         _play2d(ed, bel, bel.find_then_pin(n_tog), "SndLamp", "0.75", "1.16", "TDPC.F2.Snd", ctx)
 
-        # --- LeftMouseButton: click tape = select, click VCR = insert ---
         kn_lmb = bel.create_entry_point(eg, "entry Key|LeftMouseButton", unreal.Vector2D(0, 3800))
         BGF._set_input_key_flags(kn_lmb, execute_when_paused=False, consume_input=True)
-        p_m = _self("UpdateHover", bel.find_output_pin(kn_lmb, "Pressed"), "TDPC.M.Hov")
-        t_mv, f_mv = _branch(ed, bel, p_m, bel.find_result_pin(ed.add_get_member_variable_node("bHoverVCR")), "TDPC.M.Vcr", ctx)
-        _self("DoInsert", t_mv, "TDPC.M.Ins")
-        t_mt, _f_mt = _branch(ed, bel, f_mv, _int_ge(ed, bel, bel.find_result_pin(ed.add_get_member_variable_node("HoverTape")), "0", "TDPC.M.Ge", ctx), "TDPC.M.Tape", ctx)
-        n_msel = ed.add_set_member_variable_node("SelectedTape")
-        ctx._bp_wire(t_mt, bel.find_execute_pin(n_msel), "TDPC.M.Set")
-        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("HoverTape")), bel.find_input_pin(n_msel, "SelectedTape"), "TDPC.M.SetVal")
-        _play2d(ed, bel, bel.find_then_pin(n_msel), "SndPick", "0.85", "1.0", "TDPC.M.Snd", ctx)
+        mouse = _self("UpdateHover", idle_input(kn_lmb), "TDPC.M.Hov")
+        _self("DoInsert", graph.assign(mouse, "SelectedTape", graph.var("HoverTape")), "TDPC.M.Click")
 
         ctx._bp_assert_clean_compile(pc_td, "PC_TapeDesk")
         cdo = unreal.get_default_object(pc_td.generated_class())
@@ -1367,6 +1492,9 @@ def build_tape_desk_blueprints(
         hud_vars = [("HeaderTex", "T_TD_Header"), ("HintTex", "T_TD_Hint"), ("InsertingTex", "T_TD_Inserting"),
                     ("SealedTex", "T_TD_Sealed"), ("LampOffTex", "T_TD_LampOff")]
         hud_vars += [(f"SelTex_{code}", f"T_TD_Sel_{code}") for code, _t, _s in TAPE_TITLES]
+        hud_vars += [(key, 'T_TD_'+key) for key in film.NAMES]
+        texs.update(curtain.ensure_loading_textures(ctx))
+        hud_vars.extend(curtain.curtain_vars())
         for vn, _tk in hud_vars:
             hed.add_member_variable(vn, t_tex, "")
         bel.compile_blueprint(hud_td)
@@ -1392,11 +1520,13 @@ def build_tape_desk_blueprints(
                 ctx._bp_wire(as_p, bel.find_self_pin(n), f"{tag}.Self")
             return bel.find_result_pin(n)
 
-        ex = BGF._hud_draw_tex_norm(hed, bel, bel.find_then_pin(n_cast), "HeaderTex", fx_p, fy_p, 0.03, 0.035, 0.40, 0.118, "(R=1.0,G=1.0,B=1.0,A=0.95)", "TDH.Header", ctx)
-        ex = BGF._hud_draw_tex_norm(hed, bel, ex, "HintTex", fx_p, fy_p, 0.06, 0.915, 0.88, 0.062, "(R=1.0,G=1.0,B=1.0,A=0.92)", "TDH.Hint", ctx)
+        loading, playing = Graph(ctx, hed, bel).test(bel.find_then_pin(n_cast), _pc_var("bLoadingTape","TD.Loading"))
+        curtain.draw_curtain(ctx, hed, bel, heg, gi_cls_path, loading, fx_p, fy_p)
+        desk = film.draw(ctx, hed, bel, playing, _pc_var, fx_p, fy_p)
+        ex = BGF._hud_draw_tex_norm(hed, bel, desk, "HeaderTex", fx_p, fy_p, 0.03, 0.035, 0.375, 0.122, "(R=1.0,G=1.0,B=1.0,A=0.96)", "TDH.Header", ctx)
+        ex = BGF._hud_draw_tex_norm(hed, bel, ex, "HintTex", fx_p, fy_p, 0.078, 0.929, 0.844, 0.069, "(R=1.0,G=1.0,B=1.0,A=0.95)", "TDH.Hint", ctx)
         # Selection label: SelectedTape (keyboard [0]-[7] or click) always wins; mouse hover only when
-        # nothing is selected yet. (UpdateHover resets HoverTape=-1 every tick, so the old
-        # "HoverTape == i AND SelectedTape >= 0" test hid the label right after a keyboard pick.)
+        # nothing is selected yet.
         sel_p = _pc_var("SelectedTape", "TDH.Sel")
         hov_p = _pc_var("HoverTape", "TDH.Hov")
         n_sel_ge0 = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.GreaterEqual_IntInt")
@@ -1413,6 +1543,7 @@ def build_tape_desk_blueprints(
         ctx._bp_wire(bel.find_result_pin(n_hov_ge0), bel.find_input_pin(n_or, "B"), "TDH.Or.B")
         t_any, f_any = _branch(hed, bel, ex, bel.find_result_pin(n_or), "TDH.BrAny", ctx)
         cur = t_any
+        sel_done_pins: List[Any] = [f_any]
         for i, (code, _t, _s) in enumerate(TAPE_TITLES):
             n_eq_sel = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_IntInt")
             ctx._bp_wire(sel_p, bel.find_input_pin(n_eq_sel, "A"), f"TDH.EqS{i}.A")
@@ -1427,32 +1558,18 @@ def build_tape_desk_blueprints(
             ctx._bp_wire(bel.find_result_pin(n_eq_sel), bel.find_input_pin(n_pick, "A"), f"TDH.Pk{i}.A")
             ctx._bp_wire(bel.find_result_pin(n_hov_ok), bel.find_input_pin(n_pick, "B"), f"TDH.Pk{i}.B")
             t_i, f_i = _branch(hed, bel, cur, bel.find_result_pin(n_pick), f"TDH.Br{i}", ctx)
-            BGF._hud_draw_tex_norm(hed, bel, t_i, f"SelTex_{code}", fx_p, fy_p, 0.57, 0.045, 0.40, 0.085, "(R=1.0,G=1.0,B=1.0,A=0.95)", f"TDH.Sel{i}", ctx)
+            p_sel_i = BGF._hud_draw_tex_norm(hed, bel, t_i, f"SelTex_{code}", fx_p, fy_p, 0.564, 0.038, 0.406, 0.092, "(R=1.0,G=1.0,B=1.0,A=0.96)", f"TDH.Sel{i}", ctx)
+            sel_done_pins.append(p_sel_i)
             cur = f_i
-        # inserting + sealed + lamp-off overlays (top-right column, clear of the 8 cassettes)
-        ex_list = [f_any, cur]
-        t_ins, f_ins = _branch(hed, bel, f_any, _pc_var("bInserting", "TDH.Ins"), "TDH.BrIns", ctx)
-        BGF._hud_draw_tex_norm(hed, bel, t_ins, "InsertingTex", fx_p, fy_p, 0.57, 0.145, 0.40, 0.085, "(R=1.0,G=1.0,B=1.0,A=0.95)", "TDH.Ins", ctx)
-        t_sl, f_sl = _branch(hed, bel, f_ins, _pc_var("bShowSealed", "TDH.Sl"), "TDH.BrSl", ctx)
-        BGF._hud_draw_tex_norm(hed, bel, t_sl, "SealedTex", fx_p, fy_p, 0.55, 0.045, 0.42, 0.10, "(R=1.0,G=1.0,B=1.0,A=0.96)", "TDH.Sealed", ctx)
-        n_lamp = hed.add_get_member_variable_node("bLampOn", lamp_cls_path) if lamp_cls_path else None
-        if n_lamp is not None:
-            n_lg = hed.add_call_function_node("/Script/Engine.GameplayStatics.GetActorOfClass")
-            ctx._bp_wire(f_sl, bel.find_execute_pin(n_lg), "TDH.LampGAC")
-            n_lcls = hed.add_get_member_variable_node("LampClassRef", pc_td_cls)
-            if as_p is not None:
-                ctx._bp_wire(as_p, bel.find_self_pin(n_lcls), "TDH.LampClsSelf")
-            ctx._bp_wire(bel.find_result_pin(n_lcls), bel.find_input_pin(n_lg, "ActorClass"), "TDH.LampCls")
-            n_lc = bel.create_node_from_reference(heg, f"cast {lamp_cls_path}", unreal.Vector2D(0, 0))
-            ctx._bp_wire(bel.find_then_pin(n_lg), bel.find_execute_pin(n_lc), "TDH.LampCast")
-            ctx._bp_wire(bel.find_result_pin(n_lg), bel.find_input_pin(n_lc, "Object"), "TDH.LampCastObj")
-            lamp_as = ctx._bp_cast_obj_pin(n_lc)
-            if lamp_as is not None:
-                ctx._bp_wire(lamp_as, bel.find_self_pin(n_lamp), "TDH.LampSelf")
-            n_not = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.Not_PreBool")
-            ctx._bp_wire(bel.find_result_pin(n_lamp), bel.find_input_pin(n_not, "A"), "TDH.LampNot")
-            t_lo, _f_lo = _branch(hed, bel, bel.find_then_pin(n_lc), bel.find_result_pin(n_not), "TDH.BrLamp", ctx)
-            BGF._hud_draw_tex_norm(hed, bel, t_lo, "LampOffTex", fx_p, fy_p, 0.03, 0.17, 0.27, 0.07, "(R=1.0,G=1.0,B=1.0,A=0.92)", "TDH.LampOff", ctx)
+        sel_done_pins.append(cur)
+
+        draw = Graph(ctx, hed, bel)
+        sealed, clear = draw.test(sel_done_pins, _pc_var("bShowSealed", "TDH.Sealed"))
+        toast = BGF._hud_draw_tex_norm(hed, bel, sealed, "SealedTex", fx_p, fy_p, 0.564, 0.145, 0.406, 0.103,
+                                        "(R=1.0,G=1.0,B=1.0,A=0.98)", "TDH.Sealed", ctx)
+        _, dim = draw.test([toast, clear], _pc_var("bDeskLit", "TDH.Lamp"))
+        BGF._hud_draw_tex_norm(hed, bel, dim, "LampOffTex", fx_p, fy_p, 0.03, 0.172, 0.266, 0.070,
+                               "(R=1.0,G=1.0,B=1.0,A=0.94)", "TDH.LampOff", ctx)
 
         ctx._bp_assert_clean_compile(hud_td, "HUD_TapeDesk")
         cdo = unreal.get_default_object(hud_td.generated_class())
@@ -1555,7 +1672,7 @@ def build_opening_cinema_level(ctx: Any, td_bps: Dict[str, Any]) -> None:
         if act is not None:
             ctx.safe_set_prop(act, "tags", ["OpeningCinemaDirector"])
     _save_level(ctx, level_sub)
-    ctx.log_info(f"Saved Opening Cinema level {CINEMA_MAP_PATH} (102s MP4 via MediaPlayer + MediaTexture).")
+    ctx.log_info(f"Saved Opening Cinema level {CINEMA_MAP_PATH} (26s Lumen MP4 via MediaPlayer + MediaTexture).")
 
 
 def build_tape_desk_level(
@@ -1564,6 +1681,7 @@ def build_tape_desk_level(
     mats: Dict[str, Any],
     mi_lookup: Optional[Dict[str, Any]] = None,
     retro_mat: Optional[Any] = None,
+    imported: Optional[Dict[str, Any]] = None,
 ) -> None:
     mi = mi_lookup or {}
 
@@ -1730,6 +1848,13 @@ def build_tape_desk_level(
         cc = ctx.safe_get_prop(cam, "camera_component")
         configure_tape_desk_camera(ctx, cc)
 
+    # Darkroom ambient soundscape (quiet tenement bed, distant rain, subtle VCR hum — frozen hook #27)
+    try:
+        import audio_mix_director as _amd
+        _amd.spawn_tapedesk_ambient_audio(ctx, imported or {})
+    except Exception as _td_aexc:
+        ctx.log_warn(f"TapeDesk ambient audio skipped: {_td_aexc}")
+
     _save_level(ctx, level_sub)
     ctx.log_info(f"Saved 3D darkroom Tape Desk level {TAPE_MAP_PATH} ({spawned} actors).")
 
@@ -1751,5 +1876,5 @@ def build_tape_desk_all(
     mats = build_tape_desk_materials(ctx, texs, media)
     td_bps = build_tape_desk_blueprints(ctx, bps, imported, texs, mats, media)
     build_opening_cinema_level(ctx, td_bps)
-    build_tape_desk_level(ctx, td_bps, mats, mi_lookup=mi_lookup, retro_mat=retro_mat)
+    build_tape_desk_level(ctx, td_bps, mats, mi_lookup=mi_lookup, retro_mat=retro_mat, imported=imported)
     return td_bps

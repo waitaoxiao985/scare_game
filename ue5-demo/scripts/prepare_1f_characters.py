@@ -44,8 +44,8 @@ from mathutils import Euler, Matrix, Quaternion, Vector
 
 REPO_ROOT = Path(r"d:\scare_game")
 UE5_DEMO_DIR = REPO_ROOT / "ue5-demo"
-SRC_FP_GLB = REPO_ROOT / "godot-client" / "assets" / "models" / "char_chenmo_fp_arms_hi.glb"
-SRC_LIN_GLB = REPO_ROOT / "godot-client" / "assets" / "models" / "lin_suqiu.glb"
+SRC_FP_GLB = UE5_DEMO_DIR / "RawAssets" / "SourceModels" / "char_chenmo_fp_arms_hi.glb"
+SRC_LIN_GLB = UE5_DEMO_DIR / "RawAssets" / "SourceModels" / "lin_suqiu.glb"
 
 OUT_DIR = UE5_DEMO_DIR / "RawAssets" / "Characters"
 TEX_DIR = OUT_DIR / "Textures"

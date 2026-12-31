@@ -17,7 +17,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "3.1.0",
+    [string]$Version = "3.2.0",
     [string]$EngineDir = "",
     [string]$DdcDir = "E:\UE_DDC",
     [string]$BuildRoot = "E:\UE_Builds",
@@ -28,7 +28,8 @@ param(
     [switch]$StageOnly,
     [switch]$ZipOnly,
     [switch]$KeepPdb,
-    [switch]$NoZip
+    [switch]$NoZip,
+    [switch]$AllowOversize
 )
 
 Set-StrictMode -Version Latest
@@ -43,10 +44,23 @@ try {
 $ProjectDir   = Split-Path -Parent $MyInvocation.MyCommand.Path
 $UProjectPath = Join-Path $ProjectDir "Xingfuli404Demo.uproject"
 $ExeRelPath   = "Xingfuli404Demo.exe"
+$RequiredMaps = @(
+    "L_OpeningCinema",
+    "L_MainMenu",
+    "L_TapeDesk",
+    "L_Loading",
+    "L_1F_PTDemo",
+    "L_6F_Prologue",
+    "L_2F_BeanMill"
+)
+$RequiredMovies = @(
+    "boot_rain_1999.mp4",
+    "opening_cinema_1999.mp4"
+)
 
 # Default Chinese release notes encoded as UTF-8 Base64 so PS 5.1 never suffers CP936 mojibake without BOM:
-# "UE 5.9 次世代重制版：1999 实景主菜单 + 1F 六室全机制 + 5 步零弹窗实景新手教程 + 540p/高清 F2 实时切换"
-$DefaultNotesUtf8Base64 = "VUUgNS45IOasoeS4luS7o+mHjeWItueJiO+8mjE5OTkg5a6e5pmv5Li76I+c5Y2VICsgMUYg5YWt5a6k5YWo5py65Yi2ICsgNSDmraXpm7blvLnnqpflrp7mma/mlrDmiYvmlZnnqIsgKyA1NDBwL+mrmOa4hSBGMiDlrp7ml7bliIfmjaI="
+# "UE 5.9 千禧梦核版：26s 实机入场电影 + 全楷体主菜单 + 暗室选带桌 + 6F 序章 & 1F 六室全机制 + [F2] 千禧 CCD 滤镜 + [C] 拍照"
+$DefaultNotesUtf8Base64 = "VUUgNS45IOWNg+emp+aipuaguOeJiO+8mjI2cyDlrp7mnLrlhaXlnLrnlLXlvbEgKyDlhajmpbfkvZPkuLvoj5zljZUgKyDmmpflrqTpgInluKbmoYwgKyA2RiDluo/nq6AgJiAxRiDlha3lrqTlhajmnLrliLYgKyBbRjJdIOWNg+empyBDQ0Qg5ruk6ZWcICsgW0NdIOaLjeeFpw=="
 
 function Write-Info {
     param([string]$Message)
@@ -286,8 +300,27 @@ $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
 
 try {
     if (-not $ZipOnly) {
+        # Preflight: ensure all 7 official maps and both NonUFS movie files exist before invoking UAT
+        foreach ($mapName in $RequiredMaps) {
+            $mapFile = Join-Path $ProjectDir ("Content\Maps\{0}.umap" -f $mapName)
+            if (-not (Test-Path -LiteralPath $mapFile)) {
+                throw "Required map missing before Cook/Stage: $mapFile"
+            }
+        }
+        foreach ($movieName in $RequiredMovies) {
+            $movieFile = Join-Path $ProjectDir ("Content\Movies\{0}" -f $movieName)
+            if (-not (Test-Path -LiteralPath $movieFile)) {
+                throw "Required movie missing before Cook/Stage: $movieFile"
+            }
+        }
+        Write-Ok ("Verified {0} required maps and {1} NonUFS movie(s) under Content/" -f $RequiredMaps.Count, $RequiredMovies.Count)
+
+        $mapCookList = ($RequiredMaps -join "+")
+
         if (-not $StageOnly) {
             $cookLogFile = Join-Path $LogsDir "BuildCookRun_Cook_${Version}_${timestamp}.log"
+            # CRITICAL: Never pass -allmaps! Third-party packs (PalmetroCity/Maps, HorrorMechanics/Demo)
+            # contain unused showcase .umaps totaling >2.9 GiB that would exceed GitHub's 2 GB Release cap.
             $cookArgs = @(
                 "BuildCookRun",
                 "-project=$UProjectPath",
@@ -295,10 +328,12 @@ try {
                 "-platform=Win64",
                 "-clientconfig=Shipping",
                 "-cook",
-                "-allmaps",
+                "-iostore",
+                "-map=$mapCookList",
                 "-SkipBuild",
                 "-nocompileeditor",
                 "-unattended",
+                "-notraceserver",
                 "-utf8output",
                 "-NullRHI",
                 "-LocalDataCachePath=$DdcDir"
@@ -326,6 +361,7 @@ try {
             "-skipcook",
             "-stage",
             "-pak",
+            "-iostore",
             "-compressed",
             "-archive",
             "-archivedirectory=$ArchiveDir",
@@ -334,6 +370,7 @@ try {
             "-SkipBuild",
             "-nocompileeditor",
             "-unattended",
+            "-notraceserver",
             "-utf8output",
             "-NullRHI",
             "-LocalDataCachePath=$DdcDir"
@@ -368,13 +405,41 @@ if (-not $KeepPdb) {
     }
 }
 
-# Verify packaged executable exists at expected relative path
+# Verify packaged executable and NonUFS movies exist at expected relative paths
 $packagedExe = Join-Path $WindowsDir $ExeRelPath
 if (-not (Test-Path -LiteralPath $packagedExe)) {
     throw "Expected Shipping executable not found at $packagedExe"
 }
 $exeInfo = Get-Item -LiteralPath $packagedExe
 Write-Ok ("Verified packaged executable: {0} ({1:N0} bytes)" -f $packagedExe, $exeInfo.Length)
+
+$stagedMoviesDir = Join-Path $WindowsDir "Xingfuli404Demo\Content\Movies"
+foreach ($movieName in $RequiredMovies) {
+    $stagedMovie = Join-Path $stagedMoviesDir $movieName
+    if (-not (Test-Path -LiteralPath $stagedMovie)) {
+        throw "Expected NonUFS movie missing from staged build: $stagedMovie"
+    }
+}
+Write-Ok ("Verified staged NonUFS movies in {0}" -f $stagedMoviesDir)
+
+# Verify UE5 IoStore + ZenLoader container artifacts (.ucas / .utoc) are staged
+$stagedPaksDir = Join-Path $WindowsDir "Xingfuli404Demo\Content\Paks"
+$requiredIoStoreFiles = @(
+    "global.ucas",
+    "global.utoc",
+    "Xingfuli404Demo-Windows.ucas",
+    "Xingfuli404Demo-Windows.utoc"
+)
+foreach ($ioFile in $requiredIoStoreFiles) {
+    $ioPath = Join-Path $stagedPaksDir $ioFile
+    if (-not (Test-Path -LiteralPath $ioPath)) {
+        throw "Expected IoStore/ZenLoader container missing from staged build: $ioPath (check -iostore / bUseIoStore=True)"
+    }
+}
+$ucasBytes = (Get-Item -LiteralPath (Join-Path $stagedPaksDir "Xingfuli404Demo-Windows.ucas")).Length
+$pakPath = Join-Path $stagedPaksDir "Xingfuli404Demo-Windows.pak"
+$pakBytes = if (Test-Path -LiteralPath $pakPath) { (Get-Item -LiteralPath $pakPath).Length } else { [int64]0 }
+Write-Ok ("Verified IoStore + Oodle containers: .ucas={0:N2} MiB, .pak={1:N2} MiB" -f ($ucasBytes / 1MB), ($pakBytes / 1MB))
 
 $windowsSizeBytes = Get-DirectorySizeBytes -DirPath $WindowsDir
 Write-Ok ("Packaged Windows/ directory size: {0:N2} MiB ({1:N0} bytes)" -f ($windowsSizeBytes / 1MB), $windowsSizeBytes)
@@ -438,7 +503,12 @@ Write-Ok ("Created zip in {0:N1}s: {1} ({2:N2} MiB, {3:N0} bytes, {4} entries)" 
 
 $maxGithubBytes = [int64]2000 * 1024 * 1024
 if ($zipSizeBytes -ge $maxGithubBytes) {
-    Write-WarnMsg ("Zip size ({0:N2} MiB) exceeds GitHub Release 2000 MiB safety threshold!" -f $zipSizeMiB)
+    $oversizeMsg = ("Zip size ({0:N2} MiB) exceeds GitHub Release 2000 MiB safety threshold!" -f $zipSizeMiB)
+    if ($AllowOversize) {
+        Write-WarnMsg "$oversizeMsg (-AllowOversize specified; continuing)"
+    } else {
+        throw "$oversizeMsg Check cooked maps/DirectoriesToNeverCook or pass -AllowOversize only for local diagnostics."
+    }
 }
 
 # Compute exact lowercase SHA-256

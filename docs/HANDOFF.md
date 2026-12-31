@@ -1,5 +1,2 @@
-1. 按three.js原版4图重做UI+1F调暗/顶灯闪烁，未push。
-2. 1F HUD改极简VCR角标+CRT暗框+Radio单行；主菜单改黑底三项+TAPE-00卡+CAM；1F灯强×0.42、EV-0.85，TabooDirector加38s周期闪烁/3.2s全灭恢复。
-3. 30蓝图0错0警；实机验收常态与全灭(亮度34→10.9)，Accessed None=0。
-4. 1F线路核对与three.js数据逐格一致，无需改。
-5. 验收图：PTDemoShots/11、12。
+v3.2.0已发版推main：含纯UE 5.9官方版、00序章/01一楼/02二楼豆腐坊(L_2F_BeanMill)、林素秋骨骼黑发与省电低配档优化。Win64 Shipping包Xingfuli404-UE5-Win64-3.2.0.zip(597.52MiB)与ue5-runtime.json已上传latest Release；门禁全绿。
+下一步：真人全流程走查听音、真实低配机复测、三楼接303对账。02暂每次重开无跨层续存；换机保留TapeDesk 20张与playback 66帧。

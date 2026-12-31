@@ -1,4 +1,4 @@
-1. UE 5.9 1F 六室全机制 1:1 重制与深度优化轮（ue5-demo/）：6 室建筑质感升格（8 肋铁丝防爆网罩绿搪瓷吊灯放射网影、工业双管荧光灯架、双层踢脚线/绿墙裙压条/混凝土过梁/露筋转角柱/双阶门套亮子、3D 嵌铜条高镜面水磨石水洼 Lumen 实时倒影、8 套多部件 1999 叙事家具与房间光色引导）、双态 1999 实景主菜单、5 步零弹窗实景新手教程、第一人称手感与 M_PP_Retro540p 20 阶色深 + 4×4 Bayer 精调（F2 瞬切原生 Lumen 高清），21/21 原生蓝图 0 Errors / 0 Warnings
-2. 桌面端「虚幻 5 次世代版」自更新通道（desktop/ue5Runtime.cjs、src/utils/desktopUe5Bridge.ts、src/components/Ue5EditionModal.tsx、MinimalTitleScreen.tsx、App.tsx）：主菜单桌面专属入口，支持检测 ue5-runtime.json、流式下载进度与取消、实算 SHA-256 校验、防路径穿越原子解压、全屏/窗口直启并隐藏恢复启动器、autoLaunchUe5 自动直进开关、异常回滚哨兵与本地离线 --with-ue5 整包，100% 保留既有 .blockmap 差量自更新
-3. 免虚幻引擎 Win64 Shipping 独立运行包：Xingfuli404-UE5-Win64-3.1.0.zip（761.26 MiB，实机 DX12 独立启动 0 崩溃并写入存档）+ 精确 SHA-256 清单 ue5-runtime.json，配套 scripts/publish-ue5-runtime.mjs（--dry-run 本地校验 / 正式上传 latest Release 并滚动清理旧包）
-4. 质量门禁全绿：npm run check（388 TS 单测 + 42 桌面单测 + 2 更新器 smoke）、npm run build、build-exe --stage-only，桌面启动器 1280×720 零裁切零警告，经典版 1F–7F 与《百鬼夜签》联机 100% 保留
+1. 全面收敛为虚幻引擎 5.9（UE 5.9 Lumen + Nanite）唯一官方版与《千禧梦》美学重塑：接入三套外购写实资产（HorrorMechanics 核心蓝图、PalmetroCity 废品杂物、7 套 1999 怀旧中式家具 Nanite FBX），默认高清暖旧梦核光影，支持 [F2] 实时切换 1999 CCD 滤镜与 [C] 键定格拍照；重构全套铅印/黑体/楷体 UI 与 HUD，新增 26 秒实机 Lumen 开场电影与背景叠加实时加载条、暗室 3D 选带桌真实 24 任务加载进度
+2. 6F 失联序章、1F 第 044 号存根与 2F 豆腐坊案（02 号带）落地：实装 6F 序章（00 号带，8 字错位双环与 404 锁死铁门）、1F 044 号存根与实物双面检视、2F 豆腐坊案（L_2F_BeanMill，双钥匙/五表/翻联/停磨/交班与 24 项真实加载进度）、同层原地 0.11 秒秒重开、对讲机倒计时条与手电余量随时可查；55 轨无削波母带音频与 17 项 AudioMix 空间衰减
+3. 林素秋骨骼动画与恐怖表现升级：MakeHuman 双层遮罩黑发（7,716 面）+ 35 骨修复与 CMU 动捕 6 态循环动画、14 骨发裙惯性、平滑转向/微抽动/空间脚步声，以及 1F/6F 走廊灯近距频闪联动与避让三段预警状态机
+4. 深度性能与低配设备专项优化：安全裁撤无用插件 318→109、1F 静态合批 1,077→60、AsyncLoading2 + D3D12 PSO 磁盘缓存 + 音频流式加载；强化「省电」低配档（50% 渲染比例、768 MB 分级贴图池、512 VSM 页、关闭 SSAO、Nanite 3.0px、远灯裁剪），同步提供 3.2.0 免引擎 Win64 Shipping 运行包与断点续传桌面启动器

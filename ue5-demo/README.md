@@ -32,6 +32,12 @@
 
 ## 3. 一键自动装配与运行命令（Windows PowerShell 5.1）
 
+本机试玩直接双击仓库根目录的 `启动游戏.cmd`。用 `启动游戏.cmd --check` 可单独检查 UE 安装和原始资源清单。已装配的关卡会直接启动，默认无边框全屏。在主菜单或暂停菜单的「系统设置 → 显示模式」用 A / D 切换窗口、无边框全屏或独占全屏。
+
+巡楼建议使用「均衡」或「高清」。1080p 下「高清」按 75% 内部分辨率渲染，界面保持原始分辨率。「极致」使用原生分辨率并开启 Lumen。旧存档第 3 档现在对应「高清」。
+
+重新生成资产时，装配脚本会在缺少衣柜导出物时调用 Blender 4.5 读取 `art-source/blender/scenes/prop_wardrobe_90s.blend`。启动雨景和原生启动图可在已有片头渲染帧与原始雨声的工程中用 `python scripts/render_intro_cutscene.py --boot-only` 更新。之后运行 `.\run_build_demo.ps1 -Mode gameplay-only` 同步加载画面。
+
 打开 PowerShell 进入 `d:\scare_game\ue5-demo\`：
 
 ```powershell

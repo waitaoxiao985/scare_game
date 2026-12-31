@@ -1,240 +1,127 @@
 # 幸福里 404：夜间抄表守则
 
-1999 年 11 月 27 日深夜零点，城南供电所的临时抄表员**陈默**接了师父老周的班，拎着一只接触不良的铁壳手电、一册《夜间抄表与巡楼守则》，还有一张提前填好自己名字的销户单，走进了已经封楼待拆的**幸福里 4 号楼（1F–7F）**。
+1999 年 11 月 27 日深夜零点，城南供电所的临时抄表员**陈默**接了师父老周的班，拎着一只老旧铁壳手电、一册《夜间抄表与巡楼守则》，走进了封存待拆的**幸福里 4 号楼**。
 
-天亮之前，你得摸黑抄完七层电表、拉闸通电、找出老周失踪和那场“中元节 404 火灾”背后的真相——记住何所长在对讲机里反复念叨的那句话：
+雨夜的楼道空无一人，泛黄剥落的墙皮、墨绿墙裙与潮湿水磨石地板上却处处留着刚有人住过的余温。记住何所长在对讲机里反复叮嘱的那句话：
 
 > **照着木夹板上写的做，别自己拿主意。这栋楼是认纸的，签过谁的名字，楼就留谁。**
 
-- **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（纯下载页，游戏本体在 Windows 客户端）
-- **Windows 安装包**：[Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [查看全部 Releases](https://github.com/waitaoxiao985/scare_game/releases/latest)
-- **当前版本**：`v3.1.0`（Electron 桌面客户端 + Three.js WebGL2 / Godot 4.8 Forward+ / UE 5.9 Lumen & Nanite 1F 六室全机制重制 + 桌面端「虚幻 5 次世代版」自更新通道 + 免引擎 Win64 Shipping 独立运行包）
+- **下载官网**：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)（纯下载着陆页，游戏本体在 Windows 客户端）
+- **Windows 安装程序**：[Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe) · [查看全部 Releases](https://github.com/waitaoxiao985/scare_game/releases)
+- **当前版本**：**Unreal Engine 5.9（Lumen + Nanite）唯一官方版** ·《千禧梦》1999 中式梦核写实第一人称心理恐怖（历史 Web / Godot 旧版已封存于 GitHub Releases）
 
 ---
 
 ## 下载与游玩
 
-为了保证老楼里的手电光影、体积雾和 3D 场景不掉帧，公网 GitHub Pages 现在只保留下载页，**建议直接下载 Windows 安装包游玩**：
+本作已全面收敛为 **虚幻引擎 5.9 唯一官方版**，无需安装虚幻引擎编辑器，通过 Windows 专属启动器一键自动部署与更新：
 
-1. 下载并运行 [Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)（支持自选安装目录，会自动建桌面快捷方式）。
-2. 目前安装包还没做商业代码签名，如果 Windows 弹出 **SmartScreen「已保护你的电脑」**，点「**更多信息**」→「**仍要运行**」就行；不放心也可以用下面的命令自己从源码打包。
-3. 安装后每次启动会自动检测新版，支持 `.blockmap` 差量更新（一般只用下几 MB）和异常回滚。
-
-![桌面版下载与安装说明](docs/screenshots/desktop_client.png)
-
-桌面客户端主菜单另含 **「虚幻 5 次世代版」** 入口：自动检测并下载 761.26 MiB 免虚幻引擎独立运行包（实算 SHA-256 校验、原子解压、异常回滚），一键直启或勾选「下次打开客户端自动直进」。
-
-![桌面端「虚幻 5 次世代版」启动器](docs/screenshots/desktop_ue5_launcher.png)
+1. 下载并运行 [Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)（支持自选安装目录，自动创建桌面快捷方式）。
+2. 目前个人项目暂未购买商业代码签名证书，如 Windows 弹出 **SmartScreen「已保护你的电脑」**，点「**更多信息**」→「**仍要运行**」即可；也可按下方步骤从源码自行打包。
+3. 打开启动器后会自动检测并下载免引擎 UE 5.9 独立运行包（支持 HTTP 断点续传、64 位 SHA-256 校验、原子解压与「下次启动自动直进游戏」），启动器自身支持 `.blockmap` 差量自更新与启动异常自动回滚。
+4. **推荐配置**：Windows 10/11 64-bit · DirectX 12 · RTX 4060 或同级独显（8 GB 显存流畅运行）。
 
 ---
 
-## 游戏画面
+## 游戏画面（UE 5.9 · RTX 4060 实机）
 
-### UE 5.9 Lumen + Nanite《P.T.》级 1F 垂直切片实机（照片扫描 PBR · MPFB2 手电 · 林素秋月光初见）
-
-| 1F 冷月光走廊、MPFB2 第一人称手电与林素秋初见 | 1F 四户电表核销 / 7s 红灯禁忌 / 窗外暴雨双闪玩法闭环 |
+| 全楷体千禧梦 3D 实景主菜单（右侧完整留白实景） | 1F 筒子长廊 · 第一人称铁壳手电与精模铁门 |
 | :---: | :---: |
-| ![UE 5.9 1F 走廊与林素秋初见](docs/screenshots/ue5_1f_pt_corridor.png) | ![UE 5.9 1F 可玩玩法闭环](docs/screenshots/ue5_1f_gameplay_loop.png) |
+| ![UE 5.9 全楷体主菜单](docs/screenshots/ue5_rtx4060_aaa_kaiti_main_menu.png) | ![UE 5.9 1F 走廊与手电](docs/screenshots/ue5_rtx4060_1f_corridor_hm_blender.png) |
 
-最新 1F 深度优化轮实机（8 肋铁丝防爆网罩吊灯放射网影 · 水磨石 Lumen 水洼实时倒影 · 红春联 · `F2` 540p/高清瞬切）：
-
-![UE 5.9 1F 深度优化轮 Hero Shot](docs/screenshots/ue5_1f_optimized_hero.png)
-
-### Godot 4.8 Forward+ 高画质实机（1:1 原版菜单玩法 · 1F 透空钢窗外景与叙事阻断 · MPFB2 高精手）
-
-| 1:1 还原原版监控风标题页（含老周留档便签） | 1F 真透空钢窗与统一四面 1999 雨夜小区外景 |
+| 6F 老周失联序章 · 404 室血廊与湿润水磨石倒影 | 1F 竖排对讲机选项与右手持手电实机视角 |
 | :---: | :---: |
-| ![Godot 原版监控风标题页](docs/screenshots/godot_title_minimal.png) | ![Godot 1F 透空钢窗与雨夜外景](docs/screenshots/godot_1f_windows_exterior.png) |
-
-| 1F 港诡级光影走廊（MPFB2 高精手 + 2K 老手电） | 6F 404 血光走廊与林素秋 |
-| :---: | :---: |
-| ![Godot 1F 走廊](docs/screenshots/godot_1f_corridor.png) | ![Godot 6F 404 鬼影](docs/screenshots/godot_6f_404_ghost.png) |
-
-### Three.js 540p 复古像素桌面版
-
-| 1999 监控风标题页（右下角老周复训便签） | 暗室台灯录像带桌（540p 清晰像素） | 1F 红漆墙字与门牌夹板（540p） |
-| :---: | :---: | :---: |
-| ![标题封面](docs/screenshots/title.png) | ![暗室录像带桌](docs/screenshots/tape_desk.png) | ![1F 走廊](docs/screenshots/corridor_entry.png) |
-
-| 纯第一人称过场（自然步态林素秋） | 受损磁带倒地马赛克定格 | 后台就绪 · 真实 3D 惊魂起身 |
-| :---: | :---: | :---: |
-| ![纯第一人称过场林素秋](docs/screenshots/cutscene_ghost_reveal.png) | ![受损磁带倒地马赛克](docs/screenshots/tape_corrupt_intro.png) | ![真实 3D 贴地起身](docs/screenshots/stage_b_standup.png) |
-
-| 启动强制预载片头 | 5F 501 设灵堂屋 | 6F 404 大油漆墙字与 VHS 框 |
-| :---: | :---: | :---: |
-| ![启动预载片头](docs/screenshots/scene_warmup.png) | ![5F 白事层](docs/screenshots/floor5_mourning.png) | ![6F 404 回廊](docs/screenshots/floor6_404.png) |
-
-| 7F 雨夜天台 | 电表箱特写核对 | 衣柜门缝窥视 |
-| :---: | :---: | :---: |
-| ![7F 天台](docs/screenshots/floor7_rooftop.png) | ![电表特写](docs/screenshots/meter_box.png) | ![衣柜躲鬼](docs/screenshots/wardrobe_peek.png) |
-
-| 《夜间抄表守则》夹板 | 异常档案与 404 卷宗 | 系统设置 |
-| :---: | :---: | :---: |
-| ![抄表守则](docs/screenshots/clipboard.png) | ![异常档案](docs/screenshots/archive.png) | ![系统设置](docs/screenshots/settings.png) |
+| ![UE 5.9 6F 404 序章走廊](docs/screenshots/ue5_rtx4060_6f_404_corridor.png) | ![UE 5.9 第一人称对讲机与手电](docs/screenshots/ue5_rtx4060_fp_pose_vertical_walkie.png) |
 
 ---
 
-## 怎么玩
+## 核心玩法与特色
 
-这游戏没有小地图和雷达，认路全靠刷在斑驳墙皮上的超大油漆艺术字与门上小门牌。每一层都是一盘独立的 1999 封存录像带，大致按这个节奏跑：
-
-1. **暗室插带与零卡顿纯第一人称过场入楼**：首次进入「新手教程」置顶在「开始巡楼」上方，通关后移至右下角「老周留档」便签方便随时复训；点「开始巡楼」后走近暗室木桌、点亮台灯并插入 1F–7F VHS 录像带，随即零卡顿播映纯第一人称 3D 恐怖过场（播片期延后 3D 加载），定格在「躺地睁眼 + 中央受损马赛克」后再静默完成后台 3D 加载与 6 帧暖帧（按 `Space` 可快进至等待态），就绪后角色在 540p 像素走廊中惊魂环顾、缓缓撑地起身开查；中途死亡需回桌拔出出事录像带、倒带包盒后重插。
-2. **找钥匙、推门进屋**：不少门挂着铁链锁，得先在开放房间或传达室翻出黄铜钥匙。
-3. **开表核对（别乱签字）**：按 `E` 打开铁皮电表箱特写。铝盘慢速正转、读数对得上台账，按 `E` 签字；要是看到疯转火花、倒转渗灰、满箱人名或者整层停电独户亮红灯，**千万别签**，按 `Q` 拒签记异常——**签错异常表会直接死**。
-4. **应付楼里的忌讳**：
-   - **声控灯变红**：马上按 `F` 关手电站定别动，等红灯灭了按 `Space` 跺脚把正常灯震亮。
-   - **突然响起戏腔**：立刻低头盯住脚下地砖，别回头，或者赶紧钻进衣柜。
-   - **整层停电**：找到唯一亮红灯的那户门牌，走过去按 `R` 敲门三下，听见里面咳嗽再走。
-   - **黑章通知**：公告栏里盖黑色方印的红纸通知都是假的，别信也别照做。
-5. **被林素秋追上时躲衣柜**：找屋里木衣柜或走廊铁柜按 `E` 钻进去，手电会自动熄掉（别在柜里按 `F` 开灯）。如果她追到门外开始嗅探，**按住 `Space` 屏住呼吸**直到她走远。
-6. **拉闸晕倒退场与结局**：清完本层电表、找到配电间按 `E` 拉下电闸，主角会在眩晕与电弧失真中连贯侧摔晕倒在地、画面渐黑，随后平滑退回暗室木桌封存旧带、插入下一层磁带。一路撑到 7F 天台，在「四〇四 · 全楼总表」前做出最后选择——带上老周散落的 6 页手写笔记并拒签总表可打出真结局「404 结案」，漏了笔记只能「侥幸下班」，要是忍不住签了名……那就是另一个结局了。
+- **《千禧梦》写实中式梦核美学**：默认 UE 5.9 Lumen 动态全局光照 + Nanite 怀旧家具 + 柔和怀旧辉光与湿润水磨石倒影（零暗部死黑）；随时按 **`[F2]`** 瞬切 1999 千禧 CCD 相机滤镜，按 **`[C]`** 伴随快门声定格拍照直存 `Saved/Screenshots/`。
+- **完整入场仪式与多关卡闭环**：`boot_rain_1999` 雨景启动 → 26s 实机 Lumen 入场电影（带后台实时加载条）→ 1999 全楷体 3D 实景主菜单 → 3D 暗室台灯 VHS 选带桌 → 录像带自动入机播放 → 真实进度与入场画面检查 → **00 六楼失联序章**、**01 一楼六室巡楼** 或 **[02 二楼豆腐坊](docs/UE5_CASE02.md)**。
+- **核表禁忌与硬核避险**：
+  - **别乱签异常表**：按 `E` 核对四户电表，正常表按 `E` 签字，异常表按 `Q` 拒签——**签错异常表直接触发死亡复盘**。
+  - **应对楼内忌讳**：声控灯变红立刻按 `F` 关手电站定，红灯灭后按 `Space` 跺脚震亮；听见戏腔立刻低头盯地砖或钻衣柜；整层停电时去唯一亮红灯户门前按 `R` 敲门三下核验。
+  - **林素秋追击与衣柜屏息**：按 `E` 钻入衣柜躲避，外侧嗅探时按住 `Space` 屏息，柜内严禁按 `F` 开手电。
 
 ### 常用按键
 
 | 按键 | 用途 |
 | :--- | :--- |
 | `W / A / S / D` | 移动 |
-| `Shift` | 疾跑（会消耗体力） |
-| `鼠标` | 转动视角（点击画面锁定视角，`Esc` 解锁；也能按住左键拖拽） |
-| `E` | 主交互：推门 / 捡钥匙和电池 / 打开电表箱 / 正常表签字 / 拉闸 / 躲衣柜 / 上楼 |
-| `Q` | 电表特写中「发现异常 · 拒绝签字」 |
-| `R` | 敲门核验（停电户门前或住户假门） |
+| `Shift` | 疾跑 |
+| `鼠标` | 转动视角 |
+| `E` | 主交互：推门 / 捡钥匙与电池 / 读老周台账页 / 核对并签字正常电表 / 躲衣柜 |
+| `Q` | 电表核对中「发现异常 · 拒绝签字」 |
+| `R` | 敲门三下核验（停电红灯户 / 住户门） |
 | `F` | 开关铁壳手电 |
-| `Space` | 跺脚震亮声控灯；躲在衣柜里时按住屏息 |
-| `1 / 2 / 3` | 回应何所长的对讲机呼叫（追问 / 顺从 / 顶撞，按住 `Shift` 跑着也能回） |
+| `Space` | 红灯灭后跺脚震亮；衣柜内按住屏息 |
+| `1 / 2 / 3` | 回应何所长 CH-04 对讲机呼叫 |
 | `Tab` | 查看 / 收起《夜间抄表守则》木夹板 |
-| `M` / `H` | `M` 一键静音；`H` 折叠底部提示栏 |
-| `F11` / `Alt+Enter` | 桌面端切换全屏 / 窗口模式 |
+| `F2` | 实时切换默认 UE 5.9 写实梦核 / 1999 千禧 CCD 相机滤镜 |
+| `C` | 定格拍照（保存至 `Saved/Screenshots/`） |
+| `Esc` / `P` | 暂停菜单 / 系统设置 |
+| `Enter` / `F11` | 启动器快捷进入游戏 / 切换全屏窗口 |
 
 ---
 
-## 七层楼概览
+## 本地开发、测试与打包
 
-七层楼的户型相互独立，时间从 1F 的 `00:05` 一路走到 7F 的 `05:55`：
-
-| 楼层 | 格局特点 | 这层要留神的事 |
-| :---: | :--- | :--- |
-| **1F** | 一字筒子长廊 + 后院穿廊 | 从老周传达室起步（独立录像带空间，无身后大门与楼梯），102 找钥匙进物业工具房，适合熟悉手电、门锁和查表手感 |
-| **2F** | `13×13` 多环筒子楼（八间房） | 豆腐坊偷电大灶、裁缝间、旧书房、公共澡堂都在这一层，需要两把钥匙串起路线 |
-| **3F** | 四合天井围廊（暴雨漏水） | 整层断电，记得在 301 摸黑找钥匙、去 303 门前按 `R` 敲门核验 |
-| **4F** | `13×13` 双环套 S 形迷宫（七间房） | 双钥匙链 + 「先拉 403 副闸、再拉弱电井主闸」顺序机关，拉反会直接跳闸扣压；随抄表/拉闸进度，断头纸人、黑蒙蒙遗像、火盆与应急灯会背身悄然异变（全楼 1F–7F 标志物件同步联动） |
-| **5F** | 中轴灵堂 + 左右对称翼廊 | 501 正堂灵案与「奠」字大花圈居中、505 东西戏服库挂着会背身转向的空袖戏服，香案旁有倒转纸灰表，留意公告栏黑章假通知 |
-| **6F** | 8 字错位双环回廊 | 603 焦黑起火灶台、601 猫眼暗间、水表总管控制室，还有第一次能推门进去的 **404 室**（焦黑遗物桌、红盘老收音机、红绣花鞋与焦黑铁床） |
-| **7F** | 露天雨夜天台机房群 | 排风墩与歪斜鱼骨天线立在雨夜屋面，穿过高位水箱机房和旧物晾晒棚，在总配电室高压控制台旁面对「四〇四 · 全楼总表」决定结局 |
-
----
-
-## 本地开发与打包
-
-需要 **Node.js 22+**、npm 10+ 和支持 WebGL2 的浏览器（Chrome / Edge）。
+需要 **Node.js 22+**、npm 10+；构建或打包 UE 5.9 游戏主体需本机安装 **Unreal Engine 5.9**（纯蓝图免 Visual Studio）。
 
 ```bash
-# 安装依赖
+# 1. 启动器前端与桌面端质量门禁
 npm install
+npm run dev          # 启动本地前端开发服 (http://localhost:3000)
+npm run typecheck    # TypeScript 类型检查
+npm run check        # 完整门禁：typecheck + src 单测 + desktop 单测 & smoke
+npm run codemap      # 刷新 docs/CODEBASE_MAP.md 行号索引
+npm run build        # 构建生产前端至 dist/
+npm run dist:win     # 本地打包 Windows NSIS 启动器安装包 (release/)
 
-# 启动本地开发服务器 (http://localhost:3000)
-npm run dev
+# 2. UE 5.9 游戏主体无头装配与独立试玩（PowerShell 5.1，自动将 DDC 锁定到 E:\UE_DDC 护 C 盘）
+npm run ue5:build    # 默认增量 -NullRHI 构建（0% GPU 负载）
+npm run ue5:play     # 免开编辑器直接弹出 1280×720 独立游戏窗口
 
-# 类型检查 / 完整门禁（typecheck + src 单测 + desktop 测试）
-npm run typecheck
-npm run check
-
-# 跑单个测试文件
-npm test -- src/utils/titleAudioState.test.ts
-
-# 构建网页生产包到 dist/
-npm run build
-
-# 在 Windows 本机打 NSIS 安装程序（输出到 release/）
-npm run dist:win
-
-# Godot 4.8 Forward+ 高画质客户端（同步既有 63 套 GLB / 音效 + 拉取免费 CC0 扫描资产 + 导出单机数据 + 启动）
-npm run godot:sync-assets
-node scripts/fetch-cc0-aaa-assets.mjs
-npm run godot:export-sp
-npm run godot:play
-
-# UE 5.9 Lumen + Nanite 1F 垂直切片（PowerShell 5.1：默认增量 -NullRHI 零显卡负载，自动重定向缓存至 E:\UE_DDC）
-cd ue5-demo
-.\run_build_demo.ps1                            # 增量跳过未变资产（-Mode incremental + -NullRHI，0% GPU）
-.\run_build_demo.ps1 -Mode gameplay-only        # 仅极速更新蓝图 / HUD / 关卡
-.\run_build_demo.ps1 -CaptureOnly -Shot 1       # 按需单拍 1 张主视角图（杜绝整批烤机）
-.\run_build_demo.ps1 -SkipBuild -Launch         # 直接打开 UnrealEditor 按 Alt+P 试玩 1F 闭环
-
-# Google Colab Ultra/Pro 云端重算力资产一键入库（Hunyuan3D-2 / Real-ESRGAN 4K PBR / Blender OptiX 烘焙）
-.\scripts\import_colab_bundle.ps1 -ZipPath "<path-to-colab-pack.zip>" -Force -SyncUE5
+# 3. UE 5.9 Win64 Shipping 免引擎独立出包与发布校验（显式七图 Cook，严格 < 2 GB）
+npm run ue5:package  # 调用 ue5-demo/package_ue5_shipping.ps1 产出 zip + ue5-runtime.json
+npm run ue5:publish -- --zip "E:\UE_Builds\Xingfuli404-UE5-Win64-3.1.0.zip" --manifest "E:\UE_Builds\ue5-runtime.json" --dry-run
 ```
-
-### 几个顺手的调试 URL 参数
-
-开发测试时可以直接拼在 `http://localhost:3000/` 后面（无鬼踩点最常用 `?autostart=1&noghost=1&notriggers=1&skipboot=1`）：
-
-- `?skipboot=1`：跳过开场强制预载片头
-- `?desk=1`（可选 `&deskmode=start|death_retry|floor_advance&floor=N`）：直达 270p 暗室台灯录像带桌
-- `?autostart=1` / `?intro=1` / `?prologue=1`：跳过首页直接进正篇 / 四幕开场 / 老周序章
-- `?floor=4` & `?pos=x,z,yaw`：直接空降指定楼层和坐标
-- `?noghost=1` / `?notriggers=1` / `?debugmeters=1`：关闭女鬼、关闭随机惊吓、直接核验完本层电表
 
 ### 主要目录说明
 
 ```text
 scare_game/
-├── art-source/            # Blender 建模脚本、参考图与音频封装脚本
-├── desktop/               # Electron 主进程、preload 与差量更新器
-├── docs/                  # 架构说明、代码索引、音频/字体溯源台账与发布说明
-├── godot-client/          # Godot 4.8 Forward+ 高画质统一客户端（1F–7F 单机 1:1 还原 + 百鬼夜签联机）
-├── public/
-│   ├── audio/             # 真实音频库：8 套 Flow Music 空间环境音 + 43 个真实局内/VCR 音效（sfx/）
-│   └── models/            # 运行时加载的 90 年代家具/门窗/角色 GLB 模型
-├── scripts/               # 单测运行器、codemap 生成、无头 Chrome 验收脚本
-├── ue5-demo/              # UE 5.9 Lumen + Nanite 1F 可玩垂直切片、增量零烤机脚本与 Colab 云端资产管线
-└── src/
-    ├── App.tsx            # 启动强制预载、极简标题页、暗室录像带桌与桌面桥接
-    ├── assets/            # 封面原画、老楼墙门贴花、SIL OFL 油漆艺术字体与首页恐怖 BGM
-    ├── audio/             # 100% 真实样本音效引擎（零手写合成）、3D 空间声场与首页音乐通道
-    ├── components/        # 3D 主场景、暗室录像带桌、VHS 框、HUD 与弹窗
-    ├── data/              # 六条守则、十二种异常、老周笔记与三结局文案
-    ├── scene/             # 墙皮合批、油漆刷墙字、270p 像素材质通道、女鬼次级物理、陈默 5 指双臂
-    └── utils/             # 纯函数核心引擎（楼层编译、AI 寻路、录像带状态机、规则、存档等）
+├── src/                   # React 19 + Tailwind v4 千禧梦极简启动器与公网下载着陆页
+├── desktop/               # Electron 主进程、UE 5.9 运行包断点管理器与 .blockmap 差量自更新器
+├── scripts/               # 跨平台测试运行器、codemap 生成器、图标生成与 Release 发布脚本
+├── ue5-demo/              # UE 5.9 唯一官方版工程（纯蓝图 + Python 无头装配管线 + Shipping 打包脚本）
+│   ├── Config/            # DefaultEngine.ini / DefaultGame.ini（显式七图 Cook 与 NonUFS 影片）
+│   ├── Data/              # 自包含 7 层叙事与地图真相源 story_floors.json
+│   ├── SourceAudio/       # 52 条真实 Flow Music / CC0 音轨（零手写合成）
+│   └── scripts/           # 关卡、机制、HorrorMechanics 角色手电、千禧家具、光影与楷体 UI 装配脚本
+└── docs/                  # 架构说明、代码地图、更新系统文档、实机截图与发布说明
 ```
 
 ---
 
 ## 常见问题
 
-**Q：打开客户端后会先放片头和进度条？**  
-A：为了点「开始巡楼」后不再弹出二次加载条和掉帧，启动时会先自动响起背景音乐，并在片头进度条期间把全楼模型与音效一次性预热进内存，跑完直接进极简主菜单即可丝滑开玩。
-
-**Q：网页版首屏没自动出声？**  
-A：Windows 桌面版已默认开启首帧自动播音，双击进游戏即有音乐；若在普通浏览器打开，浏览器策略会拦截未点击前的声音，点一下画面即可淡入，随时可在「系统设置」调主音量或按 `M` 静音。
-
 **Q：Windows 提示“已保护你的电脑”不敢装？**  
-A：个人项目暂时没买商业数字签名证书，SmartScreen 会拦截未知发布者的安装包。可以点「更多信息 → 仍要运行」，或者直接拉仓库代码在本地跑 `npm run dist:win` 自己打一个出来装。
+A：个人项目暂未购买商业数字签名证书，SmartScreen 会提示未知发布者。点「更多信息 → 仍要运行」即可，或者直接拉仓库代码在本地跑 `npm run dist:win` 自行打包。
 
-**Q：网页版和桌面版存档通用吗？**  
-A：不通用。两边的异常图鉴和进度都存在各自来源的 `localStorage` 里，互不覆盖。
+**Q：首次下载 UE 5.9 运行包中途断网了怎么办？**  
+A：启动器支持 HTTP `Range` 断点续传与 30 秒断流自动重试；重连网络后点击重试即可从断点继续下载，并在解压前自动核对 64 位 SHA-256 完整性。
+
+**Q：游戏启动异常退出如何排查？**  
+A：启动器会提示具体退出码，并可在界面直接点击「日志目录」打开 `Saved/Logs` 查看 UE 5.9 日志；请同时确认显卡驱动支持 DirectX 12。
 
 ---
 
-## 最近改动与版本
+## 版本演进摘要
 
-- **v3.1.0**：**UE 5.9 1F 六室全机制 1:1 重制与深度优化轮**（`ue5-demo/`）：6 室建筑质感升格（8 肋铁丝防爆网罩绿搪瓷吊灯放射网影、工业双管荧光灯架、双层踢脚线/绿墙裙压条/混凝土过梁/露筋转角柱/双阶门套亮子、3D 嵌铜条高镜面水磨石水洼 `WetRoughness=0.012` Lumen 实时倒影、8 套多部件 1999 叙事家具与房间光色引导）、双态 1999 实景主菜单 + 5 步零弹窗实景新手教程、第一人称手感与 `M_PP_Retro540p` 20 阶色深 + 4×4 Bayer 精调（`F2` 瞬切原生 Lumen 高清），**21/21 原生蓝图 0 Errors / 0 Warnings**；**桌面端「虚幻 5 次世代版」自更新通道**（`desktop/ue5Runtime.cjs`、`src/utils/desktopUe5Bridge.ts`、`src/components/Ue5EditionModal.tsx`、`MinimalTitleScreen.tsx`、`App.tsx`）：主菜单桌面专属入口 + 检测 `ue5-runtime.json` / 流式下载进度与取消 / 实算 SHA-256 校验 / 防路径穿越原子解压 / 全屏或窗口直启并隐藏恢复启动器 / `autoLaunchUe5` 自动直进 / 异常回滚哨兵 / 本地离线 `--with-ue5` 整包，100% 保留既有 `.blockmap` 差量自更新；**免虚幻引擎 Win64 Shipping 独立运行包**：`Xingfuli404-UE5-Win64-3.1.0.zip`（**761.26 MiB**，实机 DX12 独立启动 0 崩溃）+ 精确 SHA-256 清单 `ue5-runtime.json`，配套 `scripts/publish-ue5-runtime.mjs`（`--dry-run` 本地校验 / 正式上传 `latest` Release 并滚动清理旧包）。
-- **v3.0.0**：新增 **UE 5.9 Lumen + Nanite《P.T.》级 1F 可玩垂直切片（`ue5-demo/`）**，涵盖 16m L 形 1999 筒子楼走廊、2K/4K 照片扫描 PBR、水磨石镜面水洼与菲涅尔/SSS 着色器、13 套 1999 杂物与正字中文民俗贴花、MPFB2 第一人称手电与冷月光林素秋初见、11 个 0 错原生蓝图（四户电表 `[1]/[2]` 核销/异常电弧、7s 红灯禁忌、L 翼拉闸、窗外暴雨双闪远雷与动态心跳）；同步上线 **UE 增量零烤机模式**（`-Mode incremental` + `-NullRHI` 哈希缓存，0% 显卡负载、停用自动截屏、按需 `-Shot 1` 单拍）与 **Google Colab Ultra/Pro 重算力资产云端卸载流水线（`ue5-demo/colab/`）**（Hunyuan3D-2 3D 高模、Real-ESRGAN 4K PBR、Linux Blender OptiX/CUDA 烘焙及本地一键增量合入）；**Godot 4.8 客户端** 1F 升级 14 套 1999 本土叙事物理阻断、10 扇真透空钢窗与统一四面 3D 雨夜小区外景（58 套免费 CC0 模型 + Layer 3 零串光隔离），修复 1F 北穿廊隐藏碰撞阻塞，并实现原版监控风标题页、异常档案、21 项系统设置、4 幕开场电影、老周红蓝批注守则、4 户电表特写、对讲机 `1/2/3` 分支与三结局结算 1:1 还原（100% 零删除既有资产）。
-- **v2.25.0**：上线 **102 秒全真 3D 电影级开场动画**（MPFB2 解剖角色 + 540p Bayer 20 阶抖动 + Flow Music / CC0 音轨）与首启直播无缝交棒实体 `00 · 序章` 录像带入桌；新增**《幸福里 404：百鬼夜签》无限人数纯第一人称联机大沙盘**（活人 4 职业 / 阵亡即时转生鬼 4 职业、强制云端 AI 鬼脑总指挥、3D 空间语音与盗声库、极简大白话大厅与街区简图）；新增**全新 Godot 4.8 Forward+ 高画质客户端（`godot-client/`）**，统一单机 1F–7F 与联机双模式并 100% 保留既有 63 套 Blender 建模、原 3D 剥落墙皮/天花板、44 张民俗贴花与 51 条真实 `.ogg` 音效（`F2` 实时切原生 Forward+ 与 540p 复古像素）；1F 全面对标《港诡实录 / 甜蜜家园》级高对比光影与细节（AgX + SSR 局部水洼倒影、23 套免费 Poly Haven 扫描资产 + 10 套 AmbientCG 漏水贴花、光学手电投影光斑、0 成本换装 MPFB2 真人解剖高精手 + 2K 扫描老手电）、极简 1999 监控风标题页/局内 HUD 及 1F 零弹窗 5 步沉浸式新手教程。
-- **v2.24.0**：首页恐怖监控氛围整页重构（释放右侧 4 套 1999 实景与老玩家右下角红章「老周留档」复训便签）；Stage A 播片期间延迟挂载 3D 场景实现 61.4 FPS 零卡顿纯第一人称 240 帧过场与林素秋 35 骨自然垂臂步态；新增 1F–6F 拉闸后 2.3 秒第一人称眩晕侧摔退场；修复 0 体力按住 Shift 疾跑抖手，换装自然室内走路脚步声、去常驻嗡嗡底噪并升级随心率指数放大的重低音炮心跳。
-- **v2.23.0**：60 套场景/家具/墙壳/女鬼 GLB 源头去 311 张冗余 PBR + WebP + 无损 Meshopt 瘦身 69.4%（`16.18→4.95 MB`，6F 贴图加载提速 3.2×）；Blender 4.5 EEVEE Next 实拍 7 镜头 3D 受损磁带入楼过场与 Stage B 三拍惊魂环顾 3D 站起。
-- **v2.22.1**：主菜单「新手教程」三段显示逻辑、全线升级 `960×540` 清晰像素风与中文贴图防断笔画、两段式纯 2D 受损磁带倒地马赛克过场 + 6 帧 GPU 暖帧门禁消除入楼卡顿。
-- **v2.22.0**：全面转型**《恶魔轮盘》风 480×270 粗像素 3D 美术**（全宇宙 12 级色深断层 + 强 4×4 Bayer 棋盘暗部抖动 + 剥离冗余法线/粗糙度贴图 + 四周 CRT/VHS 录像带框，停用第一人称下身双腿仅留轻量 5 指双臂，6F 实测 **165 FPS**）；上线 **270p 暗室台灯录像带桌**（走近→落座→啪嗒开台灯入场动画 + 开局插带/死亡拔带倒带重包/通关自动 `END OF TAPE` 退仓换带 + 4 套 CC0 真实 VCR 音效）并彻底移除楼梯间与出生点身后门；引入免费商用 SIL OFL《钟齐志莽行书》把走廊绿底牌子改为 **2.55×1.05m 超大垂流油漆艺术墙字**；新增启动强制预载片头（Electron 首帧自动播 BGM）与极简主菜单；彻底修复 6F 序章 404 女鬼消失卡关死锁，并亲耳试听重制 25 条瑕疵音效（根除脚步误叠门轴尖叫，全面换装 CC0 1.0 真录音，完整版权台账见 `docs/AUDIO_SOURCES.md` 与 `docs/FONT_SOURCES.md`）。
-- **v2.21.0**：全量 **44 个局内旧音效 100% 替换为 Flow Music（Lyria 4）真实音频样本**（零振荡器/零手写合成噪音），新增 39 个轻量化 `.ogg`（总计仅 363.8 KiB，涵盖 50Hz 走廊底噪、三类脚步与跺脚、翻页红笔、手电开关与电闸、敲门回敲/锈蚀门轴/防火门、贴耳鬼息、衣柜外鼻息嗅探、门后老者咳嗽、独奏二胡戏腔尖啸、医学心跳双拍与心电停跳长鸣），重构纯样本播放引擎并补齐零合成红线单测与真 GPU 47/47 全音频解码验收。
-- **v2.20.0**：补全 1F–4F 4 套 Flow Music 无鼓空间氛围音（1F 传达室/101 堂屋孤寂大提琴、2F 205 澡堂湿冷瓷砖水滴、3F 天井黑井暴雨低频、4F 烧纸盆/断头纸人铜锣二胡），全楼 **1F–7F 共 8 套 `.ogg` / 13 处空间声源 100% 覆盖**，并支持 2F 澡堂双门任一推开即通透及 2F/4F 收音机 404 戏腔伏笔。
-- **v2.19.0**：上线 5F–7F 专属 Flow Music 3D 空间音效体系（501 灵堂阴冷氛围、404 焦黑老收音机复古 AM 戏腔、7F 高压控制台与水箱泵房工业低频嗡鸣），支持真实左右耳方位、关门隔音低通与推门豁然清晰、阶段递进压迫抬升，以及 505 空袖戏服架/花圈/纸人背身转向时的定向异响提示。
-- **v2.18.1**：修复全楼 1F–7F 楼梯间常闭防火门手动推门反向与射线聚焦框错位（走廊侧/楼梯间内侧双向均往玩家对面摆开），修复 4F 401 里屋电池落点并把 404 观察室门前敲门点升级为贴实墙可试推/可敲门「404 室」假门，同时刷新 7 张新版 1F–7F 与界面实机截图。
-- **v2.18.0**：补全 5F–7F 全部 14 件 90 年代专属 PBR 道具与 59 处实景布局（501 灵堂、505 戏服库、603 起火点、404 室内部、7F 水箱房/高压控制台/雨夜屋面，达成 1F–7F 全楼实景覆盖），将阶段恶化与背身静默突变扩至全楼 21 类物件，并为 1F 单元入口大门补齐双向推开交互与门外封闭小门廊。
-- **v2.17.0**：实装 4F 双环迷宫 8 件专属民俗恐怖 3D 道具（含断头露竹骨纸人、黑蒙蒙烟熏遗像供案、火盆与应急灯），上线全楼 4 阶段递进环境恶化与背身静默突变系统。
-- **v2.16.2**：加入首页恐怖背景音乐（首次交互自动淡入，进楼平滑切回 50Hz 环境底噪），并把设置弹窗精简成一屏高频开关 + 折叠「高级设置」。
-- **v2.16.1**：补全陈默第一人称俯视时的躯干腹胸段封口与平滑蒙皮，低头看脚不会穿帮。
-- **v2.16.0**：接入陈默第一人称双腿（四向/倒走步态、跺脚与衣柜自动隐藏），并把核心碰撞、射线和女鬼寻路性能做了一轮大幅提速。
-- **v2.15.0**：补全陈默第一人称双臂与手持手电光束联动、3F 雨夜天井道具、4F `13×13` 双环 S 形迷宫与双总闸机关。
-- **v2.14.0**：重做 1F 长廊与 2F 八房大回廊，加上 90 年代实景道具、墙门贴花与敲假门交互。
+- **2026-12（UE 5.9 千禧梦全面收敛与重塑）**：项目正式收敛为 **Unreal Engine 5.9 唯一官方版**（移除旧版 Three.js/Godot/联机源码，历史版本封存于 GitHub Releases）；接入 HorrorMechanics 全身第一人称+手电、7 套 1999 怀旧中式家具 Nanite FBX 与 PalmetroCity 废品资产；落地 100% 楷体 3A 主菜单、26s 实机 Lumen 入场电影 + 后台加载条、物理双闪随机灯光导演、竖排对讲机、6F 404 序章关卡、`[F2]` 千禧 CCD 滤镜与 `[C]` 拍照；配套千禧梦楷体 Electron 启动器（支持 HTTP 断点续传、SHA-256 校验、崩溃退出码诊断与 `.blockmap` 差量自更新）及显式六图 `< 2 GB` Win64 Shipping 打包流水线。
+- **v3.1.0**：首个 UE 5.9 1F 六室全机制 1:1 重制与免引擎 Win64 Shipping 运行包（761.26 MiB）发布，并上线 Electron 桌面端 UE5 自更新通道。
+- **v3.0.0 及更早历史版本**：UE 5.9 首版 1F 垂直切片、Godot 4.8 Forward+ 客户端与原版 Three.js 540p 1F–7F 桌面版，均完整归档于 GitHub Releases。
 
 > 本作品中的所有人物、地点、单位及事件均为虚构；如果游玩过程中感到紧张或身体不适，请及时停下休息。
