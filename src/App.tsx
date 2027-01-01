@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Download,
-  ExternalLink,
   FileWarning,
   FolderOpen,
   Maximize2,
@@ -36,20 +35,28 @@ import {
   requestUpdatePanel,
   useUpdaterView,
 } from './utils/desktopUpdater';
-import {
-  APP_VERSION,
-  getDesktopBridge,
-  LATEST_PORTABLE_ZIP_URL,
-  LATEST_SETUP_DOWNLOAD_URL,
-  REPO_RELEASES_URL,
-} from './utils/launcherEnv';
+import { APP_VERSION, getDesktopBridge } from './utils/launcherEnv';
 
-export default function App() {
+const OfficialWebsite = lazy(() => import('./components/official/OfficialWebsite'));
+
+function OfficialSiteFallback() {
+  return (
+    <div className="flex min-h-screen w-full items-center justify-center bg-[#090b0a] text-[#efe6d2]">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <div className="h-[1px] w-28 bg-gradient-to-r from-transparent via-[#dfc284]/75 to-transparent" />
+        <span className="font-mono-meter text-[12px] tracking-[0.26em] text-[#9d9582]">
+          供南字第 044 号 · 正在启封档案
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function DesktopLauncherApp() {
   const desktopBridge = useMemo(() => getDesktopBridge(), []);
   const ue5Api = useMemo(() => getDesktopUe5Api(), []);
   const updater = useMemo(() => getDesktopUpdater(), []);
   const updaterView = useUpdaterView();
-  const isDesktop = Boolean(desktopBridge && ue5Api);
 
   const [ue5State, setUe5State] = useState<Ue5RuntimeState | null>(null);
   const [launchError, setLaunchError] = useState<string | null>(null);
@@ -121,7 +128,7 @@ export default function App() {
 
   // Honor user's "auto-launch UE5 on startup" toggle safely once boot health IPC finishes.
   useEffect(() => {
-    if (!isDesktop || !ue5State) return;
+    if (!ue5State) return;
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const suppress = params?.get('noue5auto') === '1';
     if (
@@ -133,13 +140,12 @@ export default function App() {
       autoLaunchAttemptedRef.current = true;
       void handleLaunchUe5();
     }
-  }, [isDesktop, ue5State, bootHealthyReported, handleLaunchUe5]);
+  }, [ue5State, bootHealthyReported, handleLaunchUe5]);
 
   const primaryAction = resolveUe5PrimaryAction(ue5State);
 
   // Global keyboard shortcut: Enter launches ready client when no modal or control holds focus.
   useEffect(() => {
-    if (!isDesktop) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Enter' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
         return;
@@ -159,7 +165,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isDesktop, primaryAction, updaterView.state, handleLaunchUe5]);
+  }, [primaryAction, updaterView.state, handleLaunchUe5]);
 
   // Auto-clear transient "launcher is up-to-date" inline notice.
   useEffect(() => {
@@ -295,28 +301,24 @@ export default function App() {
           <span className="font-mono-meter hidden text-[11px] tracking-[0.22em] text-[#bfb6a1]/75 md:inline">
             UNREAL ENGINE 5.9
           </span>
-          {isDesktop && (
-            <>
-              <button
-                type="button"
-                onClick={handleToggleFullscreen}
-                aria-label={isFullscreen ? '切换窗口模式' : '切换全屏模式'}
-                title={isFullscreen ? '窗口模式 (F11)' : '全屏模式 (F11)'}
-                className="flex h-8 w-8 cursor-pointer items-center justify-center border border-[#ebe4d4]/16 bg-[#121614]/70 text-[#cfc5ae] backdrop-blur-sm transition-colors hover:border-[#dfc284]/55 hover:text-[#f8f3e6]"
-              >
-                {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => desktopBridge?.quit()}
-                aria-label="退出启动器"
-                className="flex h-8 cursor-pointer items-center gap-1.5 border border-[#ebe4d4]/16 bg-[#121614]/70 px-3 text-[12px] tracking-[0.16em] text-[#cfc5ae] backdrop-blur-sm transition-colors hover:border-[#b84a3e]/60 hover:text-[#f8d0ca]"
-              >
-                <Power className="h-3.5 w-3.5" />
-                <span>退出</span>
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            aria-label={isFullscreen ? '切换窗口模式' : '切换全屏模式'}
+            title={isFullscreen ? '窗口模式 (F11)' : '全屏模式 (F11)'}
+            className="flex h-8 w-8 cursor-pointer items-center justify-center border border-[#ebe4d4]/16 bg-[#121614]/70 text-[#cfc5ae] backdrop-blur-sm transition-colors hover:border-[#dfc284]/55 hover:text-[#f8f3e6]"
+          >
+            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => desktopBridge?.quit()}
+            aria-label="退出启动器"
+            className="flex h-8 cursor-pointer items-center gap-1.5 border border-[#ebe4d4]/16 bg-[#121614]/70 px-3 text-[12px] tracking-[0.16em] text-[#cfc5ae] backdrop-blur-sm transition-colors hover:border-[#b84a3e]/60 hover:text-[#f8d0ca]"
+          >
+            <Power className="h-3.5 w-3.5" />
+            <span>退出</span>
+          </button>
         </div>
       </header>
 
@@ -352,356 +354,338 @@ export default function App() {
             </p>
           </div>
 
-          {/* Interactive Launcher Panel (Electron Desktop) OR Pure UE5 Download Panel (Public Web) */}
-          {isDesktop ? (
-            <section
-              data-testid="ue5-launcher-panel"
-              aria-label="虚幻 5 客户端启动器"
-              className="space-y-4 border-t border-[#ebe4d4]/16 pt-5"
+          <section
+            data-testid="ue5-launcher-panel"
+            aria-label="虚幻 5 客户端启动器"
+            className="space-y-4 border-t border-[#ebe4d4]/16 pt-5"
+          >
+            {/* Status summary line */}
+            <div
+              aria-live="polite"
+              className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#d7ceb9]"
             >
-              {/* Status summary line */}
-              <div
-                aria-live="polite"
-                className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#d7ceb9]"
-              >
-                <span className="inline-flex items-center gap-2.5 tracking-[0.08em]">
-                  <span
-                    aria-hidden="true"
-                    className={`h-3.5 w-[2px] shrink-0 ${
-                      errorText
-                        ? 'bg-[#c9574a]'
-                        : stage === 'ready' || stage === 'running'
-                          ? 'bg-[#dfc284]'
-                          : 'bg-[#ebe4d4]/45'
-                    }`}
-                  />
-                  <span>
-                    {errorText
-                      ? ue5State?.isReady
-                        ? '网络检查异常 · 本地客户端仍可直接启动'
-                        : '检测或安装遇到问题'
-                      : formatUe5ProgressLabel(ue5State)}
-                  </span>
+              <span className="inline-flex items-center gap-2.5 tracking-[0.08em]">
+                <span
+                  aria-hidden="true"
+                  className={`h-3.5 w-[2px] shrink-0 ${
+                    errorText
+                      ? 'bg-[#c9574a]'
+                      : stage === 'ready' || stage === 'running'
+                        ? 'bg-[#dfc284]'
+                        : 'bg-[#ebe4d4]/45'
+                  }`}
+                />
+                <span>
+                  {errorText
+                    ? ue5State?.isReady
+                      ? '网络检查异常 · 本地客户端仍可直接启动'
+                      : '检测或安装遇到问题'
+                    : formatUe5ProgressLabel(ue5State)}
                 </span>
-                <span className="font-mono-meter text-[11.5px] text-[#a9a18f]">
-                  {installedTag
-                    ? `${installedTag} · ${formatUe5InstallSource(ue5State?.installSource)}`
-                    : `最新 ${remoteTag}`}
-                </span>
+              </span>
+              <span className="font-mono-meter text-[11.5px] text-[#a9a18f]">
+                {installedTag
+                  ? `${installedTag} · ${formatUe5InstallSource(ue5State?.installSource)}`
+                  : `最新 ${remoteTag}`}
+              </span>
+            </div>
+
+            {/* Release notes excerpt when an update is available */}
+            {stage === 'update-available' && ue5State?.notes?.trim() && (
+              <div className="border-l-2 border-[#dfc284]/55 bg-[#121614]/75 px-3.5 py-2.5 text-[12.5px] leading-6 text-[#d2cab7] backdrop-blur-sm">
+                {ue5State.notes.trim()}
               </div>
+            )}
 
-              {/* Release notes excerpt when an update is available */}
-              {stage === 'update-available' && ue5State?.notes?.trim() && (
-                <div className="border-l-2 border-[#dfc284]/55 bg-[#121614]/75 px-3.5 py-2.5 text-[12.5px] leading-6 text-[#d2cab7] backdrop-blur-sm">
-                  {ue5State.notes.trim()}
+            {/* Error banner with direct diagnostic recovery actions */}
+            {errorText && (
+              <div
+                role="alert"
+                data-testid="ue5-error-banner"
+                className="space-y-1.5 border-l-2 border-[#c9574a] bg-[#21100e]/88 px-4 py-2.5 text-[12.5px] leading-5 text-[#f2c6be] backdrop-blur-sm"
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#e06a5c]" aria-hidden="true" />
+                  <span>{errorText}</span>
                 </div>
-              )}
-
-              {/* Error banner with direct diagnostic recovery actions */}
-              {errorText && (
-                <div
-                  role="alert"
-                  data-testid="ue5-error-banner"
-                  className="space-y-1.5 border-l-2 border-[#c9574a] bg-[#21100e]/88 px-4 py-2.5 text-[12.5px] leading-5 text-[#f2c6be] backdrop-blur-sm"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#e06a5c]" aria-hidden="true" />
-                    <span>{errorText}</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-4 pl-6 text-[12px] text-[#e7b5ac]">
+                <div className="flex flex-wrap items-center gap-4 pl-6 text-[12px] text-[#e7b5ac]">
+                  <button
+                    type="button"
+                    onClick={handleCheckUe5}
+                    className="cursor-pointer underline decoration-[#e7b5ac]/45 underline-offset-4 transition-colors hover:text-[#fff1ee]"
+                  >
+                    重新检查
+                  </button>
+                  {canOpenFolder && (
                     <button
                       type="button"
-                      onClick={handleCheckUe5}
+                      onClick={handleOpenLogs}
                       className="cursor-pointer underline decoration-[#e7b5ac]/45 underline-offset-4 transition-colors hover:text-[#fff1ee]"
                     >
-                      重新检查
-                    </button>
-                    {canOpenFolder && (
-                      <button
-                        type="button"
-                        onClick={handleOpenLogs}
-                        className="cursor-pointer underline decoration-[#e7b5ac]/45 underline-offset-4 transition-colors hover:text-[#fff1ee]"
-                      >
-                        打开日志目录
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Download / Verify / Extract Progress */}
-              {isTransferring && (
-                <div className="space-y-3 border border-[#ebe4d4]/16 bg-[#121614]/85 p-4 backdrop-blur-sm">
-                  <div className="flex items-center justify-between gap-2 text-[13px] text-[#f2ead8]">
-                    <span className="inline-flex items-center gap-2 tracking-[0.08em]">
-                      <RotateCw className="h-3.5 w-3.5 animate-spin text-[#dfc284]" aria-hidden="true" />
-                      <span>
-                        {stage === 'verifying'
-                          ? '正在校验安装包 SHA-256…'
-                          : stage === 'extracting'
-                            ? '校验通过，正在解压安装…'
-                            : '正在下载虚幻 5.9 独立客户端…'}
-                      </span>
-                      {stage === 'downloading' && ue5State?.resumed && (
-                        <span className="border border-[#dfc284]/45 bg-[#dfc284]/10 px-1.5 py-0.5 text-[10px] tracking-[0.08em] text-[#efe0b8]">
-                          断点续传
-                        </span>
-                      )}
-                    </span>
-                    <span className="font-mono-meter tabular-nums text-[#dfc284]">
-                      {isIndeterminate ? '处理中' : `${percent}%`}
-                    </span>
-                  </div>
-
-                  <div
-                    className="h-[3px] w-full overflow-hidden bg-[#ebe4d4]/14"
-                    role="progressbar"
-                    aria-label="虚幻 5 客户端安装进度"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={isIndeterminate ? undefined : percent}
-                  >
-                    <div
-                      className={
-                        isIndeterminate
-                          ? 'dream-indeterminate-bar h-full bg-[#dfc284]'
-                          : 'h-full bg-[#dfc284] transition-[width] duration-200'
-                      }
-                      style={isIndeterminate ? undefined : { width: `${Math.max(2, percent)}%` }}
-                    />
-                  </div>
-
-                  <div className="font-mono-meter flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#b4ab97]">
-                    <span>
-                      {stage === 'verifying'
-                        ? '正在核对 64 位 SHA-256 摘要，请稍候'
-                        : stage === 'extracting'
-                          ? '正在原子部署文件，请勿关闭启动器'
-                          : `${formatUe5Bytes(ue5State?.downloadedBytes)} / ${sizeLabel} · ${formatUe5Speed(
-                              ue5State?.bytesPerSec
-                            )} · 剩余 ${formatUe5Eta(remainingBytes, ue5State?.bytesPerSec)}`}
-                    </span>
-                    {stage === 'downloading' && (
-                      <button
-                        type="button"
-                        onClick={handleCancelUe5}
-                        className="cursor-pointer text-[#e6a69c] underline-offset-4 hover:underline"
-                      >
-                        取消下载
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Running indicator */}
-              {stage === 'running' && (
-                <div className="flex items-center gap-3 border-l-2 border-[#dfc284] bg-[#141916]/85 px-4 py-3.5 text-[13.5px] tracking-[0.08em] text-[#f2ead8] backdrop-blur-sm">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-[#dfc284]" aria-hidden="true" />
-                  <span>《幸福里 404》正在运行中，退出游戏后将自动回到此界面。</span>
-                </div>
-              )}
-
-              {/* Primary CTA row — installed players ALWAYS retain Launch button even on offline error */}
-              {primaryAction !== 'busy' && (
-                <div className="flex flex-wrap items-center gap-3">
-                  {primaryAction === 'launch' || primaryAction === 'launching' ? (
-                    <>
-                      <button
-                        type="button"
-                        data-testid="ue5-launch-btn"
-                        disabled={primaryAction === 'launching'}
-                        onClick={handleLaunchUe5}
-                        className="group inline-flex min-w-[230px] flex-1 cursor-pointer items-center justify-center gap-2.5 border border-[#dfc284]/75 bg-[#eee5d1] px-7 py-3.5 font-kaiti-cn text-[17px] font-semibold tracking-[0.26em] text-[#111412] transition-colors hover:bg-[#faf3e4] disabled:cursor-not-allowed disabled:opacity-70"
-                      >
-                        {primaryAction === 'launching' ? (
-                          <RotateCw className="h-4 w-4 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-                        )}
-                        <span>{primaryAction === 'launching' ? '正在进入…' : '进入幸福里 404'}</span>
-                      </button>
-                      {stage === 'error' && (
-                        <button
-                          type="button"
-                          data-testid="ue5-retry-btn"
-                          onClick={handleCheckUe5}
-                          className="inline-flex cursor-pointer items-center justify-center gap-2 border border-[#ebe4d4]/22 bg-[#141816]/80 px-5 py-3.5 text-[13.5px] tracking-[0.14em] text-[#ebe4d4] backdrop-blur-sm transition-colors hover:border-[#dfc284]/60"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>重试检查</span>
-                        </button>
-                      )}
-                    </>
-                  ) : primaryAction === 'update' ? (
-                    <>
-                      <button
-                        type="button"
-                        data-testid="ue5-update-btn"
-                        onClick={handleDownloadUe5}
-                        className="inline-flex min-w-[220px] flex-1 cursor-pointer items-center justify-center gap-2 border border-[#dfc284]/75 bg-[#eee5d1] px-6 py-3.5 font-kaiti-cn text-[16px] font-semibold tracking-[0.22em] text-[#111412] transition-colors hover:bg-[#faf3e4]"
-                      >
-                        <Download className="h-4 w-4" aria-hidden="true" />
-                        <span>更新至 {remoteTag}</span>
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="ue5-launch-installed-btn"
-                        onClick={handleLaunchUe5}
-                        className="inline-flex cursor-pointer items-center justify-center gap-2 border border-[#ebe4d4]/25 bg-[#141816]/80 px-5 py-3.5 text-[13.5px] tracking-[0.16em] text-[#ebe4d4] backdrop-blur-sm transition-colors hover:border-[#dfc284]/60"
-                      >
-                        <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                        <span>启动当前版</span>
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      data-testid="ue5-download-btn"
-                      disabled={primaryAction === 'checking'}
-                      onClick={handleDownloadUe5}
-                      className="inline-flex min-w-[240px] flex-1 cursor-pointer items-center justify-center gap-2.5 border border-[#dfc284]/75 bg-[#eee5d1] px-7 py-3.5 font-kaiti-cn text-[16px] font-semibold tracking-[0.2em] text-[#111412] transition-colors hover:bg-[#faf3e4] disabled:cursor-not-allowed disabled:opacity-65"
-                    >
-                      {primaryAction === 'checking' ? (
-                        <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Download className="h-4 w-4" aria-hidden="true" />
-                      )}
-                      <span>
-                        {primaryAction === 'checking'
-                          ? '正在检查版本…'
-                          : stage === 'error'
-                            ? `重试下载虚幻 5 版（${sizeLabel}）`
-                            : `下载并安装虚幻 5 版（${sizeLabel}）`}
-                      </span>
+                      打开日志目录
                     </button>
                   )}
                 </div>
-              )}
+              </div>
+            )}
 
-              {/* Quiet Secondary Controls */}
-              <div className="space-y-2.5 pt-1 text-[12.5px] text-[#bfb6a1]">
-                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                  <label className="inline-flex cursor-pointer items-center gap-2 transition-colors hover:text-[#f2ead8]">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(ue5State?.autoLaunchUe5)}
-                      onChange={(e) => handleToggleAutoLaunch(e.target.checked)}
-                      className="h-3.5 w-3.5 cursor-pointer accent-[#dfc284]"
-                    />
-                    <span className="tracking-[0.06em]">下次启动自动直进游戏</span>
-                  </label>
-
-                  <div className="flex flex-wrap items-center gap-4">
-                    <button
-                      type="button"
-                      onClick={handleCheckUe5}
-                      className="inline-flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead8]"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>检查游戏更新</span>
-                    </button>
-                    {canOpenFolder && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={handleOpenFolder}
-                          className="inline-flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead8]"
-                        >
-                          <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>安装目录</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleOpenLogs}
-                          className="inline-flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead8]"
-                        >
-                          <FileWarning className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>日志目录</span>
-                        </button>
-                      </>
+            {/* Download / Verify / Extract Progress */}
+            {isTransferring && (
+              <div className="space-y-3 border border-[#ebe4d4]/16 bg-[#121614]/85 p-4 backdrop-blur-sm">
+                <div className="flex items-center justify-between gap-2 text-[13px] text-[#f2ead8]">
+                  <span className="inline-flex items-center gap-2 tracking-[0.08em]">
+                    <RotateCw className="h-3.5 w-3.5 animate-spin text-[#dfc284]" aria-hidden="true" />
+                    <span>
+                      {stage === 'verifying'
+                        ? '正在校验安装包 SHA-256…'
+                        : stage === 'extracting'
+                          ? '校验通过，正在解压安装…'
+                          : '正在下载虚幻 5.9 独立客户端…'}
+                    </span>
+                    {stage === 'downloading' && ue5State?.resumed && (
+                      <span className="border border-[#dfc284]/45 bg-[#dfc284]/10 px-1.5 py-0.5 text-[10px] tracking-[0.08em] text-[#efe0b8]">
+                        断点续传
+                      </span>
                     )}
-                    {updater && (
-                      <button
-                        type="button"
-                        onClick={() => void handleCheckLauncherUpdate()}
-                        className={`inline-flex cursor-pointer items-center gap-1.5 transition-colors ${
-                          updaterStage === 'available' || updaterStage === 'ready'
-                            ? 'text-[#dfc284] hover:text-[#f5e3b6]'
-                            : 'hover:text-[#f2ead8]'
-                        }`}
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{launcherUpdateLabel}</span>
-                      </button>
-                    )}
-                  </div>
+                  </span>
+                  <span className="font-mono-meter tabular-nums text-[#dfc284]">
+                    {isIndeterminate ? '处理中' : `${percent}%`}
+                  </span>
                 </div>
 
-                {launcherFeedback && (
-                  <p aria-live="polite" className="text-[12px] tracking-[0.06em] text-[#dfc284]/90">
-                    {launcherFeedback}
-                  </p>
+                <div
+                  className="h-[3px] w-full overflow-hidden bg-[#ebe4d4]/14"
+                  role="progressbar"
+                  aria-label="虚幻 5 客户端安装进度"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={isIndeterminate ? undefined : percent}
+                >
+                  <div
+                    className={
+                      isIndeterminate
+                        ? 'dream-indeterminate-bar h-full bg-[#dfc284]'
+                        : 'h-full bg-[#dfc284] transition-[width] duration-200'
+                    }
+                    style={isIndeterminate ? undefined : { width: `${Math.max(2, percent)}%` }}
+                  />
+                </div>
+
+                <div className="font-mono-meter flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#b4ab97]">
+                  <span>
+                    {stage === 'verifying'
+                      ? '正在核对 64 位 SHA-256 摘要，请稍候'
+                      : stage === 'extracting'
+                        ? '正在原子部署文件，请勿关闭启动器'
+                        : `${formatUe5Bytes(ue5State?.downloadedBytes)} / ${sizeLabel} · ${formatUe5Speed(
+                            ue5State?.bytesPerSec
+                          )} · 剩余 ${formatUe5Eta(remainingBytes, ue5State?.bytesPerSec)}`}
+                  </span>
+                  {stage === 'downloading' && (
+                    <button
+                      type="button"
+                      onClick={handleCancelUe5}
+                      className="cursor-pointer text-[#e6a69c] underline-offset-4 hover:underline"
+                    >
+                      取消下载
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Running indicator */}
+            {stage === 'running' && (
+              <div className="flex items-center gap-3 border-l-2 border-[#dfc284] bg-[#141916]/85 px-4 py-3.5 text-[13.5px] tracking-[0.08em] text-[#f2ead8] backdrop-blur-sm">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-[#dfc284]" aria-hidden="true" />
+                <span>《幸福里 404》正在运行中，退出游戏后将自动回到此界面。</span>
+              </div>
+            )}
+
+            {/* Primary CTA row — installed players ALWAYS retain Launch button even on offline error */}
+            {primaryAction !== 'busy' && (
+              <div className="flex flex-wrap items-center gap-3">
+                {primaryAction === 'launch' || primaryAction === 'launching' ? (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="ue5-launch-btn"
+                      disabled={primaryAction === 'launching'}
+                      onClick={handleLaunchUe5}
+                      className="group inline-flex min-w-[230px] flex-1 cursor-pointer items-center justify-center gap-2.5 border border-[#dfc284]/75 bg-[#eee5d1] px-7 py-3.5 font-kaiti-cn text-[17px] font-semibold tracking-[0.26em] text-[#111412] transition-colors hover:bg-[#faf3e4] disabled:cursor-not-allowed disabled:opacity-70"
+                    >
+                      {primaryAction === 'launching' ? (
+                        <RotateCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                      )}
+                      <span>{primaryAction === 'launching' ? '正在进入…' : '进入幸福里 404'}</span>
+                    </button>
+                    {stage === 'error' && (
+                      <button
+                        type="button"
+                        data-testid="ue5-retry-btn"
+                        onClick={handleCheckUe5}
+                        className="inline-flex cursor-pointer items-center justify-center gap-2 border border-[#ebe4d4]/22 bg-[#141816]/80 px-5 py-3.5 text-[13.5px] tracking-[0.14em] text-[#ebe4d4] backdrop-blur-sm transition-colors hover:border-[#dfc284]/60"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>重试检查</span>
+                      </button>
+                    )}
+                  </>
+                ) : primaryAction === 'update' ? (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="ue5-update-btn"
+                      onClick={handleDownloadUe5}
+                      className="inline-flex min-w-[220px] flex-1 cursor-pointer items-center justify-center gap-2 border border-[#dfc284]/75 bg-[#eee5d1] px-6 py-3.5 font-kaiti-cn text-[16px] font-semibold tracking-[0.22em] text-[#111412] transition-colors hover:bg-[#faf3e4]"
+                    >
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                      <span>更新至 {remoteTag}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="ue5-launch-installed-btn"
+                      onClick={handleLaunchUe5}
+                      className="inline-flex cursor-pointer items-center justify-center gap-2 border border-[#ebe4d4]/25 bg-[#141816]/80 px-5 py-3.5 text-[13.5px] tracking-[0.16em] text-[#ebe4d4] backdrop-blur-sm transition-colors hover:border-[#dfc284]/60"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                      <span>启动当前版</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="ue5-download-btn"
+                    disabled={primaryAction === 'checking'}
+                    onClick={handleDownloadUe5}
+                    className="inline-flex min-w-[240px] flex-1 cursor-pointer items-center justify-center gap-2.5 border border-[#dfc284]/75 bg-[#eee5d1] px-7 py-3.5 font-kaiti-cn text-[16px] font-semibold tracking-[0.2em] text-[#111412] transition-colors hover:bg-[#faf3e4] disabled:cursor-not-allowed disabled:opacity-65"
+                  >
+                    {primaryAction === 'checking' ? (
+                      <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    <span>
+                      {primaryAction === 'checking'
+                        ? '正在检查版本…'
+                        : stage === 'error'
+                          ? `重试下载虚幻 5 版（${sizeLabel}）`
+                          : `下载并安装虚幻 5 版（${sizeLabel}）`}
+                    </span>
+                  </button>
                 )}
               </div>
-            </section>
-          ) : (
-            /* Public Web Download-Only Landing Page (UE5 Exclusive) */
-            <section
-              data-testid="web-download-panel"
-              aria-label="Windows 客户端下载"
-              className="space-y-4 border-t border-[#ebe4d4]/16 pt-5"
-            >
-              <div className="flex flex-wrap items-center gap-3">
-                <a
-                  href={LATEST_SETUP_DOWNLOAD_URL}
-                  className="inline-flex min-w-[260px] flex-1 items-center justify-center gap-2 whitespace-nowrap border border-[#dfc284]/75 bg-[#eee5d1] px-5 py-3.5 font-kaiti-cn text-[15.5px] font-semibold tracking-[0.12em] text-[#111412] transition-colors hover:bg-[#faf3e4]"
-                >
-                  <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>下载 Windows 安装程序 (.exe)</span>
-                </a>
-                <a
-                  href={LATEST_PORTABLE_ZIP_URL}
-                  className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap border border-[#dfc284]/45 bg-[#141816]/80 px-4 py-3.5 text-[13.5px] tracking-[0.1em] text-[#f2ead8] backdrop-blur-sm transition-colors hover:border-[#dfc284]/80"
-                >
-                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>绿色免安装版 (.zip)</span>
-                </a>
-                <a
-                  href={REPO_RELEASES_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap border border-[#ebe4d4]/24 bg-[#141816]/75 px-4 py-3.5 text-[13.5px] tracking-[0.12em] text-[#f2ead8] backdrop-blur-sm transition-colors hover:border-[#dfc284]/60"
-                >
-                  <span>全部发行版</span>
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                </a>
+            )}
+
+            {/* Quiet Secondary Controls */}
+            <div className="space-y-2.5 pt-1 text-[12.5px] text-[#bfb6a1]">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 transition-colors hover:text-[#f2ead8]">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(ue5State?.autoLaunchUe5)}
+                    onChange={(e) => handleToggleAutoLaunch(e.target.checked)}
+                    className="h-3.5 w-3.5 cursor-pointer accent-[#dfc284]"
+                  />
+                  <span className="tracking-[0.06em]">下次启动自动直进游戏</span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={handleCheckUe5}
+                    className="inline-flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead8]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>检查游戏更新</span>
+                  </button>
+                  {canOpenFolder && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleOpenFolder}
+                        className="inline-flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead8]"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>安装目录</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleOpenLogs}
+                        className="inline-flex cursor-pointer items-center gap-1.5 transition-colors hover:text-[#f2ead8]"
+                      >
+                        <FileWarning className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>日志目录</span>
+                      </button>
+                    </>
+                  )}
+                  {updater && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCheckLauncherUpdate()}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 transition-colors ${
+                        updaterStage === 'available' || updaterStage === 'ready'
+                          ? 'text-[#dfc284] hover:text-[#f5e3b6]'
+                          : 'hover:text-[#f2ead8]'
+                      }`}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{launcherUpdateLabel}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="space-y-1.5 text-[12.5px] leading-6 tracking-[0.04em] text-[#bfb6a1]">
-                <p>· 安装版自带桌面图标和自动更新；免安装绿色版解压后直接双击 Xingfuli404.exe 开玩，不需要安装虚幻引擎。</p>
-                <p>· 建议配置：Windows 10/11 64-bit · DirectX 12 · RTX 4060 或同级独显（8 GB 显存）。</p>
-                <p>· 个人项目暂未购买代码签名，如遇 Windows SmartScreen 提示，点「更多信息 → 仍要运行」即可。</p>
-              </div>
-            </section>
-          )}
+              {launcherFeedback && (
+                <p aria-live="polite" className="text-[12px] tracking-[0.06em] text-[#dfc284]/90">
+                  {launcherFeedback}
+                </p>
+              )}
+            </div>
+          </section>
         </div>
       </main>
 
       {/* Quiet Footer */}
       <footer className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-6 pb-5 text-[11.5px] tracking-[0.14em] text-[#a9a18f]/85 sm:px-14 sm:pb-6">
         <span>供南字第 044 号 · v{APP_VERSION} · Unreal Engine 5.9</span>
-        {isDesktop ? (
-          <span className="font-mono-meter text-[#a9a18f]/75">
-            [Enter] 进入游戏 · [F11] 全屏 · [F2] 局内千禧滤镜 · [C] 拍照
-          </span>
-        ) : (
-          <span>历史旧版留存于 GitHub Releases</span>
-        )}
+        <span className="font-mono-meter text-[#a9a18f]/75">
+          [Enter] 进入游戏 · [F11] 全屏 · [F2] 局内千禧滤镜 · [C] 拍照
+        </span>
       </footer>
 
       <UpdatePromptModal />
       <UpdateProgressBar />
     </div>
+  );
+}
+
+export default function App() {
+  const isDesktop = useMemo(() => Boolean(getDesktopBridge() && getDesktopUe5Api()), []);
+
+  useEffect(() => {
+    const html = document.documentElement;
+    if (isDesktop) {
+      html.classList.add('desktop-launcher');
+      html.classList.remove('official-site');
+    } else {
+      html.classList.add('official-site');
+      html.classList.remove('desktop-launcher');
+    }
+    return () => {
+      html.classList.remove('desktop-launcher', 'official-site');
+    };
+  }, [isDesktop]);
+
+  if (isDesktop) {
+    return <DesktopLauncherApp />;
+  }
+
+  return (
+    <Suspense fallback={<OfficialSiteFallback />}>
+      <OfficialWebsite />
+    </Suspense>
   );
 }

@@ -1,16 +1,29 @@
 # 代码仓地图与大文件行号索引（CODEBASE MAP）
 
 > 由 `npm run codemap`（`scripts/generate-code-map.mjs`）自动扫描生成。重大结构改动后请重新运行以同步精确行号。
-> 当前统计：启动器前端 **9** 份 · Electron 桌面端 **12** 份 · 根仓脚本 **6** 份 · UE 5.9 脚本/配置 **63** 份 · 自动化测试 **7** 份。
+> 当前统计：启动器前端 **22** 份 · Electron 桌面端 **12** 份 · 根仓脚本 **6** 份 · UE 5.9 脚本/配置 **63** 份 · 自动化测试 **7** 份。
 
 ## 1. 启动器前端与下载着陆页 (`src/`)
 
 | 文件 | 行数 | 测试 | 主要导出 / 职责 |
 | :--- | ---: | :---: | :--- |
-| `src/App.tsx` | 708 | — | Desktop lifecycle: confirm healthy boot with Electron rollback guard before auto-launch. |
+| `src/App.tsx` | 692 | — | Desktop lifecycle: confirm healthy boot with Electron rollback guard before auto-launch. |
+| `src/components/official/hooks/useCinemaAudio.ts` | 238 | — | `SiteSfxId`, `CinemaAudioHandle`, `useCinemaAudio` |
+| `src/components/official/hooks/useCinemaMotion.ts` | 146 | — | `CinemaMotionHandle`, `useCinemaMotion` |
+| `src/components/official/OfficialWebsite.tsx` | 323 | — | 00:05 (5 min) -> 05:55 (355 min) = 350 minutes = 21000 seconds |
+| `src/components/official/sections/ActDarkroomGallery.tsx` | 217 | — | `ActDarkroomGallery` |
+| `src/components/official/sections/ActDownloadFinale.tsx` | 180 | — | `ActDownloadFinale` |
+| `src/components/official/sections/ActHeroStage.tsx` | 305 | — | `ActHeroStage` |
+| `src/components/official/sections/ActPatrolRules.tsx` | 435 | — | `ActPatrolRules` |
+| `src/components/official/sections/ActStub044.tsx` | 550 | — | `ActStub044` |
+| `src/components/official/sections/ActTapeVault.tsx` | 410 | — | `ActTapeVault` |
+| `src/components/official/sections/OpeningCurtain.tsx` | 142 | — | `OpeningCurtain` |
+| `src/components/official/webgl/cinemaShaders.ts` | 475 | — | 《幸福里 404：夜间抄表守则》官方电影级舞台 GLSL 着色器集合 |
+| `src/components/official/webgl/CinemaStageCanvas.tsx` | 1166 | — | `CinemaStageProps`, `CinemaStageCanvas` |
 | `src/components/UpdateProgressBar.tsx` | 159 | — | `UpdateProgressBar` |
 | `src/components/UpdatePromptModal.tsx` | 403 | — | `UpdatePromptModal` |
-| `src/index.css` | 85 | — | — |
+| `src/data/officialSiteData.ts` | 881 | — | 《幸福里 404：夜间抄表守则》官方公网媒体资产与世界观档案数据模块 |
+| `src/index.css` | 597 | — | — |
 | `src/main.tsx` | 6 | — | — |
 | `src/utils/desktopUe5Bridge.ts` | 357 | ✅ | 桌面客户端虚幻 5.9 次世代版运行时的渲染层类型契约与纯函数辅助工具。 |
 | `src/utils/desktopUpdater.ts` | 255 | — | 桌面客户端自更新的渲染层适配器与共享状态。 |
@@ -49,11 +62,11 @@
 
 | 文件 | 行数 | 测试 | 主要导出 / 职责 |
 | :--- | ---: | :---: | :--- |
-| `ue5-demo/package_ue5_shipping.ps1` | 652 | — | Xingfuli 404 (1999) - UE 5.9 Windows Shipping Packager, Zip Archiver & Manifest Generato |
+| `ue5-demo/package_ue5_shipping.ps1` | 656 | — | Xingfuli 404 (1999) - UE 5.9 Windows Shipping Packager, Zip Archiver & Manifest Generato |
 | `ue5-demo/run_build_demo.ps1` | 678 | — | Xingfuli 404 (1999) - UE5 Lumen + Nanite P.T.-Style 1F Corridor Demo |
-| `ue5-demo/Xingfuli404Demo.uproject` | 854 | — | — |
+| `ue5-demo/Xingfuli404Demo.uproject` | 28 | — | — |
 | `ue5-demo/Config/DefaultEditor.ini` | 18 | — | — |
-| `ue5-demo/Config/DefaultEngine.ini` | 219 | — | — |
+| `ue5-demo/Config/DefaultEngine.ini` | 234 | — | — |
 | `ue5-demo/Config/DefaultGame.ini` | 78 | — | — |
 | `ue5-demo/Config/DefaultGameUserSettings.ini` | 12 | — | — |
 | `ue5-demo/Config/DefaultInput.ini` | 55 | — | — |
