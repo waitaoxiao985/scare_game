@@ -485,7 +485,46 @@ def _spawn_static_prop(
             except Exception:
                 pass
             ctx.safe_set_prop(smc, "can_ever_affect_navigation", False)
+        elif collision and hasattr(unreal, "CollisionEnabled"):
+            try:
+                smc.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS)
+                smc.set_collision_profile_name("BlockAll", False)
+            except Exception:
+                pass
     act.set_actor_scale3d(unreal.Vector(float(scale), float(scale), float(scale)))
+    return act
+
+
+def spawn_prop_with_pawn_blocker(
+    ctx: Any,
+    sm: Any,
+    loc_cm: Tuple[float, float, float],
+    yaw_deg: float,
+    scale: float,
+    label: str,
+    folder: str,
+    cast_shadow: bool = True,
+    collision: bool = True,
+    max_draw_distance: float = 0.0,
+    affect_sdf: bool = False,
+    blocker_batcher: Any = None,
+    blocker_group: str = "Batch_Millennium_PawnBlockers",
+    cube_sm: Any = None,
+) -> Optional[Any]:
+    """Spawn a purchased prop AND pair every blocking floor prop with a tight Z=[0..190cm] invisible pawn blocker."""
+    act = _spawn_static_prop(
+        ctx, sm, loc_cm, yaw_deg, scale, label, folder,
+        cast_shadow=cast_shadow, collision=collision,
+        max_draw_distance=max_draw_distance, affect_sdf=affect_sdf,
+    )
+    if act is not None and collision and float(loc_cm[2]) < 20.0:
+        import build_1f_original_level as f1lib
+        c_sm = cube_sm or ctx.asset_load("/Engine/BasicShapes/Cube")
+        f1lib.add_prop_pawn_blocker(
+            ctx, c_sm, blocker_batcher, blocker_group, folder + "/Collision",
+            sm, loc_cm, yaw_deg, (float(scale), float(scale), float(scale)),
+            label=f"PawnBlocker_{label}",
+        )
     return act
 
 
@@ -499,6 +538,9 @@ def spawn_1f_millennium_purchased_props(ctx: Any) -> Dict[str, int]:
     cn90s_meshes = import_cn90s_furniture_assets(ctx)
     cn90s_spawned = 0
     trash_spawned = 0
+    import build_1f_original_level as f1lib
+    cube_sm = ctx.asset_load("/Engine/BasicShapes/Cube")
+    blocker_batcher = f1lib._StaticInstanceBatcher()
 
     # -------------------------------------------------------------------------
     # A) 1999 Chinese Nostalgic Furniture (E:\2024怀旧家具C4D模型)
@@ -521,8 +563,8 @@ def spawn_1f_millennium_purchased_props(ctx: Any) -> Dict[str, int]:
         # 3) Room A (Duty Office / 老周传达室, X=[-800..-160], Y=[-800..-160]):
         #    Olive-green 1999 refrigerator with upside-down Fu & posters against North wall facing -X
         ("CN90s_Duty_RetroFridge", "SM_CN90s_RetroFridge", (-215.0, -455.0, 0.0), 90.0, 1.0, True, True),
-        #    Wall iron fan above Lao Zhou's desk facing +X (seated flush against South wall face X=-791; half-depth 18.5cm)
-        ("CN90s_Duty_WallFan", "SM_CN90s_WallIronFan", (-772.5, -340.0, 218.0), -90.0, 0.95, False, False),
+        #    Wall iron fan mounted above Lao Zhou's main desk on East wall facing -Y (keeps X=-800 exterior window clear!)
+        ("CN90s_Duty_WallFan", "SM_CN90s_WallIronFan", (-615.0, -178.5, 218.0), 180.0, 0.95, False, False),
         #    Framed 90s station group photos on Duty Office West wall facing +Y
         ("CN90s_Duty_PhotoFrames", "SM_CN90s_PhotoFrames", (-525.0, -782.0, 178.0), 0.0, 0.95, False, False),
         # 4) Main Corridor & South Foyer (Hero Shot 1 visible nostalgia storytelling!):
@@ -541,7 +583,7 @@ def spawn_1f_millennium_purchased_props(ctx: Any) -> Dict[str, int]:
         # Keep interior 90s furniture out of Lumen SDF cards; cull through walls cleanly beyond 1600-1800cm
         draw_dist = 1600.0 if mesh_id in small_cn90s_meshes else 1800.0
         if (
-            _spawn_static_prop(
+            spawn_prop_with_pawn_blocker(
                 ctx,
                 sm,
                 loc,
@@ -553,6 +595,9 @@ def spawn_1f_millennium_purchased_props(ctx: Any) -> Dict[str, int]:
                 col,
                 max_draw_distance=draw_dist,
                 affect_sdf=False,
+                blocker_batcher=blocker_batcher,
+                blocker_group="Batch_1F_MillenniumPawnBlockers",
+                cube_sm=cube_sm,
             )
             is not None
         ):
@@ -560,28 +605,28 @@ def spawn_1f_millennium_purchased_props(ctx: Any) -> Dict[str, int]:
 
     # -------------------------------------------------------------------------
     # B) Street Trash & Discarded 1990s Electronics (Future City VOL.4 Street Trash LP)
-    #    Selected authentic 90s items: garbage bags, discarded CRT monitors/printers,
-    #    corridor cardboard/debris clusters tucked naturally along baseboards & corners.
+    #    Every bulky trash bag, box, CRT, and container has BlockAll + tight pawn blocker;
+    #    only flat paper/debris scatter (SM_Trash_Scatter_*) remains non-blocking!
     # -------------------------------------------------------------------------
     trash_placements = [
         # Main Corridor South wall near Foyer/West link (tucked tight along X=-126 baseboard, zero path blocking)
-        ("Trash_1F_MainS_Bag01a", f"{PALMETRO_LP_DIR}/SM_Trashbags_01a", (-118.0, 260.0, 0.0), 25.0, 0.92, False, False),
-        ("Trash_1F_MainS_Bag01b", f"{PALMETRO_LP_DIR}/SM_Trashbags_01b", (-122.0, 212.0, 0.0), 110.0, 0.86, False, False),
+        ("Trash_1F_MainS_Bag01a", f"{PALMETRO_LP_DIR}/SM_Trashbags_01a", (-118.0, 260.0, 0.0), 25.0, 0.92, False, True),
+        ("Trash_1F_MainS_Bag01b", f"{PALMETRO_LP_DIR}/SM_Trashbags_01b", (-122.0, 212.0, 0.0), 110.0, 0.86, False, True),
         ("Trash_1F_MainN_OldCRT", f"{PALMETRO_LP_DIR}/SM_Trash_Tech_02a", (118.0, -825.0, 0.0), -155.0, 0.95, True, True),
         ("Trash_1F_MainS_Scatter01a", f"{PALMETRO_LP_DIR}/SM_Trash_Scatter_01a", (-102.0, -345.0, 0.5), 14.0, 1.0, False, False),
         ("Trash_1F_MainN_Scatter01c", f"{PALMETRO_LP_DIR}/SM_Trash_Scatter_01c", (96.0, 185.0, 0.5), -42.0, 1.0, False, False),
         # South Foyer corners (left/right of sealed unit gate)
-        ("Trash_1F_Foyer_Bag01c", f"{PALMETRO_LP_DIR}/SM_Trashbags_01c", (-695.0, 112.0, 0.0), -65.0, 0.95, False, False),
-        ("Trash_1F_Foyer_Box03a", f"{PALMETRO_LP_DIR}/SM_Trash_03a", (-680.0, -114.0, 0.0), 38.0, 0.90, True, False),
-        # Room C (102 Storage / 杂物间 — old broken electronics & stacked trash)
-        ("Trash_1F_102_Tech03a", f"{PALMETRO_LP_DIR}/SM_Trash_Tech_03a", (-240.0, -1355.0, 0.0), 165.0, 0.95, True, True),
+        ("Trash_1F_Foyer_Bag01c", f"{PALMETRO_LP_DIR}/SM_Trashbags_01c", (-695.0, 112.0, 0.0), -65.0, 0.95, False, True),
+        ("Trash_1F_Foyer_Box03a", f"{PALMETRO_LP_DIR}/SM_Trash_03a", (-680.0, -114.0, 0.0), 38.0, 0.90, True, True),
+        # Room C (102 Storage / 杂物间 — old broken electronics & stacked trash, separated cleanly from boxes/broom)
+        ("Trash_1F_102_Tech03a", f"{PALMETRO_LP_DIR}/SM_Trash_Tech_03a", (-230.0, -1275.0, 0.0), 165.0, 0.95, True, True),
         ("Trash_1F_102_Tech04a", f"{PALMETRO_LP_DIR}/SM_Trash_Tech_04a", (-395.0, -1360.0, 0.0), 22.0, 0.95, True, True),
-        ("Trash_1F_102_Bag01d", f"{PALMETRO_LP_DIR}/SM_Trashbags_01d", (-235.0, -1180.0, 0.0), -80.0, 0.92, False, False),
-        # Room E (Property Tool Room / 物业工具房 — discarded industrial gear)
-        ("Trash_1F_Tool_Tech08a", f"{PALMETRO_LP_DIR}/SM_Trash_Tech_08a", (245.0, 715.0, 0.0), -110.0, 0.95, True, True),
+        ("Trash_1F_102_Bag01d", f"{PALMETRO_LP_DIR}/SM_Trashbags_01d", (-310.0, -1155.0, 0.0), -80.0, 0.92, False, True),
+        # Room E (Property Tool Room / 物业工具房 — discarded industrial gear, clear of gas cylinder)
+        ("Trash_1F_Tool_Tech08a", f"{PALMETRO_LP_DIR}/SM_Trash_Tech_08a", (335.0, 730.0, 0.0), -110.0, 0.95, True, True),
         ("Trash_1F_Tool_Container", f"{PALMETRO_LP_DIR}/SM_Trash_Containers_03a", (425.0, 725.0, 0.0), 180.0, 0.85, True, True),
         # North Rear Corridor (backyard bike corridor corner debris)
-        ("Trash_1F_Rear_Bag01a", f"{PALMETRO_LP_DIR}/SM_Trashbags_01a", (1075.0, -860.0, 0.0), 50.0, 0.96, False, False),
+        ("Trash_1F_Rear_Bag01a", f"{PALMETRO_LP_DIR}/SM_Trashbags_01a", (1075.0, -860.0, 0.0), 50.0, 0.96, False, True),
         ("Trash_1F_Rear_Tech02b", f"{PALMETRO_LP_DIR}/SM_Trash_Tech_02b", (1065.0, -915.0, 0.0), -30.0, 0.92, True, True),
     ]
 
@@ -593,7 +638,7 @@ def spawn_1f_millennium_purchased_props(ctx: Any) -> Dict[str, int]:
         is_small_debris = ("Bag" in label) or ("Scatter" in label) or ("Box" in label)
         trash_draw_dist = 1500.0 if is_small_debris else 1800.0
         if (
-            _spawn_static_prop(
+            spawn_prop_with_pawn_blocker(
                 ctx,
                 sm,
                 loc,
@@ -605,14 +650,19 @@ def spawn_1f_millennium_purchased_props(ctx: Any) -> Dict[str, int]:
                 col,
                 max_draw_distance=trash_draw_dist,
                 affect_sdf=False,
+                blocker_batcher=blocker_batcher,
+                blocker_group="Batch_1F_MillenniumPawnBlockers",
+                cube_sm=cube_sm,
             )
             is not None
         ):
             trash_spawned += 1
 
+    b_stats = blocker_batcher.flush(ctx)
     ctx.log_info(
         f"[PurchasedAssets] Dressed 1F Millennium Dream world: "
-        f"{cn90s_spawned} 90s CN furniture + {trash_spawned} Street Trash props."
+        f"{cn90s_spawned} 90s CN furniture + {trash_spawned} Street Trash props "
+        f"(pawn_blockers={b_stats['instances_batched']})."
     )
     return {"cn90s_spawned": cn90s_spawned, "trash_spawned": trash_spawned}
 

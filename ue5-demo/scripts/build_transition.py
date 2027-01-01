@@ -275,6 +275,27 @@ def draw_curtain(ctx, hed, bel, eg, gi_cls_path, exec_p, fx, fy):
         stg_nx, stg_ny, stg_nw, stg_nh, "(R=1.0,G=1.0,B=1.0,A=0.98)", "LD.Stage1", ctx,
     )
 
+    # Subtle real-time phosphor pulse on the leading segment (wall-clock GetRealTimeSeconds
+    # stays animated even while patrol_arrival sets GlobalTimeDilation=0.0001).
+    n_rt = hed.add_call_function_node("/Script/Engine.GameplayStatics.GetRealTimeSeconds")
+    n_rt_mul = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.Multiply_DoubleDouble")
+    ctx._bp_wire(bel.find_result_pin(n_rt), bel.find_input_pin(n_rt_mul, "A"), "LD.PulseT")
+    ctx._bp_set_pin(n_rt_mul, "B", "3.8")
+    n_rt_sin = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.Sin")
+    ctx._bp_wire(bel.find_result_pin(n_rt_mul), bel.find_input_pin(n_rt_sin, "A"), "LD.PulseSin")
+    n_rt_amp = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.Multiply_DoubleDouble")
+    ctx._bp_wire(bel.find_result_pin(n_rt_sin), bel.find_input_pin(n_rt_amp, "A"), "LD.PulseAmp")
+    ctx._bp_set_pin(n_rt_amp, "B", "0.09")
+    n_rt_a = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.Add_DoubleDouble")
+    ctx._bp_wire(bel.find_result_pin(n_rt_amp), bel.find_input_pin(n_rt_a, "A"), "LD.PulseAdd")
+    ctx._bp_set_pin(n_rt_a, "B", "0.91")
+    n_lead_col = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.MakeColor")
+    ctx._bp_set_pin(n_lead_col, "R", "1.0")
+    ctx._bp_set_pin(n_lead_col, "G", "1.0")
+    ctx._bp_set_pin(n_lead_col, "B", "1.0")
+    ctx._bp_wire(bel.find_result_pin(n_rt_a), bel.find_input_pin(n_lead_col, "A"), "LD.PulseA")
+    lead_col_p = bel.find_result_pin(n_lead_col)
+
     cur_execs = [p_stg2, p_stg1]
     for i in range(TOTAL_SEGMENTS):
         n_gt = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.Greater_DoubleDouble")
@@ -296,10 +317,19 @@ def draw_curtain(ctx, hed, bel, eg, gi_cls_path, exec_p, fx, fy):
         ny = (BAR_Y0 + BAR_PAD - SEG_HALO) / REF_H
         nw = (SEG_W + SEG_HALO * 2.0) / REF_W
         nh = (BAR_H + SEG_HALO * 2.0) / REF_H
-        p_ld = BGF._hud_draw_tex_norm(
-            hed, bel, bel.find_then_pin(n_b_ld), "SegLeadTex", fx, fy,
-            nx, ny, nw, nh, "(R=1.0,G=1.0,B=1.0,A=1.0)", f"LD.Lead{i}", ctx,
-        )
+        n_dt_ld = hed.add_call_function_node("/Script/Engine.HUD.DrawTexture")
+        ctx._bp_wire(bel.find_then_pin(n_b_ld), bel.find_execute_pin(n_dt_ld), f"LD.Lead{i}.Exec")
+        ctx._bp_wire(bel.find_result_pin(hed.add_get_member_variable_node("SegLeadTex")), bel.find_input_pin(n_dt_ld, "Texture"), f"LD.Lead{i}.Tex")
+        ctx._bp_wire(BGF._add_mul(hed, bel, fx, f"{nx:.4f}", f"LD.Lead{i}.X", ctx), bel.find_input_pin(n_dt_ld, "ScreenX"), f"LD.Lead{i}.SX")
+        ctx._bp_wire(BGF._add_mul(hed, bel, fy, f"{ny:.4f}", f"LD.Lead{i}.Y", ctx), bel.find_input_pin(n_dt_ld, "ScreenY"), f"LD.Lead{i}.SY")
+        ctx._bp_wire(BGF._add_mul(hed, bel, fx, f"{nw:.4f}", f"LD.Lead{i}.W", ctx), bel.find_input_pin(n_dt_ld, "ScreenW"), f"LD.Lead{i}.SW")
+        ctx._bp_wire(BGF._add_mul(hed, bel, fy, f"{nh:.4f}", f"LD.Lead{i}.H", ctx), bel.find_input_pin(n_dt_ld, "ScreenH"), f"LD.Lead{i}.SH")
+        ctx._bp_set_pin(n_dt_ld, "TextureU", "0.0")
+        ctx._bp_set_pin(n_dt_ld, "TextureV", "0.0")
+        ctx._bp_set_pin(n_dt_ld, "TextureUWidth", "1.0")
+        ctx._bp_set_pin(n_dt_ld, "TextureVHeight", "1.0")
+        ctx._bp_wire(lead_col_p, bel.find_input_pin(n_dt_ld, "TintColor"), f"LD.Lead{i}.Col")
+        p_ld = bel.find_then_pin(n_dt_ld)
         p_lt = BGF._hud_draw_tex_norm(
             hed, bel, bel.find_else_pin(n_b_ld), "SegLitTex", fx, fy,
             nx, ny, nw, nh, "(R=1.0,G=1.0,B=1.0,A=0.96)", f"LD.Lit{i}", ctx,

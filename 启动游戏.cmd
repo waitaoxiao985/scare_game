@@ -10,5 +10,7 @@ if /i "%~1"=="--shipping" (
     if errorlevel 1 pause
     exit /b
 )
+rem DefaultEngine.ini (bSuppressMapWarnings=True, bEnableOnScreenDebugMessages=False) + GI ReceiveInit
+rem DisableAllScreenMessages suppress top-left "Preparing ..." debug text cleanly across all launches.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%launcher%" -Play -PlayMap /Game/Maps/L_OpeningCinema
 if errorlevel 1 pause

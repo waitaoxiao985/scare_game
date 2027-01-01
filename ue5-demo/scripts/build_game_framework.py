@@ -9,7 +9,7 @@ Builds and wires:
   3. Cross-level SaveGame & GameInstance (/Game/Blueprints/SG_XingfuliSave, GI_XingfuliGameInstance)
   4. Main Menu Blueprints (PC_MainMenu, HUD_MainMenu, GM_MainMenu)
   5. In-Game Controller & Pause/Settings system (PC_PTGameController + HUD pause/settings drawing helper)
-  6. Lightweight 3D rainy-night Main Menu level (/Game/Maps/L_MainMenu)
+  6. Animated rainy-night poster and main menu (/Game/Maps/L_MainMenu)
 """
 
 from __future__ import annotations
@@ -61,16 +61,17 @@ from ui_layout import (
 SUB_PANEL_X0, SUB_PANEL_Y0 = SET_PANEL_X0, SET_PANEL_Y0
 SUB_PANEL_W, SUB_PANEL_H = SET_PANEL_W, SET_PANEL_H
 
-# Pause overlay, shared by 1F and 6F.
+# Pause overlay, shared by 1F, 2F and 6F (6 clear rows: Resume, Restart, Settings, TapeDesk, MainMenu, Quit).
 PAUSE_PANEL_X0 = 0.31
-PAUSE_PANEL_Y0 = 0.16
+PAUSE_PANEL_Y0 = 0.135
 PAUSE_PANEL_W = 0.38
-PAUSE_PANEL_H = 0.68
+PAUSE_PANEL_H = 0.705
 PAUSE_BTN_X0 = 0.35
 PAUSE_BTN_X1 = 0.65
-PAUSE_BTN_Y0 = 0.315
-PAUSE_BTN_STEP = 0.088
-PAUSE_BTN_H = 0.070
+PAUSE_BTN_Y0 = 0.285
+PAUSE_BTN_STEP = 0.076
+PAUSE_BTN_H = 0.062
+PAUSE_BTN_COUNT = 6
 PAUSE_SKIP_TUT_X0 = 0.31
 PAUSE_SKIP_TUT_X1 = 0.69
 PAUSE_SKIP_TUT_Y0 = 0.855
@@ -695,12 +696,15 @@ def build_save_and_game_instance(ctx: Any) -> Dict[str, Any]:
             ctx._bp_wire(bel.find_result_pin(n_v), bel.find_condition_pin(n_b), f"{tag}.Cond")
             return bel.find_then_pin(n_b), bel.find_else_pin(n_b), bel.find_result_pin(n_g)
 
-        # 1) ReceiveInit: load slot or create new SaveGame, then SyncIndicesFromSave + ApplyQualityAndAudio
+        # 1) ReceiveInit: silence engine OnScreenDebugMessages ("Preparing ..."), then load/create SaveGame -> SyncIndicesFromSave + ApplyQualityAndAudio
         n_init = bel.create_entry_point(eg, "entry self.ReceiveInit", unreal.Vector2D(0, 0))
+        n_no_dbg = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.ExecuteConsoleCommand")
+        ctx._bp_wire(bel.find_then_pin(n_init), bel.find_execute_pin(n_no_dbg), "Init->NoScreenMsgs")
+        ctx._bp_set_pin(n_no_dbg, "Command", "DisableAllScreenMessages")
         n_slot = ed.add_get_member_variable_node("SaveSlotName")
         n_ex = ed.add_call_function_node("/Script/Engine.GameplayStatics.DoesSaveGameExist")
         n_br_ex = ed.add_branch_node()
-        ctx._bp_wire(bel.find_then_pin(n_init), bel.find_execute_pin(n_ex), "Init->Exists")
+        ctx._bp_wire(bel.find_then_pin(n_no_dbg), bel.find_execute_pin(n_ex), "Init->Exists")
         ctx._bp_wire(bel.find_result_pin(n_slot), bel.find_input_pin(n_ex, "SlotName"), "Slot->Ex")
         ctx._bp_set_pin(n_ex, "UserIndex", "0")
         ctx._bp_wire(bel.find_then_pin(n_ex), bel.find_execute_pin(n_br_ex), "Ex->Br")
@@ -1750,7 +1754,7 @@ def build_pt_game_controller(
         ctx._bp_wire(bel.find_result_pin(n_eq1), bel.find_condition_pin(n_bpg), f"{ce_n}.Pg1C")
 
         for br_pin, var_n, count, sub_tag in (
-            (bel.find_then_pin(n_bpg), "PauseSelectedIndex", 5, "P1"),
+            (bel.find_then_pin(n_bpg), "PauseSelectedIndex", PAUSE_BTN_COUNT, "P1"),
             (bel.find_else_pin(n_bpg), "SettingsSelectedIndex", SET_ROW_COUNT, "P2"),
         ):
             n_g = ed.add_get_member_variable_node(var_n)
@@ -1779,10 +1783,10 @@ def build_pt_game_controller(
     ctx._bp_wire(bel.find_then_pin(n_bc1), bel.find_execute_pin(n_bcp), "Conf.BrPg")
     ctx._bp_wire(bel.find_result_pin(n_eqp1), bel.find_condition_pin(n_bcp), "Conf.Pg1C")
 
-    # Page 1: 0=Resume, 1=Restart 1F, 2=Settings, 3=MainMenu, 4=Quit
+    # Page 1: 0=Resume, 1=Restart Floor, 2=Settings, 3=ReturnToTapeDesk, 4=ReturnToMainMenu, 5=Quit
     idx_p = bel.find_result_pin(ed.add_get_member_variable_node("PauseSelectedIndex"))
     cur_c = [bel.find_then_pin(n_bcp)]
-    for item_id in range(5):
+    for item_id in range(PAUSE_BTN_COUNT):
         n_eq = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_IntInt")
         ctx._bp_wire(idx_p, bel.find_input_pin(n_eq, "A"), f"Conf.I{item_id}")
         ctx._bp_set_pin(n_eq, "B", str(item_id))
@@ -1833,8 +1837,17 @@ def build_pt_game_controller(
             ctx._bp_wire(bel.find_then_pin(n_cgi3), bel.find_execute_pin(n_rm), "Conf3.Ret")
             ctx._bp_wire(ctx._bp_cast_obj_pin(n_cgi3), bel.find_self_pin(n_rm), "Conf3.GISelf")
         elif item_id == 4:
+            c4_pop = _wire_pause_duck(act_in, False, "Conf4.PopDuck")
+            n_ggi4 = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetGameInstance")
+            n_cgi4 = bel.create_node_from_reference(eg, f"cast {gi_cls_path}", unreal.Vector2D(0, 0))
+            ctx._bp_wire_all(c4_pop, bel.find_execute_pin(n_cgi4), "Conf4GI.Cast")
+            ctx._bp_wire(bel.find_result_pin(n_ggi4), bel.find_input_pin(n_cgi4, "Object"), "Conf4GI.Obj")
+            n_rm4 = ed.add_call_function_node(f"{gi_cls_path}.ReturnToMainMenu")
+            ctx._bp_wire(bel.find_then_pin(n_cgi4), bel.find_execute_pin(n_rm4), "Conf4.RetMenu")
+            ctx._bp_wire(ctx._bp_cast_obj_pin(n_cgi4), bel.find_self_pin(n_rm4), "Conf4.GISelf")
+        elif item_id == 5:
             n_q = ed.add_call_function_node("/Script/Engine.KismetSystemLibrary.QuitGame")
-            ctx._bp_wire(act_in, bel.find_execute_pin(n_q), "Conf4.Quit")
+            ctx._bp_wire(act_in, bel.find_execute_pin(n_q), "Conf5.Quit")
             ctx._bp_set_pin(n_q, "bIgnorePlatformRestrictions", "false")
 
     # Page 2 (Settings): Row 6 = Save & Back; Rows 0..5 = AdjustRight (cycles/toggles!)
@@ -2025,9 +2038,9 @@ def build_pt_game_controller(
     ctx._bp_wire(bel.find_then_pin(n_lmb_br), bel.find_execute_pin(n_lmb_pg), "PLMB.BrPg")
     ctx._bp_wire(bel.find_result_pin(n_lmb_eq1), bel.find_condition_pin(n_lmb_pg), "PLMB.Pg1C")
 
-    # Page 1 buttons (0..4)
+    # Page 1 buttons (0..5)
     cur_l = [bel.find_then_pin(n_lmb_pg)]
-    for i in range(5):
+    for i in range(PAUSE_BTN_COUNT):
         y0 = PAUSE_BTN_Y0 + i * PAUSE_BTN_STEP
         cond = _add_in_rect(ed, bel, nx_p, ny_p, PAUSE_BTN_X0, PAUSE_BTN_X1, y0, y0 + PAUSE_BTN_H, f"PLMB.B{i}", ctx)
         nb = ed.add_branch_node()
@@ -2118,7 +2131,7 @@ def build_pt_game_controller(
     ctx._bp_wire(bel.find_result_pin(n_teq1), bel.find_condition_pin(n_tpg), "PTk.Pg1C")
 
     cur_h1 = [bel.find_then_pin(n_tpg)]
-    for i in range(5):
+    for i in range(PAUSE_BTN_COUNT):
         y0 = PAUSE_BTN_Y0 + i * PAUSE_BTN_STEP
         cond = _add_in_rect(ed, bel, tnx, tny, PAUSE_BTN_X0, PAUSE_BTN_X1, y0, y0 + PAUSE_BTN_H, f"PHov.B{i}", ctx)
         nb = ed.add_branch_node()
@@ -2217,7 +2230,7 @@ def wire_ingame_hud_fps_and_pause(
     ctx._bp_wire(p_scrim, bel.find_execute_pin(n_bpg), "Scrim->BrPg")
     ctx._bp_wire(bel.find_result_pin(n_eq1), bel.find_condition_pin(n_bpg), "Pg1->Br")
 
-    # PausePage == 1: Pause Panel + active button highlight (0..4)
+    # PausePage == 1: Pause Panel + active button highlight (0..5)
     p_pan = _hud_draw_tex_norm(
         hed, bel, bel.find_then_pin(n_bpg), "PausePanelTex", fx_pin, fy_pin,
         PAUSE_PANEL_X0, PAUSE_PANEL_Y0, PAUSE_PANEL_W, PAUSE_PANEL_H,
@@ -2228,7 +2241,7 @@ def wire_ingame_hud_fps_and_pause(
     pi_pin = bel.find_result_pin(n_gsi)
     cur_p = [p_pan]
     p1_outs: List[Any] = []
-    for i in range(5):
+    for i in range(PAUSE_BTN_COUNT):
         n_eq = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_IntInt")
         ctx._bp_wire(pi_pin, bel.find_input_pin(n_eq, "A"), f"PHL.{i}")
         ctx._bp_set_pin(n_eq, "B", str(i))
@@ -2301,6 +2314,7 @@ def build_main_menu_blueprints(
     if pc_bp is not None:
         eg = bel.find_event_graph(pc_bp)
         ed = bge.get_graph_editor(eg)
+        t_bool = bel.get_basic_type_by_name("bool")
         t_int = bel.get_basic_type_by_name("int")
         t_float = bel.get_basic_type_by_name("float")
         t_sound = bel.get_object_reference_type(unreal.SoundBase)
@@ -2312,6 +2326,7 @@ def build_main_menu_blueprints(
             ("SettingsSelectedIndex", t_int, "0"),
             ("PrevMouseNormX", t_float, "-1.0"),
             ("PrevMouseNormY", t_float, "-1.0"),
+            ("bMenuHoverArmed", t_bool, "false"),
             ("MenuCameraClassRef", t_actor_cls, ""),
             ("ClickSound", t_sound, ""),
             ("ConfirmSound", t_sound, ""),
@@ -2811,12 +2826,22 @@ def build_main_menu_blueprints(
         ctx._bp_wire(bel.find_then_pin(n_spx), bel.find_execute_pin(n_spy), "MTk.PY")
         ctx._bp_wire(tny, bel.find_input_pin(n_spy, "PrevMouseNormY"), "MTk.NY")
 
+        # First mouse sample after entering L_MainMenu only seeds PrevMouseNormX/Y so a resting cursor
+        # from the previous screen (e.g. Pause Menu) never overwrites default SelectedIndex (0 or 1).
+        n_marm_g = ed.add_get_member_variable_node("bMenuHoverArmed")
+        n_marm_b = ed.add_branch_node()
+        ctx._bp_wire(bel.find_then_pin(n_spy), bel.find_execute_pin(n_marm_b), "MTk.BrArm")
+        ctx._bp_wire(bel.find_result_pin(n_marm_g), bel.find_condition_pin(n_marm_b), "MTk.ArmC")
+        n_marm_s = ed.add_set_member_variable_node("bMenuHoverArmed")
+        ctx._bp_wire(bel.find_else_pin(n_marm_b), bel.find_execute_pin(n_marm_s), "MTk.ArmOn")
+        ctx._bp_set_pin(n_marm_s, "bMenuHoverArmed", "true")
+
         pg_t = bel.find_result_pin(ed.add_get_member_variable_node("MenuPage"))
         n_teq0 = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.EqualEqual_IntInt")
         ctx._bp_wire(pg_t, bel.find_input_pin(n_teq0, "A"), "MTk.Pg0")
         ctx._bp_set_pin(n_teq0, "B", "0")
         n_bt0 = ed.add_branch_node()
-        ctx._bp_wire(bel.find_then_pin(n_spy), bel.find_execute_pin(n_bt0), "MTk.Br0")
+        ctx._bp_wire(bel.find_then_pin(n_marm_b), bel.find_execute_pin(n_bt0), "MTk.Br0")
         ctx._bp_wire(bel.find_result_pin(n_teq0), bel.find_condition_pin(n_bt0), "MTk.C0")
 
         ex_ths, ths_hs, _ths_tc, _ths_s0 = _read_menu_flags(bel.find_then_pin(n_bt0), "MTk.HS")
@@ -3175,7 +3200,7 @@ def build_main_menu_level(
     bps: Dict[str, Any],
     char_assets: Optional[Dict[str, Any]] = None,
 ) -> None:
-    """Create /Game/Maps/L_MainMenu using purely already-imported 1999 corridor assets."""
+    """Create the main menu from its animated poster, existing menu framework and audio."""
     ctx.ensure_dir("/Game/Maps")
     level_sub = ctx.get_subsystem("LevelEditorSubsystem")
     ell = getattr(unreal, "EditorLevelLibrary", None)
@@ -3212,275 +3237,19 @@ def build_main_menu_level(
                 pass
         ctx.log_info(f"Cleared {cleared} existing actors in {MAIN_MENU_MAP_PATH} for clean rebuild.")
 
-    # 1) Lightweight straight 1999 rainy corridor purely from already-imported corridor_layout_ue5_cm
-    keep_prefixes = (
-        "Floor_Main_",
-        "Ceil_Main_",
-        "Wall_N_",
-        "Wall_S_",
-        "Door_101",
-        "Door_102",
-        "Door_103",
-        "UnitGate_South_Sealed",
-        "Window_East_End",
-        "Pillar_Turn_",
-        "Exterior_",
-    )
-    spawned_arch = 0
-    for item in mesh_manifest.get("corridor_layout_ue5_cm", []):
-        iid = str(item.get("id", ""))
-        if not iid.startswith(keep_prefixes):
-            continue
-        sm = meshes.get(item["mesh"])
-        if sm is None:
-            continue
-        loc = list(item["location_cm"])
-        rot_deg = item["rotation_deg"]
-        scale_xyz = (1.0, 1.0, 1.0)
-        if iid == "Pillar_Turn_OuterSouth":
-            loc = [1582.0, 128.0, 0.0]
-            scale_xyz = (1.08, 1.08, 1.0)
-        rot = unreal.Rotator(roll=float(rot_deg[0]), pitch=float(rot_deg[1]), yaw=float(rot_deg[2]))
-        act = ctx.spawn_actor(unreal.StaticMeshActor, (loc[0], loc[1], loc[2]), rot, f"Menu_{iid}", "01_MenuBackdrop")
-        if act is not None:
-            smc = ctx.safe_get_prop(act, "static_mesh_component")
-            if smc is not None:
-                smc.set_static_mesh(sm)
-                if hasattr(unreal, "ComponentMobility"):
-                    ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
-                ctx.safe_set_prop(smc, "generate_overlap_events", False)
-                if hasattr(unreal, "CollisionEnabled") and hasattr(smc, "set_collision_enabled"):
-                    try:
-                        smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-                    except Exception:
-                        pass
-                override_key = ctx.CEILING_BULB_OVERRIDES.get(iid)
-                if override_key and mi_lookup.get(override_key) is not None:
-                    static_mats = list(ctx.safe_get_prop(sm, "static_materials") or [])
-                    for s_idx, sm_slot in enumerate(static_mats):
-                        s_name = str(ctx.safe_get_prop(sm_slot, "material_slot_name", "") or "")
-                        if "Emissive_Bulb" in s_name:
-                            smc.set_material(s_idx, mi_lookup[override_key])
-                            break
-            if scale_xyz != (1.0, 1.0, 1.0):
-                act.set_actor_scale3d(unreal.Vector(*scale_xyz))
-            spawned_arch += 1
+    # Only an image plate and an independent rain pass. The HUD, input paths
+    # and two existing non-spatial audio loops are shared with the other pages.
+    import menu_poster
+    cam_loc = (240., 0., 160.)
+    cam_rot = unreal.Rotator(roll=0., pitch=0., yaw=0.)
+    cam = ctx.spawn_actor(unreal.CineCameraActor, cam_loc, cam_rot,
+                          label="Cam_MainMenu_Hero", folder="03_MenuCamera")
+    if not cam:
+        raise RuntimeError("Missing menu camera")
+    cam.get_cine_camera_component().set_editor_property("constrain_aspect_ratio", False)
+    menu_poster.install()
 
-    # Close the open L-wing south opening (Y=+120, Bay 5) so no sky leaks on the Menu backdrop!
-    cube_sm = ctx.asset_load("/Engine/BasicShapes/Cube")
-    if cube_sm is not None:
-        for lbl, loc, sc, mkey in (
-            ("Menu_Seal_SouthBay5", (1440.0, 136.0, 155.0), (3.4, 0.35, 3.2), "MI_Wall_WainscotDamp"),
-            ("Menu_Seal_Corner", (1606.0, 148.0, 155.0), (0.36, 0.42, 3.2), "MI_Concrete_StructuralDamp"),
-            ("Menu_Seal_GateN", (-12.0, -118.0, 155.0), (0.28, 0.30, 3.16), "MI_Concrete_StructuralDamp"),
-            ("Menu_Seal_GateS", (-12.0, 118.0, 155.0), (0.28, 0.30, 3.16), "MI_Concrete_StructuralDamp"),
-        ):
-            sa = ctx.spawn_actor(unreal.StaticMeshActor, loc, label=lbl, folder="01_MenuBackdrop")
-            if sa is not None:
-                smc = ctx.safe_get_prop(sa, "static_mesh_component")
-                if smc is not None:
-                    smc.set_static_mesh(cube_sm)
-                    if mi_lookup.get(mkey) is not None:
-                        smc.set_material(0, mi_lookup[mkey])
-                    if hasattr(unreal, "ComponentMobility"):
-                        ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
-                    ctx.safe_set_prop(smc, "generate_overlap_events", False)
-                    if hasattr(unreal, "CollisionEnabled") and hasattr(smc, "set_collision_enabled"):
-                        try:
-                            smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-                        except Exception:
-                            pass
-                sa.set_actor_scale3d(unreal.Vector(*sc))
-
-    # 2) Exterior rain curtains outside barred end window
-    ctx.spawn_storm_rain_curtains(mi_lookup)
-
-    # 3) Distant moonlit Lin Suqiu silhouette by the barred window
-    ghost_sm = (char_assets or {}).get("meshes", {}).get("SM_Ghost_LinSuqiu") or ctx.asset_load(f"{ctx.CHAR_MESH_DEST_DIR}/SM_Ghost_LinSuqiu")
-    if ghost_sm is not None:
-        g_act = ctx.spawn_actor(
-            unreal.StaticMeshActor,
-            (1445.0, 26.0, 0.0),
-            unreal.Rotator(roll=0.0, pitch=0.0, yaw=180.0),
-            label="Menu_LinSuqiu_Silhouette",
-            folder="02_MenuAtmosphere",
-        )
-        if g_act is not None:
-            smc = ctx.safe_get_prop(g_act, "static_mesh_component")
-            if smc is not None:
-                smc.set_static_mesh(ghost_sm)
-                ctx.safe_set_prop(smc, "cast_shadow", True)
-                ctx.safe_set_prop(smc, "generate_overlap_events", False)
-                ctx.safe_set_prop(smc, "affect_distance_field_lighting", False)
-                if hasattr(unreal, "CollisionEnabled") and hasattr(smc, "set_collision_enabled"):
-                    try:
-                        smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-                    except Exception:
-                        pass
-
-    # 4) Warm caged tungsten bulb + live Bay 4 flicker lamp + cold cyan moonlight shaft + ACES PPV
-    units_cd = getattr(unreal.LightUnits, "CANDELAS", None) if hasattr(unreal, "LightUnits") else None
-
-    def _set_mov(comp: Any) -> None:
-        if hasattr(unreal, "ComponentMobility"):
-            ctx.safe_set_prop(comp, "mobility", unreal.ComponentMobility.MOVABLE)
-
-    pt_warm = ctx.spawn_actor(unreal.PointLight, (800.0, 0.0, 258.0), label="Menu_Light_WarmTungsten", folder="02_MenuAtmosphere")
-    if pt_warm is not None:
-        c = ctx.safe_get_prop(pt_warm, "point_light_component")
-        _set_mov(c)
-        if units_cd is not None:
-            ctx.safe_set_prop(c, "intensity_units", units_cd)
-        ctx.safe_set_prop(c, "intensity", 86.0)
-        ctx.safe_set_prop(c, "use_temperature", True)
-        ctx.safe_set_prop(c, "temperature", 2950.0)
-        ctx.safe_set_prop(c, "light_color", ctx.make_rgb_color(255, 250, 242))
-        ctx.safe_set_prop(c, "attenuation_radius", 460.0)
-        ctx.safe_set_prop(c, "source_radius", 6.0)
-        ctx.safe_set_prop(c, "cast_shadows", True)
-        ctx.safe_set_prop(c, "max_draw_distance", 2200.0)
-        ctx.safe_set_prop(c, "max_distance_fade_range", 300.0)
-        ctx.safe_set_prop(c, "volumetric_scattering_intensity", 2.4)
-
-    flicker_bp = bps.get("flicker")
-    if flicker_bp is not None:
-        flk_act = ctx.spawn_actor(flicker_bp.generated_class(), (1120.0, 0.0, 258.0), label="Menu_Light_Bay4Flicker", folder="02_MenuAtmosphere")
-        if flk_act is not None:
-            try:
-                import audio_mix_director as _amd
-                _amd.silence_actor_audio_components(ctx, flk_act)
-            except Exception as _amd_exc:
-                ctx.log_warn(f"[AudioMix] Menu flicker silence skipped: {_amd_exc}")
-            try:
-                import corridor_flicker_director as _cfd
-                _cfd.optimize_flicker_lamp_actor(
-                    ctx,
-                    flk_act,
-                    cast_shadows=False,
-                    max_draw_distance=2200.0,
-                    max_distance_fade_range=300.0,
-                    volumetric_scattering_intensity=0.8,
-                )
-            except Exception as _cfd_exc:
-                ctx.log_warn(f"[CorridorFlicker] Menu flicker lamp opt skipped: {_cfd_exc}")
-
-    moon_loc = (2040.0, -58.0, 268.0)
-    moon_rot = ctx.compute_look_at_rotator(moon_loc, (1220.0, 36.0, 0.0))
-    moon_sp = ctx.spawn_actor(unreal.SpotLight, moon_loc, moon_rot, label="Menu_Light_CyanMoonShaft", folder="02_MenuAtmosphere")
-    if moon_sp is not None:
-        c = ctx.safe_get_prop(moon_sp, "spot_light_component")
-        _set_mov(c)
-        if units_cd is not None:
-            ctx.safe_set_prop(c, "intensity_units", units_cd)
-        ctx.safe_set_prop(c, "intensity", 1020.0)
-        ctx.safe_set_prop(c, "use_temperature", False)
-        ctx.safe_set_prop(c, "light_color", ctx.make_rgb_color(94, 154, 232))
-        ctx.safe_set_prop(c, "inner_cone_angle", 14.0)
-        ctx.safe_set_prop(c, "outer_cone_angle", 35.0)
-        ctx.safe_set_prop(c, "attenuation_radius", 1900.0)
-        ctx.safe_set_prop(c, "source_radius", 2.0)
-        ctx.safe_set_prop(c, "cast_shadows", True)
-        ctx.safe_set_prop(c, "volumetric_scattering_intensity", 7.4)
-
-    moon_b = ctx.spawn_actor(unreal.PointLight, (1482.0, -18.0, 120.0), label="Menu_Light_MoonBounce", folder="02_MenuAtmosphere")
-    if moon_b is not None:
-        c = ctx.safe_get_prop(moon_b, "point_light_component")
-        _set_mov(c)
-        if units_cd is not None:
-            ctx.safe_set_prop(c, "intensity_units", units_cd)
-        ctx.safe_set_prop(c, "intensity", 24.0)
-        ctx.safe_set_prop(c, "use_temperature", False)
-        ctx.safe_set_prop(c, "light_color", ctx.make_rgb_color(84, 146, 228))
-        ctx.safe_set_prop(c, "attenuation_radius", 340.0)
-        ctx.safe_set_prop(c, "cast_shadows", False)
-
-    sky = ctx.spawn_actor(unreal.SkyLight, (800.0, 0.0, 600.0), label="Menu_SkyLight", folder="02_MenuAtmosphere")
-    if sky is not None:
-        sc = ctx.safe_get_prop(sky, "light_component")
-        _set_mov(sc)
-        hdri = imported.get("hdris", {}).get("kloppenheim_07_puresky")
-        if hdri is not None and hasattr(unreal, "SkyLightSourceType"):
-            ctx.safe_set_prop(sc, "source_type", unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)
-            ctx.safe_set_prop(sc, "cubemap", hdri)
-        ctx.safe_set_prop(sc, "intensity", 0.08)
-        ctx.safe_set_prop(sc, "light_color", ctx.make_rgb_color(178, 198, 224))
-        ctx.safe_set_prop(sc, "lower_hemisphere_is_black", True)
-
-    fog = ctx.spawn_actor(unreal.ExponentialHeightFog, (800.0, 0.0, 120.0), label="Menu_VolumetricFog", folder="02_MenuAtmosphere")
-    if fog is not None:
-        fc = ctx.safe_get_prop(fog, "component")
-        ctx.safe_set_prop(fc, "fog_density", 0.022)
-        ctx.safe_set_prop(fc, "fog_height_falloff", 0.18)
-        ctx.safe_set_prop(fc, "start_distance", 120.0)
-        ctx.safe_set_prop(fc, "fog_inscattering_color", unreal.LinearColor(0.036, 0.044, 0.056, 1.0))
-        ctx.safe_set_prop(fc, "volumetric_fog", True)
-        ctx.safe_set_prop(fc, "volumetric_fog_albedo", ctx.make_rgb_color(202, 206, 196))
-        ctx.safe_set_prop(fc, "volumetric_fog_view_distance", 2200.0)
-
-    ppv = ctx.spawn_actor(unreal.PostProcessVolume, (800.0, 0.0, 150.0), label="Menu_PPV_HorrorGrade", folder="02_MenuAtmosphere")
-    if ppv is not None:
-        ctx.safe_set_prop(ppv, "unbound", True)
-        ctx.safe_set_prop(ppv, "priority", 10.0)
-        st = ctx.safe_get_prop(ppv, "settings")
-        if st is not None:
-            ctx.safe_set_prop(st, "override_auto_exposure_method", True)
-            if hasattr(unreal, "AutoExposureMethod"):
-                ctx.safe_set_prop(st, "auto_exposure_method", unreal.AutoExposureMethod.AEM_HISTOGRAM)
-            ctx.safe_set_prop(st, "override_auto_exposure_min_brightness", True)
-            ctx.safe_set_prop(st, "auto_exposure_min_brightness", 1.35)
-            ctx.safe_set_prop(st, "override_auto_exposure_max_brightness", True)
-            ctx.safe_set_prop(st, "auto_exposure_max_brightness", 1.70)
-            ctx.safe_set_prop(st, "override_auto_exposure_bias", True)
-            ctx.safe_set_prop(st, "auto_exposure_bias", -0.18)
-            ctx.safe_set_prop(st, "override_film_slope", True)
-            ctx.safe_set_prop(st, "film_slope", 0.86)
-            ctx.safe_set_prop(st, "override_color_saturation", True)
-            ctx.safe_set_prop(st, "color_saturation", unreal.Vector4(0.88, 0.89, 0.86, 1.0))
-            ctx.safe_set_prop(st, "override_color_contrast", True)
-            ctx.safe_set_prop(st, "color_contrast", unreal.Vector4(0.99, 0.99, 1.00, 1.0))
-            ctx.safe_set_prop(st, "override_color_gain_shadows", True)
-            ctx.safe_set_prop(st, "color_gain_shadows", unreal.Vector4(0.93, 0.98, 1.04, 1.0))
-            ctx.safe_set_prop(st, "override_color_gain_highlights", True)
-            ctx.safe_set_prop(st, "color_gain_highlights", unreal.Vector4(1.02, 1.01, 0.98, 1.0))
-            ctx.safe_set_prop(st, "override_bloom_intensity", True)
-            ctx.safe_set_prop(st, "bloom_intensity", 0.36)
-            ctx.safe_set_prop(st, "override_bloom_threshold", True)
-            ctx.safe_set_prop(st, "bloom_threshold", 1.20)
-            ctx.safe_set_prop(st, "override_vignette_intensity", True)
-            ctx.safe_set_prop(st, "vignette_intensity", 0.24)
-            ctx.safe_set_prop(st, "override_scene_fringe_intensity", True)
-            ctx.safe_set_prop(st, "scene_fringe_intensity", 0.0)
-            ctx.safe_set_prop(st, "override_film_grain_intensity", True)
-            ctx.safe_set_prop(st, "film_grain_intensity", 0.04)
-            retro_mat = ctx.asset_load(f"{ctx.MAT_MASTER_DIR}/M_PP_Retro540p")
-            if retro_mat is not None and hasattr(unreal, "WeightedBlendable") and hasattr(unreal, "WeightedBlendables"):
-                # Default weight=0.0 skips fullscreen M_PP_Retro540p pixel shader pass in HD mode;
-                # GI.ApplyRetro540p raises weight to 1.0 immediately on BeginPlay if Retro540p is saved ON.
-                wb = unreal.WeightedBlendable(weight=0.0, object=retro_mat)
-                ctx.safe_set_prop(st, "weighted_blendables", unreal.WeightedBlendables(array=[wb]))
-            ctx.safe_set_prop(ppv, "settings", st)
-
-    # 4b) Dress L_MainMenu corridor with purchased 1999 Millennium Dream props (red payphone, photo frames, washbasin, trash bag)
-    try:
-        import millennium_assets as _ma
-        _ma.spawn_main_menu_millennium_props(ctx)
-    except Exception as _ma_exc:
-        ctx.log_warn(f"[MillenniumAssets] MainMenu dressing skipped: {_ma_exc}")
-
-    # 5) Framed Menu CineCameraActor (angled slightly right so open right 62% showcases the corridor & silhouette!)
-    cine_cls = getattr(unreal, "CineCameraActor", unreal.CameraActor)
-    cam_loc = (240.0, -34.0, 148.0)
-    cam_tgt = (1445.0, 46.0, 128.0)
-    cam_rot = ctx.compute_look_at_rotator(cam_loc, cam_tgt)
-    cam = ctx.spawn_actor(cine_cls, cam_loc, cam_rot, label="Cam_MainMenu_Hero", folder="03_MenuCamera")
-    if cam is not None:
-        comp = ctx.safe_get_prop(cam, "camera_component")
-        if comp is not None:
-            ctx.safe_set_prop(comp, "current_focal_length", 28.0)
-            ctx.safe_set_prop(comp, "current_aperture", 2.8)
-            ctx.safe_set_prop(comp, "constrain_aspect_ratio", False)
-
-    # 6) Looping 2D Title BGM (SFX_Title_BGM_404) + quiet night rain bed
+    # Looping 2D Title BGM (SFX_Title_BGM_404) + quiet night rain bed
     audio_map = imported.get("audio", {})
     title_bgm = audio_map.get("SFX_Title_BGM_404") or ctx.asset_load(f"{ctx.AUDIO_DEST_DIR}/SFX_Title_BGM_404")
     if title_bgm is not None:
@@ -3507,7 +3276,7 @@ def build_main_menu_level(
                 ctx.safe_set_prop(ac, "auto_activate", True)
                 ctx.safe_set_prop(ac, "allow_spatialization", False)
 
-    # 7) Bind GM_MainMenu to WorldSettings
+    # Bind GM_MainMenu to WorldSettings
     gm_menu = bps.get("gm_main_menu")
     if gm_menu is not None:
         u_sub = ctx.get_subsystem("UnrealEditorSubsystem")
@@ -3518,7 +3287,7 @@ def build_main_menu_level(
                 ctx.safe_set_prop(ws, "default_game_mode", gm_menu.generated_class())
                 ctx.log_info("Bound GM_MainMenu to L_MainMenu WorldSettings.")
 
-    # Position editor viewport onto the hero menu corridor
+    # Keep the editor viewport aligned with the menu camera.
     u_sub = ctx.get_subsystem("UnrealEditorSubsystem")
     if u_sub is not None and hasattr(u_sub, "set_level_viewport_camera_info"):
         try:
@@ -3532,5 +3301,5 @@ def build_main_menu_level(
         ell.save_current_level()
 
     ctx.log_info(
-        f"Saved lightweight 3D rainy-night Main Menu level {MAIN_MENU_MAP_PATH} ({spawned_arch} corridor meshes + Lin Suqiu silhouette + Title BGM)."
+        f"Saved main menu {MAIN_MENU_MAP_PATH} (animated poster + title audio)."
     )

@@ -17,7 +17,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "3.2.0",
+    [string]$Version = "3.3.0",
     [string]$EngineDir = "",
     [string]$DdcDir = "E:\UE_DDC",
     [string]$BuildRoot = "E:\UE_Builds",
@@ -41,9 +41,11 @@ try {
     # Ignore in non-interactive hosts
 }
 
-$ProjectDir   = Split-Path -Parent $MyInvocation.MyCommand.Path
-$UProjectPath = Join-Path $ProjectDir "Xingfuli404Demo.uproject"
-$ExeRelPath   = "Xingfuli404Demo.exe"
+$ProjectDir       = Split-Path -Parent $MyInvocation.MyCommand.Path
+$RepoRoot         = Split-Path -Parent $ProjectDir
+$UProjectPath     = Join-Path $ProjectDir "Xingfuli404Demo.uproject"
+$RawStagedExeName = "Xingfuli404Demo.exe"
+$ExeRelPath       = "Xingfuli404.exe"
 $RequiredMaps = @(
     "L_OpeningCinema",
     "L_MainMenu",
@@ -58,9 +60,98 @@ $RequiredMovies = @(
     "opening_cinema_1999.mp4"
 )
 
-# Default Chinese release notes encoded as UTF-8 Base64 so PS 5.1 never suffers CP936 mojibake without BOM:
-# "UE 5.9 千禧梦核版：26s 实机入场电影 + 全楷体主菜单 + 暗室选带桌 + 6F 序章 & 1F 六室全机制 + [F2] 千禧 CCD 滤镜 + [C] 拍照"
-$DefaultNotesUtf8Base64 = "VUUgNS45IOWNg+emp+aipuaguOeJiO+8mjI2cyDlrp7mnLrlhaXlnLrnlLXlvbEgKyDlhajmpbfkvZPkuLvoj5zljZUgKyDmmpflrqTpgInluKbmoYwgKyA2RiDluo/nq6AgJiAxRiDlha3lrqTlhajmnLrliLYgKyBbRjJdIOWNg+empyBDQ0Qg5ruk6ZWcICsgW0NdIOaLjeeFpw=="
+# Default Chinese metadata & release notes encoded as UTF-8 Base64 so PS 5.1 never suffers CP936 mojibake without BOM
+$ProductNameUtf8Base64 = "5bm456aP6YeMIDQwNO+8muWknOmXtOaKhOihqOWuiOWImQ=="
+$CompanyNameUtf8Base64 = "5bm456aP6YeMIDQwNCDlt6XkvZzlrqQ="
+$DefaultNotesUtf8Base64 = "VUUgNS45IOeLrOeri+WOn+eUnyBFWEUg54mI77yIWGluZ2Z1bGk0MDQuZXhl77yM5bimIDE5OTkg5ri45oiP5Zu+5qCH44CB5YWN6KOF5byV5pOO44CB5pegIENNRCDpu5HmoYbvvInvvJrpm6jlpJzliqjmgIHkuLvoj5zljZXjgIExRi8yRi82RiDpmLTpg4HnlLXlvbHljJblhYnlvbHjgIHlrp7ml7YgM0Qg5pqX5a6k6YCJ5bim5qGM44CB55yf5a6eIDNEIOeZvuWPtuiho+afnC/pm6jnqpcv5a+56K6y5py65LiOIDgg56eN5LiN6Ie05ZG96K+h5byC5LqL5Lu2"
+
+function ConvertFrom-Utf8Base64 {
+    param([string]$Encoded)
+    return [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($Encoded))
+}
+
+function Sync-GameApplicationIcon {
+    $repoIconPath = Join-Path $RepoRoot "build\icon.ico"
+    if (-not (Test-Path -LiteralPath $repoIconPath)) {
+        $genScript = Join-Path $RepoRoot "scripts\generate-app-icons.mjs"
+        $nodeCmd = Get-Command "node" -ErrorAction SilentlyContinue
+        if ($null -ne $nodeCmd -and (Test-Path -LiteralPath $genScript)) {
+            Write-Info "Generating 1999 app icon via scripts/generate-app-icons.mjs..."
+            & $nodeCmd.Source $genScript
+        }
+    }
+    if (-not (Test-Path -LiteralPath $repoIconPath)) {
+        Write-WarnMsg "App icon not found at $repoIconPath; UE5 default icon will be used."
+        return ""
+    }
+    $ueIconDir = Join-Path $ProjectDir "Build\Windows"
+    if (-not (Test-Path -LiteralPath $ueIconDir)) {
+        New-Item -ItemType Directory -Path $ueIconDir -Force | Out-Null
+    }
+    $ueIconPath = Join-Path $ueIconDir "Application.ico"
+    Copy-Item -LiteralPath $repoIconPath -Destination $ueIconPath -Force
+    Write-Ok "Synced custom 1999 game icon -> $ueIconPath"
+    return $ueIconPath
+}
+
+function Resolve-RceditExe {
+    $cmd = Get-Command "rcedit-x64.exe" -ErrorAction SilentlyContinue
+    if ($null -ne $cmd) { return $cmd.Source }
+    $cmd2 = Get-Command "rcedit.exe" -ErrorAction SilentlyContinue
+    if ($null -ne $cmd2) { return $cmd2.Source }
+    $cacheRoot = Join-Path $env:LOCALAPPDATA "electron-builder\Cache\winCodeSign"
+    if (Test-Path -LiteralPath $cacheRoot) {
+        $found = Get-ChildItem -LiteralPath $cacheRoot -Recurse -Filter "rcedit-x64.exe" -File -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+        if ($null -ne $found) { return $found.FullName }
+    }
+    return ""
+}
+
+function Invoke-BrandGameExe {
+    param(
+        [string]$ExePath,
+        [string]$IconPath,
+        [string]$GameVersion,
+        [string]$OriginalName
+    )
+    if (-not (Test-Path -LiteralPath $ExePath)) { return }
+    $rcedit = Resolve-RceditExe
+    if ([string]::IsNullOrWhiteSpace($rcedit)) {
+        Write-Info "rcedit-x64.exe not found; skipping PE metadata branding for $ExePath"
+        return
+    }
+    $numericVer = ($GameVersion -replace '-.*$', '')
+    if ($numericVer -match '^\d+\.\d+\.\d+$') {
+        $numericVer = "$numericVer.0"
+    } else {
+        $numericVer = "1.0.0.0"
+    }
+    $productTitle = ConvertFrom-Utf8Base64 -Encoded $ProductNameUtf8Base64
+    $companyTitle = ConvertFrom-Utf8Base64 -Encoded $CompanyNameUtf8Base64
+
+    $rcArgs = New-Object System.Collections.Generic.List[string]
+    $rcArgs.Add($ExePath)
+    if (-not [string]::IsNullOrWhiteSpace($IconPath) -and (Test-Path -LiteralPath $IconPath)) {
+        $rcArgs.Add("--set-icon")
+        $rcArgs.Add($IconPath)
+    }
+    $rcArgs.Add("--set-file-version"); $rcArgs.Add($numericVer)
+    $rcArgs.Add("--set-product-version"); $rcArgs.Add($numericVer)
+    $rcArgs.Add("--set-version-string"); $rcArgs.Add("ProductName"); $rcArgs.Add($productTitle)
+    $rcArgs.Add("--set-version-string"); $rcArgs.Add("FileDescription"); $rcArgs.Add($productTitle)
+    $rcArgs.Add("--set-version-string"); $rcArgs.Add("CompanyName"); $rcArgs.Add($companyTitle)
+    $rcArgs.Add("--set-version-string"); $rcArgs.Add("OriginalFilename"); $rcArgs.Add($OriginalName)
+    $rcArgs.Add("--set-version-string"); $rcArgs.Add("InternalName"); $rcArgs.Add("Xingfuli404")
+
+    & $rcedit @rcArgs
+    if ($LASTEXITCODE -ne 0) {
+        Write-WarnMsg "rcedit returned exit code $LASTEXITCODE for $ExePath"
+    } else {
+        Write-Ok "Stamped 1999 icon & Windows PE metadata -> $ExePath ($numericVer)"
+    }
+}
 
 function Write-Info {
     param([string]$Message)
@@ -261,7 +352,7 @@ if ([string]::IsNullOrWhiteSpace($MinLauncherVersion)) {
     $MinLauncherVersion = $Version
 }
 if ([string]::IsNullOrWhiteSpace($Notes)) {
-    $Notes = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($DefaultNotesUtf8Base64))
+    $Notes = ConvertFrom-Utf8Base64 -Encoded $DefaultNotesUtf8Base64
 }
 
 $StagingDir       = Join-Path $BuildRoot "_Staging"
@@ -296,6 +387,7 @@ if ($cFreeBefore -ge 0 -and $cFreeBefore -lt 5) {
 $EngineInfo = Resolve-UE5Engine -PreferredDir $EngineDir
 Write-Ok "Detected UE $($EngineInfo.Version) at $($EngineInfo.Root)"
 
+$SyncedIconPath = Sync-GameApplicationIcon
 $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
 
 try {
@@ -405,11 +497,29 @@ if (-not $KeepPdb) {
     }
 }
 
-# Verify packaged executable and NonUFS movies exist at expected relative paths
-$packagedExe = Join-Path $WindowsDir $ExeRelPath
+# Promote staged root bootstrapper to clean commercial game executable name (Xingfuli404.exe)
+$rawStagedExe = Join-Path $WindowsDir $RawStagedExeName
+$packagedExe  = Join-Path $WindowsDir $ExeRelPath
+if ((Test-Path -LiteralPath $rawStagedExe) -and ($RawStagedExeName -ne $ExeRelPath)) {
+    if (Test-Path -LiteralPath $packagedExe) {
+        Remove-Item -LiteralPath $packagedExe -Force
+    }
+    Move-Item -LiteralPath $rawStagedExe -Destination $packagedExe -Force
+    Write-Ok "Promoted standalone game executable: $RawStagedExeName -> $ExeRelPath"
+}
+
+# Verify packaged executable and stamp custom 1999 icon + Chinese PE metadata
 if (-not (Test-Path -LiteralPath $packagedExe)) {
     throw "Expected Shipping executable not found at $packagedExe"
 }
+Invoke-BrandGameExe -ExePath $packagedExe -IconPath $SyncedIconPath -GameVersion $Version -OriginalName $ExeRelPath
+foreach ($innerRel in @("Xingfuli404Demo\Binaries\Win64\Xingfuli404Demo-Win64-Shipping.exe", "Engine\Binaries\Win64\UnrealGame-Win64-Shipping.exe")) {
+    $innerExe = Join-Path $WindowsDir $innerRel
+    if (Test-Path -LiteralPath $innerExe) {
+        Invoke-BrandGameExe -ExePath $innerExe -IconPath $SyncedIconPath -GameVersion $Version -OriginalName (Split-Path -Leaf $innerExe)
+    }
+}
+
 $exeInfo = Get-Item -LiteralPath $packagedExe
 Write-Ok ("Verified packaged executable: {0} ({1:N0} bytes)" -f $packagedExe, $exeInfo.Length)
 

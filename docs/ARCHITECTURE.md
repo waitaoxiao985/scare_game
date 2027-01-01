@@ -31,7 +31,7 @@ flowchart TD
 ```mermaid
 flowchart LR
   Boot["boot_rain_1999.mp4\n原生 MoviePlayer 启动雨景"] --> Cinema["L_OpeningCinema\n26s 实机入场电影 + 后台加载条"]
-  Cinema --> Menu["L_MainMenu\n1999 实景全楷体主菜单"]
+  Cinema --> Menu["L_MainMenu\n雨夜动态海报主菜单"]
   Menu -->|"开始巡楼"| Desk["L_TapeDesk\nBlender 第四幕选带桌"]
   Menu -->|"00 号带 / T 自动选择"| Desk
   Desk -->|"自行入机，CRT 播放"| TapeLoad["选带桌内显示加载条\n加载 12 项依赖"]
@@ -46,6 +46,7 @@ flowchart LR
   F1 --> Ready
 ```
 
+- 主菜单 `L_MainMenu` 只装配镜头、音轨、动态海报和原菜单框架。`menu_poster.py` 把 [底图](../art-source/menu_poster/rain_1999.png) 及 `menu_poster.ush` 编入随地图引用的 UE 材质。输入由 PC_MainMenu 管理，BP_MenuPoster 只读取鼠标位置和当前页，将平滑后的参数传给材质。HUD 最后绘制，保持文字和点击区域稳定。项目在 `DefaultInput.ini` 中移除了引擎默认 F2 调试绑定，避免关闭后处理。详见 [交互与验收](UE5_UI.md#主菜单)。
 - **单一真相源（编辑器构建期）**：`ue5-demo/Data/story_floors.json` 存放全楼拓扑、守则、老周 6 页台账笔记、对讲机脚本与三结局文案；`ue5-demo/SourceAudio/` 存放 52 条真实 Flow Music / CC0 音轨（严禁手写合成音频）。
 - **无头构建管线**：`ue5-demo/run_build_demo.ps1` 驱动 `ue5-demo/scripts/build_pt_demo.py` 及子模块（`build_1f_original_level.py`、`build_1f_mechanics.py`、`build_case02.py`、`build_6f_prologue_level.py`、`build_game_framework.py`、`build_tape_desk.py`、`build_transition.py`、`hm_player_rig.py`、`millennium_assets.py`、`corridor_flicker_director.py`、`ui_theme.py` 等），默认 `-Mode incremental` + `-NullRHI` 零显卡负载构建，并将 `UE-LocalDataCachePath` 锁定到 `E:\UE_DDC`。
 - **三大已接入外购资产（均在 `.gitignore` 保护的 `ue5-demo/Content/` 内）**：

@@ -29,6 +29,7 @@ const UE5_BACKUP_DIR_NAME = 'ue5-runtime.prev';
 const UE5_DOWNLOADS_DIR_NAME = 'ue5-downloads';
 const UE5_INSTALLED_META_FILE = 'installed.json';
 const UE5_MANIFEST_FILE = 'ue5-runtime.json';
+const PRIMARY_EXE_REL_PATH = 'Xingfuli404.exe';
 const DEFAULT_EXE_REL_PATH = 'Xingfuli404Demo.exe';
 const DEFAULT_DEV_BUILD_DIR = 'E:\\UE_Builds\\Xingfuli404_UE5\\Windows';
 const DEFAULT_CHECK_DELAY_MS = 4500;
@@ -419,7 +420,12 @@ function inspectStaticRuntimeDir(baseDir, source, options = {}) {
     const safe = normalizeSafeRelPath(meta.exeRelPath);
     if (safe) candidateRelPaths.push(safe);
   }
-  candidateRelPaths.push(DEFAULT_EXE_REL_PATH, `Windows/${DEFAULT_EXE_REL_PATH}`);
+  candidateRelPaths.push(
+    PRIMARY_EXE_REL_PATH,
+    `Windows/${PRIMARY_EXE_REL_PATH}`,
+    DEFAULT_EXE_REL_PATH,
+    `Windows/${DEFAULT_EXE_REL_PATH}`,
+  );
 
   let matchedExePath = null;
   let matchedRelPath = null;
@@ -1050,8 +1056,7 @@ function createUe5RuntimeController(options = {}) {
           resolve();
           return;
         }
-        const timer = setTimeout(resolve, ms);
-        if (typeof timer.unref === 'function') timer.unref();
+        setTimeout(resolve, ms);
       });
 
       let zipVerified = false;
@@ -1188,7 +1193,6 @@ function createUe5RuntimeController(options = {}) {
                   /* ignore */
                 }
               }, streamIdleTimeoutMs);
-              if (typeof idleTimer.unref === 'function') idleTimer.unref();
             };
             const clearIdleTimer = () => {
               if (idleTimer) {

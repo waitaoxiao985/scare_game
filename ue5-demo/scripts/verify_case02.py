@@ -69,7 +69,7 @@ ROUTE = [
     [1065,-320,160,-3,90], "?Prompt", ":switch", "E", "?BranchCut SpinRate",
     [1106,-1309,160,-15,103], "?Prompt", ":mill", "E", "?Page", ":machine", "E", "?SawMill",
     [962,-425,160,-31,180], "?Prompt", ":slip", "E", "?Page", ":front", "R", "?Page", ":back", "E", "?HasCopy",
-    [960,-320,160,-3,90], "E", "Q", "?Done0 Count", "E", "?Count",
+    [960,-320,160,-3,90], ":meter_dark", "E", "Q", "?Done0 Count", "E", "?Count",
     [1607,-640,160,-3,0], "E", "Q", "?Notice Count", "E", "E", "?Done2 Count",
     [0,668,160,0,90], "E", 21, "?Open5",
     [0,1288,160,-3,90], "E", "E", "?Done4 Count",

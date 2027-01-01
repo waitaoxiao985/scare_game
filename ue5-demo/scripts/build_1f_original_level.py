@@ -174,6 +174,44 @@ EXTERIOR_HERO_WALL_OVERRIDES: Dict[str, Dict[str, Any]] = {
     },
 }
 
+# Verified genuine exterior room walls (VOID on exterior side) pierced with REAL see-through windows
+# + layered 1999 rainy-night courtyard/lightwell backdrops + shadow-casting exterior rain lights.
+EXTERIOR_CUTOUT_WINDOWS_1F: Dict[str, Dict[str, Any]] = {
+    "wall-f1-0,7|1,7": {
+        "label": "RealWin_1F_102Storage",
+        "interior_normal": (0.0, 1.0, 0.0),
+        "win_width_cm": 160.0,
+        "sill_z_cm": 110.0,
+        "lintel_z_cm": 225.0,
+        "is_lightwell": False,
+        "backdrop_dist_cm": 520.0,
+        "light_cd": 360.0,
+        "light_radius_cm": 720.0,
+    },
+    "wall-f1-4,7|4,8": {
+        "label": "RealWin_1F_DutyOffice",
+        "interior_normal": (1.0, 0.0, 0.0),
+        "win_width_cm": 160.0,
+        "sill_z_cm": 110.0,
+        "lintel_z_cm": 225.0,
+        "is_lightwell": False,
+        "backdrop_dist_cm": 520.0,
+        "light_cd": 320.0,
+        "light_radius_cm": 700.0,
+    },
+    "wall-f1-7,4|8,4": {
+        "label": "RealWin_1F_ToolRoom",
+        "interior_normal": (0.0, -1.0, 0.0),
+        "win_width_cm": 148.0,
+        "sill_z_cm": 112.0,
+        "lintel_z_cm": 227.0,
+        "is_lightwell": True,
+        "backdrop_dist_cm": 255.0,
+        "light_cd": 220.0,
+        "light_radius_cm": 520.0,
+    },
+}
+
 
 # ---------------------------------------------------------------------------
 # Deterministic Coordinate Conversion Contract
@@ -1249,7 +1287,7 @@ def _curated_1f_clutter_placements() -> List[Dict[str, Any]]:
         {
             "id": "Prop_1F_101BedroomSuitcase",
             "prop_id": "SM_Prop_VintageSuitcase",
-            "loc_cm": (735.0, -840.0, 0.0),
+            "loc_cm": (745.0, -518.0, 0.0),
             "rot_pyr": (0.0, 88.0, 0.0),
             "scale": (1.0, 1.0, 1.0),
             "collision": True,
@@ -2115,9 +2153,9 @@ def _ensure_wet_puddle_terrazzo_mi(ctx: Any, mis: Dict[str, Any]) -> Any:
         mel.set_material_instance_scalar_parameter_value(mic, "PuddleScale", 0.0028)
         mel.set_material_instance_scalar_parameter_value(mic, "PuddleBias", -0.22)
         mel.set_material_instance_scalar_parameter_value(mic, "PuddleContrast", 6.5)
-        mel.set_material_instance_scalar_parameter_value(mic, "WetRoughness", 0.035)
+        mel.set_material_instance_scalar_parameter_value(mic, "WetRoughness", 0.085)
         mel.set_material_instance_scalar_parameter_value(mic, "WetAlbedoDarken", 0.44)
-        mel.set_material_instance_scalar_parameter_value(mic, "WetNormalFlatten", 0.96)
+        mel.set_material_instance_scalar_parameter_value(mic, "WetNormalFlatten", 0.90)
         mel.update_material_instance(mic)
         ctx.asset_save_loaded(mic, only_if_is_dirty=False)
         return mic
@@ -2134,16 +2172,25 @@ def _apply_static_mesh_component_hygiene(
     affect_sdf: Optional[bool] = None,
     can_step_up: Optional[bool] = None,
     max_draw_distance: float = 0.0,
+    hidden_in_game: bool = False,
+    ignore_visibility_trace: bool = False,
 ) -> None:
-    """Apply uniform UE 5.9 static-mesh physics, Lumen SDF, and draw-distance culling hygiene."""
+    """Apply uniform UE 5.9 static-mesh physics, Lumen SDF, visibility-trace, and draw-distance culling hygiene."""
     if comp is None:
         return
     if hasattr(unreal, "ComponentMobility"):
         ctx.safe_set_prop(comp, "mobility", unreal.ComponentMobility.STATIC)
-    ctx.safe_set_prop(comp, "cast_shadow", bool(cast_shadow))
+    ctx.safe_set_prop(comp, "cast_shadow", bool(cast_shadow) and not bool(hidden_in_game))
     ctx.safe_set_prop(comp, "generate_overlap_events", False)
+    if hidden_in_game:
+        ctx.safe_set_prop(comp, "hidden_in_game", True)
+        if hasattr(comp, "set_hidden_in_game"):
+            try:
+                comp.set_hidden_in_game(True)
+            except Exception:
+                pass
     if affect_sdf is not None:
-        ctx.safe_set_prop(comp, "affect_distance_field_lighting", bool(affect_sdf))
+        ctx.safe_set_prop(comp, "affect_distance_field_lighting", bool(affect_sdf) and not bool(hidden_in_game))
     if hasattr(unreal, "CanBeCharacterBase"):
         allow_step = bool(collision) if can_step_up is None else bool(can_step_up)
         ctx.safe_set_prop(
@@ -2164,6 +2211,16 @@ def _apply_static_mesh_component_hygiene(
             comp.set_collision_profile_name("BlockAll", False)
         except Exception:
             pass
+        if ignore_visibility_trace and hasattr(unreal, "CollisionChannel") and hasattr(unreal, "CollisionResponseType"):
+            try:
+                comp.set_collision_response_to_channel(
+                    unreal.CollisionChannel.ECC_VISIBILITY, unreal.CollisionResponseType.ECR_IGNORE
+                )
+                comp.set_collision_response_to_channel(
+                    unreal.CollisionChannel.ECC_CAMERA, unreal.CollisionResponseType.ECR_IGNORE
+                )
+            except Exception:
+                pass
     if max_draw_distance > 0.0:
         ctx.safe_set_prop(comp, "ld_max_draw_distance", float(max_draw_distance))
         if hasattr(comp, "set_cull_distance"):
@@ -2226,6 +2283,8 @@ class _StaticInstanceBatcher:
         end_cull_cm: int = 0,
         prefer_ism: bool = False,
         fallback_label: str = "",
+        hidden_in_game: bool = False,
+        ignore_visibility_trace: bool = False,
     ) -> None:
         if mesh is None:
             return
@@ -2240,12 +2299,14 @@ class _StaticInstanceBatcher:
             "scale_xyz": (sx, sy, sz),
             "material_overrides": ov_clean,
             "collision": bool(collision),
-            "cast_shadow": bool(cast_shadow),
-            "affect_sdf": bool(affect_sdf),
+            "cast_shadow": bool(cast_shadow) and not bool(hidden_in_game),
+            "affect_sdf": bool(affect_sdf) and not bool(hidden_in_game),
             "can_step_up": bool(can_step_up),
             "start_cull_cm": int(max(0, start_cull_cm)),
             "end_cull_cm": int(max(0, end_cull_cm)),
             "prefer_ism": bool(prefer_ism),
+            "hidden_in_game": bool(hidden_in_game),
+            "ignore_visibility_trace": bool(ignore_visibility_trace),
             "folder": folder,
             "fallback_label": fallback_label or f"{group_label}_Fallback",
         }
@@ -2266,6 +2327,8 @@ class _StaticInstanceBatcher:
             entry["start_cull_cm"],
             entry["end_cull_cm"],
             entry["prefer_ism"],
+            entry["hidden_in_game"],
+            entry["ignore_visibility_trace"],
         )
         bucket = grp["buckets"].get(bkey)
         if bucket is None:
@@ -2279,6 +2342,8 @@ class _StaticInstanceBatcher:
                 "start_cull_cm": entry["start_cull_cm"],
                 "end_cull_cm": entry["end_cull_cm"],
                 "prefer_ism": entry["prefer_ism"],
+                "hidden_in_game": entry["hidden_in_game"],
+                "ignore_visibility_trace": entry["ignore_visibility_trace"],
                 "instances": [],
             }
             grp["buckets"][bkey] = bucket
@@ -2318,7 +2383,14 @@ class _StaticInstanceBatcher:
                     affect_sdf=e["affect_sdf"],
                     can_step_up=e["can_step_up"],
                     max_draw_distance=float(e["end_cull_cm"]),
+                    hidden_in_game=bool(e.get("hidden_in_game", False)),
+                    ignore_visibility_trace=bool(e.get("ignore_visibility_trace", False)),
                 )
+            if e.get("hidden_in_game", False) and hasattr(act, "set_actor_hidden_in_game"):
+                try:
+                    act.set_actor_hidden_in_game(True)
+                except Exception:
+                    pass
             act.set_actor_scale3d(unreal.Vector(*e["scale_xyz"]))
             spawned += 1
         return spawned
@@ -2444,6 +2516,8 @@ class _StaticInstanceBatcher:
                     affect_sdf=b["affect_sdf"],
                     can_step_up=b["can_step_up"],
                     max_draw_distance=0.0,  # Per-instance culling uses set_cull_distances below
+                    hidden_in_game=bool(b.get("hidden_in_game", False)),
+                    ignore_visibility_trace=bool(b.get("ignore_visibility_trace", False)),
                 )
                 if b["end_cull_cm"] > 0:
                     try:
@@ -2683,18 +2757,35 @@ def _spawn_sculpted_furniture_piece(
     brass_mat = mis.get("MI_Brass_Hardware") or mis.get("MI_Metal_RustedIron")
     pipe_mat = mis.get("MI_Metal_GalvanizedPipe") or mis.get("MI_Metal_RustedIron")
     conc_mat = mis.get("MI_Concrete_StructuralDamp") or main_mat
-    wet_mat = mis.get("MI_Exterior_WindowDark") or conc_mat
+    wet_mat = mis.get("MI_Night_BasinWater") or mis.get("MI_Exterior_WindowDark") or conc_mat
     bgrp = "Batch_1F_Furniture"
+
+    # Full-height Z=[0..190cm] invisible pawn blocker so BP_PTPlayerPawn (Z=160, R=28cm sphere) cannot clip through furniture,
+    # while ignoring ECC_Visibility/ECC_Camera so crosshair [E] traces to keys/notes/meters pass unobstructed!
+    add_prop_pawn_blocker(
+        ctx,
+        cube_sm,
+        batcher,
+        "Batch_1F_PawnBlockers",
+        "02_1F_ClutterProps/Collision",
+        None,
+        (cx, cy, 0.0),
+        0.0,
+        (1.0, 1.0, 1.0),
+        fallback_dims_cm=(max(16.0, sx - 2.0), max(16.0, sy - 2.0), 190.0),
+        label=f"PawnBlocker_{fid}",
+    )
 
     if style == "wash_sink":
         # Hollowed 1999 concrete public washroom sink trough resting on two concrete piers + riser pipes
         pier_h = sz - 26.0
         for side_tag, y_off in (("L", -sy * 0.36), ("R", sy * 0.36)):
             _spawn_box(ctx, cube_sm, (cx, cy + y_off, pier_h * 0.5), (sx - 8.0, 14.0, pier_h), conc_mat, f"{fid}_Pier{side_tag}", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
-        # Trough bottom slab + 4 raised rim walls creating genuine recessed wet basin!
+        # Trough bottom slab + 4 raised rim walls + standing animated ripple water surface (Z=75.5cm, realistic half-filled basin!)
         base_z = pier_h + 4.0
         _spawn_box(ctx, cube_sm, (cx, cy, base_z), (sx, sy, 8.0), conc_mat, f"{fid}_BasinFloor", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
-        _spawn_box(ctx, cube_sm, (cx, cy, base_z + 4.3), (sx - 14.0, sy - 14.0, 0.8), wet_mat, f"{fid}_WetSheen", folder, False, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1650)
+        water_z = pier_h + 8.0 + 9.5
+        _spawn_box(ctx, cube_sm, (cx, cy, water_z), (sx - 13.6, sy - 13.6, 1.2), wet_mat, f"{fid}_WetSheen", folder, False, False, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1400, end_cull_cm=1750)
         rim_h = 18.0
         rim_z = pier_h + 8.0 + rim_h * 0.5
         _spawn_box(ctx, cube_sm, (cx - sx * 0.5 + 3.5, cy, rim_z), (7.0, sy, rim_h), conc_mat, f"{fid}_RimS", folder, True, True, batcher=batcher, batch_group=bgrp, affect_sdf=False, start_cull_cm=1700, end_cull_cm=2000)
@@ -2892,6 +2983,352 @@ def _spawn_box(
     return act
 
 
+def add_prop_pawn_blocker(
+    ctx: Any,
+    cube_mesh: Any,
+    batcher: Optional[_StaticInstanceBatcher],
+    batch_group: str,
+    folder: str,
+    sm: Any,
+    loc_cm: Tuple[float, float, float],
+    yaw_deg: float,
+    scale_xyz: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+    *,
+    fallback_dims_cm: Optional[Tuple[float, float, float]] = None,
+    label: str = "PawnBlocker",
+    blocker_height_cm: float = 190.0,
+) -> Optional[Any]:
+    """
+    Create or batch a tight rotated Z=[0..190cm] invisible blocking volume matching a floor prop's exact XY
+    bounding footprint so BP_PTPlayerPawn (DefaultPawn sphere R=28cm constrained at Z=160cm) stops cleanly
+    against tables, stools, bicycles, suitcases, crates, cabinets, and PalmetroCity trash bags!
+    Sets ECC_Visibility=IGNORE & ECC_Camera=IGNORE so crosshair [E] traces to keys/notes/meters never jam.
+    """
+    if cube_mesh is None:
+        return None
+    sx_s, sy_s, _sz_s = float(scale_xyz[0]), float(scale_xyz[1]), float(scale_xyz[2])
+    local_cx, local_cy = 0.0, 0.0
+    dim_x, dim_y = 0.0, 0.0
+    if sm is not None and hasattr(sm, "get_bounding_box"):
+        try:
+            bb = sm.get_bounding_box()
+            bmin, bmax = bb.min, bb.max
+            dim_x = max(12.0, float(bmax.x - bmin.x) * abs(sx_s))
+            dim_y = max(12.0, float(bmax.y - bmin.y) * abs(sy_s))
+            local_cx = float(bmin.x + bmax.x) * 0.5 * sx_s
+            local_cy = float(bmin.y + bmax.y) * 0.5 * sy_s
+        except Exception:
+            dim_x, dim_y = 0.0, 0.0
+    if (dim_x <= 0.0 or dim_y <= 0.0) and fallback_dims_cm is not None:
+        dim_x = max(12.0, float(fallback_dims_cm[0]) * abs(sx_s))
+        dim_y = max(12.0, float(fallback_dims_cm[1]) * abs(sy_s))
+    if dim_x <= 0.0 or dim_y <= 0.0:
+        return None
+
+    # Trim 4% margin (max 2.5cm) for tight natural feel without invisible air cushioning
+    dim_x = max(14.0, dim_x - min(2.5, dim_x * 0.04))
+    dim_y = max(14.0, dim_y - min(2.5, dim_y * 0.04))
+    rad = math.radians(float(yaw_deg))
+    wx = float(loc_cm[0]) + local_cx * math.cos(rad) - local_cy * math.sin(rad)
+    wy = float(loc_cm[1]) + local_cx * math.sin(rad) + local_cy * math.cos(rad)
+    wz = float(blocker_height_cm) * 0.5
+    b_scale = (dim_x / 100.0, dim_y / 100.0, float(blocker_height_cm) / 100.0)
+
+    if batcher is not None:
+        batcher.add_instance(
+            batch_group,
+            folder,
+            cube_mesh,
+            (wx, wy, wz),
+            (0.0, float(yaw_deg), 0.0),
+            b_scale,
+            material_overrides=None,
+            collision=True,
+            cast_shadow=False,
+            affect_sdf=False,
+            can_step_up=False,
+            prefer_ism=False,
+            fallback_label=label,
+            hidden_in_game=True,
+            ignore_visibility_trace=True,
+        )
+        return None
+
+    act = ctx.spawn_actor(
+        unreal.StaticMeshActor,
+        (wx, wy, wz),
+        unreal.Rotator(roll=0.0, pitch=0.0, yaw=float(yaw_deg)),
+        label=label,
+        folder=folder,
+    )
+    if act is None:
+        return None
+    if hasattr(act, "set_actor_tick_enabled"):
+        try:
+            act.set_actor_tick_enabled(False)
+        except Exception:
+            pass
+    if hasattr(act, "set_actor_hidden_in_game"):
+        try:
+            act.set_actor_hidden_in_game(True)
+        except Exception:
+            pass
+    smc = ctx.safe_get_prop(act, "static_mesh_component")
+    if smc is not None:
+        smc.set_static_mesh(cube_mesh)
+        _apply_static_mesh_component_hygiene(
+            ctx,
+            smc,
+            cast_shadow=False,
+            collision=True,
+            affect_sdf=False,
+            can_step_up=False,
+            hidden_in_game=True,
+            ignore_visibility_trace=True,
+        )
+    act.set_actor_scale3d(unreal.Vector(*b_scale))
+    return act
+
+
+def spawn_exterior_courtyard_backdrop(
+    ctx: Any,
+    plane_sm: Any,
+    plane_u: Tuple[float, float, float],
+    plane_v: Tuple[float, float, float],
+    wall_center_cm: Tuple[float, float, float],
+    in_normal: Tuple[float, float, float],
+    mis: Dict[str, Any],
+    label: str,
+    folder: str,
+    *,
+    is_lightwell: bool = False,
+    backdrop_dist_cm: float = 520.0,
+    dims_cm: Optional[Tuple[float, float]] = None,
+    add_rain_curtain: bool = True,
+    rain_dims_cm: Tuple[float, float] = (240.0, 220.0),
+) -> None:
+    """Place a moody 1999 rainy-night courtyard or lightwell exterior panorama + optional falling rain curtain."""
+    if plane_sm is None:
+        return
+    nx, ny = float(in_normal[0]), float(in_normal[1])
+    ox, oy = -nx, -ny
+    wx, wy = float(wall_center_cm[0]), float(wall_center_cm[1])
+    bg_mi = mis.get("MI_Night_LightwellBackdrop" if is_lightwell else "MI_Night_CourtyardBackdrop")
+    if bg_mi is not None:
+        bg_dims = dims_cm if dims_cm is not None else ((360.0, 320.0) if is_lightwell else (780.0, 560.0))
+        bg_z = 165.0 if is_lightwell else 192.0
+        bg_loc = (wx + ox * float(backdrop_dist_cm), wy + oy * float(backdrop_dist_cm), bg_z)
+        _spawn_wall_card(
+            ctx,
+            plane_sm,
+            plane_u,
+            plane_v,
+            bg_loc,
+            (nx, ny, 0.0),
+            bg_dims,
+            bg_mi,
+            f"{label}_Backdrop",
+            folder,
+            standoff_cm=0.0,
+            end_cull_cm=2800,
+        )
+    if add_rain_curtain:
+        rain_mi = mis.get("MI_Rain_Streak_Near") or mis.get("MI_Rain_Streak_Mid")
+        if rain_mi is not None:
+            r_loc = (wx + ox * 46.0, wy + oy * 46.0, 170.0)
+            _spawn_wall_card(
+                ctx,
+                plane_sm,
+                plane_u,
+                plane_v,
+                r_loc,
+                (nx, ny, 0.0),
+                rain_dims_cm,
+                rain_mi,
+                f"{label}_Rain",
+                folder,
+                standoff_cm=0.0,
+                end_cull_cm=2200,
+            )
+
+
+def build_real_exterior_window(
+    ctx: Any,
+    cube_sm: Any,
+    plane_sm: Any,
+    plane_u: Tuple[float, float, float],
+    plane_v: Tuple[float, float, float],
+    *,
+    wall_center_xy: Tuple[float, float],
+    wall_length_cm: float,
+    wall_thick_cm: float,
+    is_x_aligned: bool,
+    in_normal: Tuple[float, float, float],
+    dado_mat: Any,
+    upper_mat: Any,
+    rail_mat: Any,
+    mis: Dict[str, Any],
+    spec: Dict[str, Any],
+    arch_folder: str,
+    ext_folder: str,
+    light_folder: str,
+    batcher: Optional[_StaticInstanceBatcher] = None,
+    arch_batch_group: str = "Batch_1F_ArchStatic",
+    trim_batch_group: str = "Batch_1F_TrimAndConduit",
+    blocker_batch_group: str = "Batch_1F_PawnBlockers",
+    light_prefix: str = "Light_RealWin_",
+) -> None:
+    """
+    Physically pierce a genuine exterior wall segment (outside == VOID) with a real see-through
+    window opening (below-sill wall + above-lintel wall + left/right piers), mount SM_Blender_Window_Real
+    (pivot=cutout center, nominal 160x115cm, interior +Y_ue, yaw=atan2(-nx, ny)) with rainy translucent glass,
+    place a layered 1999 rainy-night courtyard/lightwell backdrop + rain curtain outside, and spawn ONE
+    shadow-casting exterior rain-night SpotLight OUTSIDE shooting IN through the real opening!
+    """
+    cx, cy = float(wall_center_xy[0]), float(wall_center_xy[1])
+    nx, ny = float(in_normal[0]), float(in_normal[1])
+    ox, oy = -nx, -ny
+    label = str(spec["label"])
+    win_w = min(float(spec.get("win_width_cm", 160.0)), wall_length_cm - 56.0)
+    sill_z = float(spec.get("sill_z_cm", 110.0))
+    lintel_z = float(spec.get("lintel_z_cm", 225.0))
+    win_h = max(60.0, lintel_z - sill_z)
+    win_mid_z = (sill_z + lintel_z) * 0.5
+    pier_w = max(24.0, (wall_length_cm - win_w) * 0.5)
+    pier_off = (win_w + pier_w) * 0.5
+
+    def _wbox(x: float, y: float, z: float, along: float, across: float, height: float, mat: Any, tag: str, col: bool = True, shd: bool = True, grp: str = arch_batch_group, sdf: bool = True) -> None:
+        sx = along if is_x_aligned else across
+        sy = across if is_x_aligned else along
+        _spawn_box(
+            ctx, cube_sm, (x, y, z), (sx, sy, height), mat, f"{label}_{tag}", arch_folder,
+            cast_shadow=shd, collision=col, batcher=batcher, batch_group=grp, affect_sdf=sdf,
+        )
+
+    # 1) Pierced solid masonry wall around the real opening: below sill, above lintel, left & right piers
+    _wbox(cx, cy, sill_z * 0.5, wall_length_cm, wall_thick_cm, sill_z, dado_mat, "BelowSill")
+    top_h = max(12.0, CEILING_HEIGHT_CM - lintel_z)
+    _wbox(cx, cy, lintel_z + top_h * 0.5, wall_length_cm, wall_thick_cm, top_h, upper_mat, "AboveLintel")
+    for side_tag, sgn in (("L", -1.0), ("R", 1.0)):
+        px = cx + (sgn * pier_off if is_x_aligned else 0.0)
+        py = cy + (0.0 if is_x_aligned else sgn * pier_off)
+        if sill_z < DADO_HEIGHT_CM:
+            dado_rem = DADO_HEIGHT_CM - sill_z
+            _wbox(px, py, sill_z + dado_rem * 0.5, pier_w, wall_thick_cm, dado_rem, dado_mat, f"PierDado{side_tag}")
+            up_rem = lintel_z - DADO_HEIGHT_CM
+            if up_rem > 1.0:
+                _wbox(px, py, DADO_HEIGHT_CM + up_rem * 0.5, pier_w, wall_thick_cm, up_rem, upper_mat, f"PierUp{side_tag}")
+        else:
+            _wbox(px, py, win_mid_z, pier_w, wall_thick_cm, win_h, upper_mat, f"Pier{side_tag}")
+        # Dado rail & skirt trim strictly on solid wall sections (never across opening!)
+        if rail_mat is not None and pier_w >= 30.0:
+            _wbox(px, py, DADO_HEIGHT_CM, pier_w - 2.0, wall_thick_cm + 3.2, 4.4, rail_mat, f"PierRail{side_tag}", col=False, shd=False, grp=trim_batch_group, sdf=False)
+    # Continuous baseboard skirt & ceiling cornice (outside vertical opening range!)
+    _wbox(cx, cy, 6.0, wall_length_cm - 4.0, wall_thick_cm + 2.6, 12.0, mis.get("MI_Concrete_StructuralDamp"), "Skirt", col=False, shd=False, grp=trim_batch_group, sdf=False)
+    _wbox(cx, cy, CEILING_HEIGHT_CM - 6.5, wall_length_cm - 4.0, wall_thick_cm + 4.6, 13.0, mis.get("MI_Concrete_StructuralDamp"), "Cornice", col=False, shd=False, grp=trim_batch_group, sdf=False)
+
+    # Invisible full-height window glass collision barrier so player cannot pass through the opening
+    add_prop_pawn_blocker(
+        ctx, cube_sm, batcher, blocker_batch_group, arch_folder, None,
+        (cx, cy, 0.0), 0.0, (1.0, 1.0, 1.0),
+        fallback_dims_cm=((win_w, wall_thick_cm + 2.0, 260.0) if is_x_aligned else (wall_thick_cm + 2.0, win_w, 260.0)),
+        label=f"{label}_GlassBlock", blocker_height_cm=260.0,
+    )
+
+    # 2) Mount Blender SM_Blender_Window_Real (160x115cm cutout center pivot, interior=+Y_ue, yaw=atan2(-nx, ny))
+    win_sm = ctx.asset_load("/Game/Meshes/BlenderProps_1F/SM_Blender_Window_Real")
+    win_yaw = _normal_to_blender_arch_yaw(nx, ny)
+    if win_sm is not None:
+        w_act = ctx.spawn_actor(
+            unreal.StaticMeshActor,
+            (cx, cy, win_mid_z),
+            unreal.Rotator(roll=0.0, pitch=0.0, yaw=win_yaw),
+            label=label,
+            folder=arch_folder,
+        )
+        if w_act is not None:
+            if hasattr(w_act, "set_actor_tick_enabled"):
+                try:
+                    w_act.set_actor_tick_enabled(False)
+                except Exception:
+                    pass
+            smc = ctx.safe_get_prop(w_act, "static_mesh_component")
+            if smc is not None:
+                smc.set_static_mesh(win_sm)
+                _apply_static_mesh_component_hygiene(
+                    ctx, smc, cast_shadow=True, collision=False, affect_sdf=False, can_step_up=False, max_draw_distance=2600.0
+                )
+                # Ensure translucent rainy glass slot is crisp & clearly recognizable
+                rain_glass_mi = mis.get("MI_Night_RainWindowGlass")
+                if rain_glass_mi is not None:
+                    for s_idx in range(smc.get_num_materials()):
+                        m_cur = smc.get_material(s_idx)
+                        if m_cur is not None and ("RainGlass" in m_cur.get_name() or "Glass_Dirty" in m_cur.get_name()):
+                            smc.set_material(s_idx, rain_glass_mi)
+            w_act.set_actor_scale3d(unreal.Vector(win_w / 160.0, 1.0, win_h / 115.0))
+    else:
+        # Clean sculpted 3D fallback if SM_Blender_Window_Real is absent: green steel sash + iron security bars + translucent rainy glass!
+        steel_m = mis.get("MI_Metal_GreenPaintedRust") or mis.get("MI_Metal_RustedIron")
+        iron_m = mis.get("MI_Metal_RustedIron") or steel_m
+        conc_m = mis.get("MI_Concrete_StructuralDamp")
+        glass_m = mis.get("MI_Night_RainWindowGlass") or mis.get("MI_Glass_Dirty")
+        _wbox(cx, cy, sill_z - 2.0, win_w + 14.0, wall_thick_cm + 10.0, 5.0, conc_m, "Sill", col=False, shd=True, grp=trim_batch_group, sdf=False)
+        _wbox(cx, cy, sill_z + 2.0, win_w, 6.0, 4.0, steel_m, "FrameB", col=False, shd=True, grp=trim_batch_group, sdf=False)
+        _wbox(cx, cy, lintel_z - 2.0, win_w, 6.0, 4.0, steel_m, "FrameT", col=False, shd=True, grp=trim_batch_group, sdf=False)
+        _wbox(cx, cy, win_mid_z, 4.0, 6.0, win_h, steel_m, "MullionC", col=False, shd=True, grp=trim_batch_group, sdf=False)
+        _wbox(cx, cy, sill_z + win_h * 0.68, win_w, 6.0, 3.6, steel_m, "Transom", col=False, shd=True, grp=trim_batch_group, sdf=False)
+        for bi in range(-3, 4):
+            bx = cx + ox * 7.5 + (bi * (win_w / 8.0) if is_x_aligned else 0.0)
+            by = cy + oy * 7.5 + (0.0 if is_x_aligned else bi * (win_w / 8.0))
+            _wbox(bx, by, win_mid_z, 1.6, 1.6, win_h, iron_m, f"Bar{bi+4}", col=False, shd=True, grp=trim_batch_group, sdf=False)
+        if glass_m is not None:
+            _spawn_wall_card(ctx, plane_sm, plane_u, plane_v, (cx, cy, win_mid_z), (nx, ny, 0.0), (win_w - 4.0, win_h - 4.0), glass_m, f"{label}_Glass", arch_folder, standoff_cm=0.0)
+
+    # 3) Layered 1999 rainy-night exterior backdrop + falling rain streaks outside the opening
+    is_lw = bool(spec.get("is_lightwell", False))
+    bg_dist = float(spec.get("backdrop_dist_cm", 255.0 if is_lw else 520.0))
+    spawn_exterior_courtyard_backdrop(
+        ctx, plane_sm, plane_u, plane_v, (cx, cy, 0.0), (nx, ny, 0.0), mis, label, ext_folder,
+        is_lightwell=is_lw, backdrop_dist_cm=bg_dist, add_rain_curtain=True,
+        rain_dims_cm=(win_w + 80.0, win_h + 75.0),
+    )
+
+    # 4) Physically grounded exterior rain-night SpotLight OUTSIDE shooting IN through the real cut-out opening (cast_shadows=True!)
+    light_cd = float(spec.get("light_cd", 260.0))
+    if light_cd > 0.0:
+        ext_off = 195.0 if is_lw else 310.0
+        l_loc = (cx + ox * ext_off, cy + oy * ext_off, lintel_z + (42.0 if is_lw else 58.0))
+        l_tgt = (cx + nx * 185.0, cy + ny * 185.0, 20.0)
+        l_rot = ctx.compute_look_at_rotator(l_loc, l_tgt)
+        sp = ctx.spawn_actor(unreal.SpotLight, l_loc, l_rot, label=f"{light_prefix}{label}", folder=light_folder)
+        if sp is not None:
+            if hasattr(sp, "set_actor_tick_enabled"):
+                try:
+                    sp.set_actor_tick_enabled(False)
+                except Exception:
+                    pass
+            c = ctx.safe_get_prop(sp, "spot_light_component")
+            if hasattr(unreal, "ComponentMobility"):
+                ctx.safe_set_prop(c, "mobility", unreal.ComponentMobility.MOVABLE)
+            units_cd = getattr(unreal.LightUnits, "CANDELAS", None) if hasattr(unreal, "LightUnits") else None
+            if units_cd is not None:
+                ctx.safe_set_prop(c, "intensity_units", units_cd)
+            ctx.safe_set_prop(c, "intensity", light_cd)
+            ctx.safe_set_prop(c, "use_temperature", False)
+            ctx.safe_set_prop(c, "light_color", ctx.make_rgb_color(114, 166, 214))
+            ctx.safe_set_prop(c, "inner_cone_angle", 16.0)
+            ctx.safe_set_prop(c, "outer_cone_angle", 38.0 if is_lw else 36.0)
+            ctx.safe_set_prop(c, "attenuation_radius", float(spec.get("light_radius_cm", 540.0 if is_lw else 720.0)))
+            ctx.safe_set_prop(c, "source_radius", 2.0)
+            ctx.safe_set_prop(c, "specular_scale", 0.58)
+            ctx.safe_set_prop(c, "cast_shadows", True)
+            ctx.safe_set_prop(c, "volumetric_scattering_intensity", 2.6 if not is_lw else 1.8)
+            ctx.safe_set_prop(c, "max_draw_distance", 1750.0)
+            ctx.safe_set_prop(c, "max_distance_fade_range", 350.0)
+            ctx.safe_set_prop(c, "affect_translucent_lighting", False)
+            ctx.safe_set_prop(c, "cast_volumetric_shadow", False)
+
+
 def _spawn_wall_card(
     ctx: Any,
     plane_sm: Any,
@@ -2996,6 +3433,19 @@ def populate_1f_original_world(
     """
     data = load_original_1f_data()
     mis = _resolve_mi_lookup(ctx, mi_lookup)
+    try:
+        import patrol_night as _pn
+        _pn_mats = _pn.prepare()
+        for _k, _dest in (
+            ("BasinWater", "MI_Night_BasinWater"),
+            ("CourtyardBackdrop", "MI_Night_CourtyardBackdrop"),
+            ("LightwellBackdrop", "MI_Night_LightwellBackdrop"),
+            ("RainWindowGlass", "MI_Night_RainWindowGlass"),
+        ):
+            if _pn_mats.get(_k) is not None:
+                mis[_dest] = _pn_mats[_k]
+    except Exception as _pn_exc:
+        ctx.log_warn(f"[1F_Orig] Early patrol_night material prepare skipped: {_pn_exc}")
     decal_mis = _resolve_decal_mi_lookup(ctx, decal_mi_lookup)
     prop_meshes = _resolve_prop_meshes(ctx, clutter_assets)
     arch_meshes = _resolve_arch_meshes(ctx, meshes)
@@ -3274,7 +3724,51 @@ def populate_1f_original_world(
                     )
                 # Scale 288x310cm hero bay seamlessly to 320x320cm 1F grid cell (zero seams/gaps!)
                 h_act.set_actor_scale3d(unreal.Vector(320.0 / 288.0, 1.0, 320.0 / 310.0))
+                if hero_ov["mesh"] == "SM_Wall_Bay_Window":
+                    # Upgrade window glass to clearly recognizable rainy translucent glass + add layered courtyard night panorama
+                    if smc is not None and mis.get("MI_Night_RainWindowGlass") is not None:
+                        for s_idx in range(smc.get_num_materials()):
+                            m_cur = smc.get_material(s_idx)
+                            if m_cur is not None and "Glass_Dirty" in m_cur.get_name():
+                                smc.set_material(s_idx, mis["MI_Night_RainWindowGlass"])
+                    spawn_exterior_courtyard_backdrop(
+                        ctx, plane_sm, plane_u, plane_v, h_loc, (nx, ny, 0.0), mis,
+                        hero_ov["label"], "01_1F_Exterior/Backdrops",
+                        is_lightwell=False, backdrop_dist_cm=620.0, dims_cm=(920.0, 620.0), add_rain_curtain=False,
+                    )
                 wall_count += 1
+            continue
+
+        # Check if this genuine exterior room wall should be pierced with a REAL see-through window!
+        cut_ov = EXTERIOR_CUTOUT_WINDOWS_1F.get(wid)
+        if cut_ov is not None:
+            dado_mat, upper_mat, rail_mat = wall_theme_mats.get(w["wall_theme"], wall_theme_mats["corridor"])
+            build_real_exterior_window(
+                ctx, cube_sm, plane_sm, plane_u, plane_v,
+                wall_center_xy=w["center_xy_cm"],
+                wall_length_cm=w["length_cm"],
+                wall_thick_cm=w["thickness_cm"],
+                is_x_aligned=w["is_x_aligned"],
+                in_normal=cut_ov["interior_normal"],
+                dado_mat=dado_mat,
+                upper_mat=upper_mat,
+                rail_mat=rail_mat,
+                mis=mis,
+                spec=cut_ov,
+                arch_folder="01_1F_Architecture/ExteriorOpenings",
+                ext_folder="01_1F_Exterior/Backdrops",
+                light_folder="03_1F_Lighting/Exterior",
+                batcher=batcher,
+                arch_batch_group="Batch_1F_ArchStatic",
+                trim_batch_group="Batch_1F_TrimAndConduit",
+                blocker_batch_group="Batch_1F_PawnBlockers",
+                light_prefix="Light_1F_RealWin_",
+            )
+            for pt in (w["p1_cm"], w["p2_cm"]):
+                key = (round(pt[0], 1), round(pt[1], 1))
+                if key not in door_jamb_pts:
+                    corner_candidates[key] = corner_candidates.get(key, 0) + 1
+            wall_count += 1
             continue
 
         cx, cy = w["center_xy_cm"]
@@ -4010,6 +4504,12 @@ def populate_1f_original_world(
         "SM_Prop_IronMailbox_90s",
         "SM_Prop_RedEmbroideredShoes",
     }
+    NON_BLOCKING_CLUTTER_PROPS = {
+        "SM_Prop_ScatteredNotices",
+        "SM_Prop_RedEmbroideredShoes",
+        "SM_Prop_IronMailbox_90s",
+        "SM_Prop_VintageThermos",
+    }
     NON_NANITE_CLUTTER_PROPS = {"SM_Prop_ScatteredNotices"}
     prop_count = 0
     primary_bucket_loc: Tuple[float, float, float] = (-124.0, -495.0, 28.0)
@@ -4021,7 +4521,12 @@ def populate_1f_original_world(
         loc = p["loc_cm"]
         pyr = p["rot_pyr"]
         scl = p.get("scale", (1.0, 1.0, 1.0))
-        col_flag = bool(p.get("collision", True))
+        should_block = (
+            pid not in NON_BLOCKING_CLUTTER_PROPS
+            and not p.get("on_table")
+            and not p.get("wall_mounted")
+        )
+        col_flag = bool(p.get("collision", True)) or should_block
         is_small = pid in SMALL_CLUTTER_PROPS
         batcher.add_instance(
             "Batch_1F_ClutterProps",
@@ -4031,7 +4536,7 @@ def populate_1f_original_world(
             pyr,
             scl,
             collision=col_flag,
-            cast_shadow=col_flag,
+            cast_shadow=col_flag and (not is_small),
             affect_sdf=False,
             can_step_up=False,
             start_cull_cm=1400 if is_small else 1650,
@@ -4039,6 +4544,11 @@ def populate_1f_original_world(
             prefer_ism=(pid not in NON_NANITE_CLUTTER_PROPS),
             fallback_label=p["id"],
         )
+        if should_block:
+            add_prop_pawn_blocker(
+                ctx, cube_sm, batcher, "Batch_1F_PawnBlockers", "02_1F_ClutterProps/Collision",
+                sm, loc, pyr[1], scl, label=f"PawnBlocker_{p['id']}",
+            )
         prop_count += 1
         if p.get("is_primary_bucket"):
             primary_bucket_loc = (float(loc[0]), float(loc[1]), float(loc[2]) + 28.0)
@@ -4329,7 +4839,7 @@ def populate_1f_original_world(
                 ctx.safe_set_prop(c, "temperature", float(temp_k))
             ctx.safe_set_prop(c, "light_color", ctx.make_rgb_color(rgb[0], rgb[1], rgb[2]))
             ctx.safe_set_prop(c, "attenuation_radius", float(radius_cm))
-            ctx.safe_set_prop(c, "source_radius", 8.0)
+            ctx.safe_set_prop(c, "source_radius", 2.6)
             ctx.safe_set_prop(c, "cast_shadows", bool(cast_shadows))
             ctx.safe_set_prop(c, "volumetric_scattering_intensity", float(vol_scatter))
             _apply_light_culling(
@@ -4399,7 +4909,7 @@ def populate_1f_original_world(
             ctx.safe_set_prop(c, "inner_cone_angle", float(inner_deg))
             ctx.safe_set_prop(c, "outer_cone_angle", float(outer_deg))
             ctx.safe_set_prop(c, "attenuation_radius", float(radius_cm))
-            ctx.safe_set_prop(c, "source_radius", 6.0)
+            ctx.safe_set_prop(c, "source_radius", 2.6)
             ctx.safe_set_prop(c, "cast_shadows", bool(cast_shadows))
             ctx.safe_set_prop(c, "volumetric_scattering_intensity", float(vol_scatter))
             _apply_light_culling(
@@ -4460,7 +4970,8 @@ def populate_1f_original_world(
             ctx.safe_set_prop(c, "inner_cone_angle", float(inner_deg))
             ctx.safe_set_prop(c, "outer_cone_angle", float(outer_deg))
             ctx.safe_set_prop(c, "attenuation_radius", float(radius_cm))
-            ctx.safe_set_prop(c, "source_radius", 3.5)
+            ctx.safe_set_prop(c, "source_radius", 1.6)
+            ctx.safe_set_prop(c, "specular_scale", 0.22)
             ctx.safe_set_prop(c, "cast_shadows", bool(cast_shadows))
             ctx.safe_set_prop(c, "volumetric_scattering_intensity", float(vol_scatter))
             _apply_light_culling(
@@ -4478,11 +4989,9 @@ def populate_1f_original_world(
     #   at attenuation_radius + 1000..1200cm to eliminate through-wall lighting & VSM evaluation with zero pop!
     need_corridor_fix = ceil_bay_sm is None
     # 1) South Foyer warm tungsten pool (Hero corridor -> full distance)
-    _add_pendant_spot("Light_1F_Foyer_Sodium", (-308.0, 0.0, 256.0), 128.0, 3050.0, NEUTRAL_WARM_RGB, 420.0, True, 2.8, 34.0, 74.0, False, add_fixture=need_corridor_fix)
+    _add_pendant_spot("Light_1F_Foyer_Sodium", (-308.0, 0.0, 256.0), 134.0, 3050.0, NEUTRAL_WARM_RGB, 420.0, True, 2.8, 34.0, 74.0, False, add_fixture=need_corridor_fix)
     # 2) Main Corridor Center T-Junction (Hero corridor -> full distance, grazes sign-1f-mid!)
-    _add_pendant_spot("Light_1F_MainCorridor_Center", (0.0, 12.0, 256.0), 142.0, 3000.0, NEUTRAL_WARM_RGB, 440.0, True, 3.0, 36.0, 76.0, False, add_fixture=need_corridor_fix, target_offset_xy=(26.0, 0.0))
-    # 2b) Soft non-shadow upper-plaster ceiling bounce at Main Corridor T-junction (dimmed in sync, far-culled!)
-    _add_point_light("Light_1F_MainCenter_Bounce", (0.0, 12.0, 232.0), 20.0, 3100.0, NEUTRAL_WARM_RGB, 340.0, False, 0.4, False, add_fixture=False, max_draw_distance=1440.0, fade_range=350.0)
+    _add_pendant_spot("Light_1F_MainCorridor_Center", (0.0, 12.0, 256.0), 148.0, 3000.0, NEUTRAL_WARM_RGB, 440.0, True, 3.0, 36.0, 76.0, False, add_fixture=need_corridor_fix, target_offset_xy=(26.0, 0.0))
     # 3) Main Corridor West Mid — LIVE BP_FlickerLamp (Hero corridor -> full distance!)
     if need_corridor_fix:
         _spawn_caged_pendant_fixture((0.0, -628.0, 264.0), "MI_Emissive_Bulb_Flicker", "Light_1F_MainCorridor_Flicker")
@@ -4498,7 +5007,9 @@ def populate_1f_original_world(
             fl_lc = ctx.safe_get_prop(fl_act, "flicker_light")
             if fl_lc is not None:
                 ctx.safe_set_prop(fl_lc, "cast_shadows", False)
-                ctx.safe_set_prop(fl_lc, "attenuation_radius", 390.0)
+                ctx.safe_set_prop(fl_lc, "attenuation_radius", 360.0)
+                ctx.safe_set_prop(fl_lc, "source_radius", 2.4)
+                ctx.safe_set_prop(fl_lc, "specular_scale", 0.55)
             try:
                 import corridor_flicker_director as _cfd
 
@@ -4522,31 +5033,29 @@ def populate_1f_original_world(
                 }
             )
     else:
-        _add_pendant_spot("Light_1F_MainCorridor_WestDim", (0.0, -628.0, 256.0), 66.0, 4700.0, NEUTRAL_COOL_RGB, 390.0, True, 2.0, 32.0, 72.0, False, add_fixture=False)
+        _add_pendant_spot("Light_1F_MainCorridor_WestDim", (0.0, -628.0, 256.0), 66.0, 4700.0, NEUTRAL_COOL_RGB, 360.0, True, 2.0, 32.0, 72.0, False, add_fixture=False)
     if need_corridor_fix:
         _spawn_caged_pendant_fixture((0.0, -308.0, 264.0), "MI_Emissive_Bulb_Dead", "Dead_MainW1")
         _spawn_caged_pendant_fixture((0.0, -948.0, 264.0), "MI_Emissive_Bulb_Dead", "Dead_MainW2")
         _spawn_caged_pendant_fixture((0.0, 652.0, 264.0), "MI_Emissive_Bulb_Dead", "Dead_MainE1")
     # 4) Main Corridor East warm pool (Hero corridor -> full distance)
     _add_pendant_spot("Light_1F_MainCorridor_East", (0.0, 332.0, 256.0), 104.0, 2980.0, NEUTRAL_WARM_RGB, 410.0, True, 2.4, 34.0, 74.0, False, add_fixture=need_corridor_fix)
-    # 5) West Link Corridor dim warm pool (non-shadow fill, far-culled behind walls)
-    _add_point_light("Light_1F_WestLink", (332.0, -1280.0, 248.0), 40.0, 3000.0, NEUTRAL_WARM_RGB, 380.0, False, 1.4, False, add_fixture=need_corridor_fix, max_draw_distance=1480.0, fade_range=350.0)
-    # 6) North Rear Bike Corridor warm tungsten pools (separated by 2 walls from Main Corridor -> graceful far fade!)
-    _add_pendant_spot("Light_1F_RearCorridor_W", (960.0, -628.0, 256.0), 100.0, 3020.0, NEUTRAL_WARM_RGB, 430.0, True, 2.4, 34.0, 74.0, False, add_fixture=need_corridor_fix, max_draw_distance=1630.0, fade_range=350.0)
-    _add_point_light("Light_1F_RearCorridor_E", (960.0, 652.0, 248.0), 40.0, 2950.0, NEUTRAL_WARM_RGB, 410.0, False, 1.4, False, add_fixture=need_corridor_fix, max_draw_distance=1510.0, fade_range=350.0)
-    # 7) Room Lights (tight room-bounded radii + graceful far-cull at radius + 1100cm, fade 350cm -> big VSM/GPU win!)
-    _add_point_light("Light_1F_DutyOffice_DeskLamp", (-590.0, -245.0, 132.0), 38.0, 2900.0, NEUTRAL_WARM_RGB, 260.0, False, 1.2, True, add_fixture=False, max_draw_distance=1360.0, fade_range=350.0)
-    _add_point_light("Light_1F_DutyOffice_NoteSpill", (-445.0, -485.0, 252.0), 42.0, 3050.0, NEUTRAL_WARM_RGB, 340.0, False, 1.2, True, add_fixture=True, is_fluorescent=False, max_draw_distance=1440.0, fade_range=350.0)
-    _add_pendant_spot("Light_1F_101Parlor_Lantern", (315.0, -830.0, 256.0), 124.0, 3300.0, NEUTRAL_WARM_RGB, 400.0, True, 1.8, 36.0, 76.0, True, add_fixture=True, is_fluorescent=False, max_draw_distance=1500.0, fade_range=350.0, affect_translucent=False)
-    _add_point_light("Light_1F_101Bedroom_Dim", (640.0, -800.0, 252.0), 26.0, 3100.0, NEUTRAL_WARM_RGB, 340.0, False, 0.9, True, add_fixture=True, is_fluorescent=False, max_draw_distance=1440.0, fade_range=350.0)
-    _add_pendant_spot("Light_1F_Washroom_Cold", (480.0, -160.0, 286.0), 94.0, 4900.0, NEUTRAL_COOL_RGB, 410.0, True, 2.0, 36.0, 74.0, True, add_fixture=True, is_fluorescent=True, bulb_mi_key="MI_Emissive_Bulb_Flicker", max_draw_distance=1510.0, fade_range=350.0, affect_translucent=False)
-    # Room C (102 Storage) uses distinct cool-white utility light contrasting warmly with Duty Office & 101 Parlor
-    _add_point_light("Light_1F_102Storage_Dim", (-480.0, -1120.0, 252.0), 34.0, 5000.0, NEUTRAL_COOL_RGB, 390.0, False, 1.1, True, add_fixture=True, is_fluorescent=True, bulb_mi_key="MI_Emissive_Bulb_Flicker", max_draw_distance=1490.0, fade_range=350.0)
-    _add_point_light("Light_1F_ToolRoom_Cold", (480.0, 480.0, 286.0), 40.0, 4700.0, NEUTRAL_COOL_RGB, 390.0, False, 1.4, True, add_fixture=True, is_fluorescent=True, bulb_mi_key="MI_Emissive_Bulb_Flicker", max_draw_distance=1490.0, fade_range=350.0)
-    # Soft non-shadow Foyer upper bounce (slot 16/16, dimmed in sync, far-culled!)
-    _add_point_light("Light_1F_Foyer_Bounce", (-308.0, 0.0, 232.0), 18.0, 3100.0, NEUTRAL_WARM_RGB, 310.0, False, 0.4, False, add_fixture=False, max_draw_distance=1410.0, fade_range=350.0)
+    # 5) West Link Corridor dim warm pool (downward shade SpotLight prevents cross-wall bleed into 101 Parlor!)
+    _add_pendant_spot("Light_1F_WestLink", (332.0, -1280.0, 256.0), 76.0, 3000.0, NEUTRAL_WARM_RGB, 340.0, False, 1.4, 30.0, 66.0, False, add_fixture=need_corridor_fix, max_draw_distance=1480.0, fade_range=350.0, affect_translucent=False, cast_volumetric_shadow=False)
+    # 6) North Rear Bike Corridor warm tungsten pools (downward SpotLights prevent bleed into Tool Room!)
+    _add_pendant_spot("Light_1F_RearCorridor_W", (960.0, -628.0, 256.0), 100.0, 3020.0, NEUTRAL_WARM_RGB, 420.0, True, 2.4, 34.0, 74.0, False, add_fixture=need_corridor_fix, max_draw_distance=1630.0, fade_range=350.0)
+    _add_pendant_spot("Light_1F_RearCorridor_E", (960.0, 652.0, 256.0), 74.0, 2950.0, NEUTRAL_WARM_RGB, 340.0, False, 1.4, 30.0, 66.0, False, add_fixture=need_corridor_fix, max_draw_distance=1510.0, fade_range=350.0, affect_translucent=False, cast_volumetric_shadow=False)
+    # 7) Room Lights — physically grounded to real ceiling fixtures with tight downward cones (zero cross-wall light leak!)
+    _add_point_light("Light_1F_DutyOffice_DeskLamp", (-590.0, -245.0, 132.0), 34.0, 2900.0, NEUTRAL_WARM_RGB, 210.0, False, 1.0, True, add_fixture=False, max_draw_distance=1360.0, fade_range=350.0)
+    _add_pendant_spot("Light_1F_DutyOffice_NoteSpill", (-445.0, -485.0, 256.0), 92.0, 3050.0, NEUTRAL_WARM_RGB, 350.0, True, 1.4, 34.0, 72.0, True, add_fixture=True, is_fluorescent=False, max_draw_distance=1440.0, fade_range=350.0, affect_translucent=False)
+    _add_pendant_spot("Light_1F_101Parlor_Lantern", (315.0, -830.0, 256.0), 124.0, 3300.0, NEUTRAL_WARM_RGB, 390.0, True, 1.8, 36.0, 76.0, True, add_fixture=True, is_fluorescent=False, max_draw_distance=1500.0, fade_range=350.0, affect_translucent=False)
+    _add_pendant_spot("Light_1F_101Bedroom_Dim", (640.0, -800.0, 256.0), 58.0, 3100.0, NEUTRAL_WARM_RGB, 320.0, False, 0.9, 32.0, 66.0, True, add_fixture=True, is_fluorescent=False, max_draw_distance=1440.0, fade_range=350.0, affect_translucent=False, cast_volumetric_shadow=False)
+    _add_pendant_spot("Light_1F_Washroom_Cold", (480.0, -160.0, 286.0), 94.0, 4900.0, NEUTRAL_COOL_RGB, 400.0, True, 2.0, 36.0, 74.0, True, add_fixture=True, is_fluorescent=True, bulb_mi_key="MI_Emissive_Bulb_Flicker", max_draw_distance=1510.0, fade_range=350.0, affect_translucent=False)
+    # Room C (102 Storage) & Room E (Tool Room): real downward shadow-casting ceiling fluorescents (zero corridor leak!)
+    _add_pendant_spot("Light_1F_102Storage_Dim", (-480.0, -1120.0, 286.0), 74.0, 5000.0, NEUTRAL_COOL_RGB, 360.0, True, 1.1, 34.0, 72.0, True, add_fixture=True, is_fluorescent=True, bulb_mi_key="MI_Emissive_Bulb_Flicker", max_draw_distance=1490.0, fade_range=350.0, affect_translucent=False)
+    _add_pendant_spot("Light_1F_ToolRoom_Cold", (480.0, 480.0, 286.0), 84.0, 4700.0, NEUTRAL_COOL_RGB, 360.0, True, 1.4, 34.0, 72.0, True, add_fixture=True, is_fluorescent=True, bulb_mi_key="MI_Emissive_Bulb_Flicker", max_draw_distance=1490.0, fade_range=350.0, affect_translucent=False)
 
-    # Flush all 7 ISM/HISM batched static geometry Actors now that architecture, trim, furniture, clutter & fixtures are queued!
+    # Flush all ISM/HISM batched static geometry Actors now that architecture, trim, furniture, clutter, blockers & fixtures are queued!
     batch_stats = batcher.flush(ctx)
     ctx.log_info(
         f"[1F_Batch] Flushed static ISM/HISM batches: batch_actors={batch_stats['batch_actors']}, "
@@ -4554,29 +5063,23 @@ def populate_1f_original_world(
         f"instances_batched={batch_stats['instances_batched']}, fallbacks={batch_stats['fallback_actors']}."
     )
 
-    # Room-by-Room Storytelling Accent Spotlights (tight cones, cast_shadows=False, graceful far-cull):
-    # A) Room A (Duty Office — Safe Warm Haven): Warm desk-lamp pool on Lao Zhou's ledger + golden doorway spill guiding players
+    # Room-by-Room Storytelling Accent Spotlights (physically bounded inside rooms; zero through-door shadowless spills!):
     note_c = data["story_note"]["location_cm"]
-    _add_accent_spot("Spot_1F_DutyNote_DeskLamp", (note_c[0] + 15.0, note_c[1] - 13.0, 102.0), (note_c[0], note_c[1], 76.0), 76.0, 2850.0, NEUTRAL_WARM_RGB, 18.0, 44.0, 200.0, False, 1.6, max_draw_distance=1200.0, fade_range=350.0)
-    _add_accent_spot("Spot_1F_DutyDoor_WarmSpill", (-320.0, -238.0, 196.0), (-320.0, -56.0, 0.0), 114.0, 2950.0, NEUTRAL_WARM_RGB, 16.0, 40.0, 320.0, False, 2.2, max_draw_distance=1420.0, fade_range=350.0)
-    # B) Room C (102 Storage — Key Discovery): Cool doorway threshold glint contrasting Duty Office's warm glow + tight key worklight
-    _add_accent_spot("Spot_1F_102Door_CoolSpill", (-235.0, -960.0, 196.0), (-80.0, -960.0, 0.0), 84.0, 5200.0, NEUTRAL_COOL_RGB, 16.0, 38.0, 300.0, False, 2.0, max_draw_distance=1450.0, fade_range=350.0)
+    _add_accent_spot("Spot_1F_DutyNote_DeskLamp", (note_c[0] + 15.0, note_c[1] - 13.0, 102.0), (note_c[0], note_c[1], 76.0), 76.0, 2850.0, NEUTRAL_WARM_RGB, 18.0, 44.0, 195.0, False, 1.6, max_draw_distance=1200.0, fade_range=350.0)
     key_c = data["tutorial_cues"]["key_table_cm"]
-    _add_accent_spot("Spot_1F_102Key_Glint", (key_c[0] + 46.0, key_c[1] + 34.0, 226.0), (key_c[0], key_c[1], 86.0), 108.0, 5200.0, NEUTRAL_COOL_RGB, 12.0, 26.0, 280.0, False, 2.0, max_draw_distance=1280.0, fade_range=350.0)
-    # C) Room E (Locked Tool Room — Finale): Cool fluorescent worklight framing the 4th master sub-meter
-    _add_accent_spot("Spot_1F_ToolMeter_Frame", (640.0, 625.0, 252.0), (640.0, 785.0, 154.0), 108.0, 4800.0, NEUTRAL_COOL_RGB, 16.0, 38.0, 280.0, False, 2.0, max_draw_distance=1280.0, fade_range=350.0)
+    _add_accent_spot("Spot_1F_102Key_Glint", (key_c[0] + 46.0, key_c[1] + 34.0, 226.0), (key_c[0], key_c[1], 86.0), 92.0, 5200.0, NEUTRAL_COOL_RGB, 12.0, 26.0, 260.0, False, 1.6, max_draw_distance=1280.0, fade_range=350.0)
+    _add_accent_spot("Spot_1F_ToolMeter_Frame", (640.0, 625.0, 252.0), (640.0, 785.0, 154.0), 98.0, 4800.0, NEUTRAL_COOL_RGB, 16.0, 38.0, 270.0, False, 1.8, max_draw_distance=1280.0, fade_range=350.0)
 
-    # Cold Rainy-Night Moonlight Shafts (icy cyan-blue #6EA8EC) pouring through exterior barred openings!
-    # Radii tightened to stop cleanly before central T-junction / cross-room overlaps while preserving full moonlit floor shafts!
+    # Cold Rainy-Night Moonlight Shafts pouring through genuine exterior barred window openings (cast_shadows=True!)
     moon_shafts = [
-        # West Main Corridor Barred Window (HERO SHOT 1 signature icy-cyan moonlight beam!)
-        ("Light_1F_Moon_WestWindow", (48.0, -1890.0, 264.0), (-26.0, -1040.0, 0.0), 1280.0, (108, 168, 240), 14.0, 34.0, 1400.0, True, 6.4),
+        # West Main Corridor Barred Window (HERO SHOT 1 signature cold moonlight beam!)
+        ("Light_1F_Moon_WestWindow", (48.0, -1890.0, 264.0), (-26.0, -1040.0, 0.0), 1280.0, (112, 166, 226), 14.0, 34.0, 1400.0, True, 5.8),
         # East Main Corridor Barred Window
-        ("Light_1F_Moon_EastWindow", (-42.0, 1890.0, 264.0), (20.0, 1080.0, 0.0), 980.0, (108, 168, 240), 14.0, 34.0, 1280.0, True, 5.2),
+        ("Light_1F_Moon_EastWindow", (-42.0, 1890.0, 264.0), (20.0, 1080.0, 0.0), 980.0, (112, 166, 226), 14.0, 34.0, 1280.0, True, 4.8),
         # North Rear Corridor Barred Window
-        ("Light_1F_Moon_NorthWindow", (1560.0, 42.0, 264.0), (760.0, -24.0, 0.0), 920.0, (108, 168, 240), 15.0, 36.0, 1220.0, True, 4.8),
+        ("Light_1F_Moon_NorthWindow", (1560.0, 42.0, 264.0), (760.0, -24.0, 0.0), 920.0, (112, 166, 226), 15.0, 36.0, 1220.0, True, 4.4),
         # South Foyer Sealed Unit Gate cold streetlamp backlight
-        ("Light_1F_Streetlamp_SouthGate", (-1120.0, 0.0, 235.0), (-560.0, 0.0, 68.0), 132.0, (108, 168, 240), 18.0, 42.0, 740.0, True, 2.2),
+        ("Light_1F_Streetlamp_SouthGate", (-1120.0, 0.0, 235.0), (-560.0, 0.0, 68.0), 132.0, (112, 166, 226), 18.0, 42.0, 740.0, True, 2.0),
     ]
     for m_label, m_loc, m_tgt, m_int, m_rgb, m_in, m_out, m_rad, m_sh, m_vol in moon_shafts:
         m_rot = ctx.compute_look_at_rotator(m_loc, m_tgt)
@@ -4592,36 +5095,10 @@ def populate_1f_original_world(
             ctx.safe_set_prop(c, "inner_cone_angle", float(m_in))
             ctx.safe_set_prop(c, "outer_cone_angle", float(m_out))
             ctx.safe_set_prop(c, "attenuation_radius", float(m_rad))
-            ctx.safe_set_prop(c, "source_radius", 2.4)
+            ctx.safe_set_prop(c, "source_radius", 2.0)
+            ctx.safe_set_prop(c, "specular_scale", 0.72)
             ctx.safe_set_prop(c, "cast_shadows", bool(m_sh))
             ctx.safe_set_prop(c, "volumetric_scattering_intensity", float(m_vol))
-
-    # Subtle cool moonlight interior bounce inside West window bay (non-shadow fill saves 6 VSM faces!)
-    moon_bounce = ctx.spawn_actor(
-        unreal.PointLight,
-        (0.0, -1325.0, 126.0),
-        label="Light_1F_WestWindow_MoonBounce",
-        folder="03_1F_Lighting/Exterior",
-    )
-    if moon_bounce is not None:
-        if hasattr(moon_bounce, "set_actor_tick_enabled"):
-            try:
-                moon_bounce.set_actor_tick_enabled(False)
-            except Exception:
-                pass
-        c = ctx.safe_get_prop(moon_bounce, "point_light_component")
-        _set_mov(c)
-        if units_cd is not None:
-            ctx.safe_set_prop(c, "intensity_units", units_cd)
-        ctx.safe_set_prop(c, "intensity", 22.0)
-        ctx.safe_set_prop(c, "use_temperature", False)
-        ctx.safe_set_prop(c, "light_color", ctx.make_rgb_color(94, 156, 236))
-        ctx.safe_set_prop(c, "attenuation_radius", 300.0)
-        ctx.safe_set_prop(c, "source_radius", 18.0)
-        ctx.safe_set_prop(c, "cast_shadows", False)
-        ctx.safe_set_prop(c, "volumetric_scattering_intensity", 0.8)
-        # Keep visible down Hero Shot 1 (1790cm) while culling when player is in East Tool Room / Rear Corridor
-        _apply_light_culling(c, max_draw_distance=2200.0, fade_range=350.0, affect_translucent=False, cast_volumetric_shadow=False)
 
     # Hero Shot 1 Volumetric Flashlight Cone aligned to Cam_01_1F_OriginalCorridor (tagged CaptureOnlyViewmodel)
     hc_loc = HERO_CAMERA_1F["location_cm"]
@@ -4697,61 +5174,8 @@ def populate_1f_original_world(
     if ppv is not None:
         ctx.safe_set_prop(ppv, "unbound", True)
         ctx.safe_set_prop(ppv, "priority", 10.0)
-        settings = ctx.safe_get_prop(ppv, "settings")
-        if settings is not None:
-            ctx.safe_set_prop(settings, "override_auto_exposure_method", True)
-            if hasattr(unreal, "AutoExposureMethod"):
-                ctx.safe_set_prop(settings, "auto_exposure_method", unreal.AutoExposureMethod.AEM_HISTOGRAM)
-            ctx.safe_set_prop(settings, "override_auto_exposure_min_brightness", True)
-            ctx.safe_set_prop(settings, "auto_exposure_min_brightness", 1.45)
-            ctx.safe_set_prop(settings, "override_auto_exposure_max_brightness", True)
-            ctx.safe_set_prop(settings, "auto_exposure_max_brightness", 1.65)
-            ctx.safe_set_prop(settings, "override_auto_exposure_bias", True)
-            ctx.safe_set_prop(settings, "auto_exposure_bias", -0.28)
-            # Local Exposure prevents close-range look-down flashlight blowout without lifting black shadows!
-            ctx.safe_set_prop(settings, "override_local_exposure_highlight_contrast_scale", True)
-            ctx.safe_set_prop(settings, "local_exposure_highlight_contrast_scale", 0.82)
-            ctx.safe_set_prop(settings, "override_local_exposure_shadow_contrast_scale", True)
-            ctx.safe_set_prop(settings, "local_exposure_shadow_contrast_scale", 0.96)
-
-            # Balanced ACES Filmic Millennium Dream tone (preserves cool-cyan moonlight vs warm-ivory plaster split)
-            ctx.safe_set_prop(settings, "override_film_slope", True)
-            ctx.safe_set_prop(settings, "film_slope", 0.88)
-            ctx.safe_set_prop(settings, "override_film_toe", True)
-            ctx.safe_set_prop(settings, "film_toe", 0.48)
-            ctx.safe_set_prop(settings, "override_film_shoulder", True)
-            ctx.safe_set_prop(settings, "film_shoulder", 0.28)
-            ctx.safe_set_prop(settings, "override_color_saturation", True)
-            ctx.safe_set_prop(settings, "color_saturation", unreal.Vector4(0.88, 0.90, 0.92, 1.0))
-            ctx.safe_set_prop(settings, "override_color_contrast", True)
-            ctx.safe_set_prop(settings, "color_contrast", unreal.Vector4(1.01, 1.01, 1.02, 1.0))
-            ctx.safe_set_prop(settings, "override_color_gain_shadows", True)
-            ctx.safe_set_prop(settings, "color_gain_shadows", unreal.Vector4(0.91, 0.97, 1.05, 1.0))
-            ctx.safe_set_prop(settings, "override_color_gain_highlights", True)
-            ctx.safe_set_prop(settings, "color_gain_highlights", unreal.Vector4(1.02, 1.00, 0.97, 1.0))
-
-            # Crisp optical bloom, clean baseline (zero fake CRT/chromatic smear; [F2] handles optional 1999 CCD mode)
-            ctx.safe_set_prop(settings, "override_bloom_intensity", True)
-            ctx.safe_set_prop(settings, "bloom_intensity", 0.36)
-            ctx.safe_set_prop(settings, "override_bloom_threshold", True)
-            ctx.safe_set_prop(settings, "bloom_threshold", 1.20)
-            ctx.safe_set_prop(settings, "override_vignette_intensity", True)
-            ctx.safe_set_prop(settings, "vignette_intensity", 0.24)
-            ctx.safe_set_prop(settings, "override_scene_fringe_intensity", True)
-            ctx.safe_set_prop(settings, "scene_fringe_intensity", 0.0)
-            ctx.safe_set_prop(settings, "override_film_grain_intensity", True)
-            ctx.safe_set_prop(settings, "film_grain_intensity", 0.03)
-            ctx.safe_set_prop(settings, "override_motion_blur_amount", True)
-            ctx.safe_set_prop(settings, "motion_blur_amount", 0.0)
-            ctx.safe_set_prop(settings, "override_ambient_occlusion_intensity", True)
-            ctx.safe_set_prop(settings, "ambient_occlusion_intensity", 0.56)
-            ctx.safe_set_prop(settings, "override_ambient_occlusion_radius", True)
-            ctx.safe_set_prop(settings, "ambient_occlusion_radius", 110.0)
-            ctx.safe_set_prop(settings, "override_lumen_reflection_quality", True)
-            ctx.safe_set_prop(settings, "lumen_reflection_quality", 1.0)
-            ctx.safe_set_prop(settings, "override_lumen_scene_lighting_quality", True)
-            ctx.safe_set_prop(settings, "lumen_scene_lighting_quality", 1.0)
-            ctx.safe_set_prop(ppv, "settings", settings)
+    import patrol_night
+    patrol_night.apply(1)
 
     # 12. Balanced 1F Spatial Mono Point Cues + Stereo Tenement Room Bed (via audio_mix_director)
     import audio_mix_director  # type: ignore

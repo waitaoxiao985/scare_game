@@ -18,14 +18,14 @@ def title_screen(folder):
     version = json.loads(version_path.read_text("utf-8"))["version"] if version_path.exists() else ""
     masthead().save(folder, "T_Menu_Header.png")
 
-    # Feather the shadow into the actual corridor, keeping the figure at the window unobscured.
+    # Keep the title legible without obscuring the key art, the clipboard or the figure behind it.
     scrim = Sheet(1280, 720, 1)
     y, x = np.ogrid[0:720, 0:1280]
     rng = np.random.default_rng(27)
     left = np.clip((670 - x + 22*noise(rng, 1280, 720, 45, 123))/590, 0, 1)
     left = left*left*(3-2*left)
     edge = np.clip(((x-685)/730)**2 + ((y-340)/510)**2, 0, 1)
-    alpha = 26 + 162*left + 54*edge + 20*(y/720)**4 + 8*noise(rng, 1280, 720, 1, 1)
+    alpha = 5 + 113*left + 21*edge + 8*(y/720)**4 + 5*noise(rng, 1280, 720, 1, 1)
     scrim.box((0, 0, 1280, 720), (6, 9, 8, 255))
     scrim.image.putalpha(Image.fromarray(np.clip(alpha, 0, 246).astype("uint8")))
     scrim.save(folder, "T_Menu_CrtFrame.png")
@@ -126,12 +126,12 @@ def subpages(folder):
             p.line((61, y+59, 798, y+59), (61, 62, 57, 245))
     p.save(folder, "T_Menu_Panel_Archive.png")
 
-    p = Sheet(486, 490).wash(side=.10, end=.10, vertical=.12, opacity=207)
-    p.label(243, 61, "暂停", 30, weight=700, align="c", gap=8)
-    p.line((198, 93, 288, 93), OCHRE, 1)
-    for i, label in enumerate(("继续巡楼", "重新开始本层", "系统设置", "返回暗室桌", "退出游戏")):
-        p.label(243, (0.315+i*.088+.035-.16)*720, label, 21, align="c", gap=2)
-    p.label(243, 458, "Esc   继续            Enter   确认", 15, ASH, align="c")
+    p = Sheet(486, 508).wash(side=.10, end=.10, vertical=.12, opacity=212)
+    p.label(243, 54, "暂停", 30, weight=700, align="c", gap=8)
+    p.line((198, 84, 288, 84), OCHRE, 1)
+    for i, label in enumerate(("继续巡楼", "重新开始本层", "系统设置", "返回暗室桌", "返回菜单", "退出游戏")):
+        p.label(243, (0.285+i*.076+.031-.135)*720, label, 20.5, align="c", gap=2)
+    p.label(243, 474, "Esc   继续            Enter   确认", 15, ASH, align="c")
     p.save(folder, "T_Pause_Panel.png")
     skip = Sheet(486, 49).wash(side=.21, end=.21)
     skip.key(177, 24, "K")

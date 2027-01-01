@@ -246,7 +246,7 @@ def prompts(folder):
         20: "请更换一号电池", 21: "请按 Q 拒签", 22: "按 F 关手电，原地站定。", 23: "已跳过教程",
         24: "按 E 入柜，按住 Space 屏息。", 25: "柜内禁用手电", 26: "已拍照",
         27: "出柜后自动恢复手电设置", 28: "保持关灯，原地站定。", 29: "就近入柜   E     ·     按住屏息   Space",
-        30: "已远离　·　可恢复巡楼", 31: "威胁已退　·　可按 E 出柜",
+        30: "暂时远离　·　留意动静", 31: "威胁已退　·　可按 E 出柜",
     }
     alert_toasts = {20, 21, 22, 24, 25, 28, 29}
     for idx in TOAST_IDS:
@@ -295,7 +295,7 @@ def outcomes(folder):
         p.key(196, 346, "E", 24, invert=True)
         p.label(222, 346, "重新开始本层", 17.5, WHITE, weight=650)
         p.key(414, 346, "M", 24)
-        p.label(440, 346, "返回暗室桌", 17.5, WHITE, weight=550)
+        p.label(440, 346, "返回菜单", 17.5, WHITE, weight=550)
         p.save(folder, filename)
     for i, title, story, rule, note in deaths:
         result(title.replace(" ", ""), story, rule, note.removeprefix("老周红笔："), f"T_HUD_Death_{i}.png", True)

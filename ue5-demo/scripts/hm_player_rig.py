@@ -93,6 +93,16 @@ BODY_MESH_VAR = "HM_BodyMesh"
 FP_SWAY_PIVOT_VAR = "PT_FPHandsMesh"
 FP_ARMS_MESH_VAR = "HM_FPArmsMesh"
 FLASHLIGHT_MESH_VAR = "HM_FlashlightMesh"
+WALKIE_PIVOT_VAR = "PT_WalkiePivot"
+WALKIE_MESH_VAR = "HM_WalkieMesh"
+WALKIE_FILL_VAR = "PT_WalkieFillLight"
+
+# 1999 Handheld Brick Walkie-Talkie (left-hand foreground viewmodel; independent of right-hand flashlight!)
+WALKIE_MESH_ASSET = "/Game/Meshes/BlenderProps_1F/SM_Blender_WalkieTalkie_90s"
+WALKIE_RAISED_LOC: Tuple[float, float, float] = (34.0, -16.5, -14.5)
+WALKIE_RAISED_ROT: Tuple[float, float, float] = (10.0, 18.0, -6.0)      # (Pitch, Yaw, Roll)
+WALKIE_LOWERED_LOC: Tuple[float, float, float] = (28.0, -22.0, -44.0)
+WALKIE_LOWERED_ROT: Tuple[float, float, float] = (-28.0, 26.0, -14.0)   # (Pitch, Yaw, Roll)
 
 # Calibrated transforms (UE5 cm, Z-up, +X forward, +Y right, Rotator(pitch, yaw, roll))
 # Full body uses 58k-vert SK_PlayerCharacterH scaled 0.90: X=-17.5 places the matte dark work shoes
@@ -917,6 +927,43 @@ def _configure_flashlight_mesh_comp(
             pass
 
 
+def _configure_walkie_mesh_comp(ctx: Any, comp: Any, sm_walkie: Any) -> None:
+    if comp is None:
+        return
+    if sm_walkie is not None:
+        _safe_set(ctx, comp, "static_mesh", sm_walkie)
+    _safe_set(ctx, comp, "relative_location", unreal.Vector(0.0, 0.0, 0.0))
+    _safe_set(ctx, comp, "relative_rotation", unreal.Rotator(pitch=0.0, yaw=0.0, roll=0.0))
+    _safe_set(ctx, comp, "relative_scale3d", unreal.Vector(1.0, 1.0, 1.0))
+    # Hidden when idle; raised & revealed during Chief He calls!
+    _safe_set(ctx, comp, "visible", False)
+    _safe_set(ctx, comp, "hidden_in_game", False)
+    _safe_set(ctx, comp, "owner_no_see", False)
+    _safe_set(ctx, comp, "only_owner_see", False)
+    _safe_set(ctx, comp, "visible_in_reflection_captures", False)
+    _safe_set(ctx, comp, "visible_in_real_time_sky_captures", False)
+    _safe_set(ctx, comp, "visible_in_ray_tracing", False)
+    _safe_set(ctx, comp, "affect_distance_field_lighting", False)
+    _safe_set(ctx, comp, "affect_dynamic_indirect_lighting", False)
+    _safe_set(ctx, comp, "cast_shadow", False)
+    _safe_set(ctx, comp, "cast_dynamic_shadow", False)
+    _safe_set(ctx, comp, "cast_static_shadow", False)
+    _safe_set(ctx, comp, "cast_contact_shadow", False)
+    _safe_set(ctx, comp, "receives_decals", False)
+    _safe_set(ctx, comp, "generate_overlap_events", False)
+    _safe_set(ctx, comp, "always_create_physics_state", False)
+    _safe_set(ctx, comp, "should_update_physics_volume", False)
+    _safe_set(ctx, comp, "evaluate_world_position_offset", False)
+    _safe_set(ctx, comp, "enable_auto_lod_generation", False)
+    if hasattr(unreal, "CanBeCharacterBase"):
+        _safe_set(ctx, comp, "can_character_step_up_on", unreal.CanBeCharacterBase.ECB_NO)
+    if hasattr(unreal, "CollisionEnabled") and hasattr(comp, "set_collision_enabled"):
+        try:
+            comp.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        except Exception:
+            pass
+
+
 def _wire_pin(ctx: Any, out_pin: Any, in_pin: Any, label: str) -> bool:
     if ctx is not None and hasattr(ctx, "_bp_wire"):
         return bool(ctx._bp_wire(out_pin, in_pin, label))
@@ -1234,6 +1281,68 @@ def attach_hm_body_and_flashlight(
     )
     _configure_flashlight_mesh_comp(ctx, fl_obj, sm_fl, rig_mats)
 
+    # 6b) Attach left-hand 1999 brick walkie-talkie viewmodel under PT_Camera (hidden when idle;
+    #     independent of right-hand flashlight so both hands work cleanly together!)
+    walkie_raised_loc = WALKIE_RAISED_LOC
+    walkie_raised_rot = WALKIE_RAISED_ROT
+    walkie_lowered_loc = WALKIE_LOWERED_LOC
+    walkie_lowered_rot = WALKIE_LOWERED_ROT
+    walkie_asset_path = WALKIE_MESH_ASSET
+    try:
+        import blender_1f_props  # type: ignore
+
+        wspec = blender_1f_props.get_walkie_talkie_spec()
+        if isinstance(wspec, dict):
+            walkie_asset_path = str(wspec.get("ue5_mesh_path") or walkie_asset_path)
+            vm = wspec.get("recommended_left_hand_viewmodel") or {}
+            if len(vm.get("raised_relative_location_cm") or []) == 3:
+                walkie_raised_loc = tuple(float(v) for v in vm["raised_relative_location_cm"])
+            if len(vm.get("raised_relative_rotation_pyr") or []) == 3:
+                walkie_raised_rot = tuple(float(v) for v in vm["raised_relative_rotation_pyr"])
+            if len(vm.get("lowered_relative_location_cm") or []) == 3:
+                walkie_lowered_loc = tuple(float(v) for v in vm["lowered_relative_location_cm"])
+            if len(vm.get("lowered_relative_rotation_pyr") or []) == 3:
+                walkie_lowered_rot = tuple(float(v) for v in vm["lowered_relative_rotation_pyr"])
+    except Exception:
+        pass
+
+    wk_piv_h, wk_piv_obj = _ensure_component(
+        ctx, sub_sys, bp_pawn, root_h, cam_h, unreal.SceneComponent, WALKIE_PIVOT_VAR
+    )
+    if wk_piv_obj is not None:
+        _safe_set(ctx, wk_piv_obj, "relative_location", unreal.Vector(*walkie_lowered_loc))
+        _safe_set(
+            ctx,
+            wk_piv_obj,
+            "relative_rotation",
+            unreal.Rotator(pitch=walkie_lowered_rot[0], yaw=walkie_lowered_rot[1], roll=walkie_lowered_rot[2]),
+        )
+        _safe_set(ctx, wk_piv_obj, "relative_scale3d", unreal.Vector(1.0, 1.0, 1.0))
+        _safe_set(ctx, wk_piv_obj, "visible", False)
+        _safe_set(ctx, wk_piv_obj, "should_update_physics_volume", False)
+
+    sm_walkie = _load_asset(ctx, walkie_asset_path)
+    _wk_m_h, wk_m_obj = _ensure_component(
+        ctx, sub_sys, bp_pawn, root_h, wk_piv_h, unreal.StaticMeshComponent, WALKIE_MESH_VAR
+    )
+    _configure_walkie_mesh_comp(ctx, wk_m_obj, sm_walkie)
+
+    _wk_l_h, wk_l_obj = _ensure_component(
+        ctx, sub_sys, bp_pawn, root_h, wk_piv_h, unreal.PointLightComponent, WALKIE_FILL_VAR
+    )
+    if wk_l_obj is not None:
+        _safe_set(ctx, wk_l_obj, "relative_location", unreal.Vector(-14.0, 5.0, 4.0))
+        if hasattr(unreal, "LightUnits"):
+            _safe_set(ctx, wk_l_obj, "intensity_units", unreal.LightUnits.CANDELAS)
+        _safe_set(ctx, wk_l_obj, "intensity", 0.055)
+        _safe_set(ctx, wk_l_obj, "use_temperature", True)
+        _safe_set(ctx, wk_l_obj, "temperature", 4200.0)
+        _safe_set(ctx, wk_l_obj, "attenuation_radius", 34.0)
+        _safe_set(ctx, wk_l_obj, "cast_shadows", False)
+        _safe_set(ctx, wk_l_obj, "volumetric_scattering_intensity", 0.0)
+        _safe_set(ctx, wk_l_obj, "affect_global_illumination", False)
+        _safe_set(ctx, wk_l_obj, "visible", False)
+
     # 7) Reparent PT_Flashlight / PT_FlashlightSpill / PT_HandBounceLight under PT_FPHandsMesh sway pivot
     #    so handheld beam naturally tracks walking sway, mouse-look lag & stress tremor, then align ahead of lens!
     items_after = _gather_subobjects(sub_sys, bp_pawn)
@@ -1291,6 +1400,14 @@ def attach_hm_body_and_flashlight(
         "flashlight_spot_loc_cm": list(spot_xyz),
         "flashlight_spot_rot_deg": [FLASHLIGHT_AIM_PITCH_DEG, FLASHLIGHT_AIM_YAW_DEG, 0.0],
         "hand_bounce_loc_cm": list(HAND_BOUNCE_LOC),
+        "walkie_pivot_var": WALKIE_PIVOT_VAR,
+        "walkie_mesh_var": WALKIE_MESH_VAR,
+        "walkie_fill_var": WALKIE_FILL_VAR,
+        "walkie_asset": walkie_asset_path,
+        "walkie_raised_loc_cm": list(walkie_raised_loc),
+        "walkie_raised_rot_pyr": list(walkie_raised_rot),
+        "walkie_lowered_loc_cm": list(walkie_lowered_loc),
+        "walkie_lowered_rot_pyr": list(walkie_lowered_rot),
     }
 
 

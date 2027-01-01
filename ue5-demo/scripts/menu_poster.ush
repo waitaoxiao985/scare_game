@@ -1,0 +1,112 @@
+// Full-screen film plate, downstream of tonemapping, before text and controls.
+// Aspect fit keeps the worker on the right in 4:3; an ultrawide gets negative space on the left.
+float2 uv = saturate(UVIn.xy);
+float t = Seconds;
+float2 cursor = float2(PointerX,PointerY);
+float2 aim = (cursor - .5) * Attention;
+float ratio = clamp(Aspect, .65, 4.0);
+float2 span = float2(ratio * (941.0/1672.0),1.);
+float push = .945 + .008*sin(t*.44);
+float2 drift = float2(.004*sin(t*.28), .005*cos(t*.33));
+float2 pos = float2(.88,.5) + (uv-float2(.88,.5))*span;
+pos = (pos-.5)*push + .5 + drift + aim*float2(.034,.024);
+float2 aimUV = (float2(.88,.5)+(cursor-float2(.88,.5))*span-.5)*push + .5 + drift + aim*float2(.034,.024);
+float2 metric = float2(1.777,1.);
+float2 delta = (pos-aimUV)*metric;
+float nearCursor = exp2(-dot(delta,delta)*41.)*Attention;
+
+float2 win = float2(.477,.383);
+float2 w = (pos-win)*metric;
+float2 g = (pos-float2(.956,.373))*metric;
+float2 toWin = (aimUV-win)*metric;
+float2 toGhost = (aimUV-float2(.954,.368))*metric;
+float watch = (1.-smoothstep(.062,.162,length(toWin)))*Attention;
+float noticed = (1.-smoothstep(.067,.188,length(toGhost)))*Attention;
+float reveal = max(watch,noticed);
+float windowFalloff = exp2(-dot(w,w)*34.);
+float apparition = exp2(-dot(g,g)*6.1);
+
+float3 ink = Texture2DSampleLevel(Poster,PosterSampler,saturate(pos),0).rgb;
+// After-tonemap passes emit display-referred colour. Preserve shadow detail in the wet jacket.
+float3 col = saturate(1.055*pow(max(ink,.000002),.445)-.055);
+float fog = .53 + .19*sin(14.*pos.y+3.9*pos.x-.62*t)
+                 + .14*sin(18.*pos.x-7.*pos.y+.45*t) + .08*cos(35.*pos.x+1.1*t);
+float breathing = .95+.076*sin(t*1.87)+.055*cos(t*.57);
+float lightning = pow(saturate(.5+.5*sin(.48*t-1.83)),47.);
+col *= breathing + .16*fog + .30*lightning;
+float mask = smoothstep(.013,.16,ink.r-max(ink.g,ink.b)*1.28) * windowFalloff;
+float pulse = 1.17 + .19*sin(2.5*t)+.09*sin(7.35*t+.8);
+pulse *= 1.-.55*pow(saturate(.5+.5*sin(1.14*t-.23)),22.);
+col *= lerp(1.,pulse,saturate(mask*3.7));
+// With the lamp off, retain glass and the mullions at the ambient black level.
+float shutter = watch * (1.-smoothstep(.055,.153,length(w*float2(1.37,.76))));
+float grey = min(.084,.48*col.g+.26*col.b);
+col = lerp(col,float3(.011,.019,.018)+grey*float3(.71,1.,.955),shutter);
+col += float3(.046,.0026,.0015)*pulse*exp2(-dot(w,w)*92.)*(1.-watch);
+
+// A moving patch of cold backlight illuminates the mist, never a cutout of the person.
+float cloud = .34 + .26*fog + .2*lightning;
+float response = lerp(cloud,1.23,reveal);
+col *= lerp(1.,response, saturate(apparition*1.58));
+float mistMask = smoothstep(.045,.25,ink.g);
+col += float3(.073,.158,.154)*mistMask*apparition*(.12*cloud+reveal*1.18);
+float ground = smoothstep(.53,.96,pos.y) * (1.-smoothstep(.41,.65,pos.x));
+float eddy = sin(6.4*pos.x + 2.3*sin(6.7*pos.y+.25*t) - .41*t);
+float vapour = saturate(.35 + .24*eddy + .35*sin(9.*pos.y + eddy + .64*t));
+col += float3(.036,.068,.070) * (vapour*ground + .16*fog);
+float shaft = smoothstep(0.,.1,(pos.y-.12)) * (1.-smoothstep(.05,.4,(pos.y-.12)));
+float cone = 1.-smoothstep(.008,.022+.21*max(0.,(pos.y-.12)),abs(pos.x-.476));
+col += float3(.05,.033,.012)*shaft*cone*(1.-watch)*(.42+.55*fog);
+float2 lamp = (pos-float2(.476,.120))*metric;
+float2 torch = (pos-float2(.894,.921))*metric;
+col += float3(.29,.143,.045)*exp2(-dot(lamp,lamp)*432.)*(.4+.34*sin(3.62*t)+.24*sin(5.06*t))*(1.-watch);
+col += float3(.22,.141,.047)*exp2(-dot(torch,torch)*330.)*(.34+nearCursor);
+col *= 1.+nearCursor*(.29+mistMask*.21);
+col += float3(.013,.02,.019)*nearCursor;
+
+// Two populations of rain with individual velocities, slant and shutter lengths.
+// They travel in front of the photography with wind, at different depths.
+float rain = 0.;
+[unroll] for (int layer=0; layer<2; ++layer){
+    float depth = float(layer);
+    float2 q = uv*float2(ratio,1.);
+    q += aim*(.032+.026*depth) + drift*(1.5+depth);
+    q.x += q.y*(.075+.027*depth)+sin(t*.94)*(.004+.003*depth);
+    float x = q.x*(123.-71.*depth);
+    float id = floor(x);
+    float s = frac(id*.1737 + depth*.376);
+    s = frac(s*(s+21.13)*13.83);
+    float lane = frac(s*39.7);
+    float v = q.y*(5.7-depth*3.2)-t*(2.41+1.55*s);
+    float cell = floor(v);
+    float r = frac((cell+19.*s)*.3687);
+    r = frac(r*(r+27.32)*4.63);
+    float dx = abs(frac(x)-(.13+.74*frac(r*12.7+lane)));
+    float dy = frac(v);
+    float streak = (1.-smoothstep(.009,.131-.022*depth,dx))
+                 * smoothstep(.07,.11,dy)*(1.-smoothstep(.11,.14+.20*r,dy));
+    rain += streak*(.065+.29*r*r)*(1.+depth*.48);
+}
+float lit = saturate(ink.g*1.75+.43+.37*nearCursor+.22*lightning);
+col += float3(.59,.82,.86)*rain*lit;
+// Slow beads on the lens catch the window and the distant blue rim.
+// Their individual falling paths are independent of the print and the fast rain.
+float z = (uv.x*ratio+aim.x*.09)*12.;
+float idGlass = floor(z);
+float seed = frac((idGlass+.4)*.6180339);
+float cycle = t*(.109+.082*seed) + seed*14.237;
+float fall = frac(cycle);
+float yGlass = -.06 + 1.19*fall*fall;
+float2 drip = float2((frac(z)-.16-.62*frac(7.1*seed+floor(cycle)*.37))/12.,
+                     uv.y-yGlass+aim.y*.028);
+drip.x += .0019*sin(21.*uv.y+seed*9.)+.00056*sin(77.*uv.y);
+float bead = 1.-smoothstep(.0009,.0047,length(drip*float2(1.,.55)));
+float glint = 1.-smoothstep(.0003,.0025,length((drip+float2(.001,.0037))));
+float thread = (1.-smoothstep(.0001,.00175,abs(drip.x))) *
+               smoothstep(-.113,-.008,drip.y) * (1.-smoothstep(-.003,.002,drip.y));
+col *= 1.-.32*bead;
+col += (float3(.16,.225,.24)*glint + float3(.017,.035,.037)*thread) * (.4+lit);
+float left = smoothstep(.06,.51,uv.x);
+col *= (.67+.33*left)*smoothstep(-.09,.09,pos.x);
+col *= 1.-.70*PageShade;
+return saturate(col);

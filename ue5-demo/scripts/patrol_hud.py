@@ -14,6 +14,7 @@ from ui_layout import (
     WALKIE_BAR_REL,
     WARDROBE_BATTERY_BOX,
     WARDROBE_BREATH_BOX,
+    WARDROBE_PLATE_BOX,
 )
 
 
@@ -118,6 +119,23 @@ def draw(hed, bel, ctx, pawn, math2, fx, fy, pins):
     def tex_pin(p, var, x, y, w, h):
         return ui._hud_draw_tex_norm(hed, bel, p, var, fx, fy, x/1280, y/720, w/1280, h/720,
                                      white, "UI."+var, ctx)
+
+    def tex_uv_crop(prev, var, x, y, w, h, tag):
+        """Draw only a sub-rectangle of a 1280x720 texture (used for bottom-only wardrobe gauge plate)."""
+        n_gt = hed.add_get_member_variable_node(var)
+        n_dt = hed.add_call_function_node("/Script/Engine.HUD.DrawTexture")
+        ctx._bp_wire_all(prev if isinstance(prev, list) else [prev], bel.find_execute_pin(n_dt), f"UI.{tag}.Exec")
+        ctx._bp_wire(bel.find_result_pin(n_gt), bel.find_input_pin(n_dt, "Texture"), f"UI.{tag}.Tex")
+        ctx._bp_wire(op("Multiply_DoubleDouble", fx, f"{x/1280:.5f}", f"{tag}.X"), bel.find_input_pin(n_dt, "ScreenX"), f"UI.{tag}.SX")
+        ctx._bp_wire(op("Multiply_DoubleDouble", fy, f"{y/720:.5f}", f"{tag}.Y"), bel.find_input_pin(n_dt, "ScreenY"), f"UI.{tag}.SY")
+        ctx._bp_wire(op("Multiply_DoubleDouble", fx, f"{w/1280:.5f}", f"{tag}.W"), bel.find_input_pin(n_dt, "ScreenW"), f"UI.{tag}.SW")
+        ctx._bp_wire(op("Multiply_DoubleDouble", fy, f"{h/720:.5f}", f"{tag}.H"), bel.find_input_pin(n_dt, "ScreenH"), f"UI.{tag}.SH")
+        ctx._bp_set_pin(n_dt, "TextureU", f"{x/1280:.5f}")
+        ctx._bp_set_pin(n_dt, "TextureV", f"{y/720:.5f}")
+        ctx._bp_set_pin(n_dt, "TextureUWidth", f"{w/1280:.5f}")
+        ctx._bp_set_pin(n_dt, "TextureVHeight", f"{h/720:.5f}")
+        ctx._bp_set_pin(n_dt, "TintColor", white)
+        return [bel.find_then_pin(n_dt)]
 
     def ids(prev, value, names, x, y, w, h, tag):
         def group(pins, pairs, label):
@@ -265,9 +283,12 @@ def draw(hed, bel, ctx, pawn, math2, fx, fy, pins):
         yes, no = branch(cur, cond, var)
         banners.extend(tex(yes, var, 320, 78, 640, 76))
         cur = [no]
-    cur = banners + ids(cur, pawn("TutorialStep", "Tutorial"),
-                        [(i, f"TutStepTex_{i}") for i in range(1, 6)] + [(6, "TutCompleteTex")],
-                        270, 79, 740, 64, "Tutorial")
+    # Suppress tutorial banner during 6F wake-up opening so the low-floor eye-opening stays uncluttered.
+    wake_hi, wake_lo = branch(cur, pawn("bWakeupActive", "Wake"), "WakeTut")
+    tut_drawn = ids([wake_lo], pawn("TutorialStep", "Tutorial"),
+                    [(i, f"TutStepTex_{i}") for i in range(1, 6)] + [(6, "TutCompleteTex")],
+                    270, 79, 740, 64, "Tutorial")
+    cur = banners + [wake_hi] + tut_drawn
 
     meter, nxt = branch(cur, pawn("bInspectingMeter", "Inspect"), "Meter")
     panel = ids([meter], pawn("CurrentMeterIndex", "MeterIndex"),
@@ -307,8 +328,10 @@ def draw(hed, bel, ctx, pawn, math2, fx, fy, pins):
     out.extend(ids([rest], reply, [(i, f"WalkieReplyTex_{i}") for i in range(10, 13)],
                    553, 610, 680, 76, "SlipReply"))
     hiding, nxt = branch([nxt], pawn("bInWardrobe", "Hidden"), "Hidden")
+    # Real 3D interior wardrobe view: draw ONLY the bottom dark-field instrument plate (ZERO 2D slit overlay!).
+    wd = tex_uv_crop([hiding], "WardrobeSlitsTex", *WARDROBE_PLATE_BOX, "WdPlate")
     wd = draw_gauge(
-        [hiding], WARDROBE_BREATH_BOX, pawn("BreathRemaining", "Breath"), "25.0",
+        wd, WARDROBE_BREATH_BOX, pawn("BreathRemaining", "Breath"), "25.0",
         "(R=0.94,G=0.80,B=0.46,A=0.99)", "(R=0.92,G=0.32,B=0.24,A=0.99)", "WdBr",
     )
     wd = draw_gauge(
@@ -327,5 +350,5 @@ def draw(hed, bel, ctx, pawn, math2, fx, fy, pins):
     reply = pawn("WalkieReplyId", "Reply")
     yes, no = branch([no], op("Greater_IntInt", reply, "0", "HasReply"), "Reply")
     out.extend(ids([yes], reply, [(i, f"WalkieReplyTex_{i}") for i in range(1, 13)],
-                   23, 610, 680, 76, "Reply"))
+                   CALL_BOX[0], 610, CALL_BOX[2], 76, "Reply"))
     return out + [no]

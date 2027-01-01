@@ -35,6 +35,8 @@ def _input(g, p, enable):
 
 def begin(ctx, ed, bel, p, gi):
     g = Graph(ctx,ed,bel)
+    # Keep top-left engine debug warnings ("Preparing ...") silenced even on direct map launches.
+    p = g.chain(p,g.node('KismetSystemLibrary.ExecuteConsoleCommand',Command='DisableAllScreenMessages'))
     enter, direct = g.test(p,g.calc('EqualEqual_IntInt',A=g.var('TransitionStage',gi),B=1))
     p = g.assign(enter,'bEntryActive','true')
     p = _input(g,p,False)

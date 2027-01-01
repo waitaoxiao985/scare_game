@@ -32,7 +32,7 @@ function parseWithUe5Dir(argv) {
     if (token === '--with-ue5') {
       const next = argv[i + 1];
       if (!next || next.startsWith('--')) {
-        throw new Error('--with-ue5 requires a directory path containing Xingfuli404Demo.exe');
+        throw new Error('--with-ue5 requires a directory path containing Xingfuli404.exe or Xingfuli404Demo.exe');
       }
       return path.resolve(next);
     }
@@ -94,13 +94,18 @@ console.log('[build-exe] Staged dist/ and app icons into desktop/ successfully.'
 fs.rmSync(DESKTOP_UE5_BUNDLED_DIR, { recursive: true, force: true });
 if (withUe5Dir) {
   let sourceUe5Dir = withUe5Dir;
-  const directExe = path.join(sourceUe5Dir, 'Xingfuli404Demo.exe');
-  const nestedExe = path.join(sourceUe5Dir, 'Windows', 'Xingfuli404Demo.exe');
-  if (!fs.existsSync(directExe) && fs.existsSync(nestedExe)) {
-    sourceUe5Dir = path.join(sourceUe5Dir, 'Windows');
+  const exeCandidates = ['Xingfuli404.exe', 'Xingfuli404Demo.exe'];
+  const findExeIn = (dir) => exeCandidates.find((name) => fs.existsSync(path.join(dir, name))) || '';
+  let matchedExeName = findExeIn(sourceUe5Dir);
+  if (!matchedExeName) {
+    const nestedDir = path.join(sourceUe5Dir, 'Windows');
+    matchedExeName = findExeIn(nestedDir);
+    if (matchedExeName) {
+      sourceUe5Dir = nestedDir;
+    }
   }
-  if (!fs.existsSync(path.join(sourceUe5Dir, 'Xingfuli404Demo.exe'))) {
-    throw new Error(`--with-ue5 directory does not contain Xingfuli404Demo.exe: ${withUe5Dir}`);
+  if (!matchedExeName) {
+    throw new Error(`--with-ue5 directory does not contain Xingfuli404.exe or Xingfuli404Demo.exe: ${withUe5Dir}`);
   }
   fs.cpSync(sourceUe5Dir, DESKTOP_UE5_BUNDLED_DIR, { recursive: true });
 
@@ -126,9 +131,9 @@ if (withUe5Dir) {
       `${JSON.stringify(
         {
           schemaVersion: 1,
-          version: (manifest && manifest.version) || rootPkg.version || '3.1.0',
+          version: (manifest && manifest.version) || rootPkg.version || '3.3.0',
           engineVersion: (manifest && manifest.engineVersion) || '5.9',
-          exeRelPath: 'Xingfuli404Demo.exe',
+          exeRelPath: matchedExeName,
           notes: (manifest && manifest.notes) || '',
           bundledAt: new Date().toISOString(),
         },

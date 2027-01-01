@@ -1,2 +1,1 @@
-v3.2.0已发版推main：含纯UE 5.9官方版、00序章/01一楼/02二楼豆腐坊(L_2F_BeanMill)、林素秋骨骼黑发与省电低配档优化。Win64 Shipping包Xingfuli404-UE5-Win64-3.2.0.zip(597.52MiB)与ue5-runtime.json已上传latest Release；门禁全绿。
-下一步：真人全流程走查听音、真实低配机复测、三楼接303对账。02暂每次重开无跨层续存；换机保留TapeDesk 20张与playback 66帧。
+已完成 v3.3.0 原生独立 EXE 改造、提交推送与正式发版：修复 v3.2.0 遗留 `.uproject` 118 条错误插件导致的 Shipping 启动崩溃（还原 4 插件并完整重 Cook 1,837 包 / 613 全局着色器），将原生游戏主程序定名为 `Xingfuli404.exe`（Pure GUI 无 CMD 黑框，内置 1999 电表图标与中文元数据），实机直启 20 秒零崩溃并截屏验过；修复 `desktop/ue5Runtime.cjs` `timer.unref()` 根治 Node 22 CI 失败。发版产出 `Xingfuli404-Setup-3.3.0.exe` / `latest.exe` 与免安装绿色版 `Xingfuli404-UE5-Win64-3.3.0.zip`（704.81 MiB）。下一步：按 TASKS 继续真人手操验收与 3F–5F/7F 开发。

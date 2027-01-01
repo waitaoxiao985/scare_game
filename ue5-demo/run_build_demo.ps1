@@ -410,7 +410,9 @@ function Resolve-LocalShippingExe {
     if (-not [string]::IsNullOrWhiteSpace($RequestedExe)) {
         $candidates.Add($RequestedExe.Trim())
     }
+    $candidates.Add("E:\UE_Builds\Xingfuli404_UE5\Windows\Xingfuli404.exe")
     $candidates.Add("E:\UE_Builds\Xingfuli404_UE5\Windows\Xingfuli404Demo.exe")
+    $candidates.Add((Join-Path $ProjectDir "Saved\StagedBuilds\Windows\Xingfuli404.exe"))
     $candidates.Add((Join-Path $ProjectDir "Saved\StagedBuilds\Windows\Xingfuli404Demo.exe"))
 
     foreach ($cand in $candidates) {

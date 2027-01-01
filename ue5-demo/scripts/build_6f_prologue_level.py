@@ -130,6 +130,54 @@ EXTERIOR_HERO_WALL_OVERRIDES_6F: Dict[str, Dict[str, Any]] = {
     },
 }
 
+# Verified genuine 6F exterior walls (VOID on exterior side) pierced with REAL see-through windows
+EXTERIOR_CUTOUT_WINDOWS_6F: Dict[str, Dict[str, Any]] = {
+    "wall-f6-7,3|8,3": {
+        "label": "RealWin_6F_404Landing",
+        "interior_normal": (0.0, -1.0, 0.0),
+        "win_width_cm": 156.0,
+        "sill_z_cm": 110.0,
+        "lintel_z_cm": 225.0,
+        "is_lightwell": True,
+        "backdrop_dist_cm": 255.0,
+        "light_cd": 240.0,
+        "light_radius_cm": 540.0,
+    },
+    "wall-f6-2,6|2,7": {
+        "label": "RealWin_6F_ZhouRoom",
+        "interior_normal": (1.0, 0.0, 0.0),
+        "win_width_cm": 156.0,
+        "sill_z_cm": 110.0,
+        "lintel_z_cm": 225.0,
+        "is_lightwell": False,
+        "backdrop_dist_cm": 440.0,
+        "light_cd": 300.0,
+        "light_radius_cm": 640.0,
+    },
+    "wall-f6-2,3|2,4": {
+        "label": "RealWin_6F_603FireRoom",
+        "interior_normal": (-1.0, 0.0, 0.0),
+        "win_width_cm": 156.0,
+        "sill_z_cm": 110.0,
+        "lintel_z_cm": 225.0,
+        "is_lightwell": False,
+        "backdrop_dist_cm": 440.0,
+        "light_cd": 300.0,
+        "light_radius_cm": 640.0,
+    },
+    "wall-f6-4,0|4,1": {
+        "label": "RealWin_6F_404Outer",
+        "interior_normal": (-1.0, 0.0, 0.0),
+        "win_width_cm": 160.0,
+        "sill_z_cm": 110.0,
+        "lintel_z_cm": 225.0,
+        "is_lightwell": False,
+        "backdrop_dist_cm": 520.0,
+        "light_cd": 340.0,
+        "light_radius_cm": 700.0,
+    },
+}
+
 SIGN_ASSET_SPECS_6F: List[Dict[str, Any]] = [
     # 5 Giant Corridor Brush-Paint Signs (3 JSON signs + Spawn North Directory + Row 7 Cross-Corridor Guide)
     {
@@ -460,11 +508,11 @@ def _curated_6f_built_furniture() -> List[Dict[str, Any]]:
             "style": "workbench",
             "is_support_surface": True,
         },
-        # Room C (603 起火点): Charred workbench along North wall
+        # Room C (603 起火点): Charred workbench along North wall (38cm+ clear of shot_room603 camera!)
         {
             "id": "Furn_6F_603Workbench",
-            "center_cm": (435.0, -760.0, 40.0),
-            "size_cm": (56.0, 156.0, 80.0),
+            "center_cm": (438.0, -770.0, 40.0),
+            "size_cm": (54.0, 144.0, 80.0),
             "mat": "MI_Wood_PeelingPaint",
             "room_key": "C",
             "style": "workbench",
@@ -726,14 +774,16 @@ def _spawn_6f_millennium_purchased_props(ctx: Any) -> Dict[str, int]:
     cn90s_meshes = ma.import_cn90s_furniture_assets(ctx)
     cn90s_spawned = 0
     trash_spawned = 0
+    cube_sm = ctx.asset_load("/Engine/BasicShapes/Cube")
+    blocker_batcher = f1lib._StaticInstanceBatcher()
 
     cn90s_placements = [
         # South Entry Corridor red payphone (visible immediately on 6F spawn!)
         ("CN90s_6F_Entry_RedPayphone", "SM_CN90s_RedPayphone", (-1424.0, -255.0, 148.0), -90.0, 1.05, True, False),
         # 404 Corridor red payphone (visible in Hero Shot 8!)
         ("CN90s_6F_404Corr_RedPayphone", "SM_CN90s_RedPayphone", (784.0, -255.0, 148.0), 90.0, 1.05, True, False),
-        # Room A (老周留宿间): Retro olive fridge + iron wall fan + framed station photos
-        ("CN90s_6F_Zhou_RetroFridge", "SM_CN90s_RetroFridge", (-432.0, -860.0, 0.0), -90.0, 0.98, True, True),
+        # Room A (老周留宿间): Retro olive fridge seated flush on West wall (keeps X=-480 real exterior window clear!)
+        ("CN90s_6F_Zhou_RetroFridge", "SM_CN90s_RetroFridge", (-335.0, -1072.0, 0.0), 0.0, 0.98, True, True),
         ("CN90s_6F_Zhou_WallFan", "SM_CN90s_WallIronFan", (-174.0, -820.0, 214.0), 90.0, 0.95, False, False),
         ("CN90s_6F_Zhou_PhotoFrames", "SM_CN90s_PhotoFrames", (-174.0, -640.0, 174.0), 90.0, 0.95, False, False),
         # Room B (601 室): Sideboard + B&W CRT TV + Butterfly sewing machine
@@ -749,22 +799,28 @@ def _spawn_6f_millennium_purchased_props(ctx: Any) -> Dict[str, int]:
     ]
     for label, mesh_id, loc, yaw, scl, shd, col in cn90s_placements:
         sm = cn90s_meshes.get(mesh_id)
-        if ma._spawn_static_prop(ctx, sm, loc, yaw, scl, label, "02_6F_MillenniumFurniture", shd, col) is not None:
+        if (
+            ma.spawn_prop_with_pawn_blocker(
+                ctx, sm, loc, yaw, scl, label, "02_6F_MillenniumFurniture", shd, col,
+                blocker_batcher=blocker_batcher, blocker_group="Batch_6F_MillenniumPawnBlockers", cube_sm=cube_sm,
+            )
+            is not None
+        ):
             cn90s_spawned += 1
 
     lp = ma.PALMETRO_LP_DIR
     trash_placements = [
-        # 404 Corridor baseboard debris (Hero Shot 8 grounded realism)
-        ("Trash_6F_404Corr_Bag01a", f"{lp}/SM_Trashbags_01a", (520.0, 210.0, 0.0), 32.0, 0.92, False, False),
+        # 404 Corridor baseboard debris (Hero Shot 8 grounded realism — bulky bags/CRTs block player!)
+        ("Trash_6F_404Corr_Bag01a", f"{lp}/SM_Trashbags_01a", (520.0, 210.0, 0.0), 32.0, 0.92, False, True),
         ("Trash_6F_404Corr_Scatter01a", f"{lp}/SM_Trash_Scatter_01a", (610.0, 95.0, 0.5), -18.0, 1.0, False, False),
         ("Trash_6F_404Corr_OldCRT", f"{lp}/SM_Trash_Tech_02a", (525.0, -420.0, 0.0), 14.0, 0.92, True, True),
         # South Entry Corridor debris along baseboards
-        ("Trash_6F_Entry_Bag01b", f"{lp}/SM_Trashbags_01b", (-1395.0, -780.0, 0.0), -64.0, 0.90, False, False),
+        ("Trash_6F_Entry_Bag01b", f"{lp}/SM_Trashbags_01b", (-1395.0, -780.0, 0.0), -64.0, 0.90, False, True),
         ("Trash_6F_Entry_Scatter01c", f"{lp}/SM_Trash_Scatter_01c", (-1235.0, 155.0, 0.5), 28.0, 1.0, False, False),
-        ("Trash_6F_Entry_Box03a", f"{lp}/SM_Trash_03a", (-1392.0, 820.0, 0.0), 140.0, 0.92, True, False),
-        # Room C (603 起火点): Scorched discarded electronics & boxes
+        ("Trash_6F_Entry_Box03a", f"{lp}/SM_Trash_03a", (-1392.0, 820.0, 0.0), 140.0, 0.92, True, True),
+        # Room C (603 起火点): Scorched discarded electronics & trash bag (clear of gas cylinder!)
         ("Trash_6F_603_Tech03a", f"{lp}/SM_Trash_Tech_03a", (225.0, -545.0, 0.0), -110.0, 0.92, True, True),
-        ("Trash_6F_603_Bag01d", f"{lp}/SM_Trashbags_01d", (425.0, -945.0, 0.0), 42.0, 0.88, False, False),
+        ("Trash_6F_603_Bag01d", f"{lp}/SM_Trashbags_01d", (425.0, -1045.0, 0.0), 42.0, 0.88, False, True),
         # Room E (404 室内部): Abandoned dust/debris
         ("Trash_6F_404_Tech04a", f"{lp}/SM_Trash_Tech_04a", (855.0, 360.0, 0.0), -35.0, 0.90, True, True),
         ("Trash_6F_404_Scatter01a", f"{lp}/SM_Trash_Scatter_01a", (1185.0, -165.0, 0.5), 55.0, 1.0, False, False),
@@ -773,11 +829,19 @@ def _spawn_6f_millennium_purchased_props(ctx: Any) -> Dict[str, int]:
         if not ctx.asset_exists(asset_path):
             continue
         sm = ctx.asset_load(asset_path)
-        if ma._spawn_static_prop(ctx, sm, loc, yaw, scl, label, "02_6F_StreetTrash", shd, col) is not None:
+        if (
+            ma.spawn_prop_with_pawn_blocker(
+                ctx, sm, loc, yaw, scl, label, "02_6F_StreetTrash", shd, col,
+                blocker_batcher=blocker_batcher, blocker_group="Batch_6F_MillenniumPawnBlockers", cube_sm=cube_sm,
+            )
+            is not None
+        ):
             trash_spawned += 1
 
+    b_stats = blocker_batcher.flush(ctx)
     ctx.log_info(
-        f"[6F_Prologue] Dressed 6F with {cn90s_spawned} 90s CN furniture + {trash_spawned} Street Trash props."
+        f"[6F_Prologue] Dressed 6F with {cn90s_spawned} 90s CN furniture + {trash_spawned} Street Trash props "
+        f"(pawn_blockers={b_stats['instances_batched']})."
     )
     return {"cn90s_spawned": cn90s_spawned, "trash_spawned": trash_spawned}
 
@@ -1129,6 +1193,19 @@ def populate_6f_prologue_world(
 ) -> Dict[str, Any]:
     data = load_original_6f_data()
     mis = f1lib._resolve_mi_lookup(ctx, mi_lookup)
+    try:
+        import patrol_night as _pn
+        _pn_mats = _pn.prepare()
+        for _k, _dest in (
+            ("BasinWater", "MI_Night_BasinWater"),
+            ("CourtyardBackdrop", "MI_Night_CourtyardBackdrop"),
+            ("LightwellBackdrop", "MI_Night_LightwellBackdrop"),
+            ("RainWindowGlass", "MI_Night_RainWindowGlass"),
+        ):
+            if _pn_mats.get(_k) is not None:
+                mis[_dest] = _pn_mats[_k]
+    except Exception as _pn_exc:
+        ctx.log_warn(f"[6F_Prologue] Early patrol_night material prepare skipped: {_pn_exc}")
     decal_mis = f1lib._resolve_decal_mi_lookup(ctx, decal_mi_lookup)
     prop_meshes = f1lib._resolve_prop_meshes(ctx, clutter_assets)
     arch_meshes = f1lib._resolve_arch_meshes(ctx, meshes)
@@ -1149,9 +1226,10 @@ def populate_6f_prologue_world(
         raise RuntimeError("Missing /Engine/BasicShapes/Cube")
     plane_u, plane_v = ctx._detect_plane_uv_axes(plane_sm)
 
-    # 1. Idempotent clear
+    # 1. Idempotent clear + batcher for 6F pawn blockers & pierced window sub-walls
     cleared = f1lib._clear_level_actors(ctx)
     ctx.log_info(f"[6F_Prologue] Cleared {cleared} existing actors for idempotent 6F rebuild.")
+    batcher_6f = f1lib._StaticInstanceBatcher()
 
     # 2. 67 Floor & Ceiling Slabs
     wet_terrazzo_mi = f1lib._ensure_wet_puddle_terrazzo_mi(ctx, mis)
@@ -1349,8 +1427,49 @@ def populate_6f_prologue_world(
                     smc.set_static_mesh(h_sm)
                     if hasattr(unreal, "ComponentMobility"):
                         ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
+                    if mis.get("MI_Night_RainWindowGlass") is not None:
+                        for s_idx in range(smc.get_num_materials()):
+                            m_cur = smc.get_material(s_idx)
+                            if m_cur is not None and "Glass_Dirty" in m_cur.get_name():
+                                smc.set_material(s_idx, mis["MI_Night_RainWindowGlass"])
                 h_act.set_actor_scale3d(unreal.Vector(320.0 / 288.0, 1.0, 320.0 / 310.0))
+                f1lib.spawn_exterior_courtyard_backdrop(
+                    ctx, plane_sm, plane_u, plane_v, hero_ov["center_cm"], (nx, ny, 0.0), mis,
+                    hero_ov["label"], "01_6F_Exterior/Backdrops",
+                    is_lightwell=False, backdrop_dist_cm=620.0, dims_cm=(920.0, 620.0), add_rain_curtain=False,
+                )
                 wall_count += 1
+            continue
+
+        cut_ov = EXTERIOR_CUTOUT_WINDOWS_6F.get(wid)
+        if cut_ov is not None:
+            dado_mat, upper_mat, rail_mat = wall_theme_mats.get(w["wall_theme"], wall_theme_mats["corridor"])
+            f1lib.build_real_exterior_window(
+                ctx, cube_sm, plane_sm, plane_u, plane_v,
+                wall_center_xy=w["center_xy_cm"],
+                wall_length_cm=w["length_cm"],
+                wall_thick_cm=w["thickness_cm"],
+                is_x_aligned=w["is_x_aligned"],
+                in_normal=cut_ov["interior_normal"],
+                dado_mat=dado_mat,
+                upper_mat=upper_mat,
+                rail_mat=rail_mat,
+                mis=mis,
+                spec=cut_ov,
+                arch_folder="01_6F_Architecture/ExteriorOpenings",
+                ext_folder="01_6F_Exterior/Backdrops",
+                light_folder="03_6F_Lighting/Exterior",
+                batcher=batcher_6f,
+                arch_batch_group="Batch_6F_WindowWalls",
+                trim_batch_group="Batch_6F_WindowTrim",
+                blocker_batch_group="Batch_6F_PawnBlockers",
+                light_prefix="Light_6F_RealWin_",
+            )
+            for pt in (w["p1_cm"], w["p2_cm"]):
+                key = (round(pt[0], 1), round(pt[1], 1))
+                if key not in door_jamb_pts:
+                    corner_candidates[key] = corner_candidates.get(key, 0) + 1
+            wall_count += 1
             continue
 
         cx, cy = w["center_xy_cm"]
@@ -1517,17 +1636,30 @@ def populate_6f_prologue_world(
     f1lib._spawn_meter_conduit_extensions(ctx, cube_sm, cyl_sm, data["meters"], mis, "01_6F_Architecture/Trim")
     furn_count = 0
     for fn in data["built_furniture"]:
-        f1lib._spawn_sculpted_furniture_piece(ctx, cube_sm, cyl_sm, fn, mis)
+        f1lib._spawn_sculpted_furniture_piece(ctx, cube_sm, cyl_sm, fn, mis, batcher=batcher_6f)
         furn_count += 1
     f1lib._spawn_duty_desk_storytelling(ctx, cube_sm, cyl_sm, cone_sm, sph_sm, data["story_note"]["location_cm"], mis)
     _spawn_6f_millennium_purchased_props(ctx)
 
+    NON_BLOCKING_CLUTTER_6F = {
+        "SM_Prop_ScatteredNotices",
+        "SM_Prop_RedEmbroideredShoes",
+        "SM_Prop_IronMailbox_90s",
+        "SM_Prop_VintageThermos",
+    }
     prop_count = 0
     primary_bucket_loc: Tuple[float, float, float] = (526.0, -245.0, 28.0)
     for p in data["clutter_placements"]:
-        sm = prop_meshes.get(p["prop_id"])
+        pid = p["prop_id"]
+        sm = prop_meshes.get(pid)
         if sm is None:
             continue
+        should_block = (
+            pid not in NON_BLOCKING_CLUTTER_6F
+            and not p.get("on_table")
+            and not p.get("wall_mounted")
+        )
+        col_flag = bool(p.get("collision", True)) or should_block
         act = ctx.spawn_actor(
             unreal.StaticMeshActor,
             p["loc_cm"],
@@ -1539,19 +1671,21 @@ def populate_6f_prologue_world(
             smc = ctx.safe_get_prop(act, "static_mesh_component")
             if smc is not None:
                 smc.set_static_mesh(sm)
-                if hasattr(unreal, "ComponentMobility"):
-                    ctx.safe_set_prop(smc, "mobility", unreal.ComponentMobility.STATIC)
-                ctx.safe_set_prop(smc, "cast_shadow", bool(p.get("collision", True)))
-                if not bool(p.get("collision", True)) and hasattr(unreal, "CollisionEnabled"):
-                    try:
-                        smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-                    except Exception:
-                        pass
+                f1lib._apply_static_mesh_component_hygiene(
+                    ctx, smc, cast_shadow=col_flag, collision=col_flag, affect_sdf=False, can_step_up=False,
+                )
             scl = p.get("scale", (1.0, 1.0, 1.0))
             act.set_actor_scale3d(unreal.Vector(float(scl[0]), float(scl[1]), float(scl[2])))
+            if should_block:
+                f1lib.add_prop_pawn_blocker(
+                    ctx, cube_sm, batcher_6f, "Batch_6F_PawnBlockers", "02_6F_ClutterProps/Collision",
+                    sm, p["loc_cm"], float(p["rot_pyr"][1]), scl, label=f"PawnBlocker_{p['id']}",
+                )
             prop_count += 1
             if p.get("is_primary_bucket"):
                 primary_bucket_loc = (float(p["loc_cm"][0]), float(p["loc_cm"][1]), float(p["loc_cm"][2]) + 28.0)
+    b6_stats = batcher_6f.flush(ctx)
+    ctx.log_info(f"[6F_Batch] Flushed 6F windows/furniture/blockers: {b6_stats}")
 
     # 7. Wet/Mold/Charred Decals + Wet Footprints leading toward 404 Iron Door
     decal_placements = [
@@ -1659,7 +1793,7 @@ def populate_6f_prologue_world(
                 ctx.safe_set_prop(c, "temperature", float(temp_k))
             ctx.safe_set_prop(c, "light_color", ctx.make_rgb_color(rgb[0], rgb[1], rgb[2]))
             ctx.safe_set_prop(c, "attenuation_radius", float(radius_cm))
-            ctx.safe_set_prop(c, "source_radius", 8.0)
+            ctx.safe_set_prop(c, "source_radius", 2.6)
             ctx.safe_set_prop(c, "cast_shadows", bool(cast_shadows))
             ctx.safe_set_prop(c, "volumetric_scattering_intensity", float(vol_scatter))
             corridor_lights.append(
@@ -1706,7 +1840,7 @@ def populate_6f_prologue_world(
             ctx.safe_set_prop(c, "inner_cone_angle", float(inner_deg))
             ctx.safe_set_prop(c, "outer_cone_angle", float(outer_deg))
             ctx.safe_set_prop(c, "attenuation_radius", float(radius_cm))
-            ctx.safe_set_prop(c, "source_radius", 6.0)
+            ctx.safe_set_prop(c, "source_radius", 2.6)
             ctx.safe_set_prop(c, "cast_shadows", bool(cast_shadows))
             ctx.safe_set_prop(c, "volumetric_scattering_intensity", float(vol_scatter))
             corridor_lights.append(
@@ -1751,7 +1885,8 @@ def populate_6f_prologue_world(
             ctx.safe_set_prop(c, "inner_cone_angle", float(inner_deg))
             ctx.safe_set_prop(c, "outer_cone_angle", float(outer_deg))
             ctx.safe_set_prop(c, "attenuation_radius", float(radius_cm))
-            ctx.safe_set_prop(c, "source_radius", 3.5)
+            ctx.safe_set_prop(c, "source_radius", 1.6)
+            ctx.safe_set_prop(c, "specular_scale", 0.22)
             ctx.safe_set_prop(c, "cast_shadows", bool(cast_shadows))
             ctx.safe_set_prop(c, "volumetric_scattering_intensity", float(vol_scatter))
             if register_flicker:
@@ -1772,18 +1907,18 @@ def populate_6f_prologue_world(
     # neutral RGB when use_temperature=True prevents double-warming orange monochrome wash!
     # VSM One Pass Projection budget calibration: radii strictly bounded to corridor/room envelopes so
     # peak overlapping local lights <= 4 (shadow-casting <= 3) across the entire 6F floorplan!
-    _add_pendant_spot("Light_6F_SouthEntry_Center", (-1280.0, 12.0, 256.0), 164.0, 3100.0, NEUTRAL_WARM_RGB, 460.0, True, 2.8, 38.0, 78.0, False)
-    _add_pendant_spot("Light_6F_SouthEntry_West", (-1280.0, -628.0, 256.0), 104.0, 3050.0, NEUTRAL_WARM_RGB, 430.0, True, 2.2, 34.0, 74.0, False)
-    _add_pt("Light_6F_SouthEntry_East", (-1280.0, 652.0, 250.0), 46.0, 3000.0, NEUTRAL_WARM_RGB, 410.0, False, 1.5, False)
-    _add_pendant_spot("Light_6F_LowerCross_West", (-640.0, -628.0, 256.0), 102.0, 3050.0, NEUTRAL_WARM_RGB, 420.0, True, 2.4, 34.0, 74.0, False)
-    _add_pt("Light_6F_LowerCross_East", (-640.0, 652.0, 250.0), 50.0, 3000.0, NEUTRAL_WARM_RGB, 410.0, False, 1.6, False)
-    _add_pendant_spot("Light_6F_WestMid_Sign", (0.0, -1268.0, 256.0), 96.0, 3020.0, NEUTRAL_WARM_RGB, 420.0, True, 2.2, 34.0, 74.0, False)
-    _add_pt("Light_6F_EastMid_Sign", (0.0, 1292.0, 250.0), 46.0, 3020.0, NEUTRAL_WARM_RGB, 410.0, False, 1.6, False)
-    _add_pendant_spot("Light_6F_404Corr_West", (640.0, -628.0, 256.0), 96.0, 2980.0, NEUTRAL_WARM_RGB, 430.0, True, 2.4, 32.0, 72.0, False)
-    # 6F 404 Payoff: keep far East corridor wall behind Lin Suqiu dim & moody (30 cd) so 404 doorway & silhouette pop!
-    _add_pt("Light_6F_404Corr_East", (640.0, 652.0, 250.0), 30.0, 2920.0, NEUTRAL_WARM_RGB, 390.0, False, 1.2, False)
+    _add_pendant_spot("Light_6F_SouthEntry_Center", (-1280.0, 12.0, 256.0), 168.0, 3100.0, NEUTRAL_WARM_RGB, 460.0, True, 2.8, 38.0, 78.0, False)
+    _add_pendant_spot("Light_6F_SouthEntry_West", (-1280.0, -628.0, 256.0), 104.0, 3050.0, NEUTRAL_WARM_RGB, 420.0, True, 2.2, 34.0, 74.0, False)
+    _add_pendant_spot("Light_6F_SouthEntry_East", (-1280.0, 652.0, 256.0), 82.0, 3000.0, NEUTRAL_WARM_RGB, 360.0, False, 1.4, 32.0, 68.0, False)
+    _add_pendant_spot("Light_6F_LowerCross_West", (-640.0, -628.0, 256.0), 102.0, 3050.0, NEUTRAL_WARM_RGB, 410.0, True, 2.4, 34.0, 74.0, False)
+    _add_pendant_spot("Light_6F_LowerCross_East", (-640.0, 652.0, 256.0), 84.0, 3000.0, NEUTRAL_WARM_RGB, 360.0, False, 1.5, 32.0, 68.0, False)
+    _add_pendant_spot("Light_6F_WestMid_Sign", (0.0, -1268.0, 256.0), 96.0, 3020.0, NEUTRAL_WARM_RGB, 410.0, True, 2.2, 34.0, 74.0, False)
+    _add_pendant_spot("Light_6F_EastMid_Sign", (0.0, 1292.0, 256.0), 82.0, 3020.0, NEUTRAL_WARM_RGB, 360.0, False, 1.5, 32.0, 68.0, False)
+    _add_pendant_spot("Light_6F_404Corr_West", (640.0, -628.0, 256.0), 96.0, 2980.0, NEUTRAL_WARM_RGB, 420.0, True, 2.4, 32.0, 72.0, False)
+    # 6F 404 Payoff: keep far East corridor wall behind Lin Suqiu dim & moody so 404 doorway & silhouette pop!
+    _add_pendant_spot("Light_6F_404Corr_East", (640.0, 652.0, 256.0), 54.0, 2920.0, NEUTRAL_WARM_RGB, 340.0, False, 1.1, 30.0, 66.0, False)
 
-    # Live BP_FlickerLamp directly outside 404 Iron Door! (Slot 10/16; Z=256 clears wire cage, cast_shadows=False avoids upward ceiling ring artifact!)
+    # Live BP_FlickerLamp directly outside 404 Iron Door! (Slot 10/16)
     flicker_bp = bps.get("flicker")
     if flicker_bp is not None:
         fl_act = ctx.spawn_actor(
@@ -1796,7 +1931,9 @@ def populate_6f_prologue_world(
             fl_lc = ctx.safe_get_prop(fl_act, "flicker_light")
             if fl_lc is not None:
                 ctx.safe_set_prop(fl_lc, "cast_shadows", False)
-                ctx.safe_set_prop(fl_lc, "attenuation_radius", 390.0)
+                ctx.safe_set_prop(fl_lc, "attenuation_radius", 360.0)
+                ctx.safe_set_prop(fl_lc, "source_radius", 2.4)
+                ctx.safe_set_prop(fl_lc, "specular_scale", 0.55)
             corridor_lights.append(
                 {
                     "label": "Light_6F_404Door_BP_FlickerLamp",
@@ -1808,39 +1945,22 @@ def populate_6f_prologue_world(
                 }
             )
     else:
-        _add_pendant_spot("Light_6F_404Door_Dim", (640.0, 12.0, 256.0), 82.0, 4700.0, NEUTRAL_COOL_RGB, 400.0, True, 2.2, 32.0, 72.0, False)
+        _add_pendant_spot("Light_6F_404Door_Dim", (640.0, 12.0, 256.0), 82.0, 4700.0, NEUTRAL_COOL_RGB, 380.0, True, 2.2, 32.0, 72.0, False)
 
-    # 5 Distinct Room Lights (Slots 11..15/16 — tight room-bounded radii prevent cross-wall VSM overlap!)
-    _add_pendant_spot("Light_6F_RoomA_ZhouHaven", (-320.0, -760.0, 256.0), 102.0, 2980.0, NEUTRAL_WARM_RGB, 400.0, True, 1.8, 36.0, 76.0, True)
-    _add_pt("Light_6F_RoomB_601Parlor", (-320.0, 800.0, 252.0), 46.0, 3200.0, NEUTRAL_WARM_RGB, 400.0, False, 1.2, True)
-    _add_pendant_spot("Light_6F_RoomC_603Ember", (320.0, -800.0, 256.0), 86.0, 2650.0, (255, 224, 198), 400.0, True, 2.0, 34.0, 74.0, True)
-    _add_pendant_spot("Light_6F_RoomD_WaterCold", (320.0, 800.0, 286.0), 94.0, 4950.0, NEUTRAL_COOL_RGB, 390.0, True, 1.8, 36.0, 72.0, True)
-    _add_pendant_spot("Light_6F_RoomE_404Interior", (1120.0, 0.0, 256.0), 108.0, 2750.0, (255, 226, 206), 500.0, True, 2.4, 36.0, 76.0, True)
+    # 5 Distinct Room Lights (Slots 11..15/16 — tight downward cones prevent cross-wall light leak!)
+    _add_pendant_spot("Light_6F_RoomA_ZhouHaven", (-320.0, -760.0, 256.0), 102.0, 2980.0, NEUTRAL_WARM_RGB, 390.0, True, 1.8, 36.0, 74.0, True)
+    _add_pendant_spot("Light_6F_RoomB_601Parlor", (-320.0, 800.0, 256.0), 84.0, 3200.0, NEUTRAL_WARM_RGB, 350.0, True, 1.2, 34.0, 70.0, True)
+    _add_pendant_spot("Light_6F_RoomC_603Ember", (320.0, -800.0, 256.0), 86.0, 2650.0, (255, 224, 198), 390.0, True, 2.0, 34.0, 72.0, True)
+    _add_pendant_spot("Light_6F_RoomD_WaterCold", (320.0, 800.0, 286.0), 94.0, 4950.0, NEUTRAL_COOL_RGB, 380.0, True, 1.8, 36.0, 72.0, True)
+    _add_pendant_spot("Light_6F_RoomE_404Interior", (1120.0, 0.0, 256.0), 108.0, 2750.0, (255, 226, 206), 480.0, True, 2.4, 36.0, 74.0, True)
 
     # Slot 16/16: Tight deep-amber/crimson 404 Iron Door threshold grazing pool (dims & blackouts in sync with corridor!)
-    _add_spot("Spot_6F_404Door_CrimsonPool", (640.0, 0.0, 266.0), (795.0, 0.0, 125.0), 124.0, 0.0, (242, 134, 96), 16.0, 42.0, 360.0, True, 3.0, register_flicker=True)
+    _add_spot("Spot_6F_404Door_CrimsonPool", (640.0, 0.0, 266.0), (795.0, 0.0, 125.0), 124.0, 0.0, (242, 134, 96), 16.0, 42.0, 350.0, True, 3.0, register_flicker=True)
 
-    # Gentle non-shadow warm wall-bounce in the 6F South Entry spawn bay (lifts red payphone & 1999 notice + Sign_6F_EntryNorth!)
-    spawn_bounce = ctx.spawn_actor(unreal.PointLight, (-1280.0, -145.0, 210.0), label="Light_6F_SouthEntry_SpawnBounce", folder="03_6F_Lighting/Accents")
-    if spawn_bounce is not None:
-        sbc = ctx.safe_get_prop(spawn_bounce, "point_light_component")
-        _set_mov(sbc)
-        if units_cd is not None:
-            ctx.safe_set_prop(sbc, "intensity_units", units_cd)
-        ctx.safe_set_prop(sbc, "intensity", 24.0)
-        ctx.safe_set_prop(sbc, "use_temperature", True)
-        ctx.safe_set_prop(sbc, "temperature", 3200.0)
-        ctx.safe_set_prop(sbc, "light_color", ctx.make_rgb_color(*NEUTRAL_WARM_RGB))
-        ctx.safe_set_prop(sbc, "attenuation_radius", 320.0)
-        ctx.safe_set_prop(sbc, "source_radius", 16.0)
-        ctx.safe_set_prop(sbc, "cast_shadows", False)
-        ctx.safe_set_prop(sbc, "volumetric_scattering_intensity", 0.35)
-
-    # Focused storytelling accent spotlights (outside 16-slot corridor array; cast_shadows=False for zero VSM pressure)
-    _add_spot("Spot_6F_ZhouNote_DeskLamp", (-190.0, -655.0, 102.0), (-205.0, -640.0, 76.0), 78.0, 2850.0, NEUTRAL_WARM_RGB, 18.0, 44.0, 200.0, False, 1.6)
-    _add_spot("Spot_6F_601Door_WarmSpill", (-405.0, 640.0, 196.0), (-560.0, 640.0, 0.0), 82.0, 3050.0, NEUTRAL_WARM_RGB, 16.0, 38.0, 300.0, False, 1.8)
-    _add_spot("Spot_6F_603Key_Glint", (335.0, -890.0, 224.0), (295.0, -925.0, 86.0), 104.0, 5200.0, NEUTRAL_COOL_RGB, 12.0, 26.0, 260.0, False, 2.0)
-    _add_spot("Spot_6F_404MasterMeter", (1280.0, 0.0, 250.0), (1425.0, 0.0, 154.0), 108.0, 4800.0, NEUTRAL_COOL_RGB, 16.0, 38.0, 280.0, False, 2.0)
+    # Focused storytelling accent spotlights (zero floating doorway spills; low specular prevents floor orbs)
+    _add_spot("Spot_6F_ZhouNote_DeskLamp", (-190.0, -655.0, 102.0), (-205.0, -640.0, 76.0), 78.0, 2850.0, NEUTRAL_WARM_RGB, 18.0, 44.0, 195.0, False, 1.6)
+    _add_spot("Spot_6F_603Key_Glint", (335.0, -890.0, 224.0), (295.0, -925.0, 86.0), 94.0, 5200.0, NEUTRAL_COOL_RGB, 12.0, 26.0, 250.0, False, 1.6)
+    _add_spot("Spot_6F_404MasterMeter", (1280.0, 0.0, 250.0), (1425.0, 0.0, 154.0), 98.0, 4800.0, NEUTRAL_COOL_RGB, 16.0, 38.0, 270.0, False, 1.8)
 
     # Cold Rainy-Night Moonlight Shafts through 4 barred windows (tightened 1850->1320cm to stop cross-room VSM overlap!)
     for m_label, m_loc, m_tgt, m_int in (
@@ -1922,56 +2042,8 @@ def populate_6f_prologue_world(
     if ppv is not None:
         ctx.safe_set_prop(ppv, "unbound", True)
         ctx.safe_set_prop(ppv, "priority", 10.0)
-        settings = ctx.safe_get_prop(ppv, "settings")
-        if settings is not None:
-            ctx.safe_set_prop(settings, "override_auto_exposure_method", True)
-            if hasattr(unreal, "AutoExposureMethod"):
-                ctx.safe_set_prop(settings, "auto_exposure_method", unreal.AutoExposureMethod.AEM_HISTOGRAM)
-            ctx.safe_set_prop(settings, "override_auto_exposure_min_brightness", True)
-            ctx.safe_set_prop(settings, "auto_exposure_min_brightness", 1.45)
-            ctx.safe_set_prop(settings, "override_auto_exposure_max_brightness", True)
-            ctx.safe_set_prop(settings, "auto_exposure_max_brightness", 1.65)
-            ctx.safe_set_prop(settings, "override_auto_exposure_bias", True)
-            ctx.safe_set_prop(settings, "auto_exposure_bias", -0.26)
-            ctx.safe_set_prop(settings, "override_local_exposure_highlight_contrast_scale", True)
-            ctx.safe_set_prop(settings, "local_exposure_highlight_contrast_scale", 0.82)
-            ctx.safe_set_prop(settings, "override_local_exposure_shadow_contrast_scale", True)
-            ctx.safe_set_prop(settings, "local_exposure_shadow_contrast_scale", 0.96)
-            ctx.safe_set_prop(settings, "override_film_slope", True)
-            ctx.safe_set_prop(settings, "film_slope", 0.88)
-            ctx.safe_set_prop(settings, "override_film_toe", True)
-            ctx.safe_set_prop(settings, "film_toe", 0.48)
-            ctx.safe_set_prop(settings, "override_film_shoulder", True)
-            ctx.safe_set_prop(settings, "film_shoulder", 0.28)
-            ctx.safe_set_prop(settings, "override_color_saturation", True)
-            ctx.safe_set_prop(settings, "color_saturation", unreal.Vector4(0.88, 0.90, 0.92, 1.0))
-            ctx.safe_set_prop(settings, "override_color_contrast", True)
-            ctx.safe_set_prop(settings, "color_contrast", unreal.Vector4(1.01, 1.01, 1.02, 1.0))
-            ctx.safe_set_prop(settings, "override_color_gain_shadows", True)
-            ctx.safe_set_prop(settings, "color_gain_shadows", unreal.Vector4(0.90, 0.96, 1.06, 1.0))
-            ctx.safe_set_prop(settings, "override_color_gain_highlights", True)
-            ctx.safe_set_prop(settings, "color_gain_highlights", unreal.Vector4(1.02, 1.00, 0.97, 1.0))
-            ctx.safe_set_prop(settings, "override_bloom_intensity", True)
-            ctx.safe_set_prop(settings, "bloom_intensity", 0.36)
-            ctx.safe_set_prop(settings, "override_bloom_threshold", True)
-            ctx.safe_set_prop(settings, "bloom_threshold", 1.20)
-            ctx.safe_set_prop(settings, "override_vignette_intensity", True)
-            ctx.safe_set_prop(settings, "vignette_intensity", 0.26)
-            ctx.safe_set_prop(settings, "override_scene_fringe_intensity", True)
-            ctx.safe_set_prop(settings, "scene_fringe_intensity", 0.0)
-            ctx.safe_set_prop(settings, "override_film_grain_intensity", True)
-            ctx.safe_set_prop(settings, "film_grain_intensity", 0.03)
-            ctx.safe_set_prop(settings, "override_motion_blur_amount", True)
-            ctx.safe_set_prop(settings, "motion_blur_amount", 0.0)
-            ctx.safe_set_prop(settings, "override_ambient_occlusion_intensity", True)
-            ctx.safe_set_prop(settings, "ambient_occlusion_intensity", 0.56)
-            ctx.safe_set_prop(settings, "override_ambient_occlusion_radius", True)
-            ctx.safe_set_prop(settings, "ambient_occlusion_radius", 110.0)
-            ctx.safe_set_prop(settings, "override_lumen_reflection_quality", True)
-            ctx.safe_set_prop(settings, "lumen_reflection_quality", 1.0)
-            ctx.safe_set_prop(settings, "override_lumen_scene_lighting_quality", True)
-            ctx.safe_set_prop(settings, "lumen_scene_lighting_quality", 1.0)
-            ctx.safe_set_prop(ppv, "settings", settings)
+    import patrol_night
+    patrol_night.apply(6)
 
     # 10. Distinct 6F Spatial Looping Ambient Audio (Mourning Hall bed + occluded mono 404 Peking-opera radio!)
     import audio_mix_director  # type: ignore

@@ -10,13 +10,17 @@ Consumes:
 
 UE5 Content Destinations:
   - StaticMeshes : /Game/Meshes/BlenderProps_1F/
-      * SM_Blender_Door_Wood_Leaf   (124x5x238cm, pivot=(0,0,0) hinge-bottom, leaf +X, front +Y)
-      * SM_Blender_Door_Iron_Leaf   (124x5x238cm, pivot=(0,0,0) hinge-bottom, leaf +X, front +Y,
-                                     with opaque dark frosted wired-glass behind upper bars ->
-                                     100% identical on real Tool Room door & fake Resident Doors 103-106!)
-      * SM_Blender_Door_Iron_Frame  (matching 90s angle-steel L-frame, exact same hinge-bottom pivot (0,0,0))
-      * SM_Blender_MeterBox_90s     (cabinet ~46.4x20x58cm + conduits, pivot=(0,0,0) back-wall center, front +X)
-      * SM_Blender_MeterBox_Led     (top-right ruby dome for BP_MeterBox_1F StatusLedMesh Red->Green swap)
+      * SM_Blender_Door_Wood_Leaf       (124x5x238cm, pivot=(0,0,0) hinge-bottom, leaf +X, front +Y)
+      * SM_Blender_Door_Iron_Leaf       (124x5x238cm, pivot=(0,0,0) hinge-bottom, leaf +X, front +Y,
+                                         opaque frosted wired-glass behind upper bars for dead/sealed doors)
+      * SM_Blender_Door_Iron_OpenGrille (124x5x238cm, identical pivot/bounds/scale, genuinely see-through
+                                         upper 3D iron bars + thin translucent M_Blender_Door_ClearDirtyGlass)
+      * SM_Blender_Door_Iron_Frame      (matching 90s angle-steel L-frame, exact same hinge-bottom pivot (0,0,0))
+      * SM_Blender_MeterBox_90s         (cabinet ~46.4x20x58cm + conduits, pivot=(0,0,0) back-wall center, front +X)
+      * SM_Blender_MeterBox_Led         (top-right ruby dome for BP_MeterBox_1F StatusLedMesh Red->Green swap)
+      * SM_Blender_Wardrobe_Body/Left/Right (hollow wooden interior + true open 3D louver slats at Z=118..184cm)
+      * SM_Blender_Window_Real          (160x115cm 1999 painted-green steel casement rain window w/ bars & M_Blender_Window_RainGlass)
+      * SM_Blender_WalkieTalkie_90s     (1999 utility brick walkie-talkie, grip pivot (0,0,0), front -X_ue, PTT +Y_ue)
   - Textures     : /Game/Textures/BlenderProps_1F/
   - Materials    : /Game/Materials/BlenderProps_1F/
 
@@ -66,19 +70,28 @@ BLENDER_PROPS_MAT_DIR = "/Game/Materials/BlenderProps_1F"
 
 DOOR_WOOD_MESH_ID = "SM_Blender_Door_Wood_Leaf"
 DOOR_IRON_MESH_ID = "SM_Blender_Door_Iron_Leaf"
+DOOR_IRON_OPEN_GRILLE_MESH_ID = "SM_Blender_Door_Iron_OpenGrille"
 DOOR_IRON_FRAME_MESH_ID = "SM_Blender_Door_Iron_Frame"
 METER_BOX_MESH_ID = "SM_Blender_MeterBox_90s"
 METER_LED_MESH_ID = "SM_Blender_MeterBox_Led"
+WARDROBE_BODY_MESH_ID = "SM_Blender_Wardrobe_Body"
+WARDROBE_LEFT_MESH_ID = "SM_Blender_Wardrobe_Left"
+WARDROBE_RIGHT_MESH_ID = "SM_Blender_Wardrobe_Right"
+WINDOW_REAL_MESH_ID = "SM_Blender_Window_Real"
+WALKIE_TALKIE_MESH_ID = "SM_Blender_WalkieTalkie_90s"
 
 ALL_MESH_IDS = (
     DOOR_WOOD_MESH_ID,
     DOOR_IRON_MESH_ID,
+    DOOR_IRON_OPEN_GRILLE_MESH_ID,
     DOOR_IRON_FRAME_MESH_ID,
     METER_BOX_MESH_ID,
     METER_LED_MESH_ID,
-    "SM_Blender_Wardrobe_Body",
-    "SM_Blender_Wardrobe_Left",
-    "SM_Blender_Wardrobe_Right",
+    WARDROBE_BODY_MESH_ID,
+    WARDROBE_LEFT_MESH_ID,
+    WARDROBE_RIGHT_MESH_ID,
+    WINDOW_REAL_MESH_ID,
+    WALKIE_TALKIE_MESH_ID,
 )
 
 
@@ -93,32 +106,43 @@ def _normalize_deg(angle_deg: float) -> float:
 
 
 def load_blender_1f_props_manifest() -> Dict[str, Any]:
-    """Load RawAssets/BlenderProps_1F/manifest.json."""
+    """Load RawAssets/BlenderProps_1F/manifest.json merged with wardrobe.json & windows_walkie.json."""
     if not BLENDER_PROPS_MANIFEST_PATH.is_file():
         raise FileNotFoundError(
             f"Missing Blender 1F props manifest: {BLENDER_PROPS_MANIFEST_PATH}. "
             "Run export_blender_doors_meters.py via Blender 4.5.17 headless first."
         )
     props = json.loads(BLENDER_PROPS_MANIFEST_PATH.read_text(encoding="utf-8"))
-    # The doors/meters exporter can refresh its own manifest independently.
-    wardrobe = BLENDER_PROPS_RAW_DIR / "wardrobe.json"
-    if wardrobe.exists():
-        extra = json.loads(wardrobe.read_text(encoding="utf-8"))
-        for category in ("materials", "meshes"):
-            props[category].update(extra[category])
+    props.setdefault("contracts", {})
+    # Modular sidecar manifests (wardrobe + windows/walkie) refresh independently of doors/meters.
+    for sidecar_name in ("wardrobe.json", "windows_walkie.json"):
+        sidecar = BLENDER_PROPS_RAW_DIR / sidecar_name
+        if sidecar.exists():
+            extra = json.loads(sidecar.read_text(encoding="utf-8"))
+            for category in ("materials", "meshes", "contracts"):
+                if isinstance(extra.get(category), dict):
+                    props.setdefault(category, {}).update(extra[category])
     return props
 
 
-def get_door_leaf_spec(is_iron: bool = False, manifest: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Return exact UE5 dimensions, pivot, axes, and BP_Door_1F relative transform for Wood or Iron door leaf."""
+def get_door_leaf_spec(
+    is_iron: bool = False,
+    open_grille: bool = False,
+    manifest: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Return exact UE5 dimensions, pivot, axes, and BP_Door_1F relative transform for Wood, sealed Iron, or OpenGrille Iron leaf."""
     mf = manifest if manifest is not None else load_blender_1f_props_manifest()
-    mesh_id = DOOR_IRON_MESH_ID if is_iron else DOOR_WOOD_MESH_ID
+    if is_iron:
+        mesh_id = DOOR_IRON_OPEN_GRILLE_MESH_ID if open_grille else DOOR_IRON_MESH_ID
+    else:
+        mesh_id = DOOR_WOOD_MESH_ID
     mesh_info = mf["meshes"][mesh_id]
     contract = mf["contracts"]["door_leaf"]
     return {
         "mesh_id": mesh_id,
         "ue5_mesh_path": f"{BLENDER_PROPS_MESH_DIR}/{mesh_id}",
         "is_iron": bool(is_iron),
+        "is_open_grille": bool(is_iron and open_grille),
         "width_cm": float(contract["width_cm"]),
         "height_cm": float(contract["height_cm"]),
         "thickness_cm": float(contract["thickness_cm"]),
@@ -132,6 +156,66 @@ def get_door_leaf_spec(is_iron: bool = False, manifest: Optional[Dict[str, Any]]
         "tris": int(mesh_info.get("tris", 0)),
         "bounds_min_cm": list(mesh_info.get("bounds_min_cm", [])),
         "bounds_max_cm": list(mesh_info.get("bounds_max_cm", [])),
+    }
+
+
+def get_wardrobe_spec(manifest: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Return exact UE5 paths, interior camera origin, open 3D louver slit bounds & look clamps for BP_Wardrobe_1F."""
+    mf = manifest if manifest is not None else load_blender_1f_props_manifest()
+    wc = mf.get("contracts", {}).get("wardrobe", {})
+    return {
+        "body_ue5_path": f"{BLENDER_PROPS_MESH_DIR}/{WARDROBE_BODY_MESH_ID}",
+        "left_ue5_path": f"{BLENDER_PROPS_MESH_DIR}/{WARDROBE_LEFT_MESH_ID}",
+        "right_ue5_path": f"{BLENDER_PROPS_MESH_DIR}/{WARDROBE_RIGHT_MESH_ID}",
+        "camera_origin_local_cm": list(wc.get("camera_origin_local_cm", [6.0, 0.0, 148.0])),
+        "slit_eye_height_z_cm": list(wc.get("slit_eye_height_z_cm", [128.0, 168.0])),
+        "slit_full_z_range_cm": list(wc.get("slit_full_z_range_cm", [118.0, 184.0])),
+        "interior_cavity_min_cm": list(wc.get("interior_cavity_min_cm", [-29.7, -45.0, 10.5])),
+        "interior_cavity_max_cm": list(wc.get("interior_cavity_max_cm", [29.8, 45.0, 185.5])),
+        "door_inner_face_x_cm": float(wc.get("door_inner_face_x_cm", 30.25)),
+        "recommended_look_clamp_deg": dict(wc.get("recommended_look_clamp_deg", {})),
+        "keep_doors_visible_when_hiding": bool(wc.get("keep_doors_visible_when_hiding", True)),
+    }
+
+
+def get_window_real_spec(manifest: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Return exact UE5 path, cutout bounds, material slots & custom cutout scale helper for SM_Blender_Window_Real."""
+    mf = manifest if manifest is not None else load_blender_1f_props_manifest()
+    wc = mf.get("contracts", {}).get("window_real", {})
+    winfo = mf["meshes"][WINDOW_REAL_MESH_ID]
+    return {
+        "mesh_id": WINDOW_REAL_MESH_ID,
+        "ue5_mesh_path": f"{BLENDER_PROPS_MESH_DIR}/{WINDOW_REAL_MESH_ID}",
+        "nominal_cutout_cm": list(wc.get("nominal_cutout_cm", [160.0, 115.0])),
+        "wall_surround_depth_cm": float(wc.get("wall_surround_depth_cm", 25.0)),
+        "pivot": wc.get("pivot", "wall_cutout_center_0_0_0"),
+        "interior_normal_axis": wc.get("interior_normal_axis", "+Y_ue"),
+        "rain_glass_ue5_mi_path": wc.get("rain_glass_ue5_mi_path", f"{BLENDER_PROPS_MAT_DIR}/MI_Blender_Window_RainGlass"),
+        "material_slots": list(winfo.get("material_slots", [])),
+        "bounds_min_cm": list(winfo.get("bounds_min_cm", [])),
+        "bounds_max_cm": list(winfo.get("bounds_max_cm", [])),
+        "tris": int(winfo.get("tris", 0)),
+    }
+
+
+def get_walkie_talkie_spec(manifest: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Return exact UE5 path, grip pivot, material slots & recommended left-hand viewmodel transform."""
+    mf = manifest if manifest is not None else load_blender_1f_props_manifest()
+    wc = mf.get("contracts", {}).get("walkie_talkie", {})
+    winfo = mf["meshes"][WALKIE_TALKIE_MESH_ID]
+    return {
+        "mesh_id": WALKIE_TALKIE_MESH_ID,
+        "ue5_mesh_path": f"{BLENDER_PROPS_MESH_DIR}/{WALKIE_TALKIE_MESH_ID}",
+        "pivot": wc.get("pivot", "left_hand_grip_origin_0_0_0"),
+        "front_speaker_normal_axis": wc.get("front_speaker_normal_axis", "-X_ue"),
+        "thumb_ptt_side_axis": wc.get("thumb_ptt_side_axis", "+Y_ue"),
+        "tx_led_material_slot": wc.get("tx_led_material_slot", "M_Blender_Walkie_TxLed"),
+        "tx_led_slot_index": int(wc.get("tx_led_slot_index", 3)),
+        "material_slots": list(winfo.get("material_slots", [])),
+        "bounds_min_cm": list(winfo.get("bounds_min_cm", [])),
+        "bounds_max_cm": list(winfo.get("bounds_max_cm", [])),
+        "tris": int(winfo.get("tris", 0)),
+        "recommended_left_hand_viewmodel": dict(wc.get("recommended_left_hand_viewmodel", {})),
     }
 
 
@@ -357,6 +441,18 @@ def _ensure_material_instance(
         mel.set_material_instance_vector_parameter_value(
             mic, "GlassTint", unreal.LinearColor(float(gt[0]), float(gt[1]), float(gt[2]), 1.0)
         )
+        if "glass_metallic" in spec:
+            mel.set_material_instance_scalar_parameter_value(
+                mic, "GlassMetallic", float(spec["glass_metallic"])
+            )
+        if "glass_specular" in spec:
+            mel.set_material_instance_scalar_parameter_value(
+                mic, "GlassSpecular", float(spec["glass_specular"])
+            )
+        if "grime_scale" in spec:
+            mel.set_material_instance_scalar_parameter_value(
+                mic, "GrimeScale", float(spec["grime_scale"])
+            )
         mel.set_material_instance_scalar_parameter_value(
             mic, "GlassOpacityMin", float(spec.get("glass_opacity_min", 0.10))
         )
@@ -369,6 +465,11 @@ def _ensure_material_instance(
         mel.set_material_instance_scalar_parameter_value(
             mic, "GlassRoughnessMax", float(spec.get("glass_roughness_max", 0.14))
         )
+        if "rain_sheen_color" in spec:
+            rsc = spec["rain_sheen_color"]
+            mel.set_material_instance_vector_parameter_value(
+                mic, "RainSheenColor", unreal.LinearColor(float(rsc[0]), float(rsc[1]), float(rsc[2]), 1.0)
+            )
         mel.set_material_instance_scalar_parameter_value(
             mic, "RainSheenIntensity", float(spec.get("rain_sheen_intensity", 0.0))
         )
@@ -548,9 +649,49 @@ def ensure_blender_1f_props_assets(ctx: Any, masters: Optional[Dict[str, Any]] =
         "textures": tex_cache,
         "manifest": manifest,
         "door_wood_spec": get_door_leaf_spec(is_iron=False, manifest=manifest),
-        "door_iron_spec": get_door_leaf_spec(is_iron=True, manifest=manifest),
+        "door_iron_spec": get_door_leaf_spec(is_iron=True, open_grille=False, manifest=manifest),
+        "door_iron_open_grille_spec": get_door_leaf_spec(is_iron=True, open_grille=True, manifest=manifest),
         "meter_spec": get_meter_box_spec(manifest=manifest),
+        "wardrobe_spec": get_wardrobe_spec(manifest=manifest),
+        "window_real_spec": get_window_real_spec(manifest=manifest),
+        "walkie_talkie_spec": get_walkie_talkie_spec(manifest=manifest),
     }
+
+
+def create_translucent_dirty_rain_glass_mi(
+    ctx: Any,
+    mi_name: str = "MI_Blender_Window_RainGlass",
+    masters: Optional[Dict[str, Any]] = None,
+    *,
+    glass_tint: Sequence[float] = (0.10, 0.16, 0.19),
+    opacity_min: float = 0.14,
+    opacity_max: float = 0.28,
+    roughness_min: float = 0.03,
+    roughness_max: float = 0.14,
+    specular: float = 0.85,
+    grime_scale: float = 0.008,
+    rain_sheen_color: Sequence[float] = (0.46, 0.72, 0.94),
+    rain_sheen_intensity: float = 0.30,
+) -> Optional[Any]:
+    """Create or update a translucent dirty rain-glass MaterialInstanceConstant under BLENDER_PROPS_MAT_DIR."""
+    if not IN_UNREAL:
+        raise RuntimeError("create_translucent_dirty_rain_glass_mi must be called inside Unreal Editor Python.")
+    ctx.ensure_dir(BLENDER_PROPS_MAT_DIR)
+    resolved = _resolve_master_materials(ctx, masters)
+    spec = {
+        "master": "glass",
+        "glass_tint": list(glass_tint),
+        "glass_specular": float(specular),
+        "grime_scale": float(grime_scale),
+        "glass_opacity_min": float(opacity_min),
+        "glass_opacity_max": float(opacity_max),
+        "glass_roughness_min": float(roughness_min),
+        "glass_roughness_max": float(roughness_max),
+        "rain_sheen_color": list(rain_sheen_color),
+        "rain_sheen_intensity": float(rain_sheen_intensity),
+    }
+    mat_id = mi_name[3:] if mi_name.startswith("MI_") else mi_name
+    return _ensure_material_instance(ctx, unreal.MaterialEditingLibrary, f"M_{mat_id}", spec, resolved, {})
 
 
 # ==============================================================================
@@ -570,6 +711,7 @@ def apply_blender_door_to_bp_components(
     meshes = props_bundle.get("meshes", {})
     wood_sm = meshes.get(DOOR_WOOD_MESH_ID)
     iron_sm = meshes.get(DOOR_IRON_MESH_ID)
+    iron_open_sm = meshes.get(DOOR_IRON_OPEN_GRILLE_MESH_ID)
     if leaf_comp is not None and wood_sm is not None:
         ctx.safe_set_prop(leaf_comp, "static_mesh", wood_sm)
         ctx.safe_set_prop(leaf_comp, "relative_location", unreal.Vector(0.0, 0.0, 0.0))
@@ -586,7 +728,7 @@ def apply_blender_door_to_bp_components(
         if hc is not None:
             ctx.safe_set_prop(hc, "visible", False)
             ctx.safe_set_prop(hc, "hidden_in_game", True)
-    return {"wood_mesh": wood_sm, "iron_mesh": iron_sm}
+    return {"wood_mesh": wood_sm, "iron_mesh": iron_sm, "iron_open_grille_mesh": iron_open_sm}
 
 
 def apply_blender_meterbox_to_bp_components(
@@ -759,17 +901,36 @@ def run_self_test() -> int:
     assert not missing_files, f"Missing/empty exported files: {missing_files}"
 
     wood_spec = get_door_leaf_spec(is_iron=False, manifest=mf)
-    iron_spec = get_door_leaf_spec(is_iron=True, manifest=mf)
+    iron_spec = get_door_leaf_spec(is_iron=True, open_grille=False, manifest=mf)
+    iron_open_spec = get_door_leaf_spec(is_iron=True, open_grille=True, manifest=mf)
     meter_spec = get_meter_box_spec(manifest=mf)
+    wardrobe_spec = get_wardrobe_spec(manifest=mf)
+    window_spec = get_window_real_spec(manifest=mf)
+    walkie_spec = get_walkie_talkie_spec(manifest=mf)
 
     assert abs(wood_spec["width_cm"] - 124.0) < 0.5
     assert abs(wood_spec["height_cm"] - 238.0) < 0.5
     assert abs(iron_spec["width_cm"] - 124.0) < 0.5
     assert abs(iron_spec["height_cm"] - 238.0) < 0.5
+    assert iron_open_spec["bounds_min_cm"] == iron_spec["bounds_min_cm"]
+    assert iron_open_spec["bounds_max_cm"] == iron_spec["bounds_max_cm"]
     assert wood_spec["pivot"] == "hinge_bottom_0_0_0"
     assert iron_spec["pivot"] == "hinge_bottom_0_0_0"
     assert meter_spec["pivot"] == "back_wall_center_0_0_0"
     assert meter_spec["front_normal_axis"] == "+X_ue"
+
+    # Verify wardrobe camera origin sits cleanly inside hollow cavity & eye-height louver range
+    cam = wardrobe_spec["camera_origin_local_cm"]
+    cmin = wardrobe_spec["interior_cavity_min_cm"]
+    cmax = wardrobe_spec["interior_cavity_max_cm"]
+    assert cmin[0] < cam[0] < cmax[0] and cmin[1] < cam[1] < cmax[1] and cmin[2] < cam[2] < cmax[2]
+    assert wardrobe_spec["slit_eye_height_z_cm"][0] <= cam[2] <= wardrobe_spec["slit_eye_height_z_cm"][1]
+
+    # Verify real rain window & walkie-talkie contracts
+    assert "M_Blender_Window_RainGlass" in window_spec["material_slots"]
+    assert window_spec["nominal_cutout_cm"] == [160.0, 115.0]
+    assert "M_Blender_Walkie_TxLed" in walkie_spec["material_slots"]
+    assert walkie_spec["front_speaker_normal_axis"] == "-X_ue"
 
     # Verify resident door placement math for 103 (South wall, +X normal) and 106 (North wall, -X normal)
     p103 = compute_resident_door_placement((-145.5, 320.0, 0.0), (1.0, 0.0, 0.0), manifest=mf)
@@ -783,10 +944,9 @@ def run_self_test() -> int:
     print(
         f"[BLENDER_1F_PROPS_SELF_TEST_OK] "
         f"meshes={len(ALL_MESH_IDS)}, mats={len(mf['materials'])}, "
-        f"wood={wood_spec['tris']}t, iron={iron_spec['tris']}t, "
-        f"meter={meter_spec['tris']}t ({meter_spec['cabinet_size_cm']}cm), "
-        f"p103_hinge={p103['hinge_location_cm']} yaw={p103['yaw_deg']}, "
-        f"p106_hinge={p106['hinge_location_cm']} yaw={p106['yaw_deg']}"
+        f"wood={wood_spec['tris']}t, iron={iron_spec['tris']}t, open_grille={iron_open_spec['tris']}t, "
+        f"meter={meter_spec['tris']}t, win={window_spec['tris']}t, walkie={walkie_spec['tris']}t, "
+        f"wardrobe_cam={cam}"
     )
     return 0
 

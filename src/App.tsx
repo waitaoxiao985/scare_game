@@ -39,6 +39,7 @@ import {
 import {
   APP_VERSION,
   getDesktopBridge,
+  LATEST_PORTABLE_ZIP_URL,
   LATEST_SETUP_DOWNLOAD_URL,
   REPO_RELEASES_URL,
 } from './utils/launcherEnv';
@@ -654,10 +655,17 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-3">
                 <a
                   href={LATEST_SETUP_DOWNLOAD_URL}
-                  className="inline-flex min-w-[270px] flex-1 items-center justify-center gap-2 whitespace-nowrap border border-[#dfc284]/75 bg-[#eee5d1] px-5 py-3.5 font-kaiti-cn text-[15.5px] font-semibold tracking-[0.12em] text-[#111412] transition-colors hover:bg-[#faf3e4]"
+                  className="inline-flex min-w-[260px] flex-1 items-center justify-center gap-2 whitespace-nowrap border border-[#dfc284]/75 bg-[#eee5d1] px-5 py-3.5 font-kaiti-cn text-[15.5px] font-semibold tracking-[0.12em] text-[#111412] transition-colors hover:bg-[#faf3e4]"
                 >
                   <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>下载 Windows 客户端（UE 5.9）</span>
+                  <span>下载 Windows 安装程序 (.exe)</span>
+                </a>
+                <a
+                  href={LATEST_PORTABLE_ZIP_URL}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap border border-[#dfc284]/45 bg-[#141816]/80 px-4 py-3.5 text-[13.5px] tracking-[0.1em] text-[#f2ead8] backdrop-blur-sm transition-colors hover:border-[#dfc284]/80"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>绿色免安装版 (.zip)</span>
                 </a>
                 <a
                   href={REPO_RELEASES_URL}
@@ -671,7 +679,7 @@ export default function App() {
               </div>
 
               <div className="space-y-1.5 text-[12.5px] leading-6 tracking-[0.04em] text-[#bfb6a1]">
-                <p>· 虚幻引擎 5.9 唯一官方版：免装虚幻引擎，客户端自动校验并支持差量更新与断点续传。</p>
+                <p>· 安装版（推荐）：运行安装向导创建桌面图标，内置自动更新与断点续传；绿色版解压后直接双击 Xingfuli404.exe 开玩（免装虚幻引擎、无 CMD 黑框）。</p>
                 <p>· 推荐环境：Windows 10/11 64-bit · DirectX 12 · RTX 4060 或同级独显（8 GB 显存）。</p>
                 <p>· 如遇 Windows SmartScreen 提示未知发布者，选择「更多信息 → 仍要运行」即可安装。</p>
               </div>

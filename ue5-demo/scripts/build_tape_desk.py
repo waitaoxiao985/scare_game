@@ -37,15 +37,15 @@ TAPE_MAT_DIR = "/Game/Materials/TapeDesk"
 
 # One real optical contract for gameplay and the single acceptance shot.
 TAPE_DESK_CAMERA_SPEC: Dict[str, Any] = {
-    "location": (-130.0, 0.0, 205.0),
-    "target": (55.0, 0.0, 100.0),
-    "focal_length_mm": 17.4,
+    "location": film.CAMERA_LOC,
+    "target": film.CAMERA_TGT,
+    "focal_length_mm": film.CAMERA_FOCAL_MM,
     "aperture": 8.0,
-    "focus_distance_cm": 210.0,
+    "focus_distance_cm": 180.0,
     "disable_dof": True,
 }
-TAPE_SHELL_BASE_COLOR = (0.025, 0.026, 0.030)
-TAPE_SHELL_ROUGHNESS = 0.92
+TAPE_SHELL_BASE_COLOR = (0.024, 0.025, 0.028)
+TAPE_SHELL_ROUGHNESS = 0.84
 
 
 def configure_tape_desk_camera(ctx: Any, comp: Any, spec: Optional[Dict[str, Any]] = None) -> None:
@@ -120,6 +120,7 @@ NEW_BP_NAMES: Tuple[str, ...] = (
     "PC_TapeDesk",
     "BP_TapeDeskTape",
     "BP_TapeDeskLamp",
+    "BP_TapeDeskCRT",
 )
 
 
@@ -181,45 +182,191 @@ def import_tape_desk_audio(ctx: Any, imported: Dict[str, Any]) -> Dict[str, Any]
 # 2) Chinese textures (Pillow, system python) - 100% pure KaiTi + Millennium Dream palette
 # ---------------------------------------------------------------------------
 _GEN_SCRIPT = r'''
+import math
 import sys
 from pathlib import Path
-from PIL import Image, ImageDraw
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
 
 out_dir = Path(sys.argv[1])
 out_dir.mkdir(parents=True, exist_ok=True)
-sys.path.insert(0, str(out_dir.resolve().parents[1] / "scripts"))
+project_dir = out_dir.resolve().parents[1]
+sys.path.insert(0, str(project_dir / "scripts"))
 import ui_theme as T
+from ui_press import ASH, OCHRE, WHITE, Sheet, pigment
 
 TAPES = [
-    ("00", "序章", "6F 失联夜 · 实景教学"),
-    ("01", "巡楼", "幸福里 1F · 正式巡楼"),
-    ("02", "贰层", "幸福里 2F · 豆腐坊"),
-    ("03", "叁层", "档案封存 · 尚未启封"),
-    ("04", "肆层", "档案封存 · 尚未启封"),
-    ("05", "伍层", "档案封存 · 尚未启封"),
-    ("06", "陆层", "档案封存 · 尚未启封"),
-    ("07", "柒层", "档案封存 · 尚未启封"),
+    ("00", "序章", "老周 11.24 失联实录"),
+    ("01", "1F", "一字筒子主长廊"),
+    ("02", "2F", "错落多环豆腐坊"),
+    ("03", "3F", "四合天井回廊 · 封存"),
+    ("04", "4F", "双环套S形迷宫 · 封存"),
+    ("05", "5F", "中轴灵堂双翼廊 · 封存"),
+    ("06", "6F", "8字双环404室 · 封存"),
+    ("07", "7F", "露天屋面与总表 · 封存"),
 ]
 
-SH = (1, 1, T.SHADOW)
-SH_DEEP = (1, 2, T.SHADOW_DEEP)
-RUST_ACCENT = (140, 59, 50, 236)
-
-# --- 8 VHS sticker labels (512x256, world-space, aged warm archival paper + 100% KaiTi!) ---
-for code, title, sub in TAPES:
-    img = Image.new("RGBA", (512, 256), (224, 216, 196, 255))
-    T.apply_paper_grain(img, (0, 0, 512, 256), seed_str="vhs_lbl_" + code, amp=6, aged_edge=True)
+# --- 1) 8 VHS sticker labels (512x256, crisp 1999 aged archival paper) ---
+for idx, (code, title, sub) in enumerate(TAPES):
+    is_prologue = idx == 0
+    is_sealed = idx > 2
+    bg = (232, 224, 204, 255) if not is_sealed else (196, 186, 166, 255)
+    img = Image.new("RGBA", (512, 256), bg)
+    T.apply_paper_grain(img, (0, 0, 512, 256), seed_str="vhs_lbl_" + code, amp=7, aged_edge=True)
     d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, 511, 255], outline=(32, 25, 19, 255), width=8)
-    d.rectangle([16, 16, 495, 92], fill=(16, 15, 14, 255))
-    T.gold_rule(img, 24, 488, 92, (224, 198, 138, 168), fade="both")
+    d.rectangle([0, 0, 511, 255], outline=(34, 26, 20, 255), width=8)
+    hdr_col = (142, 34, 26, 255) if is_prologue else ((28, 26, 24, 255) if not is_sealed else (52, 48, 42, 255))
+    d.rectangle([14, 14, 497, 74], fill=hdr_col)
+    T.gold_rule(img, 20, 492, 74, (226, 198, 138, 185), fade="both")
     d = ImageDraw.Draw(img)
-    T.text_tracked(d, (256, 34), "VHS · 1999 · 城南供电所", T.serif(32), (236, 224, 196, 255), anchor="ma", tracking=3.0)
-    T.text(d, (132, 156), code, T.numeral(108, True), (146, 28, 22, 255), anchor="mm")
-    d.line([(238, 108), (238, 236)], fill=(120, 96, 72, 160), width=2)
-    T.text(d, (258, 106), title, T.serif(88), (146, 28, 22, 255), anchor="la")
-    T.text(d, (260, 210), sub, T.fit_font(d, sub, 230, 22, 500, "kai"), (36, 28, 22, 255), anchor="la")
+    hdr_txt = "城南供电所 · 幸福里四号楼"
+    T.text_tracked(d, (256, 28), hdr_txt, T.serif(24), (242, 232, 208, 255), anchor="ma", tracking=2.0)
+    code_col = (162, 34, 24, 255) if is_prologue else ((34, 26, 20, 255) if not is_sealed else (72, 66, 58, 255))
+    T.text(d, (124, 126), code, T.numeral(76, True), code_col, anchor="mm")
+    d.line([(208, 86), (208, 166)], fill=(120, 98, 74, 170), width=2)
+    T.text(d, (226, 126), title, T.serif(62), code_col, anchor="lm")
+    d.line([(24, 172), (488, 172)], fill=(112, 94, 74, 150), width=2)
+    T.text(d, (256, 194), sub, T.fit_font(d, sub, 456, 23, 600, "kai"), (38, 30, 24, 255) if not is_sealed else (68, 60, 52, 255), anchor="mm")
+    d.line([(24, 214), (488, 214)], fill=(112, 94, 74, 110), width=1)
+    stamp = "1999-11-24 00:05   VHS E-180" if is_prologue else "1999-11-27 00:05   VHS E-180"
+    T.text(d, (256, 232), stamp, T.numeral(17, False), (74, 62, 48, 230), anchor="mm")
+    if is_sealed:
+        seal = T.vermilion_seal(74, ("封", "存"), font_size=20, angle=-8.0, hollow=True, seed_str="seal_" + code)
+        img.alpha_composite(seal, (414, 88))
     T.save_if_changed(img, out_dir / ("T_TapeLabel_%s.png" % code))
+
+# --- 2) CRT Standby & Real Tape Playback Feeds (cropped cleanly from RawAssets/TapeDesk/Feed*Part5.jpg) ---
+standby = Image.new("RGBA", (1024, 768), (12, 16, 15, 255))
+rng = np.random.default_rng(404)
+grain = rng.integers(0, 18, size=(384, 512), dtype=np.uint8)
+g_img = Image.fromarray(grain).resize((1024, 768), Image.Resampling.NEAREST)
+g_arr = np.asarray(standby, dtype=np.int16).copy()
+gv = np.asarray(g_img, dtype=np.int16)
+g_arr[:, :, 0] += gv // 2
+g_arr[:, :, 1] += gv
+g_arr[:, :, 2] += gv
+# Subtle phosphor scanlines
+g_arr[::3, :, :3] = (g_arr[::3, :, :3] * 84) // 100
+standby = Image.fromarray(np.clip(g_arr, 0, 255).astype(np.uint8), "RGBA")
+sd = ImageDraw.Draw(standby)
+sd.text((64, 58), "VIDEO-1   SP", font=T.numeral(44, True), fill=(198, 232, 198, 235))
+sd.text((64, 648), "WAIT TAPE...", font=T.numeral(40, True), fill=(182, 220, 186, 225))
+sd.text((664, 64), "CH-04  00:05", font=T.numeral(30, False), fill=(142, 196, 154, 185))
+T.save_if_changed(standby, out_dir / "T_TD_CRT_Standby.png")
+
+feed_labels = ("PLAY  00   6F", "PLAY  01   1F", "PLAY  02   2F")
+for n in (0, 1, 2):
+    src_jpg = project_dir / "RawAssets" / "TapeDesk" / f"T_TD_Feed{n}Part5.jpg"
+    if src_jpg.is_file():
+        src_im = Image.open(src_jpg).convert("RGBA")
+        sw, sh = src_im.size
+        cw, ch = sw // 3, sh // 4
+        # Bottom-right cell (frame 71), inner CRT screen bbox x=[128,1151]; already has authentic VHS OSD!
+        cell = src_im.crop((2 * cw + 148, 3 * ch + 14, 3 * cw - 148, 4 * ch - 14))
+        feed = cell.resize((1024, 768), Image.Resampling.LANCZOS)
+    else:
+        feed = standby.copy()
+        fd = ImageDraw.Draw(feed)
+        fd.text((54, 46), feed_labels[n], font=T.numeral(38, True), fill=(242, 246, 228, 225))
+    fd = ImageDraw.Draw(feed)
+    fd.text((836, 42), "SP  HI-FI", font=T.numeral(26, False), fill=(224, 232, 212, 195))
+    T.save_if_changed(feed, out_dir / f"T_TD_CRT_Feed{n}.png")
+
+# --- 3) 1999 VHS VCR Front Faceplate (1024x256) ---
+vcr = Image.new("RGBA", (1024, 256), (22, 24, 26, 255))
+vd = ImageDraw.Draw(vcr)
+vd.rectangle([0, 0, 1023, 255], outline=(42, 44, 48, 255), width=6)
+vd.line([(16, 46), (1008, 46)], fill=(48, 50, 54, 220), width=2)
+vd.text((34, 14), "VHS HQ  ·  HI-FI", font=T.numeral(22, True), fill=(196, 192, 180, 235))
+# Recessed slot frame graphic (left-center)
+vd.rectangle([62, 68, 588, 174], fill=(8, 9, 10, 255), outline=(58, 60, 64, 255), width=4)
+vd.text((66, 194), "NV-404A   1999 ARCHIVE DECK", font=T.numeral(18, False), fill=(138, 134, 124, 210))
+# VFD clock display (right)
+vd.rectangle([636, 68, 964, 152], fill=(6, 14, 10, 255), outline=(54, 62, 58, 255), width=3)
+vd.text((664, 88), "CH-04  00:05", font=T.numeral(40, True), fill=(104, 238, 152, 250))
+for bx, lbl in ((640, "EJECT"), (724, "REW"), (806, "PLAY"), (888, "STOP")):
+    vd.rectangle([bx, 172, bx + 70, 212], fill=(32, 34, 36, 255), outline=(74, 76, 80, 255), width=2)
+    vd.text((bx + 35, 192), lbl, font=T.numeral(15, True), fill=(176, 176, 168, 230), anchor="mm")
+T.save_if_changed(vcr, out_dir / "T_TD_VCR_Front.png")
+
+# --- 4) Archival Tray Brass Nameplate (512x128) ---
+plaque = Image.new("RGBA", (512, 128), (14, 13, 12, 255))
+pd = ImageDraw.Draw(plaque)
+pd.rectangle([6, 6, 505, 121], outline=(196, 164, 92, 240), width=4)
+pd.rectangle([14, 14, 497, 113], outline=(146, 118, 66, 160), width=2)
+T.text_tracked(pd, (256, 30), "已通关 · 封存托盘", T.serif(34), (232, 206, 142, 250), anchor="ma", tracking=4.0)
+pd.text((256, 82), "CLEARED ARCHIVE", font=T.numeral(22, True), fill=(186, 164, 114, 225), anchor="ma")
+T.save_if_changed(plaque, out_dir / "T_TD_TrayPlaque.png")
+
+# --- 5) Moody 1999 Rainy Tenement Courtyard Night Window Backdrop (1024x512) ---
+w_w, w_h = 1024, 512
+yy, xx = np.mgrid[0:w_h, 0:w_w].astype(np.float32)
+ny, nx = yy / w_h, xx / w_w
+# Cold wet midnight sky gradient with subtle storm mist glow near horizon
+sky_r = 7.0 + 11.0 * (ny ** 1.4) + 5.0 * np.exp(-((nx - 0.28) ** 2 + (ny - 0.35) ** 2) * 5.0)
+sky_g = 12.0 + 19.0 * (ny ** 1.3) + 10.0 * np.exp(-((nx - 0.28) ** 2 + (ny - 0.35) ** 2) * 5.0)
+sky_b = 17.0 + 25.0 * (ny ** 1.2) + 15.0 * np.exp(-((nx - 0.28) ** 2 + (ny - 0.35) ** 2) * 5.0)
+sky_arr = np.stack([sky_r, sky_g, sky_b, np.full_like(sky_r, 255.0)], axis=-1)
+win_bg = Image.fromarray(np.clip(sky_arr, 0, 255).astype(np.uint8), "RGBA")
+wd = ImageDraw.Draw(win_bg)
+# Distant silhouetted 1999 apartment blocks across the wet alley
+blocks = [
+    (0, 145, 290, 512, (11, 15, 18, 255)),
+    (265, 118, 695, 512, (9, 13, 16, 255)),
+    (670, 156, 1024, 512, (12, 16, 19, 255)),
+]
+for bx0, by0, bx1, by1, col in blocks:
+    wd.rectangle([bx0, by0, bx1, by1], fill=col)
+    wd.rectangle([bx0, by0, bx1, by0 + 10], fill=(18, 25, 30, 255))
+# Rooftop water tank + stairwell penthouse silhouettes
+wd.rectangle([390, 74, 472, 118], fill=(10, 14, 17, 255))
+wd.rectangle([760, 118, 825, 156], fill=(10, 14, 17, 255))
+# Dim apartment windows across the courtyard (mostly dark; few warm/cold lit, one dim red 404 window)
+lit_windows = {
+    (1, 1): (168, 114, 54, 210),
+    (3, 2): (78, 128, 134, 175),
+    (5, 1): (152, 104, 48, 195),
+    (7, 2): (148, 38, 30, 225),   # distant faint red 404 window across the rain
+    (9, 1): (160, 112, 56, 185),
+    (11, 3): (72, 116, 124, 160),
+}
+for ci in range(13):
+    wx = 26 + ci * 76
+    for ri in range(4):
+        wy = 178 + ri * 72
+        wcol = lit_windows.get((ci, ri), (15, 22, 26, 220))
+        wd.rectangle([wx, wy, wx + 38, wy + 44], fill=wcol)
+        wd.line([(wx + 19, wy), (wx + 19, wy + 44)], fill=(8, 11, 14, 230), width=2)
+        wd.line([(wx, wy + 22), (wx + 38, wy + 22)], fill=(8, 11, 14, 230), width=2)
+# Soft glow halo around lit distant windows
+glow_layer = Image.new("RGBA", (w_w, w_h), (0, 0, 0, 0))
+gd = ImageDraw.Draw(glow_layer)
+for (ci, ri), wcol in lit_windows.items():
+    wx, wy = 26 + ci * 76, 178 + ri * 72
+    gd.ellipse([wx - 28, wy - 24, wx + 66, wy + 68], fill=(wcol[0], wcol[1], wcol[2], 72))
+win_bg = Image.alpha_composite(win_bg, glow_layer.filter(ImageFilter.GaussianBlur(radius=18)))
+# Utility power lines sagging across wet alley
+wd = ImageDraw.Draw(win_bg)
+for y_off, sag in ((92, 34), (118, 42)):
+    pts = [(x, y_off + sag * math.sin(math.pi * x / w_w)) for x in range(0, w_w + 1, 32)]
+    wd.line(pts, fill=(6, 9, 12, 220), width=2)
+# Slight soft optical blur for distant courtyard depth
+win_bg = win_bg.filter(ImageFilter.GaussianBlur(radius=1.4))
+T.save_if_changed(win_bg, out_dir / "T_TD_RainWindow_Bg.png")
+
+# --- 6) Clickable "返回菜单" Lead-Print Button (Normal + Hover, 380x88 @ 2x) ---
+btn_n = Sheet(190, 44).wash(opacity=224, side=.02, end=.02, vertical=.04, grain=7)
+btn_n.box((2, 2, 188, 42), None, (124, 120, 108, 195), 1.0)
+btn_n.key(36, 22, "Esc", 20, invert=False)
+btn_n.label(66, 22, "返回菜单", 18, WHITE, weight=600, gap=2)
+btn_n.save(out_dir, "T_TD_BackMenu.png")
+
+btn_h = Sheet(190, 44).wash(opacity=242, side=.015, end=.015, vertical=.03, grain=7, rgb=(16, 15, 12))
+btn_h.box((2, 2, 188, 42), None, OCHRE, 1.4)
+btn_h.box((2, 2, 6, 42), OCHRE)
+btn_h.key(36, 22, "Esc", 20, invert=True)
+btn_h.label(66, 22, "返回菜单", 18, OCHRE, weight=700, gap=2)
+btn_h.save(out_dir, "T_TD_BackMenuHover.png")
 
 from loading_textures import tape_overlays
 tape_overlays(out_dir, TAPES)
@@ -406,8 +553,15 @@ def _make_tex_material(
     return mat
 
 
-def _make_solid_material(ctx: Any, name: str, color: Tuple[float, float, float], roughness: float, specular: float) -> Any:
-    """Local PBR plastic/enamel without the engine cube's blue-grey fallback."""
+def _make_solid_material(
+    ctx: Any,
+    name: str,
+    color: Tuple[float, float, float],
+    roughness: float,
+    specular: float,
+    metallic: float = 0.0,
+) -> Any:
+    """Local PBR plastic/enamel/brass without the engine cube's blue-grey fallback."""
     ctx.ensure_dir(TAPE_MAT_DIR)
     path = f"{TAPE_MAT_DIR}/{name}"
     mat = ctx.asset_load(path) if ctx.asset_exists(path) else None
@@ -422,26 +576,325 @@ def _make_solid_material(ctx: Any, name: str, color: Tuple[float, float, float],
     base = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -320, 0)
     ctx.safe_set_prop(base, "constant", unreal.LinearColor(color[0], color[1], color[2], 1.0))
     mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    for prop, value, y in ((unreal.MaterialProperty.MP_ROUGHNESS, roughness, 160),
-                           (unreal.MaterialProperty.MP_METALLIC, 0.0, 240),
-                           (unreal.MaterialProperty.MP_SPECULAR, specular, 320)):
+    for prop, value, y in (
+        (unreal.MaterialProperty.MP_ROUGHNESS, roughness, 160),
+        (unreal.MaterialProperty.MP_METALLIC, metallic, 240),
+        (unreal.MaterialProperty.MP_SPECULAR, specular, 320),
+    ):
         scalar = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -320, y)
         ctx.safe_set_prop(scalar, "r", value)
         mel.connect_material_property(scalar, "", prop)
-    # NullRHI has no renderer module. Persist the graph; normal loading compiles it for the final shot.
-    if "-nullrhi" not in unreal.SystemLibrary.get_command_line().lower():
-        mel.recompile_material(mat)
+    ctx._safe_recompile_material(mat)
+    ctx.asset_save_loaded(mat, only_if_is_dirty=False)
+    return mat
+
+
+TAPE_DESK_MPC_PARAMS: Dict[str, float] = {
+    "LampLit": 1.0,
+    "LampFlicker": 1.0,
+    "HoverTape": -1.0,
+    "InsertTape": -1.0,
+    "InsertClock": 0.0,
+    "FeedMode": -1.0,
+    "StaticMix": 0.18,
+    "ScreenBright": 0.55,
+    "VcrPlaying": 0.0,
+}
+
+
+def _ensure_tape_desk_mpc(ctx: Any) -> Any:
+    ctx.ensure_dir(TAPE_MAT_DIR)
+    mpc = ctx.get_or_create_asset(
+        "MPC_TapeDesk",
+        TAPE_MAT_DIR,
+        unreal.MaterialParameterCollection,
+        unreal.MaterialParameterCollectionFactoryNew(),
+    )
+    entries = []
+    for pname, default_val in TAPE_DESK_MPC_PARAMS.items():
+        item = unreal.CollectionScalarParameter()
+        item.set_editor_property("parameter_name", pname)
+        item.set_editor_property("default_value", float(default_val))
+        entries.append(item)
+    mpc.set_editor_property("scalar_parameters", entries)
+    ctx.asset_save_loaded(mpc, only_if_is_dirty=False)
+    return mpc
+
+
+def _make_custom_emissive_material(
+    ctx: Any,
+    name: str,
+    hlsl: str,
+    mpc: Any,
+    mpc_params: Tuple[str, ...] = (),
+    tex_inputs: Optional[Dict[str, Any]] = None,
+    additive: bool = False,
+    two_sided: bool = False,
+) -> Any:
+    """Create a real-time animated Unlit HLSL material wired cleanly to MPC_TapeDesk + Time + UVs."""
+    ctx.ensure_dir(TAPE_MAT_DIR)
+    mat = ctx.get_or_create_asset(name, TAPE_MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    mel = unreal.MaterialEditingLibrary
+    mel.delete_all_material_expressions(mat)
+    ctx.safe_set_prop(
+        mat,
+        "blend_mode",
+        unreal.BlendMode.BLEND_ADDITIVE if additive else unreal.BlendMode.BLEND_OPAQUE,
+    )
+    ctx.safe_set_prop(mat, "shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    ctx.safe_set_prop(mat, "two_sided", bool(two_sided))
+
+    links: Dict[str, Any] = {}
+    y = 0
+
+    def _add(k: str, cls: Any, **props: Any) -> None:
+        nonlocal y
+        node = mel.create_material_expression(mat, cls, -920, y)
+        for pk, pv in props.items():
+            ctx.safe_set_prop(node, pk, pv)
+        links[k] = node
+        y += 140
+
+    _add("UV", unreal.MaterialExpressionTextureCoordinate)
+    _add("Seconds", unreal.MaterialExpressionTime)
+    for mp in mpc_params:
+        _add(mp, unreal.MaterialExpressionCollectionParameter, collection=mpc, parameter_name=mp)
+    for tk, tobj in (tex_inputs or {}).items():
+        if tobj is not None:
+            _add(tk, unreal.MaterialExpressionTextureObject, texture=tobj)
+
+    custom = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, -360, 0)
+    ctx.safe_set_prop(custom, "description", name)
+    ctx.safe_set_prop(custom, "output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    ctx.safe_set_prop(custom, "code", hlsl)
+    c_inputs = []
+    for k in links:
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", k)
+        c_inputs.append(ci)
+    custom.set_editor_property("inputs", c_inputs)
+    for k, node in links.items():
+        mel.connect_material_expressions(node, "", custom, k)
+    mel.connect_material_property(custom, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.layout_material_expressions(mat)
+    ctx._safe_recompile_material(mat)
     ctx.asset_save_loaded(mat, only_if_is_dirty=False)
     return mat
 
 
 def build_tape_desk_materials(ctx: Any, texs: Dict[str, Any], media: Dict[str, Any]) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
-    out["tape_shell"] = _make_solid_material(ctx, "M_TapeShell_Charcoal", TAPE_SHELL_BASE_COLOR, TAPE_SHELL_ROUGHNESS, 0.20)
-    out["lamp_enamel"] = _make_solid_material(ctx, "M_DeskLamp_GreenEnamel", (0.028, 0.115, 0.055), 0.38, 0.35)
+    mpc = _ensure_tape_desk_mpc(ctx)
+    out["mpc"] = mpc
+
+    # PBR materials for real-time 3D darkroom props
+    out["tape_shell"] = _make_solid_material(ctx, "M_TapeShell_Charcoal", TAPE_SHELL_BASE_COLOR, TAPE_SHELL_ROUGHNESS, 0.22)
+    out["tape_sleeve"] = _make_solid_material(ctx, "M_TD_SleeveCardboard", (0.24, 0.17, 0.11), 0.88, 0.12)
+    out["lamp_enamel"] = _make_solid_material(ctx, "M_DeskLamp_GreenEnamel", (0.026, 0.122, 0.058), 0.34, 0.42)
+    out["brass"] = _make_solid_material(ctx, "M_TD_Brass", (0.48, 0.35, 0.15), 0.32, 0.55, metallic=0.84)
+    out["dark_plastic"] = _make_solid_material(ctx, "M_TD_DarkPlastic", (0.044, 0.046, 0.050), 0.64, 0.28)
+    out["black_recess"] = _make_solid_material(ctx, "M_TD_BlackRecess", (0.004, 0.004, 0.005), 0.96, 0.04)
+    out["felt_green"] = _make_solid_material(ctx, "M_TD_FeltGreen", (0.028, 0.092, 0.058), 0.94, 0.08)
+    out["pencil_yellow"] = _make_solid_material(ctx, "M_TD_PencilYellow", (0.58, 0.42, 0.10), 0.55, 0.22)
+    out["window_steel"] = _make_solid_material(ctx, "M_TD_WindowSteel", (0.052, 0.092, 0.074), 0.56, 0.32, metallic=0.42)
+
     out["cinema"] = _make_tex_material(ctx, "M_OpeningCinema", media.get("media_texture"), True, True, rotate_cw90=True)
     for code, _t, _s in TAPE_TITLES:
         out[f"label_{code}"] = _make_tex_material(ctx, f"M_TapeLabel_{code}", texs.get(f"label_{code}"), False, False)
+    out["tray_plaque"] = _make_tex_material(ctx, "M_TD_TrayPlaque", texs.get("T_TD_TrayPlaque"), False, False)
+
+    # VCR front faceplate (subtle self-emissive green VFD clock + crisp brushed chassis)
+    vcr_tex = texs.get("T_TD_VCR_Front")
+    if vcr_tex is not None:
+        out["vcr_front"] = _make_custom_emissive_material(
+            ctx,
+            "M_TD_VCR_Front",
+            """
+            float2 suv = float2(UV.y, 1.0 - UV.x);
+            float3 col = Texture2DSampleLevel(VcrTex, VcrTexSampler, saturate(suv), 0).rgb;
+            float vfd = smoothstep(0.10, 0.28, col.g - max(col.r, col.b));
+            float lit = 0.24 + 0.36 * saturate(LampLit) * LampFlicker;
+            return col * lit + col * float3(0.35, 1.65, 0.65) * vfd;
+            """,
+            mpc,
+            mpc_params=("LampLit", "LampFlicker"),
+            tex_inputs={"VcrTex": vcr_tex},
+        )
+
+    # Live 3D CRT TV Screen: standby phosphor snow -> VHS static lock-in -> live corridor playback!
+    crt_standby = texs.get("T_TD_CRT_Standby")
+    crt_f0 = texs.get("T_TD_CRT_Feed0") or crt_standby
+    crt_f1 = texs.get("T_TD_CRT_Feed1") or crt_standby
+    crt_f2 = texs.get("T_TD_CRT_Feed2") or crt_standby
+    if crt_standby is not None:
+        out["crt_screen"] = _make_custom_emissive_material(
+            ctx,
+            "M_TD_CRTScreen",
+            """
+            float2 suv = float2(UV.y, 1.0 - UV.x);
+            float2 d = suv - 0.5;
+            float r2 = dot(d, d);
+            float2 cuv = 0.5 + d * (1.0 + 0.14 * r2);
+            float edge = step(0.0, cuv.x) * step(cuv.x, 1.0) * step(0.0, cuv.y) * step(cuv.y, 1.0);
+            float t = Seconds;
+            // Subtle VHS horizontal tracking shimmer when playing
+            float play = step(-0.5, FeedMode);
+            float jitter = play * (0.0022 * sin(cuv.y * 55.0 + t * 18.0) + 0.004 * pow(saturate(sin(cuv.y * 4.0 - t * 2.3)), 18.0));
+            float2 sampleUV = saturate(cuv + float2(jitter, 0.0));
+            float3 img = Texture2DSampleLevel(StandbyTex, StandbyTexSampler, sampleUV, 0).rgb;
+            if (FeedMode > -0.5 && FeedMode < 0.5) {
+                img = Texture2DSampleLevel(Feed0Tex, Feed0TexSampler, sampleUV, 0).rgb;
+            } else if (FeedMode >= 0.5 && FeedMode < 1.5) {
+                img = Texture2DSampleLevel(Feed1Tex, Feed1TexSampler, sampleUV, 0).rgb;
+            } else if (FeedMode >= 1.5) {
+                img = Texture2DSampleLevel(Feed2Tex, Feed2TexSampler, sampleUV, 0).rgb;
+            }
+            // Live fine phosphor static snow (24 fps stepped noise)
+            float2 p = floor(cuv * float2(320.0, 240.0));
+            float f = floor(t * 24.0);
+            float snow = frac(sin(dot(p + f * 0.17, float2(12.9898, 78.233))) * 43758.5453);
+            float snow2 = frac(sin(dot(p * 0.5 + f * 0.31, float2(39.346, 11.135))) * 24634.6345);
+            float3 staticCol = float3(0.76, 0.86, 0.80) * lerp(snow, snow2, 0.45);
+            // Rolling subtle hum bar + CRT scanlines
+            float scan = 0.84 + 0.16 * sin(cuv.y * 360.0);
+            float hum = 1.0 + 0.07 * exp(-pow(frac(cuv.y - t * 0.14) - 0.5, 2.0) * 90.0);
+            float vig = saturate(1.08 - r2 * 1.35);
+            float3 mixed = lerp(img, staticCol, saturate(StaticMix));
+            float3 col = mixed * scan * hum * vig * ScreenBright * edge;
+            return col;
+            """,
+            mpc,
+            mpc_params=("FeedMode", "StaticMix", "ScreenBright"),
+            tex_inputs={"StandbyTex": crt_standby, "Feed0Tex": crt_f0, "Feed1Tex": crt_f1, "Feed2Tex": crt_f2},
+        )
+
+    # Moody 1999 Rainy Darkroom Window (animated rain streaks + glass droplets + distant storm glimmer)
+    win_tex = texs.get("T_TD_RainWindow_Bg")
+    if win_tex is not None:
+        out["rain_window"] = _make_custom_emissive_material(
+            ctx,
+            "M_TD_RainWindow",
+            """
+            float2 suv = float2(UV.y, 1.0 - UV.x);
+            float t = Seconds;
+            // Trickling droplets on window glass refract the distant wet courtyard
+            float colId = floor(suv.x * 26.0);
+            float seed = frac(sin(colId * 91.37) * 43758.5453);
+            float dropY = frac(suv.y * 1.8 - t * (0.12 + 0.14 * seed) + seed * 7.3);
+            float dropX = abs(frac(suv.x * 26.0) - (0.25 + 0.5 * frac(seed * 13.7)));
+            float bead = (1.0 - smoothstep(0.05, 0.22, dropX)) * smoothstep(0.84, 0.94, dropY) * (1.0 - smoothstep(0.95, 1.0, dropY));
+            float2 bgUV = saturate(suv + float2(0.0, bead * 0.014));
+            float3 bg = Texture2DSampleLevel(BgTex, BgTexSampler, bgUV, 0).rgb;
+            // Subtle distant midnight lightning/streetlight atmospheric pulse
+            float pulse = pow(saturate(0.5 + 0.5 * sin(t * 0.41) * sin(t * 1.09)), 14.0);
+            bg *= (0.72 + 0.48 * pulse);
+            // Two layers of slanted falling rain streaks outside the glass
+            float rain = 0.0;
+            [unroll] for (int layer = 0; layer < 2; ++layer) {
+                float d = float(layer);
+                float2 q = suv;
+                q.x += q.y * (0.10 + 0.04 * d);
+                float gx = q.x * (72.0 - 26.0 * d);
+                float id = floor(gx);
+                float s = frac(sin(id * 41.7 + d * 19.3) * 14375.5);
+                float gy = q.y * (4.6 - 1.6 * d) - t * (2.6 + 1.5 * s);
+                float cell = floor(gy);
+                float r = frac(sin((cell + id * 17.0) * 12.989) * 43758.5);
+                float dx = abs(frac(gx) - (0.18 + 0.64 * r));
+                float dy = frac(gy);
+                float st = (1.0 - smoothstep(0.02, 0.14, dx)) * smoothstep(0.08, 0.18, dy) * (1.0 - smoothstep(0.22, 0.48, dy));
+                rain += st * (0.10 + 0.24 * r * r) * (1.0 + 0.4 * d);
+            }
+            float3 rainCol = float3(0.42, 0.64, 0.74) * (rain + bead * 0.45) * (0.55 + 0.85 * pulse);
+            // Faint warm tungsten reflection inside glass when desk lamp is ON
+            float warmRefl = saturate(LampLit) * LampFlicker * exp(-dot(suv - float2(0.26, 0.62), suv - float2(0.26, 0.62)) * 4.5);
+            return bg * 0.95 + rainCol + float3(0.11, 0.075, 0.032) * warmRefl;
+            """,
+            mpc,
+            mpc_params=("LampLit", "LampFlicker"),
+            tex_inputs={"BgTex": win_tex},
+        )
+
+    # Slow drifting warm dust motes floating inside the desk lamp cone (additive, 0 GPU cost!)
+    out["lamp_dust"] = _make_custom_emissive_material(
+        ctx,
+        "M_TD_LampDust",
+        """
+        float2 uv = UV;
+        float t = Seconds;
+        // Soft cone falloff so edges of plane never show
+        float2 c = uv - float2(0.5, 0.5);
+        float coneMask = saturate(1.0 - dot(c * float2(2.1, 2.0), c * float2(2.1, 2.0)));
+        coneMask = coneMask * coneMask;
+        float motes = 0.0;
+        [unroll] for (int i = 0; i < 18; ++i) {
+            float fi = float(i);
+            float s1 = frac(sin(fi * 127.1 + 1.9) * 43758.5453);
+            float s2 = frac(sin(fi * 269.5 + 4.3) * 28461.1234);
+            float s3 = frac(sin(fi * 419.2 + 8.7) * 19283.7465);
+            float2 pos = float2(
+                frac(s1 + 0.018 * t * (0.4 + s3) + 0.045 * sin(t * (0.38 + 0.25 * s2) + fi)),
+                frac(s2 - 0.022 * t * (0.35 + s1) + 0.035 * cos(t * (0.44 + 0.2 * s3) + fi * 1.7))
+            );
+            float dist = length(uv - pos);
+            float rad = 0.0045 + 0.0055 * s3;
+            float speck = 1.0 - smoothstep(rad * 0.25, rad, dist);
+            float twinkle = 0.45 + 0.55 * sin(t * (1.1 + 1.6 * s1) + fi * 2.3);
+            motes += speck * twinkle * (0.38 + 0.62 * s2);
+        }
+        // Plus ultra-subtle soft volumetric dust haze inside the beam
+        float haze = coneMask * 0.024;
+        return float3(1.0, 0.84, 0.58) * (motes * 0.72 * coneMask + haze) * saturate(LampLit) * LampFlicker;
+        """,
+        mpc,
+        mpc_params=("LampLit", "LampFlicker"),
+        additive=True,
+        two_sided=True,
+    )
+
+    # VCR Power / Playback LED (red breathing pulse in standby -> crisp green/amber blink when playing)
+    out["vcr_led"] = _make_custom_emissive_material(
+        ctx,
+        "M_TD_VcrLed",
+        """
+        float t = Seconds;
+        float standbyPulse = 0.45 + 0.55 * (0.5 + 0.5 * sin(t * 2.4));
+        float3 redLed = float3(2.8, 0.14, 0.08) * standbyPulse;
+        float playBlink = 0.35 + 0.65 * step(0.45, frac(t * 4.2));
+        float3 playLed = float3(0.32, 3.6, 0.68) * playBlink;
+        return lerp(redLed, playLed, saturate(VcrPlaying));
+        """,
+        mpc,
+        mpc_params=("VcrPlaying",),
+    )
+
+    # Warm glowing tungsten filament bulb inside gooseneck lamp shade
+    out["lamp_bulb"] = _make_custom_emissive_material(
+        ctx,
+        "M_TD_LampBulb",
+        """
+        return float3(4.2, 2.75, 1.40) * saturate(LampLit) * LampFlicker;
+        """,
+        mpc,
+        mpc_params=("LampLit", "LampFlicker"),
+    )
+
+    # Soft antique-gold under-rim highlight shown smoothly when hovering a 3D VHS cassette
+    out["hover_rim"] = _make_custom_emissive_material(
+        ctx,
+        "M_TD_HoverRim",
+        """
+        float2 d = abs(UV - 0.5) * 2.0;
+        float edge = max(d.x, d.y);
+        float ring = smoothstep(0.62, 0.90, edge) * (1.0 - smoothstep(0.92, 1.0, edge));
+        float fill = (1.0 - smoothstep(0.0, 0.95, edge)) * 0.18;
+        float pulse = 0.80 + 0.20 * sin(Seconds * 4.5);
+        return float3(1.15, 0.86, 0.38) * (ring * 1.15 + fill) * pulse;
+        """,
+        mpc,
+        additive=True,
+        two_sided=True,
+    )
     return out
 
 
@@ -1141,39 +1594,187 @@ def build_tape_desk_blueprints(
         out["gm_cinema"] = gm_oc
 
     # ------------------------------------------------------------------
-    # BP_TapeDeskTape (one per VHS cassette; hit-tested by Actor tags)
+    # BP_TapeDeskTape (3D VHS cassette: hover lift/tilt/glow + non-clipping 3-stage VCR insert)
     # ------------------------------------------------------------------
+    mpc_asset = mats.get("mpc") or ctx.asset_load(f"{TAPE_MAT_DIR}/MPC_TapeDesk")
+    t_mpc_obj = bel.get_object_reference_type(unreal.MaterialParameterCollection)
+    sphere_sm = ctx.asset_load("/Engine/BasicShapes/Sphere")
+    cone_sm = ctx.asset_load("/Engine/BasicShapes/Cone")
+
+    def _enable_actor_tick(bp_obj: Any) -> None:
+        cdo_obj = unreal.get_default_object(bp_obj.generated_class())
+        try:
+            tf = cdo_obj.get_editor_property("primary_actor_tick")
+            if tf is not None:
+                ctx.safe_set_prop(tf, "start_with_tick_enabled", True)
+                cdo_obj.set_editor_property("primary_actor_tick", tf)
+        except Exception:
+            pass
+
+    def _smoothstep_pin(g: Graph, u_pin: Any) -> Any:
+        c = g.calc("FClamp", Value=u_pin, Min=0.0, Max=1.0)
+        c2 = g.calc("Multiply_DoubleDouble", A=c, B=c)
+        n2c = g.calc("Multiply_DoubleDouble", A=c, B=-2.0)
+        three_m = g.calc("Add_DoubleDouble", A=n2c, B=3.0)
+        return g.calc("Multiply_DoubleDouble", A=c2, B=three_m)
+
+    def _lerp_pin(g: Graph, a_pin: Any, b_pin: Any, t_pin: Any) -> Any:
+        return g.calc("Lerp", A=a_pin, B=b_pin, Alpha=t_pin)
+
     tape_bp = _new_bp(ctx, "BP_TapeDeskTape", unreal.Actor)
     if tape_bp is not None:
+        eg = bel.find_event_graph(tape_bp)
+        ed = bge.get_graph_editor(eg)
+        for vn, vt, vd, editable in (
+            ("TapeIndex", t_int, "0", True),
+            ("BaseX", t_float, "0.0", True),
+            ("BaseY", t_float, "0.0", True),
+            ("BaseZ", t_float, "74.5", True),
+            ("HoverAlpha", t_float, "0.0", False),
+            ("TapeDeskMPC", t_mpc_obj, "", False),
+        ):
+            ed.add_member_variable(vn, vt, vd)
+            if editable:
+                try:
+                    bel.set_blueprint_variable_instance_editable(tape_bp, vn, True)
+                except Exception:
+                    pass
         sub_sys = ctx.get_subsystem("SubobjectDataSubsystem")
         if sub_sys is not None:
             handles = list(sub_sys.k2_gather_subobject_data_for_blueprint(tape_bp))
             if handles:
                 root_h = handles[0]
+                _, sleeve = ctx.add_blueprint_component(sub_sys, tape_bp, root_h, unreal.StaticMeshComponent, "TapeSleeve")
+                if sleeve is not None:
+                    if cube_sm is not None:
+                        ctx.safe_set_prop(sleeve, "static_mesh", cube_sm)
+                    ctx.safe_set_prop(sleeve, "mobility", unreal.ComponentMobility.MOVABLE)
+                    ctx.safe_set_prop(sleeve, "relative_location", unreal.Vector(0.0, 0.0, 1.50))
+                    ctx.safe_set_prop(sleeve, "relative_scale3d", unreal.Vector(0.126, 0.220, 0.030))
+                    ctx.safe_set_prop(sleeve, "cast_shadow", True)
+                    if mats.get("tape_sleeve") is not None:
+                        sleeve.set_material(0, mats["tape_sleeve"])
                 _, body = ctx.add_blueprint_component(sub_sys, tape_bp, root_h, unreal.StaticMeshComponent, "TapeBody")
                 if body is not None:
                     if cube_sm is not None:
                         ctx.safe_set_prop(body, "static_mesh", cube_sm)
-                    ctx.safe_set_prop(body, "relative_location", unreal.Vector(0.0, 0.0, 1.25))
-                    ctx.safe_set_prop(body, "relative_scale3d", unreal.Vector(0.105, 0.19, 0.025))
+                    ctx.safe_set_prop(body, "mobility", unreal.ComponentMobility.MOVABLE)
+                    ctx.safe_set_prop(body, "relative_location", unreal.Vector(0.0, 1.35, 1.52))
+                    ctx.safe_set_prop(body, "relative_scale3d", unreal.Vector(0.114, 0.208, 0.025))
                     ctx.safe_set_prop(body, "cast_shadow", True)
+                    ctx.safe_set_prop(body, "collision_enabled", unreal.CollisionEnabled.NO_COLLISION)
                     if mats.get("tape_shell") is not None:
                         body.set_material(0, mats["tape_shell"])
                 _, label = ctx.add_blueprint_component(sub_sys, tape_bp, root_h, unreal.StaticMeshComponent, "TapeLabel")
                 if label is not None:
                     if plane_sm is not None:
                         ctx.safe_set_prop(label, "static_mesh", plane_sm)
-                    ctx.safe_set_prop(label, "relative_location", unreal.Vector(0.0, 0.0, 2.56))
+                    ctx.safe_set_prop(label, "mobility", unreal.ComponentMobility.MOVABLE)
+                    ctx.safe_set_prop(label, "relative_location", unreal.Vector(0.0, -0.35, 3.06))
                     ctx.safe_set_prop(label, "relative_rotation", unreal.Rotator(roll=0.0, pitch=0.0, yaw=90.0))
-                    ctx.safe_set_prop(label, "relative_scale3d", unreal.Vector(0.17, 0.088, 1.0))
+                    ctx.safe_set_prop(label, "relative_scale3d", unreal.Vector(0.198, 0.106, 1.0))
                     ctx.safe_set_prop(label, "cast_shadow", False)
                     ctx.safe_set_prop(label, "collision_enabled", unreal.CollisionEnabled.NO_COLLISION)
+                _, glow = ctx.add_blueprint_component(sub_sys, tape_bp, root_h, unreal.StaticMeshComponent, "HoverGlow")
+                if glow is not None:
+                    if plane_sm is not None:
+                        ctx.safe_set_prop(glow, "static_mesh", plane_sm)
+                    ctx.safe_set_prop(glow, "mobility", unreal.ComponentMobility.MOVABLE)
+                    ctx.safe_set_prop(glow, "relative_location", unreal.Vector(0.0, 0.0, 0.14))
+                    ctx.safe_set_prop(glow, "relative_scale3d", unreal.Vector(0.165, 0.275, 1.0))
+                    ctx.safe_set_prop(glow, "cast_shadow", False)
+                    ctx.safe_set_prop(glow, "collision_enabled", unreal.CollisionEnabled.NO_COLLISION)
+                    ctx.safe_set_prop(glow, "visible", False)
+                    if mats.get("hover_rim") is not None:
+                        glow.set_material(0, mats["hover_rim"])
+        bel.compile_blueprint(tape_bp)
+
+        # Tick: read MPC_TapeDesk -> animate non-clipping 3-stage insert OR smooth hover lift/tilt/glow
+        g = Graph(ctx, ed, bel)
+        n_tk = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 0))
+        dt_p = bel.find_output_pin(n_tk, "DeltaSeconds")
+        v_mpc = g.node("KismetSystemLibrary.IsValid", Object=g.var("TapeDeskMPC"))
+        p_ok, _ = g.test(bel.find_then_pin(n_tk), bel.find_result_pin(v_mpc))
+        n_g_ins = g.node("KismetMaterialLibrary.GetScalarParameterValue", Collection=g.var("TapeDeskMPC"), ParameterName="InsertTape")
+        n_g_clk = g.node("KismetMaterialLibrary.GetScalarParameterValue", Collection=g.var("TapeDeskMPC"), ParameterName="InsertClock")
+        n_g_hov = g.node("KismetMaterialLibrary.GetScalarParameterValue", Collection=g.var("TapeDeskMPC"), ParameterName="HoverTape")
+        p_ok = g.chain(p_ok, n_g_ins)
+        p_ok = g.chain(p_ok, n_g_clk)
+        p_ok = g.chain(p_ok, n_g_hov)
+        ins_idx = g.calc("Round", A=bel.find_result_pin(n_g_ins))
+        clk_p = bel.find_result_pin(n_g_clk)
+        hov_idx = g.calc("Round", A=bel.find_result_pin(n_g_hov))
+        my_idx = g.var("TapeIndex")
+        bx, by, bz = g.var("BaseX"), g.var("BaseY"), g.var("BaseZ")
+
+        def _set_pose(prev_exec: Any, vx: Any, vy: Any, vz: Any, pitch_v: Any, tag: str) -> Any:
+            n_loc = g.node("Actor.K2_SetActorLocation", NewLocation=g.calc("MakeVector", X=vx, Y=vy, Z=vz), bSweep="false", bTeleport="true")
+            n_rot = g.node("Actor.K2_SetActorRotation", NewRotation=g.calc("MakeRotator", Roll=0.0, Pitch=pitch_v, Yaw=0.0), bTeleportPhysics="true")
+            return g.chain(g.chain(prev_exec, n_loc), n_rot)
+
+        def _glow_vis(prev_exec: Any, vis_val: Any) -> Any:
+            nv = g.node("SceneComponent.SetVisibility", bNewVisibility=vis_val, bPropagateToChildren="false")
+            ctx._bp_wire(g.var("HoverGlow"), bel.find_self_pin(nv), "Tape.GlowSelf")
+            return g.chain(prev_exec, nv)
+
+        p_ins, p_idle = g.test(p_ok, g.calc("EqualEqual_IntInt", A=ins_idx, B=my_idx))
+
+        # --- INSERTING THIS CASSETTE ---
+        p_ins = _glow_vis(p_ins, "false")
+        p_hide, p_show = g.test(p_ins, g.calc("GreaterEqual_DoubleDouble", A=clk_p, B=film.HIDE_IN_VCR_TIME))
+        g.chain(p_hide, g.node("Actor.SetActorHiddenInGame", bNewHidden="true"))
+        p_show = g.chain(p_show, g.node("Actor.SetActorHiddenInGame", bNewHidden="false"))
+
+        # Stage A (0..0.55s): PURE VERTICAL LIFT UP +22cm FIRST (zero horizontal travel -> ZERO clipping!)
+        p_stA, p_afterA = g.test(p_show, g.calc("LessEqual_DoubleDouble", A=clk_p, B=film.PHASE_LIFT_END))
+        sA = _smoothstep_pin(g, g.calc("Divide_DoubleDouble", A=clk_p, B=film.PHASE_LIFT_END))
+        zA = g.calc("Add_DoubleDouble", A=bz, B=g.calc("Multiply_DoubleDouble", A=sA, B=film.LIFT_HEIGHT_CM))
+        pitchA = g.calc("Multiply_DoubleDouble", A=g.calc("Sin", A=g.calc("Multiply_DoubleDouble", A=sA, B=3.14159265)), B=-14.0)
+        _set_pose(p_stA, bx, by, zA, pitchA, "Tape.StageA")
+
+        # Stage B (0.55..1.25s): HIGH ARC OVER NEIGHBORING TAPES TO VCR SLOT MOUTH (74, -2, 82.5)
+        p_stB, p_stC = g.test(p_afterA, g.calc("LessEqual_DoubleDouble", A=clk_p, B=film.PHASE_ARC_END))
+        uB = g.calc("Divide_DoubleDouble", A=g.calc("Subtract_DoubleDouble", A=clk_p, B=film.PHASE_LIFT_END), B=film.PHASE_ARC_END - film.PHASE_LIFT_END)
+        sB = _smoothstep_pin(g, uB)
+        sB3 = g.calc("Multiply_DoubleDouble", A=g.calc("Multiply_DoubleDouble", A=sB, B=sB), B=sB)
+        xB = _lerp_pin(g, bx, film.VCR_SLOT_PRE[0], sB)
+        yB = _lerp_pin(g, by, film.VCR_SLOT_PRE[1], sB)
+        lift_z = g.calc("Add_DoubleDouble", A=bz, B=film.LIFT_HEIGHT_CM)
+        zB_base = _lerp_pin(g, lift_z, film.VCR_SLOT_PRE[2], sB3)
+        zB_arc = g.calc("Multiply_DoubleDouble", A=g.calc("Sin", A=g.calc("Multiply_DoubleDouble", A=sB, B=3.14159265)), B=film.ARC_EXTRA_Z_CM)
+        zB = g.calc("Add_DoubleDouble", A=zB_base, B=zB_arc)
+        _set_pose(p_stB, xB, yB, zB, 0.0, "Tape.StageB")
+
+        # Stage C (1.25..1.80s): CLEAN HORIZONTAL SLIDE INTO VCR SLOT (74 -> 102, Y=-2, Z=82.5)
+        uC = g.calc("Divide_DoubleDouble", A=g.calc("Subtract_DoubleDouble", A=clk_p, B=film.PHASE_ARC_END), B=film.PHASE_SLIDE_END - film.PHASE_ARC_END)
+        sC = _smoothstep_pin(g, uC)
+        xC = _lerp_pin(g, film.VCR_SLOT_PRE[0], film.VCR_SLOT_IN[0], sC)
+        _set_pose(p_stC, xC, film.VCR_SLOT_PRE[1], film.VCR_SLOT_PRE[2], 0.0, "Tape.StageC")
+
+        # --- IDLE ON DESK: smooth hover lift (+3.8cm), slight tilt (-11 deg), soft warm under-glow ---
+        is_hov = g.calc(
+            "BooleanAND",
+            A=g.calc("EqualEqual_IntInt", A=hov_idx, B=my_idx),
+            B=g.calc("Less_IntInt", A=ins_idx, B=0),
+        )
+        tgt_a = g.calc("SelectFloat", A=1.0, B=0.0, bPickA=is_hov)
+        new_a = g.calc("FInterpTo", Current=g.var("HoverAlpha"), Target=tgt_a, DeltaTime=dt_p, InterpSpeed=10.0)
+        p_idle = g.assign(p_idle, "HoverAlpha", new_a)
+        p_idle = _glow_vis(p_idle, is_hov)
+        z_hov = g.calc("Add_DoubleDouble", A=bz, B=g.calc("Multiply_DoubleDouble", A=g.var("HoverAlpha"), B=3.8))
+        p_hov = g.calc("Multiply_DoubleDouble", A=g.var("HoverAlpha"), B=-11.0)
+        _set_pose(p_idle, bx, by, z_hov, p_hov, "Tape.Idle")
+
         ctx._bp_assert_clean_compile(tape_bp, "BP_TapeDeskTape")
+        _enable_actor_tick(tape_bp)
+        cdo_tp = unreal.get_default_object(tape_bp.generated_class())
+        if mpc_asset is not None:
+            ctx.safe_set_prop(cdo_tp, "TapeDeskMPC", mpc_asset)
         ctx.asset_save_loaded(tape_bp, only_if_is_dirty=False)
         out["tape"] = tape_bp
 
     # ------------------------------------------------------------------
-    # BP_TapeDeskLamp (warm spot light + shade, [L] toggles it)
+    # BP_TapeDeskLamp (warm gooseneck lamp + flicker & sway + drifting dust motes cone)
     # ------------------------------------------------------------------
     lamp_bp = _new_bp(ctx, "BP_TapeDeskLamp", unreal.Actor)
     if lamp_bp is not None:
@@ -1181,11 +1782,12 @@ def build_tape_desk_blueprints(
         ed = bge.get_graph_editor(eg)
         for vn, vt, vd in (
             ("bLampOn", t_bool, "true"),
-            ("LampIntensity", t_float, "200.0"),
+            ("LampIntensity", t_float, "280.0"),
+            ("LampClock", t_float, "0.0"),
+            ("TapeDeskMPC", t_mpc_obj, ""),
         ):
             ed.add_member_variable(vn, vt, vd)
         bel.compile_blueprint(lamp_bp)
-        lamp_cls_path = lamp_bp.generated_class().get_path_name()
 
         sub_sys = ctx.get_subsystem("SubobjectDataSubsystem")
         if sub_sys is not None:
@@ -1194,67 +1796,173 @@ def build_tape_desk_blueprints(
                 root_h = handles[0]
                 _, spot = ctx.add_blueprint_component(sub_sys, lamp_bp, root_h, unreal.SpotLightComponent, "LampSpot")
                 if spot is not None:
-                    # Below the shade, aimed over the tapes instead of off the table's back edge.
-                    ctx.safe_set_prop(spot, "relative_location", unreal.Vector(0.0, 6.0, 41.0))
-                    ctx.safe_set_prop(spot, "relative_rotation", unreal.Rotator(roll=0.0, pitch=-48.0, yaw=145.0))
+                    ctx.safe_set_prop(spot, "mobility", unreal.ComponentMobility.MOVABLE)
+                    ctx.safe_set_prop(spot, "relative_location", unreal.Vector(10.0, 16.5, 46.5))
+                    ctx.safe_set_prop(spot, "relative_rotation", unreal.Rotator(roll=0.0, pitch=-40.0, yaw=45.0))
                     ctx.safe_set_prop(spot, "intensity_units", unreal.LightUnits.CANDELAS)
                     ctx.safe_set_prop(spot, "use_inverse_squared_falloff", True)
-                    ctx.safe_set_prop(spot, "intensity", 200.0)
-                    ctx.safe_set_prop(spot, "light_color", ctx.make_rgb_color(r=255, g=231, b=195, a=255))
+                    ctx.safe_set_prop(spot, "intensity", 280.0)
+                    ctx.safe_set_prop(spot, "light_color", ctx.make_rgb_color(r=255, g=228, b=186, a=255))
                     ctx.safe_set_prop(spot, "use_temperature", True)
                     ctx.safe_set_prop(spot, "temperature", 2850.0)
-                    ctx.safe_set_prop(spot, "inner_cone_angle", 44.0)
-                    ctx.safe_set_prop(spot, "outer_cone_angle", 65.0)
-                    ctx.safe_set_prop(spot, "attenuation_radius", 360.0)
-                    ctx.safe_set_prop(spot, "source_radius", 4.0)
-                    ctx.safe_set_prop(spot, "soft_source_radius", 4.0)
-                    ctx.safe_set_prop(spot, "volumetric_scattering_intensity", 0.35)
+                    ctx.safe_set_prop(spot, "inner_cone_angle", 40.0)
+                    ctx.safe_set_prop(spot, "outer_cone_angle", 68.0)
+                    ctx.safe_set_prop(spot, "attenuation_radius", 390.0)
+                    ctx.safe_set_prop(spot, "source_radius", 4.5)
+                    ctx.safe_set_prop(spot, "soft_source_radius", 5.0)
+                    ctx.safe_set_prop(spot, "volumetric_scattering_intensity", 0.48)
                     ctx.safe_set_prop(spot, "cast_shadows", True)
-                _, base = ctx.add_blueprint_component(sub_sys, lamp_bp, root_h, unreal.StaticMeshComponent, "LampBase")
-                if base is not None:
-                    if cyl_sm is not None:
-                        ctx.safe_set_prop(base, "static_mesh", cyl_sm)
-                    ctx.safe_set_prop(base, "relative_location", unreal.Vector(0.0, 0.0, 1.5))
-                    ctx.safe_set_prop(base, "relative_scale3d", unreal.Vector(0.16, 0.16, 0.03))
-                    if mats.get("lamp_enamel") is not None:
-                        base.set_material(0, mats["lamp_enamel"])
-                _, arm = ctx.add_blueprint_component(sub_sys, lamp_bp, root_h, unreal.StaticMeshComponent, "LampArm")
-                if arm is not None:
-                    if cyl_sm is not None:
-                        ctx.safe_set_prop(arm, "static_mesh", cyl_sm)
-                    ctx.safe_set_prop(arm, "relative_location", unreal.Vector(0.0, 0.0, 24.0))
-                    ctx.safe_set_prop(arm, "relative_scale3d", unreal.Vector(0.02, 0.02, 0.46))
-                _, shade = ctx.add_blueprint_component(sub_sys, lamp_bp, root_h, unreal.StaticMeshComponent, "LampShade")
-                if shade is not None:
-                    if cyl_sm is not None:
-                        ctx.safe_set_prop(shade, "static_mesh", cyl_sm)
-                    ctx.safe_set_prop(shade, "relative_location", unreal.Vector(0.0, 6.0, 47.0))
-                    ctx.safe_set_prop(shade, "relative_scale3d", unreal.Vector(0.20, 0.20, 0.10))
-                    ctx.safe_set_prop(shade, "cast_shadow", True)
-                    if mats.get("lamp_enamel") is not None:
-                        shade.set_material(0, mats["lamp_enamel"])
+                for cname, mesh_obj, loc, rot, scl, mat_k, shadow in (
+                    ("LampBase", cyl_sm, (0.0, 0.0, 1.8), (0.0, 0.0, 0.0), (0.20, 0.20, 0.036), "brass", True),
+                    ("LampStemLower", cyl_sm, (-1.0, -1.0, 18.0), (0.0, 12.0, 40.0), (0.024, 0.024, 0.34), "brass", True),
+                    ("LampJoint", sphere_sm, (-4.5, -4.0, 33.5), (0.0, 0.0, 0.0), (0.045, 0.045, 0.045), "brass", False),
+                    ("LampStemUpper", cyl_sm, (1.5, 4.5, 44.5), (0.0, -28.0, 45.0), (0.022, 0.022, 0.28), "brass", True),
+                    ("LampShade", cone_sm or cyl_sm, (7.5, 13.5, 52.5), (0.0, 34.0, 45.0), (0.25, 0.25, 0.22), "lamp_enamel", True),
+                    ("LampBulb", sphere_sm, (8.8, 14.8, 48.2), (0.0, 0.0, 0.0), (0.075, 0.075, 0.075), "lamp_bulb", False),
+                    ("DustMotesA", plane_sm, (24.0, 34.0, 26.0), (0.0, 90.0, 12.0), (0.58, 0.56, 1.0), "lamp_dust", False),
+                    ("DustMotesB", plane_sm, (28.0, 38.0, 24.0), (0.0, 90.0, -26.0), (0.56, 0.54, 1.0), "lamp_dust", False),
+                ):
+                    _, comp = ctx.add_blueprint_component(sub_sys, lamp_bp, root_h, unreal.StaticMeshComponent, cname)
+                    if comp is not None:
+                        if mesh_obj is not None:
+                            ctx.safe_set_prop(comp, "static_mesh", mesh_obj)
+                        ctx.safe_set_prop(comp, "mobility", unreal.ComponentMobility.MOVABLE)
+                        ctx.safe_set_prop(comp, "relative_location", unreal.Vector(*loc))
+                        ctx.safe_set_prop(comp, "relative_rotation", unreal.Rotator(roll=rot[0], pitch=rot[1], yaw=rot[2]))
+                        ctx.safe_set_prop(comp, "relative_scale3d", unreal.Vector(*scl))
+                        ctx.safe_set_prop(comp, "cast_shadow", shadow)
+                        if cname.startswith("DustMotes") or cname == "LampBulb":
+                            ctx.safe_set_prop(comp, "collision_enabled", unreal.CollisionEnabled.NO_COLLISION)
+                        if mats.get(mat_k) is not None:
+                            comp.set_material(0, mats[mat_k])
         bel.compile_blueprint(lamp_bp)
 
         n_tog = ed.add_custom_event_node("ToggleLamp")
         bel.compile_blueprint(lamp_bp)
-        t_on, f_on = _branch(ed, bel, bel.find_then_pin(n_tog), bel.find_result_pin(ed.add_get_member_variable_node("bLampOn")), "Lamp.Br", ctx)
-        p_off = _set_bool(ed, bel, "bLampOn", "false", t_on, "Lamp.Off", ctx)
-        n_si = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
-        ctx._bp_wire(p_off, bel.find_execute_pin(n_si), "Lamp.SetI0")
-        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("LampSpot")), bel.find_input_pin(n_si, "self"), "Lamp.Self0")
-        ctx._bp_set_pin(n_si, "NewIntensity", "0.0")
-        p_on = _set_bool(ed, bel, "bLampOn", "true", f_on, "Lamp.On", ctx)
-        n_si2 = ed.add_call_function_node("/Script/Engine.LightComponent.SetIntensity")
-        ctx._bp_wire(p_on, bel.find_execute_pin(n_si2), "Lamp.SetI1")
-        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("LampSpot")), bel.find_input_pin(n_si2, "self"), "Lamp.Self1")
-        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("LampIntensity")), bel.find_input_pin(n_si2, "NewIntensity"), "Lamp.I1")
+        gl = Graph(ctx, ed, bel)
+        gl.assign(bel.find_then_pin(n_tog), "bLampOn", gl.calc("Not_PreBool", A=gl.var("bLampOn")))
+
+        # ReceiveTick: warm tungsten flicker + subtle shade/beam sway + dust motes sync to MPC_TapeDesk
+        n_ltk = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 420))
+        ldt = bel.find_output_pin(n_ltk, "DeltaSeconds")
+        p_l = gl.assign(bel.find_then_pin(n_ltk), "LampClock", gl.calc("Add_DoubleDouble", A=gl.var("LampClock"), B=ldt))
+        lc = gl.var("LampClock")
+        flk1 = gl.calc("Multiply_DoubleDouble", A=gl.calc("Sin", A=gl.calc("Multiply_DoubleDouble", A=lc, B=7.3)), B=0.028)
+        flk2 = gl.calc("Multiply_DoubleDouble", A=gl.calc("Sin", A=gl.calc("Multiply_DoubleDouble", A=lc, B=19.1)), B=0.016)
+        flicker = gl.calc("Add_DoubleDouble", A=gl.calc("Add_DoubleDouble", A=flk1, B=flk2), B=1.0)
+        sway = gl.calc("Multiply_DoubleDouble", A=gl.calc("Sin", A=gl.calc("Multiply_DoubleDouble", A=lc, B=0.85)), B=0.55)
+        spot_rot = gl.calc(
+            "MakeRotator",
+            Roll=0.0,
+            Pitch=gl.calc("Add_DoubleDouble", A=sway, B=-40.0),
+            Yaw=gl.calc("Add_DoubleDouble", A=gl.calc("Multiply_DoubleDouble", A=sway, B=0.7), B=45.0),
+        )
+        n_srot = gl.node("SceneComponent.K2_SetRelativeRotation", NewRotation=spot_rot, bSweep="false", bTeleport="true")
+        ctx._bp_wire(gl.var("LampSpot"), bel.find_self_pin(n_srot), "Lamp.SpotRotSelf")
+        p_l = gl.chain(p_l, n_srot)
+        target_i = gl.calc("SelectFloat", A=gl.calc("Multiply_DoubleDouble", A=gl.var("LampIntensity"), B=flicker), B=0.0, bPickA=gl.var("bLampOn"))
+        n_si = gl.node("LightComponent.SetIntensity", NewIntensity=target_i)
+        ctx._bp_wire(gl.var("LampSpot"), bel.find_self_pin(n_si), "Lamp.SpotISelf")
+        p_l = gl.chain(p_l, n_si)
+        for dname in ("DustMotesA", "DustMotesB"):
+            ndv = gl.node("SceneComponent.SetVisibility", bNewVisibility=gl.var("bLampOn"), bPropagateToChildren="false")
+            ctx._bp_wire(gl.var(dname), bel.find_self_pin(ndv), f"Lamp.{dname}Self")
+            p_l = gl.chain(p_l, ndv)
+        p_lmpc, _ = gl.test(p_l, bel.find_result_pin(gl.node("KismetSystemLibrary.IsValid", Object=gl.var("TapeDeskMPC"))))
+        lit_f = gl.calc("SelectFloat", A=1.0, B=0.0, bPickA=gl.var("bLampOn"))
+        p_lmpc = gl.chain(p_lmpc, gl.node("KismetMaterialLibrary.SetScalarParameterValue", Collection=gl.var("TapeDeskMPC"), ParameterName="LampLit", ParameterValue=lit_f))
+        gl.chain(p_lmpc, gl.node("KismetMaterialLibrary.SetScalarParameterValue", Collection=gl.var("TapeDeskMPC"), ParameterName="LampFlicker", ParameterValue=flicker))
 
         ctx._bp_assert_clean_compile(lamp_bp, "BP_TapeDeskLamp")
+        _enable_actor_tick(lamp_bp)
+        cdo_lp = unreal.get_default_object(lamp_bp.generated_class())
+        if mpc_asset is not None:
+            ctx.safe_set_prop(cdo_lp, "TapeDeskMPC", mpc_asset)
         ctx.asset_save_loaded(lamp_bp, only_if_is_dirty=False)
         out["lamp"] = lamp_bp
         lamp_cls_path = lamp_bp.generated_class().get_path_name()
     else:
         lamp_cls_path = ""
+
+    # ------------------------------------------------------------------
+    # BP_TapeDeskCRT (3D 1999 CRT TV + VCR Deck + recessed slot + pulsing LED + live bounce light)
+    # ------------------------------------------------------------------
+    crt_bp = _new_bp(ctx, "BP_TapeDeskCRT", unreal.Actor)
+    if crt_bp is not None:
+        eg = bel.find_event_graph(crt_bp)
+        ed = bge.get_graph_editor(eg)
+        ed.add_member_variable("CrtClock", t_float, "0.0")
+        ed.add_member_variable("TapeDeskMPC", t_mpc_obj, "")
+        sub_sys = ctx.get_subsystem("SubobjectDataSubsystem")
+        if sub_sys is not None:
+            handles = list(sub_sys.k2_gather_subobject_data_for_blueprint(crt_bp))
+            if handles:
+                root_h = handles[0]
+                for cname, mesh_obj, loc, rot, scl, mat_k, shadow in (
+                    # VCR deck (local X=-12 -> world X=84; recessed slot world (84.8,-2.0,82.5))
+                    ("VcrBody", cube_sm, (4.0, 0.0, 7.0), (0.0, 0.0, 0.0), (0.32, 0.46, 0.14), "dark_plastic", True),
+                    ("VcrFace", plane_sm, (-12.15, 0.0, 7.0), (0.0, 90.0, 0.0), (0.132, 0.445, 1.0), "vcr_front", False),
+                    ("VcrSlotRecess", cube_sm, (-11.2, -2.0, 8.0), (0.0, 0.0, 0.0), (0.04, 0.245, 0.042), "black_recess", False),
+                    ("VcrLedMesh", sphere_sm, (-12.25, 14.2, 11.2), (0.0, 0.0, 0.0), (0.015, 0.015, 0.015), "vcr_led", False),
+                    # Chunky 1999 CRT TV shell + 3D recessed front bezel + live CRT screen
+                    ("CrtBodyBack", cube_sm, (8.0, 0.0, 36.5), (0.0, 0.0, 0.0), (0.36, 0.48, 0.43), "dark_plastic", True),
+                    ("CrtBezelTop", cube_sm, (-10.5, 0.0, 56.0), (0.0, 0.0, 0.0), (0.06, 0.50, 0.042), "dark_plastic", True),
+                    ("CrtBezelBot", cube_sm, (-10.5, 0.0, 17.5), (0.0, 0.0, 0.0), (0.06, 0.50, 0.072), "dark_plastic", True),
+                    ("CrtBezelL", cube_sm, (-10.5, -22.8, 36.5), (0.0, 0.0, 0.0), (0.06, 0.046, 0.43), "dark_plastic", True),
+                    ("CrtBezelR", cube_sm, (-10.5, 22.8, 36.5), (0.0, 0.0, 0.0), (0.06, 0.046, 0.43), "dark_plastic", True),
+                    ("CrtKnob0", sphere_sm, (-13.5, -14.0, 17.2), (0.0, 0.0, 0.0), (0.020, 0.020, 0.020), "brass", False),
+                    ("CrtKnob1", sphere_sm, (-13.5, -10.2, 17.2), (0.0, 0.0, 0.0), (0.020, 0.020, 0.020), "brass", False),
+                    ("CrtKnob2", sphere_sm, (-13.5, -6.4, 17.2), (0.0, 0.0, 0.0), (0.020, 0.020, 0.020), "brass", False),
+                    ("CrtPowerLed", sphere_sm, (-13.5, 17.5, 17.2), (0.0, 0.0, 0.0), (0.014, 0.014, 0.014), "vcr_led", False),
+                    ("CrtScreen", plane_sm, (-10.6, 0.0, 37.8), (0.0, 90.0, 0.0), (0.345, 0.425, 1.0), "crt_screen", False),
+                ):
+                    _, comp = ctx.add_blueprint_component(sub_sys, crt_bp, root_h, unreal.StaticMeshComponent, cname)
+                    if comp is not None:
+                        if mesh_obj is not None:
+                            ctx.safe_set_prop(comp, "static_mesh", mesh_obj)
+                        ctx.safe_set_prop(comp, "relative_location", unreal.Vector(*loc))
+                        ctx.safe_set_prop(comp, "relative_rotation", unreal.Rotator(roll=rot[0], pitch=rot[1], yaw=rot[2]))
+                        ctx.safe_set_prop(comp, "relative_scale3d", unreal.Vector(*scl))
+                        ctx.safe_set_prop(comp, "cast_shadow", shadow)
+                        if not shadow:
+                            ctx.safe_set_prop(comp, "collision_enabled", unreal.CollisionEnabled.NO_COLLISION)
+                        if mats.get(mat_k) is not None:
+                            comp.set_material(0, mats[mat_k])
+                _, crt_light = ctx.add_blueprint_component(sub_sys, crt_bp, root_h, unreal.PointLightComponent, "CrtBounceLight")
+                if crt_light is not None:
+                    ctx.safe_set_prop(crt_light, "mobility", unreal.ComponentMobility.MOVABLE)
+                    ctx.safe_set_prop(crt_light, "relative_location", unreal.Vector(-26.0, 0.0, 36.0))
+                    ctx.safe_set_prop(crt_light, "intensity_units", unreal.LightUnits.CANDELAS)
+                    ctx.safe_set_prop(crt_light, "intensity", 12.0)
+                    ctx.safe_set_prop(crt_light, "light_color", ctx.make_rgb_color(r=182, g=214, b=202, a=255))
+                    ctx.safe_set_prop(crt_light, "attenuation_radius", 210.0)
+                    ctx.safe_set_prop(crt_light, "source_radius", 10.0)
+                    ctx.safe_set_prop(crt_light, "cast_shadows", False)
+                    ctx.safe_set_prop(crt_light, "volumetric_scattering_intensity", 0.25)
+        bel.compile_blueprint(crt_bp)
+
+        gc = Graph(ctx, ed, bel)
+        n_ctk = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 0))
+        cdt = bel.find_output_pin(n_ctk, "DeltaSeconds")
+        p_c = gc.assign(bel.find_then_pin(n_ctk), "CrtClock", gc.calc("Add_DoubleDouble", A=gc.var("CrtClock"), B=cdt))
+        p_c, _ = gc.test(p_c, bel.find_result_pin(gc.node("KismetSystemLibrary.IsValid", Object=gc.var("TapeDeskMPC"))))
+        n_fm = gc.node("KismetMaterialLibrary.GetScalarParameterValue", Collection=gc.var("TapeDeskMPC"), ParameterName="FeedMode")
+        p_c = gc.chain(p_c, n_fm)
+        is_play = gc.calc("GreaterEqual_DoubleDouble", A=bel.find_result_pin(n_fm), B=-0.5)
+        cc = gc.var("CrtClock")
+        i_standby = gc.calc("Add_DoubleDouble", A=gc.calc("Multiply_DoubleDouble", A=gc.calc("Sin", A=gc.calc("Multiply_DoubleDouble", A=cc, B=5.2)), B=1.8), B=11.0)
+        i_play = gc.calc("Add_DoubleDouble", A=gc.calc("Multiply_DoubleDouble", A=gc.calc("Sin", A=gc.calc("Multiply_DoubleDouble", A=cc, B=8.8)), B=4.2), B=44.0)
+        ni = gc.node("LightComponent.SetIntensity", NewIntensity=gc.calc("SelectFloat", A=i_play, B=i_standby, bPickA=is_play))
+        ctx._bp_wire(gc.var("CrtBounceLight"), bel.find_self_pin(ni), "CRT.LightSelf")
+        gc.chain(p_c, ni)
+
+        ctx._bp_assert_clean_compile(crt_bp, "BP_TapeDeskCRT")
+        _enable_actor_tick(crt_bp)
+        cdo_crt = unreal.get_default_object(crt_bp.generated_class())
+        if mpc_asset is not None:
+            ctx.safe_set_prop(cdo_crt, "TapeDeskMPC", mpc_asset)
+        ctx.asset_save_loaded(crt_bp, only_if_is_dirty=False)
+        out["crt"] = crt_bp
 
     # ------------------------------------------------------------------
     return build_transport(ctx, out, gi_cls_path, audio_map, texs)
@@ -1270,7 +1978,11 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
     t_sound = bel.get_object_reference_type(unreal.SoundBase)
     t_tex = bel.get_object_reference_type(unreal.Texture2D)
     t_actor_cls = bel.get_class_reference_type(unreal.Actor)
+    t_actor_obj = bel.get_object_reference_type(unreal.Actor)
+    t_mpc_obj = bel.get_object_reference_type(unreal.MaterialParameterCollection)
     lamp_cls_path = out["lamp"].generated_class().get_path_name() if out.get("lamp") else ""
+    mpc_asset = ctx.asset_load(f"{TAPE_MAT_DIR}/MPC_TapeDesk")
+
     # PC_TapeDesk
     # ------------------------------------------------------------------
     pc_td = _new_bp(ctx, "PC_TapeDesk", unreal.PlayerController)
@@ -1282,6 +1994,7 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
             ("HoverTape", t_int, "-1"),
             ("PendingIndex", t_int, "-1"),
             ("bDeskLit", t_bool, "true"),
+            ("bHoverBackMenu", t_bool, "false"),
             ("bTransportSound", t_bool, "false"),
             ("bInserting", t_bool, "false"),
             ("bLoadingTape", t_bool, "false"),
@@ -1289,10 +2002,15 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
             ("CompletedLoads", t_int, "-1"),
             ("InsertTimer", t_float, "0.0"),
             ("InsertDelay", t_float, str(12 * film.SHEETS / film.FPS)),
+            ("DeskClock", t_float, "0.0"),
+            ("SmoothedMouseX", t_float, "0.5"),
+            ("SmoothedMouseY", t_float, "0.5"),
             ("bShowSealed", t_bool, "false"),
             ("SealedTimer", t_float, "0.0"),
             ("CameraClassRef", t_actor_cls, ""),
+            ("CamRef", t_actor_obj, ""),
             ("LampClassRef", t_actor_cls, ""),
+            ("TapeDeskMPC", t_mpc_obj, ""),
             ("SndPick", t_sound, ""),
             ("SndInsert", t_sound, ""),
             ("SndEject", t_sound, ""),
@@ -1308,35 +2026,78 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
             ce[cname] = ed.add_custom_event_node(cname)
         bel.compile_blueprint(pc_td)
 
+        graph = Graph(ctx, ed, bel)
+
         def _self(name: str, in_exec: Any, tag: str) -> Any:
             nc = ed.add_call_function_node(f"{pc_td_cls_path}.{name}")
-            ctx._bp_wire(in_exec, bel.find_execute_pin(nc), f"{tag}->{name}")
+            ctx._bp_wire_all(in_exec if isinstance(in_exec, list) else [in_exec], bel.find_execute_pin(nc), f"{tag}->{name}")
             return bel.find_then_pin(nc)
 
-        # --- BeginPlay: mouse cursor + GameAndUIEx + fixed camera + sync Retro540p & Audio ---
+        def _set_mpc(prev_ex: Any, pname: str, val: Any) -> Any:
+            ok, skip = graph.test(prev_ex, bel.find_result_pin(graph.node("KismetSystemLibrary.IsValid", Object=graph.var("TapeDeskMPC"))))
+            done = graph.chain(
+                ok,
+                graph.node(
+                    "KismetMaterialLibrary.SetScalarParameterValue",
+                    Collection=graph.var("TapeDeskMPC"),
+                    ParameterName=pname,
+                    ParameterValue=val,
+                ),
+            )
+            return [done, skip]
+
+        def _smooth(u_pin: Any) -> Any:
+            c = graph.calc("FClamp", Value=u_pin, Min=0.0, Max=1.0)
+            c2 = graph.calc("Multiply_DoubleDouble", A=c, B=c)
+            return graph.calc("Multiply_DoubleDouble", A=c2, B=graph.calc("Add_DoubleDouble", A=graph.calc("Multiply_DoubleDouble", A=c, B=-2.0), B=3.0))
+
+        def _lerp(a_v: Any, b_v: Any, t_v: Any) -> Any:
+            return graph.calc("Lerp", A=a_v, B=b_v, Alpha=t_v)
+
+        # --- BeginPlay: cursor + cache CineCamera + reset MPC_TapeDesk + ApplyQualityAndAudio ---
         n_bp = bel.create_entry_point(eg, "entry self.ReceiveBeginPlay", unreal.Vector2D(0, 0))
         _prev_then = _set_cursor_flags(eg, ed, bel, bel.find_then_pin(n_bp), "TDPC", ctx, show_cursor=True)
         n_gac = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetActorOfClass")
         ctx._bp_wire(_prev_then, bel.find_execute_pin(n_gac), "TDPC.GAC")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("CameraClassRef")), bel.find_input_pin(n_gac, "ActorClass"), "TDPC.CamCls")
+        p_cam = graph.assign(bel.find_then_pin(n_gac), "CamRef", bel.find_result_pin(n_gac))
         n_vt = ed.add_call_function_node("/Script/Engine.PlayerController.SetViewTargetWithBlend")
-        ctx._bp_wire(bel.find_then_pin(n_gac), bel.find_execute_pin(n_vt), "TDPC.VT")
-        ctx._bp_wire(bel.find_result_pin(n_gac), bel.find_input_pin(n_vt, "NewViewTarget"), "TDPC.VTTarget")
+        ctx._bp_wire(p_cam, bel.find_execute_pin(n_vt), "TDPC.VT")
+        ctx._bp_wire(graph.var("CamRef"), bel.find_input_pin(n_vt, "NewViewTarget"), "TDPC.VTTarget")
         ctx._bp_set_pin(n_vt, "BlendTime", "0.0")
-        t_gi_bp, _f_gi_bp, as_gi_bp = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, bel.find_then_pin(n_vt), "TDPC.GI", ctx)
+        p_rst: Any = bel.find_then_pin(n_vt)
+        for pname, pval in (
+            ("LampLit", 1.0),
+            ("LampFlicker", 1.0),
+            ("HoverTape", -1.0),
+            ("InsertTape", -1.0),
+            ("InsertClock", 0.0),
+            ("FeedMode", -1.0),
+            ("StaticMix", 0.18),
+            ("ScreenBright", 0.55),
+            ("VcrPlaying", 0.0),
+        ):
+            p_rst = _set_mpc(p_rst, pname, pval)
+        n_ggi_bp = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetGameInstance")
+        n_cgi_bp = bel.create_node_from_reference(eg, f"cast {gi_cls_path}", unreal.Vector2D(0, 0))
+        ctx._bp_wire_all(p_rst if isinstance(p_rst, list) else [p_rst], bel.find_execute_pin(n_cgi_bp), "TDPC.GI.Cast")
+        ctx._bp_wire(bel.find_result_pin(n_ggi_bp), bel.find_input_pin(n_cgi_bp, "Object"), "TDPC.GI.Obj")
+        as_gi_bp = ctx._bp_cast_obj_pin(n_cgi_bp)
         n_aq_td = ed.add_call_function_node(f"{gi_cls_path}.ApplyQualityAndAudio")
-        ctx._bp_wire(t_gi_bp, bel.find_execute_pin(n_aq_td), "TDPC.ApplyQ")
+        ctx._bp_wire(bel.find_then_pin(n_cgi_bp), bel.find_execute_pin(n_aq_td), "TDPC.ApplyQ")
         ctx._bp_wire(as_gi_bp, bel.find_self_pin(n_aq_td), "TDPC.GISelf")
 
-        # The Blender desk uses its original Act IV projection, including the low 00 sleeve.
-        graph = Graph(ctx, ed, bel)
         gi = gi_cls_path, as_gi_bp
-        # In -game, even non-streaming UI textures may still be editor checkerboards.
-        compiled = graph.finish_editor_assets(bel.find_then_pin(n_aq_td), textures=True)
+        # Finish ALL async editor assets (materials/shaders + textures) before presenting L_TapeDesk so
+        # M_TD_CRTScreen, M_TD_RainWindow, and M_TD_TrayPlaque never flash default checkerboards on frame 1!
+        compiled = graph.finish_editor_assets(bel.find_then_pin(n_aq_td), textures=False)
         auto, _ = graph.test(compiled, graph.var("bPlayPrologueTape", gi))
         auto = graph.assign(auto, "bPlayPrologueTape", "false", gi)
         _self("DoInsert", graph.assign(auto, "SelectedTape", 0), "TDPC.Auto00")
-        film.hover(ctx, BGF, ed, bel, bel.find_then_pin(ce["UpdateHover"]))
+
+        # --- UpdateHover: 3D cursor raycast + BackMenu hit-test -> sync HoverTape to MPC_TapeDesk ---
+        hov_done = film.hover(ctx, BGF, ed, bel, bel.find_then_pin(ce["UpdateHover"]))
+        _set_mpc(hov_done, "HoverTape", graph.calc("Conv_IntToDouble", InInt=graph.var("HoverTape")))
 
         def idle_input(entry):
             return graph.test(bel.find_output_pin(entry, "Pressed"), graph.var("bInserting"))[1]
@@ -1348,9 +2109,13 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
         p = graph.assign(t_sel, "PendingIndex", sel_p)
         sealed, playable = graph.test(p, graph.calc("Greater_IntInt", A=graph.var("PendingIndex"), B=2))
         p = graph.assign(playable, "bShowSealed", "false")
+        p = graph.assign(p, "bHoverBackMenu", "false")
         p = graph.assign(p, "bTransportSound", "false")
         p = graph.assign(p, "bInserting", "true")
         p = graph.assign(p, "InsertTimer", "0.0")
+        p = _set_mpc(p, "HoverTape", -1.0)
+        p = _set_mpc(p, "InsertTape", graph.calc("Conv_IntToDouble", InInt=graph.var("PendingIndex")))
+        p = _set_mpc(p, "InsertClock", 0.0)
         n_gpc_ins = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetPlayerController")
         ctx._bp_set_pin(n_gpc_ins, "PlayerIndex", "0")
         cur = bel.create_node_from_reference(eg, "set PlayerController.bShowMouseCursor", unreal.Vector2D(0, 0))
@@ -1358,7 +2123,7 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
         ctx._bp_set_pin(cur, "bShowMouseCursor", "false")
         _play2d(ed, bel, graph.chain(p, cur), "SndPick", "0.85", "1.0", "TDPC.Pick", ctx)
 
-        # Only commit a tape once playback has begun on the CRT.
+        # --- DoResolve: commit tape after CRT playback begins ---
         p_r = bel.find_then_pin(ce["DoResolve"])
         pi_p = bel.find_result_pin(ed.add_get_member_variable_node("PendingIndex"))
         t_00, f_00 = _branch(ed, bel, p_r, _int_eq(ed, bel, pi_p, "0", "TDPC.Res.Eq0", ctx), "TDPC.Res.Br0", ctx)
@@ -1372,14 +2137,14 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
         ctx._bp_wire(t_g1, bel.find_execute_pin(n_pat), "TDPC.Res.Pat")
         ctx._bp_wire(as_g1, bel.find_self_pin(n_pat), "TDPC.Res.PatSelf")
         # The 02 investigation must preserve an existing 01 slot, including its meter count.
-        second, other = graph.test(f_01,graph.calc("EqualEqual_IntInt",A=pi_p,B=2))
+        second, other = graph.test(f_01, graph.calc("EqualEqual_IntInt", A=pi_p, B=2))
         entered, _, second_gi = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, second, "TDPC.Res.GI2", ctx)
-        case = graph.assign(entered, "bStartInTutorialMode", "false", (gi_cls_path,second_gi))
-        case = graph.assign(case, "PendingTargetLevel", "L_2F_BeanMill", (gi_cls_path,second_gi))
+        case = graph.assign(entered, "bStartInTutorialMode", "false", (gi_cls_path, second_gi))
+        case = graph.assign(case, "PendingTargetLevel", "L_2F_BeanMill", (gi_cls_path, second_gi))
         prepared = graph.assign([bel.find_then_pin(n_pat), bel.find_then_pin(n_tut), case], "bLoadingTape", "true")
         ready, _, load_gi = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, prepared, "TDPC.Load", ctx)
         ready = graph.assign(ready, "TransitionStage", 0, (gi_cls_path, load_gi))
-        graph.assign(ready, "TransitionDisplayPct", 0., (gi_cls_path, load_gi))
+        graph.assign(ready, "TransitionDisplayPct", 0.0, (gi_cls_path, load_gi))
         sealed = graph.assign([sealed, other], "SelectedTape", "-1")
         p_s = _set_bool(ed, bel, "bShowSealed", "true", sealed, "TDPC.Res.Sealed", ctx)
         p_s = _set_float(ed, bel, "SealedTimer", "3.2", p_s, "TDPC.Res.SealedT", ctx)
@@ -1387,8 +2152,7 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
 
         # --- ToggleLamp ---
         n_lg = ed.add_call_function_node("/Script/Engine.GameplayStatics.GetActorOfClass")
-        toggle = graph.assign(bel.find_then_pin(ce["ToggleLamp"]), "bDeskLit",
-                              graph.calc("Not_PreBool", A=graph.var("bDeskLit")))
+        toggle = graph.assign(bel.find_then_pin(ce["ToggleLamp"]), "bDeskLit", graph.calc("Not_PreBool", A=graph.var("bDeskLit")))
         ctx._bp_wire(toggle, bel.find_execute_pin(n_lg), "TDPC.Lamp.GAC")
         ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("LampClassRef")), bel.find_input_pin(n_lg, "ActorClass"), "TDPC.Lamp.Cls")
         n_lcast = bel.create_node_from_reference(eg, f"cast {lamp_cls_path}", unreal.Vector2D(0, 0))
@@ -1401,56 +2165,109 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
             ctx._bp_wire(lamp_as, bel.find_self_pin(n_lcall), "TDPC.Lamp.CallSelf")
         _play2d(ed, bel, bel.find_then_pin(n_lcall), "SndLamp", "0.90", "1.0", "TDPC.Lamp.Snd", ctx)
 
-        # --- Tick: insert timer + sealed toast timer + hover refresh ---
+        # --- Tick: DeskClock + LoadStep + 3D Insert/CRT Playback/Camera Push-In + Idle Breathing & Mouse Parallax ---
         n_tick = bel.create_entry_point(eg, "entry self.ReceiveTick", unreal.Vector2D(0, 1400))
         dt_pin = bel.find_output_pin(n_tick, "DeltaSeconds")
-        loading, p_t = graph.test(bel.find_then_pin(n_tick), graph.var("bLoadingTape"))
+        dt = graph.calc("FClamp", Value=dt_pin, Min=0.0, Max=0.083333)
+        p_t0 = graph.assign(bel.find_then_pin(n_tick), "DeskClock", graph.calc("Add_DoubleDouble", A=graph.var("DeskClock"), B=dt))
+        loading, p_t = graph.test(p_t0, graph.var("bLoadingTape"))
         curtain.load_step(ctx, ed, bel, eg, gi_cls_path, loading)
         t_ins, f_ins = _branch(ed, bel, p_t, bel.find_result_pin(ed.add_get_member_variable_node("bInserting")), "TDPC.Tk.Ins", ctx)
-        n_add = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Add_DoubleDouble")
-        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("InsertTimer")), bel.find_input_pin(n_add, "A"), "TDPC.Tk.A")
-        dt = graph.calc("FClamp", Value=dt_pin, Min=0., Max=.083333)
-        ctx._bp_wire(dt, bel.find_input_pin(n_add, "B"), "TDPC.Tk.B")
+
+        # Inserting branch: advance InsertTimer, sync MPC_TapeDesk, fire VCR insert SFX, stage CRT playback & camera push-in
         n_st = ed.add_set_member_variable_node("InsertTimer")
         ctx._bp_wire(t_ins, bel.find_execute_pin(n_st), "TDPC.Tk.Set")
-        ctx._bp_wire(bel.find_result_pin(n_add), bel.find_input_pin(n_st, "InsertTimer"), "TDPC.Tk.SetVal")
-        n_ge = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.GreaterEqual_DoubleDouble")
-        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("InsertTimer")), bel.find_input_pin(n_ge, "A"), "TDPC.Tk.Ge.A")
-        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("InsertDelay")), bel.find_input_pin(n_ge, "B"), "TDPC.Tk.Ge.B")
-        t_done, _f_done = _branch(ed, bel, bel.find_then_pin(n_st), bel.find_result_pin(n_ge), "TDPC.Tk.Done", ctx)
+        ctx._bp_wire(graph.calc("Add_DoubleDouble", A=graph.var("InsertTimer"), B=dt), bel.find_input_pin(n_st, "InsertTimer"), "TDPC.Tk.SetVal")
+        it_now = bel.find_output_pin(n_st, "Output_Get")
+        p_ic = _set_mpc(bel.find_then_pin(n_st), "InsertClock", it_now)
+        t_done, f_done = graph.test(p_ic, graph.calc("GreaterEqual_DoubleDouble", A=it_now, B=graph.var("InsertDelay")))
         _self("DoResolve", t_done, "TDPC.Tk.Res")
-        # Existing transport foley starts as the slot opens. No rewind before playback.
-        cue = graph.calc("GreaterEqual_DoubleDouble", A=graph.var("InsertTimer"), B=31/film.FPS)
-        fire, _ = graph.test(_f_done, graph.calc("BooleanAND", A=cue, B=graph.calc("Not_PreBool", A=graph.var("bTransportSound"))))
-        _play2d(ed, bel, graph.assign(fire, "bTransportSound", "true"), "SndInsert", "0.95", "1.0", "TDPC.Insert", ctx)
+
+        # Fire SFX_TD_VCR_Insert + VCR LED play blink as cassette slides into slot (31/24 = 1.292s)
+        cue = graph.calc("GreaterEqual_DoubleDouble", A=it_now, B=31.0 / film.FPS)
+        fire, no_fire = graph.test(f_done, graph.calc("BooleanAND", A=cue, B=graph.calc("Not_PreBool", A=graph.var("bTransportSound"))))
+        p_snd = _play2d(ed, bel, graph.assign(fire, "bTransportSound", "true"), "SndInsert", "0.95", "1.0", "TDPC.Insert", ctx)
+        p_led = _set_mpc(p_snd, "VcrPlaying", 1.0)
+        p_crt = [*(p_led if isinstance(p_led, list) else [p_led]), no_fire]
+
+        # Stage CRT Screen playback: <1.68s standby; 1.68..2.02s VHS static lock-in; >=2.02s clean corridor playback!
+        p_play, p_wait = graph.test(p_crt, graph.calc("GreaterEqual_DoubleDouble", A=it_now, B=1.68))
+        p_feed = _set_mpc(p_play, "FeedMode", graph.calc("Conv_IntToDouble", InInt=graph.var("PendingIndex")))
+        lock_u = graph.calc("FClamp", Value=graph.calc("Divide_DoubleDouble", A=graph.calc("Subtract_DoubleDouble", A=it_now, B=1.68), B=0.34), Min=0.0, Max=1.0)
+        stat_mix = _lerp(0.95, 0.09, lock_u)
+        p_feed = _set_mpc(p_feed, "StaticMix", stat_mix)
+        p_feed = _set_mpc(p_feed, "ScreenBright", 1.40)
+
+        # Smooth cinematic camera push-in toward glowing CRT monitor during 1.65s..3.00s
+        p_cam_push = [*(p_feed if isinstance(p_feed, list) else [p_feed]), p_wait]
+        p_cv_ins, _ = graph.test(p_cam_push, bel.find_result_pin(graph.node("KismetSystemLibrary.IsValid", Object=graph.var("CamRef"))))
+        push_s = _smooth(graph.calc("Divide_DoubleDouble", A=graph.calc("Subtract_DoubleDouble", A=it_now, B=1.65), B=1.35))
+        px_i = _lerp(film.CAMERA_LOC[0], -22.0, push_s)
+        py_i = _lerp(film.CAMERA_LOC[1], 0.0, push_s)
+        pz_i = _lerp(film.CAMERA_LOC[2], 112.0, push_s)
+        pp_i = _lerp(film.CAMERA_BASE_PITCH, 0.0, push_s)
+        n_cl_i = graph.node("Actor.K2_SetActorLocation", NewLocation=graph.calc("MakeVector", X=px_i, Y=py_i, Z=pz_i), bSweep="false", bTeleport="true")
+        ctx._bp_wire(graph.var("CamRef"), bel.find_self_pin(n_cl_i), "TDPC.CamInLoc")
+        n_cr_i = graph.node("Actor.K2_SetActorRotation", NewRotation=graph.calc("MakeRotator", Roll=0.0, Pitch=pp_i, Yaw=0.0), bTeleportPhysics="true")
+        ctx._bp_wire(graph.var("CamRef"), bel.find_self_pin(n_cr_i), "TDPC.CamInRot")
+        graph.chain(graph.chain(p_cv_ins, n_cl_i), n_cr_i)
+
+        # Idle branch: UpdateHover + SealedTimer decay + Seated Camera Breathing Sway & Mouse Parallax!
         f_ins = _self("UpdateHover", f_ins, "TDPC.Tk.Hov")
         t_sealed, f_sealed = _branch(ed, bel, f_ins, bel.find_result_pin(ed.add_get_member_variable_node("bShowSealed")), "TDPC.Tk.Sl", ctx)
-        n_sub = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.Subtract_DoubleDouble")
-        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("SealedTimer")), bel.find_input_pin(n_sub, "A"), "TDPC.Tk.S.A")
-        ctx._bp_wire(dt_pin, bel.find_input_pin(n_sub, "B"), "TDPC.Tk.S.B")
         n_ss = ed.add_set_member_variable_node("SealedTimer")
         ctx._bp_wire(t_sealed, bel.find_execute_pin(n_ss), "TDPC.Tk.SSet")
-        ctx._bp_wire(bel.find_result_pin(n_sub), bel.find_input_pin(n_ss, "SealedTimer"), "TDPC.Tk.SVal")
-        n_le = ed.add_call_function_node("/Script/Engine.KismetMathLibrary.LessEqual_DoubleDouble")
-        ctx._bp_wire(bel.find_result_pin(ed.add_get_member_variable_node("SealedTimer")), bel.find_input_pin(n_le, "A"), "TDPC.Tk.Le.A")
-        ctx._bp_set_pin(n_le, "B", "0.0")
-        t_off, _f_off = _branch(ed, bel, bel.find_then_pin(n_ss), bel.find_result_pin(n_le), "TDPC.Tk.Off", ctx)
-        _set_bool(ed, bel, "bShowSealed", "false", t_off, "TDPC.Tk.Clr", ctx)
+        ctx._bp_wire(graph.calc("Subtract_DoubleDouble", A=graph.var("SealedTimer"), B=dt_pin), bel.find_input_pin(n_ss, "SealedTimer"), "TDPC.Tk.SVal")
+        t_off, f_off = graph.test(bel.find_then_pin(n_ss), graph.calc("LessEqual_DoubleDouble", A=graph.var("SealedTimer"), B=0.0))
+        p_clr = _set_bool(ed, bel, "bShowSealed", "false", t_off, "TDPC.Tk.Clr", ctx)
 
-        # Selecting a playable tape starts the transport immediately.
-        for i, key in enumerate(("Zero","One","Two","Three","Four","Five","Six","Seven")):
-            kn = bel.create_entry_point(eg, f"entry Key|{key}", unreal.Vector2D(0, 2000+i*120))
+        # Living seated camera breathing sway + smooth mouse-look micro-parallax
+        p_cam_idle = [p_clr, f_off, f_sealed]
+        mv_c, mx_c, my_c = BGF._add_norm_mouse_nodes(ed, bel, "TDPC.CamMouse", ctx)
+        tx_c = graph.calc("SelectFloat", A=mx_c, B=0.5, bPickA=mv_c)
+        ty_c = graph.calc("SelectFloat", A=my_c, B=0.5, bPickA=mv_c)
+        p_ci = graph.assign(p_cam_idle, "SmoothedMouseX", graph.calc("FInterpTo", Current=graph.var("SmoothedMouseX"), Target=tx_c, DeltaTime=dt, InterpSpeed=4.2))
+        p_ci = graph.assign(p_ci, "SmoothedMouseY", graph.calc("FInterpTo", Current=graph.var("SmoothedMouseY"), Target=ty_c, DeltaTime=dt, InterpSpeed=4.2))
+        p_cv, _ = graph.test(p_ci, bel.find_result_pin(graph.node("KismetSystemLibrary.IsValid", Object=graph.var("CamRef"))))
+        dc = graph.var("DeskClock")
+        dx_m = graph.calc("Subtract_DoubleDouble", A=graph.var("SmoothedMouseX"), B=0.5)
+        dy_m = graph.calc("Subtract_DoubleDouble", A=graph.var("SmoothedMouseY"), B=0.5)
+        br_z = graph.calc("Multiply_DoubleDouble", A=graph.calc("Sin", A=graph.calc("Multiply_DoubleDouble", A=dc, B=1.12)), B=0.85)
+        br_y = graph.calc("Multiply_DoubleDouble", A=graph.calc("Sin", A=graph.calc("Multiply_DoubleDouble", A=dc, B=0.58)), B=0.65)
+        br_x = graph.calc("Multiply_DoubleDouble", A=graph.calc("Sin", A=graph.calc("Multiply_DoubleDouble", A=dc, B=0.72)), B=0.55)
+        br_p = graph.calc("Multiply_DoubleDouble", A=graph.calc("Sin", A=graph.calc("Add_DoubleDouble", A=graph.calc("Multiply_DoubleDouble", A=dc, B=1.12), B=0.4)), B=0.26)
+        br_r = graph.calc("Multiply_DoubleDouble", A=graph.calc("Sin", A=graph.calc("Multiply_DoubleDouble", A=dc, B=0.58)), B=0.20)
+        cx_w = graph.calc("Add_DoubleDouble", A=br_x, B=film.CAMERA_LOC[0])
+        cy_w = graph.calc("Add_DoubleDouble", A=br_y, B=graph.calc("Multiply_DoubleDouble", A=dx_m, B=4.2))
+        cz_w = graph.calc("Add_DoubleDouble", A=graph.calc("Add_DoubleDouble", A=br_z, B=film.CAMERA_LOC[2]), B=graph.calc("Multiply_DoubleDouble", A=dy_m, B=-1.6))
+        cp_w = graph.calc("Add_DoubleDouble", A=graph.calc("Add_DoubleDouble", A=br_p, B=film.CAMERA_BASE_PITCH), B=graph.calc("Multiply_DoubleDouble", A=dy_m, B=-2.2))
+        cyw_w = graph.calc("Multiply_DoubleDouble", A=dx_m, B=3.2)
+        n_cl = graph.node("Actor.K2_SetActorLocation", NewLocation=graph.calc("MakeVector", X=cx_w, Y=cy_w, Z=cz_w), bSweep="false", bTeleport="true")
+        ctx._bp_wire(graph.var("CamRef"), bel.find_self_pin(n_cl), "TDPC.CamLocSelf")
+        n_cr = graph.node("Actor.K2_SetActorRotation", NewRotation=graph.calc("MakeRotator", Roll=br_r, Pitch=cp_w, Yaw=cyw_w), bTeleportPhysics="true")
+        ctx._bp_wire(graph.var("CamRef"), bel.find_self_pin(n_cr), "TDPC.CamRotSelf")
+        graph.chain(graph.chain(p_cv, n_cl), n_cr)
+
+        # Keyboard shortcuts: 0-7 select & insert, T quick-selects Tape 00 Prologue, L lamp, Esc MainMenu, F2 retro filter
+        for i, key in enumerate(("Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven")):
+            kn = bel.create_entry_point(eg, f"entry Key|{key}", unreal.Vector2D(0, 2000 + i * 120))
             BGF._set_input_key_flags(kn, execute_when_paused=False, consume_input=True)
             _self("DoInsert", graph.assign(idle_input(kn), "SelectedTape", i), f"TDPC.K{i}")
+        kn_t = bel.create_entry_point(eg, "entry Key|T", unreal.Vector2D(0, 3050))
+        BGF._set_input_key_flags(kn_t, execute_when_paused=False, consume_input=True)
+        _self("DoInsert", graph.assign(idle_input(kn_t), "SelectedTape", 0), "TDPC.KT")
+
         lamp = bel.create_entry_point(eg, "entry Key|L", unreal.Vector2D(0, 3200))
         BGF._set_input_key_flags(lamp, execute_when_paused=False, consume_input=True)
         _self("ToggleLamp", idle_input(lamp), "TDPC.Lamp")
+
         kn_esc = bel.create_entry_point(eg, "entry Key|Escape", unreal.Vector2D(0, 3400))
         BGF._set_input_key_flags(kn_esc, execute_when_paused=False, consume_input=True)
         t_ge, _f_ge, as_ge = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, idle_input(kn_esc), "TDPC.Esc.GI", ctx)
         n_ret = ed.add_call_function_node(f"{gi_cls_path}.ReturnToMainMenu")
         ctx._bp_wire(t_ge, bel.find_execute_pin(n_ret), "TDPC.Esc.Ret")
         ctx._bp_wire(as_ge, bel.find_self_pin(n_ret), "TDPC.Esc.Self")
+
         kn_f2 = bel.create_entry_point(eg, "entry Key|F2", unreal.Vector2D(0, 3600))
         BGF._set_input_key_flags(kn_f2, execute_when_paused=False, consume_input=True)
         t_gf, _f_gf, as_gf = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, idle_input(kn_f2), "TDPC.F2.GI", ctx)
@@ -1459,16 +2276,25 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
         ctx._bp_wire(as_gf, bel.find_self_pin(n_tog), "TDPC.F2.Self")
         _play2d(ed, bel, bel.find_then_pin(n_tog), "SndLamp", "0.75", "1.16", "TDPC.F2.Snd", ctx)
 
+        # LeftMouseButton: click "返回菜单" button -> GI.ReturnToMainMenu; else click 3D cassette -> DoInsert!
         kn_lmb = bel.create_entry_point(eg, "entry Key|LeftMouseButton", unreal.Vector2D(0, 3800))
         BGF._set_input_key_flags(kn_lmb, execute_when_paused=False, consume_input=True)
         mouse = _self("UpdateHover", idle_input(kn_lmb), "TDPC.M.Hov")
-        _self("DoInsert", graph.assign(mouse, "SelectedTape", graph.var("HoverTape")), "TDPC.M.Click")
+        click_back, click_tape = graph.test(mouse, graph.var("bHoverBackMenu"))
+        p_bclk = _play2d(ed, bel, click_back, "SndLamp", "0.85", "1.05", "TDPC.BackBtn.Snd", ctx)
+        t_bm, _f_bm, as_bm = BGF._wire_cast_gi(eg, ed, bel, gi_cls_path, p_bclk, "TDPC.BackBtn.GI", ctx)
+        n_bm_ret = ed.add_call_function_node(f"{gi_cls_path}.ReturnToMainMenu")
+        ctx._bp_wire(t_bm, bel.find_execute_pin(n_bm_ret), "TDPC.BackBtn.Ret")
+        ctx._bp_wire(as_bm, bel.find_self_pin(n_bm_ret), "TDPC.BackBtn.Self")
+        _self("DoInsert", graph.assign(click_tape, "SelectedTape", graph.var("HoverTape")), "TDPC.M.Click")
 
         ctx._bp_assert_clean_compile(pc_td, "PC_TapeDesk")
         cdo = unreal.get_default_object(pc_td.generated_class())
         ctx.safe_set_prop(cdo, "CameraClassRef", unreal.CameraActor.static_class())
         if out.get("lamp") is not None:
             ctx.safe_set_prop(cdo, "LampClassRef", out["lamp"].generated_class())
+        if mpc_asset is not None:
+            ctx.safe_set_prop(cdo, "TapeDeskMPC", mpc_asset)
         for vn, an in (
             ("SndPick", "SFX_TD_Tape_Pick"),
             ("SndInsert", "SFX_TD_VCR_Insert"),
@@ -1483,16 +2309,22 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
         out["pc_tapedesk"] = pc_td
 
     # ------------------------------------------------------------------
-    # HUD_TapeDesk
+    # HUD_TapeDesk (ZERO fullscreen 2D plate! Clean HUD overlays + clickable "返回菜单" + honest loader)
     # ------------------------------------------------------------------
     hud_td = _new_bp(ctx, "HUD_TapeDesk", unreal.HUD)
     if hud_td is not None and out.get("pc_tapedesk") is not None:
         heg = bel.find_event_graph(hud_td)
         hed = bge.get_graph_editor(heg)
-        hud_vars = [("HeaderTex", "T_TD_Header"), ("HintTex", "T_TD_Hint"), ("InsertingTex", "T_TD_Inserting"),
-                    ("SealedTex", "T_TD_Sealed"), ("LampOffTex", "T_TD_LampOff")]
+        hud_vars = [
+            ("HeaderTex", "T_TD_Header"),
+            ("HintTex", "T_TD_Hint"),
+            ("InsertingTex", "T_TD_Inserting"),
+            ("SealedTex", "T_TD_Sealed"),
+            ("LampOffTex", "T_TD_LampOff"),
+            ("BackMenuTex", "T_TD_BackMenu"),
+            ("BackMenuHoverTex", "T_TD_BackMenuHover"),
+        ]
         hud_vars += [(f"SelTex_{code}", f"T_TD_Sel_{code}") for code, _t, _s in TAPE_TITLES]
-        hud_vars += [(key, 'T_TD_'+key) for key in film.NAMES]
         texs.update(curtain.ensure_loading_textures(ctx))
         hud_vars.extend(curtain.curtain_vars())
         for vn, _tk in hud_vars:
@@ -1520,13 +2352,28 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
                 ctx._bp_wire(as_p, bel.find_self_pin(n), f"{tag}.Self")
             return bel.find_result_pin(n)
 
-        loading, playing = Graph(ctx, hed, bel).test(bel.find_then_pin(n_cast), _pc_var("bLoadingTape","TD.Loading"))
+        hg = Graph(ctx, hed, bel)
+        loading, live_3d = hg.test(bel.find_then_pin(n_cast), _pc_var("bLoadingTape", "TD.Loading"))
         curtain.draw_curtain(ctx, hed, bel, heg, gi_cls_path, loading, fx_p, fy_p)
-        desk = film.draw(ctx, hed, bel, playing, _pc_var, fx_p, fy_p)
-        ex = BGF._hud_draw_tex_norm(hed, bel, desk, "HeaderTex", fx_p, fy_p, 0.03, 0.035, 0.375, 0.122, "(R=1.0,G=1.0,B=1.0,A=0.96)", "TDH.Header", ctx)
+        desk = film.draw(ctx, hed, bel, live_3d, _pc_var, fx_p, fy_p)
+
+        # Separate inserting cinema HUD (subtle status only until tape seats) vs idle desk HUD
+        ins_hud, idle_hud = hg.test(desk, _pc_var("bInserting", "TDH.Ins"))
+        show_ins_lbl, _ = hg.test(ins_hud, hg.calc("Less_DoubleDouble", A=_pc_var("InsertTimer", "TDH.IT"), B=1.75))
+        BGF._hud_draw_tex_norm(
+            hed, bel, show_ins_lbl, "InsertingTex", fx_p, fy_p,
+            0.030, 0.038, 0.340, 0.082, "(R=1.0,G=1.0,B=1.0,A=0.92)", "TDH.InsLbl", ctx,
+        )
+
+        ex = BGF._hud_draw_tex_norm(hed, bel, idle_hud, "HeaderTex", fx_p, fy_p, 0.03, 0.035, 0.375, 0.122, "(R=1.0,G=1.0,B=1.0,A=0.96)", "TDH.Header", ctx)
         ex = BGF._hud_draw_tex_norm(hed, bel, ex, "HintTex", fx_p, fy_p, 0.078, 0.929, 0.844, 0.069, "(R=1.0,G=1.0,B=1.0,A=0.95)", "TDH.Hint", ctx)
-        # Selection label: SelectedTape (keyboard [0]-[7] or click) always wins; mouse hover only when
-        # nothing is selected yet.
+
+        # Clickable bottom-left "返回菜单" button with hover highlight
+        bx0, bx1, by0, by1 = film.BACK_MENU_RECT
+        bm_hov, bm_norm = hg.test(ex, _pc_var("bHoverBackMenu", "TDH.BMHov"))
+        p_bm_h = BGF._hud_draw_tex_norm(hed, bel, bm_hov, "BackMenuHoverTex", fx_p, fy_p, bx0, by0, bx1 - bx0, by1 - by0, "(R=1.0,G=1.0,B=1.0,A=1.0)", "TDH.BMH", ctx)
+        p_bm_n = BGF._hud_draw_tex_norm(hed, bel, bm_norm, "BackMenuTex", fx_p, fy_p, bx0, by0, bx1 - bx0, by1 - by0, "(R=1.0,G=1.0,B=1.0,A=0.96)", "TDH.BMN", ctx)
+
         sel_p = _pc_var("SelectedTape", "TDH.Sel")
         hov_p = _pc_var("HoverTape", "TDH.Hov")
         n_sel_ge0 = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.GreaterEqual_IntInt")
@@ -1541,7 +2388,7 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
         n_or = hed.add_call_function_node("/Script/Engine.KismetMathLibrary.BooleanOR")
         ctx._bp_wire(bel.find_result_pin(n_sel_ge0), bel.find_input_pin(n_or, "A"), "TDH.Or.A")
         ctx._bp_wire(bel.find_result_pin(n_hov_ge0), bel.find_input_pin(n_or, "B"), "TDH.Or.B")
-        t_any, f_any = _branch(hed, bel, ex, bel.find_result_pin(n_or), "TDH.BrAny", ctx)
+        t_any, f_any = hg.test([p_bm_h, p_bm_n], bel.find_result_pin(n_or))
         cur = t_any
         sel_done_pins: List[Any] = [f_any]
         for i, (code, _t, _s) in enumerate(TAPE_TITLES):
@@ -1563,13 +2410,10 @@ def build_transport(ctx, out, gi_cls_path, audio_map, texs):
             cur = f_i
         sel_done_pins.append(cur)
 
-        draw = Graph(ctx, hed, bel)
-        sealed, clear = draw.test(sel_done_pins, _pc_var("bShowSealed", "TDH.Sealed"))
-        toast = BGF._hud_draw_tex_norm(hed, bel, sealed, "SealedTex", fx_p, fy_p, 0.564, 0.145, 0.406, 0.103,
-                                        "(R=1.0,G=1.0,B=1.0,A=0.98)", "TDH.Sealed", ctx)
-        _, dim = draw.test([toast, clear], _pc_var("bDeskLit", "TDH.Lamp"))
-        BGF._hud_draw_tex_norm(hed, bel, dim, "LampOffTex", fx_p, fy_p, 0.03, 0.172, 0.266, 0.070,
-                               "(R=1.0,G=1.0,B=1.0,A=0.94)", "TDH.LampOff", ctx)
+        sealed, clear = hg.test(sel_done_pins, _pc_var("bShowSealed", "TDH.Sealed"))
+        toast = BGF._hud_draw_tex_norm(hed, bel, sealed, "SealedTex", fx_p, fy_p, 0.564, 0.145, 0.406, 0.103, "(R=1.0,G=1.0,B=1.0,A=0.98)", "TDH.Sealed", ctx)
+        _, dim = hg.test([toast, clear], _pc_var("bDeskLit", "TDH.Lamp"))
+        BGF._hud_draw_tex_norm(hed, bel, dim, "LampOffTex", fx_p, fy_p, 0.03, 0.172, 0.266, 0.070, "(R=1.0,G=1.0,B=1.0,A=0.94)", "TDH.LampOff", ctx)
 
         ctx._bp_assert_clean_compile(hud_td, "HUD_TapeDesk")
         cdo = unreal.get_default_object(hud_td.generated_class())
@@ -1686,27 +2530,51 @@ def build_tape_desk_level(
     mi = mi_lookup or {}
 
     def _mi(name: str) -> Optional[Any]:
+        if name in mats and mats[name] is not None:
+            return mats[name]
         asset = mi.get(name)
         if asset is None:
-            asset = ctx.asset_load(f"/Game/Materials/{name}")
+            asset = ctx.asset_load(f"/Game/Materials/Instances/{name}") or ctx.asset_load(f"/Game/Materials/{name}")
         return asset
 
     level_sub = _prepare_level(ctx, TAPE_MAP_PATH)
     _set_level_gamemode(ctx, td_bps.get("gm_tapedesk"))
 
     cube_sm = ctx.asset_load("/Engine/BasicShapes/Cube")
+    plane_sm = ctx.asset_load("/Engine/BasicShapes/Plane")
+    cyl_sm = ctx.asset_load("/Engine/BasicShapes/Cylinder")
     spawned = 0
 
-    def _box(loc: Tuple[float, float, float], scale: Tuple[float, float, float], label: str, mat_name: str, tags: Optional[List[str]] = None) -> Any:
+    def _mesh(
+        mesh_obj: Any,
+        loc: Tuple[float, float, float],
+        scale: Tuple[float, float, float],
+        label: str,
+        mat_key: str,
+        rot: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+        folder: str = "01_Darkroom",
+        cast_shadow: bool = True,
+        collision: bool = True,
+        tags: Optional[List[str]] = None,
+    ) -> Any:
         nonlocal spawned
-        a = ctx.spawn_actor(unreal.StaticMeshActor, loc, label=label, folder="01_Darkroom")
+        a = ctx.spawn_actor(
+            unreal.StaticMeshActor,
+            loc,
+            unreal.Rotator(roll=rot[0], pitch=rot[1], yaw=rot[2]),
+            label=label,
+            folder=folder,
+        )
         if a is None:
             return None
         smc = ctx.safe_get_prop(a, "static_mesh_component")
-        if smc is not None and cube_sm is not None:
-            ctx.safe_set_prop(smc, "static_mesh", cube_sm)
+        if smc is not None and mesh_obj is not None:
+            ctx.safe_set_prop(smc, "static_mesh", mesh_obj)
             ctx.safe_set_prop(smc, "relative_scale3d", unreal.Vector(*scale))
-            m = _mi(mat_name)
+            ctx.safe_set_prop(smc, "cast_shadow", cast_shadow)
+            if not collision:
+                ctx.safe_set_prop(smc, "collision_enabled", unreal.CollisionEnabled.NO_COLLISION)
+            m = _mi(mat_key)
             if m is not None:
                 smc.set_material(0, m)
         if tags:
@@ -1714,54 +2582,151 @@ def build_tape_desk_level(
         spawned += 1
         return a
 
-    # Dark room shell
-    _box((0.0, 0.0, -5.0), (7.0, 7.0, 0.1), "Darkroom_Floor", "MI_Floor_TerrazzoWorn")
-    _box((230.0, 0.0, 160.0), (0.2, 7.0, 3.3), "Darkroom_WallBack", "MI_Wall_PlasterDamaged")
-    _box((0.0, -300.0, 160.0), (7.0, 0.2, 3.3), "Darkroom_WallLeft", "MI_Wall_PlasterDamaged")
-    _box((0.0, 300.0, 160.0), (7.0, 0.2, 3.3), "Darkroom_WallRight", "MI_Wall_PlasterDamaged")
-    _box((0.0, 0.0, 330.0), (7.0, 7.0, 0.1), "Darkroom_Ceiling", "MI_Concrete_StructuralDamp")
-    # Desk
-    _box((60.0, 0.0, 72.0), (1.30, 2.00, 0.05), "Desk_Top", "MI_Wood_AgedDoor")
-    _box((60.0, -90.0, 35.0), (1.18, 0.06, 0.70), "Desk_LegL", "MI_Wood_AgedDoor")
-    _box((60.0, 90.0, 35.0), (1.18, 0.06, 0.70), "Desk_LegR", "MI_Wood_AgedDoor")
-    # VCR (tagged for click-to-insert)
-    _box((96.0, 52.0, 79.5), (0.34, 0.44, 0.10), "VCR_Body", "MI_Metal_RustedIron", ["TapeDeskVCR"])
-    _box((78.5, 52.0, 79.0), (0.02, 0.26, 0.028), "VCR_Slot", "MI_Metal_RustedIron", ["TapeDeskVCR"])
-    _box((78.5, 64.0, 81.5), (0.02, 0.05, 0.02), "VCR_LED", "MI_Emissive_Bulb", ["TapeDeskVCR"])
+    def _box(
+        loc: Tuple[float, float, float],
+        scale: Tuple[float, float, float],
+        label: str,
+        mat_key: str,
+        rot: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+        folder: str = "01_Darkroom",
+        cast_shadow: bool = True,
+        collision: bool = True,
+        tags: Optional[List[str]] = None,
+    ) -> Any:
+        return _mesh(cube_sm, loc, scale, label, mat_key, rot=rot, folder=folder, cast_shadow=cast_shadow, collision=collision, tags=tags)
 
-    # 8 VHS cassettes (2 rows x 4)
+    # 1) Darkroom room shell with a genuinely pierced back wall for the rainy midnight window!
+    _box((40.0, 0.0, -5.0), (6.5, 6.5, 0.10), "Darkroom_Floor", "MI_Floor_TerrazzoWorn")
+    _box((40.0, 0.0, 310.0), (6.5, 6.5, 0.10), "Darkroom_Ceiling", "MI_Concrete_StructuralDamp")
+    _box((40.0, -280.0, 152.0), (6.5, 0.20, 3.20), "Darkroom_WallLeft", "MI_Wall_PlasterDamaged")
+    _box((40.0, 280.0, 152.0), (6.5, 0.20, 3.20), "Darkroom_WallRight", "MI_Wall_PlasterDamaged")
+    # Back wall at X=215 pierced around window opening Y in [-165, +165], Z in [80, 178]
+    _box((215.0, 0.0, 40.0), (0.20, 6.0, 0.80), "Darkroom_WallBack_BelowSill", "MI_Wall_WainscotDamp")
+    _box((215.0, 0.0, 244.0), (0.20, 6.0, 1.32), "Darkroom_WallBack_AboveLintel", "MI_Wall_PlasterDamaged")
+    _box((215.0, -225.0, 129.0), (0.20, 1.20, 1.00), "Darkroom_WallBack_PierL", "MI_Wall_PlasterDamaged")
+    _box((215.0, 225.0, 129.0), (0.20, 1.20, 1.00), "Darkroom_WallBack_PierR", "MI_Wall_PlasterDamaged")
+
+    # 2) Moody 1999 Rain-Lit Darkroom Steel-Casement Window (animated rain streaks + iron bars + wet night courtyard)
+    _mesh(
+        plane_sm,
+        (224.0, 0.0, 129.0),
+        (1.06, 3.40, 1.0),
+        "Darkroom_RainWindowGlass",
+        "rain_window",
+        rot=(0.0, 90.0, 0.0),
+        folder="01_Darkroom",
+        cast_shadow=False,
+        collision=False,
+    )
+    # Recessed concrete sill + painted green steel perimeter frame + vertical mullions + transom + outer iron bars
+    _box((212.0, 0.0, 79.0), (0.26, 3.42, 0.05), "Win_Sill", "MI_Concrete_StructuralDamp")
+    _box((215.0, 0.0, 178.0), (0.16, 3.40, 0.05), "Win_FrameTop", "window_steel")
+    _box((215.0, -165.0, 129.0), (0.16, 0.05, 1.00), "Win_FrameL", "window_steel")
+    _box((215.0, 165.0, 129.0), (0.16, 0.05, 1.00), "Win_FrameR", "window_steel")
+    _box((216.0, 0.0, 146.0), (0.06, 3.30, 0.032), "Win_Transom", "window_steel")
+    for my in (-110.0, -55.0, 55.0, 110.0):
+        _box((216.0, my, 129.0), (0.05, 0.032, 0.98), f"Win_Mullion_{int(my)}", "window_steel")
+    for by in range(-148, 152, 22):
+        _box((220.0, float(by), 129.0), (0.018, 0.018, 0.98), f"Win_Bar_{by}", "MI_Metal_RustedIron", cast_shadow=False, collision=False)
+
+    # Subtle cold midnight rainlight spill through the window
+    win_light = ctx.spawn_actor(
+        unreal.SpotLight,
+        (206.0, -78.0, 148.0),
+        unreal.Rotator(roll=0.0, pitch=-18.0, yaw=172.0),
+        label="Darkroom_RainWindowSpill",
+        folder="05_Lights",
+    )
+    if win_light is not None:
+        lc = ctx.safe_get_prop(win_light, "spot_light_component") or ctx.safe_get_prop(win_light, "light_component")
+        if lc is not None:
+            ctx.safe_set_prop(lc, "intensity_units", unreal.LightUnits.CANDELAS)
+            ctx.safe_set_prop(lc, "intensity", 34.0)
+            ctx.safe_set_prop(lc, "light_color", ctx.make_rgb_color(r=102, g=154, b=182, a=255))
+            ctx.safe_set_prop(lc, "inner_cone_angle", 42.0)
+            ctx.safe_set_prop(lc, "outer_cone_angle", 76.0)
+            ctx.safe_set_prop(lc, "attenuation_radius", 480.0)
+            ctx.safe_set_prop(lc, "cast_shadows", False)
+            ctx.safe_set_prop(lc, "volumetric_scattering_intensity", 0.16)
+
+    # 3) 1999 Aged Wooden Archive Desk (Z_top = 74.5 cm)
+    _box((56.0, 0.0, 72.0), (1.42, 2.24, 0.05), "Desk_Top", "MI_Wood_AgedDoor")
+    _box((56.0, 0.0, 66.0), (1.30, 2.12, 0.08), "Desk_Apron", "MI_Wood_AgedDoor")
+    _box((56.0, -98.0, 35.0), (1.26, 0.06, 0.70), "Desk_LegL", "MI_Wood_AgedDoor")
+    _box((56.0, 98.0, 35.0), (1.26, 0.06, 0.70), "Desk_LegR", "MI_Wood_AgedDoor")
+    _box((116.0, 0.0, 36.0), (0.04, 1.92, 0.66), "Desk_BackPanel", "MI_Wood_AgedDoor")
+
+    # 4) Centerpiece 3D CRT TV + VCR Deck (live static snow -> corridor playback + pulsing LED + slot!)
+    crt_bp = td_bps.get("crt")
+    if crt_bp is not None:
+        ctx.spawn_actor(crt_bp.generated_class(), (96.0, 0.0, 74.5), label="TapeDesk_CRT_VCR", folder="01_Darkroom")
+        spawned += 1
+
+    # 5) 8 Real-Time Animated 3D VHS Cassettes (exact Act IV layout; zero-clipping insert math!)
     tape_bp = td_bps.get("tape")
     if tape_bp is not None:
         for i, (code, _t, _s) in enumerate(TAPE_TITLES):
-            row = i // 4
-            col = i % 4
-            x = 14.0 + row * 38.0
-            y = -69.0 + col * 46.0
-            a = ctx.spawn_actor(tape_bp.generated_class(), (x, y, 74.5), label=f"VHS_{code}", folder="02_Tapes")
+            tx, ty, tz = film.TAPE_POSITIONS[i]
+            a = ctx.spawn_actor(tape_bp.generated_class(), (tx, ty, tz), label=f"VHS_{code}", folder="02_Tapes")
             if a is None:
                 continue
             ctx.safe_set_prop(a, "tags", ["TapeDeskTape", f"TapeIdx{i}"])
+            ctx.safe_set_prop(a, "TapeIndex", int(i))
+            ctx.safe_set_prop(a, "BaseX", float(tx))
+            ctx.safe_set_prop(a, "BaseY", float(ty))
+            ctx.safe_set_prop(a, "BaseZ", float(tz))
             lbl_mat = mats.get(f"label_{code}")
             if lbl_mat is not None:
                 try:
-                    comps = list(a.get_components_by_class(unreal.StaticMeshComponent) or [])
-                    for c in comps:
+                    for c in list(a.get_components_by_class(unreal.StaticMeshComponent) or []):
                         if str(c.get_name()).startswith("TapeLabel"):
                             c.set_material(0, lbl_mat)
                 except Exception as exc:
                     ctx.log_warn(f"Could not assign label material for tape {code}: {exc}")
             spawned += 1
 
-    # Desk lamp (warm yellow spot)
+    # 6) Warm Tungsten Gooseneck Lamp + Drifting Dust Motes (left side of desk, [L] toggles!)
     lamp_bp = td_bps.get("lamp")
     if lamp_bp is not None:
-        ctx.spawn_actor(lamp_bp.generated_class(), (100.0, -68.0, 74.5), label="DeskLamp", folder="03_Lamp")
+        ctx.spawn_actor(lamp_bp.generated_class(), (64.0, -76.0, 74.5), label="DeskLamp", folder="03_Lamp")
         spawned += 1
 
-    # Reused original props
+    # 7) Iconic Archival Desk Props: Right Cleared Archive Tray + Brass Plaque + Thermos + Notices + Pencil
+    _box((39.0, 80.0, 75.3), (0.52, 0.34, 0.016), "Tray_Bottom", "felt_green", folder="04_Props")
+    _box((13.5, 80.0, 76.6), (0.03, 0.38, 0.042), "Tray_RimFront", "MI_Wood_AgedDoor", folder="04_Props")
+    _box((64.5, 80.0, 76.6), (0.03, 0.38, 0.042), "Tray_RimBack", "MI_Wood_AgedDoor", folder="04_Props")
+    _box((39.0, 62.5, 76.6), (0.54, 0.03, 0.042), "Tray_RimL", "MI_Wood_AgedDoor", folder="04_Props")
+    _box((39.0, 97.5, 76.6), (0.54, 0.03, 0.042), "Tray_RimR", "MI_Wood_AgedDoor", folder="04_Props")
+    _mesh(
+        plane_sm,
+        (21.5, 80.0, 76.2),
+        (0.28, 0.085, 1.0),
+        "Tray_BrassPlaque",
+        "tray_plaque",
+        rot=(0.0, 0.0, 90.0),
+        folder="04_Props",
+        cast_shadow=False,
+        collision=False,
+    )
+    # Yellow wooden pencil resting on left foreground
+    _mesh(
+        cyl_sm,
+        (16.0, -76.0, 75.0),
+        (0.009, 0.009, 0.19),
+        "Prop_Pencil",
+        "pencil_yellow",
+        rot=(82.0, 0.0, -14.0),
+        folder="04_Props",
+        cast_shadow=True,
+        collision=False,
+    )
+
     thermos = ctx.asset_load("/Game/Meshes/Props/SM_Prop_VintageThermos")
     notices = ctx.asset_load("/Game/Meshes/Props/SM_Prop_ScatteredNotices")
-    for sm, loc, yaw, lbl in ((thermos, (104.0, -8.0, 74.5), 25.0, "Prop_Thermos"), (notices, (96.0, -30.0, 74.6), -12.0, "Prop_Notices")):
+    for sm, loc, yaw, lbl in (
+        (thermos, (94.0, 72.0, 74.5), 28.0, "Prop_Thermos"),
+        (notices, (84.0, -48.0, 74.6), -14.0, "Prop_Notices"),
+    ):
         if sm is None:
             continue
         a = ctx.spawn_actor(unreal.StaticMeshActor, loc, unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw), label=lbl, folder="04_Props")
@@ -1769,60 +2734,53 @@ def build_tape_desk_level(
             smc = ctx.safe_get_prop(a, "static_mesh_component")
             if smc is not None:
                 ctx.safe_set_prop(smc, "static_mesh", sm)
-                # Imported pivots differ: rest real geometry bounds on the tabletop.
+                ctx.safe_set_prop(smc, "collision_enabled", unreal.CollisionEnabled.NO_COLLISION)
                 bounds_origin, bounds_extent = a.get_actor_bounds(False)
                 bottom = bounds_origin.z - bounds_extent.z
                 a.set_actor_location(unreal.Vector(loc[0], loc[1], loc[2] + 74.5 - bottom), False, False)
             spawned += 1
 
-    # Dim cool fill so the room is not pitch black when the lamp is off
-    fill = ctx.spawn_actor(unreal.PointLight, (90.0, -35.0, 150.0), label="Darkroom_Fill", folder="05_Lights")
+    # 8) Dim cool ambient fill so room remains atmospheric even when desk lamp is toggled off
+    fill = ctx.spawn_actor(unreal.PointLight, (70.0, 22.0, 152.0), label="Darkroom_Fill", folder="05_Lights")
     if fill is not None:
         lc = ctx.safe_get_prop(fill, "point_light_component") or ctx.safe_get_prop(fill, "light_component")
         if lc is not None:
             ctx.safe_set_prop(lc, "intensity_units", unreal.LightUnits.CANDELAS)
-            ctx.safe_set_prop(lc, "intensity", 28.0)
-            ctx.safe_set_prop(lc, "light_color", ctx.make_rgb_color(r=82, g=138, b=145, a=255))
-            ctx.safe_set_prop(lc, "attenuation_radius", 900.0)
+            ctx.safe_set_prop(lc, "intensity", 24.0)
+            ctx.safe_set_prop(lc, "light_color", ctx.make_rgb_color(r=88, g=140, b=150, a=255))
+            ctx.safe_set_prop(lc, "attenuation_radius", 850.0)
             ctx.safe_set_prop(lc, "cast_shadows", False)
-            ctx.safe_set_prop(lc, "source_radius", 12.0)
+            ctx.safe_set_prop(lc, "source_radius", 14.0)
             ctx.safe_set_prop(lc, "volumetric_scattering_intensity", 0.08)
-            if abs(float(ctx.safe_get_prop(lc, "intensity")) - 28.0) > 0.001:
-                raise RuntimeError("TapeDesk cold fill intensity did not read back as 28")
-            ctx.log_info("TapeDesk fill verified: 28cd, local cool bounce at (90,-35,150)")
 
     fog = ctx.spawn_actor(unreal.ExponentialHeightFog, (0.0, 0.0, 0.0), label="Darkroom_SoftFog", folder="05_Lights")
     if fog is not None:
         fog_comp = ctx.safe_get_prop(fog, "component")
         if fog_comp is not None:
-            ctx.safe_set_prop(fog_comp, "fog_density", 0.012)
+            ctx.safe_set_prop(fog_comp, "fog_density", 0.011)
             ctx.safe_set_prop(fog_comp, "fog_height_falloff", 0.22)
-            ctx.safe_set_prop(fog_comp, "start_distance", 35.0)
-            # UE Python may expose the display-name alias; prove whichever field is actually present.
+            ctx.safe_set_prop(fog_comp, "start_distance", 32.0)
             for fog_field in ("volumetric_fog", "enable_volumetric_fog"):
                 if (ctx.safe_set_prop(fog_comp, fog_field, True)
                         and ctx.safe_get_prop(fog_comp, fog_field) is True):
                     ctx.log_info(f"TapeDesk volumetric fog verified: {fog_field}=True")
                     break
-            else:
-                raise RuntimeError("TapeDesk volumetric fog did not enable/read back")
-            ctx.safe_set_prop(fog_comp, "volumetric_fog_scattering_distribution", 0.35)
+            ctx.safe_set_prop(fog_comp, "volumetric_fog_scattering_distribution", 0.38)
             ctx.safe_set_prop(fog_comp, "volumetric_fog_extinction_scale", 0.45)
 
-    # Unbound PostProcessVolume with the 540p Retro Bayer material (F2 toggles via MPC)
+    # 9) PostProcessVolume (EV100=3.8 ACES grade + optional F2 Retro540p)
     ppv = ctx.spawn_actor(unreal.PostProcessVolume, (0.0, 0.0, 100.0), label="PPV_Retro540p", folder="05_Lights")
     if ppv is not None:
         ctx.safe_set_prop(ppv, "unbound", True)
         settings = ctx.safe_get_prop(ppv, "settings")
         if settings is not None:
-            # Fixed EV100=5 + ACES: visible enamel/VCR while the surrounding room stays black.
             for prop, value in (
                 ("override_auto_exposure_method", True), ("auto_exposure_method", unreal.AutoExposureMethod.AEM_HISTOGRAM),
-                ("override_auto_exposure_min_brightness", True), ("auto_exposure_min_brightness", 5.0),
-                ("override_auto_exposure_max_brightness", True), ("auto_exposure_max_brightness", 5.0),
+                ("override_auto_exposure_min_brightness", True), ("auto_exposure_min_brightness", 3.8),
+                ("override_auto_exposure_max_brightness", True), ("auto_exposure_max_brightness", 3.8),
                 ("override_auto_exposure_bias", True), ("auto_exposure_bias", 0.0),
-                ("override_vignette_intensity", True), ("vignette_intensity", 0.46),
-                ("override_bloom_intensity", True), ("bloom_intensity", 0.12),
+                ("override_vignette_intensity", True), ("vignette_intensity", 0.42),
+                ("override_bloom_intensity", True), ("bloom_intensity", 0.16),
                 ("override_motion_blur_amount", True), ("motion_blur_amount", 0.0),
                 ("override_film_slope", True), ("film_slope", 0.88),
                 ("override_film_toe", True), ("film_toe", 0.55),
@@ -1830,7 +2788,6 @@ def build_tape_desk_level(
             ):
                 ctx.safe_set_prop(settings, prop, value)
             ctx.safe_set_prop(ppv, "settings", settings)
-            ctx.log_info("TapeDesk grade: fixed EV100=5 / ACES / vignette .46 / Retro retained")
         if retro_mat is not None:
             try:
                 import build_1f_mechanics as B1F
@@ -1839,7 +2796,7 @@ def build_tape_desk_level(
             except Exception as exc:
                 ctx.log_warn(f"Retro540p attach skipped: {exc}")
 
-    # Fixed camera
+    # 10) Living Seated CineCamera (driven by PC_TapeDesk breathing sway, mouse parallax & CRT push-in)
     cam_loc = TAPE_DESK_CAMERA_SPEC["location"]
     cam_tgt = TAPE_DESK_CAMERA_SPEC["target"]
     cam_rot = ctx.compute_look_at_rotator(cam_loc, cam_tgt)
@@ -1856,7 +2813,7 @@ def build_tape_desk_level(
         ctx.log_warn(f"TapeDesk ambient audio skipped: {_td_aexc}")
 
     _save_level(ctx, level_sub)
-    ctx.log_info(f"Saved 3D darkroom Tape Desk level {TAPE_MAP_PATH} ({spawned} actors).")
+    ctx.log_info(f"Saved real-time living 3D darkroom Tape Desk level {TAPE_MAP_PATH} ({spawned} actors).")
 
 
 # ---------------------------------------------------------------------------

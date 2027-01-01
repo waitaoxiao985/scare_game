@@ -249,11 +249,24 @@ test('resolveInstalledRuntime prioritizes userData when version >= bundled, else
   assert.equal(newerUser?.source, 'userData');
   assert.equal(newerUser?.version, '3.2.0');
 
-  // bundled has NEWER version than userData -> bundled wins
-  writeFakeRuntime(bundledDir, { version: '3.3.0' });
+  // bundled has NEWER version than userData -> bundled wins (also detects Xingfuli404.exe without installed.json)
+  const bundledModernDir = path.join(root, 'resources', 'ue5-modern');
+  writeFakeRuntime(bundledModernDir, { version: '3.3.0', exeRelPath: 'Xingfuli404.exe', writeMeta: false });
+  const bundledNoMeta = resolveInstalledRuntime({
+    userDataDir: path.join(root, 'emptyUserData'),
+    bundledDir: bundledModernDir,
+    isPackaged: true,
+    env: {},
+    bundledFallbackVersion: '3.3.0',
+  });
+  assert.equal(bundledNoMeta?.source, 'bundled');
+  assert.equal(bundledNoMeta?.exeRelPath, 'Xingfuli404.exe');
+
+  writeFakeRuntime(bundledDir, { version: '3.3.0', exeRelPath: 'Xingfuli404.exe' });
   const newerBundled = resolveInstalledRuntime({ userDataDir, bundledDir, isPackaged: true, env: {} });
   assert.equal(newerBundled?.source, 'bundled');
   assert.equal(newerBundled?.version, '3.3.0');
+  assert.equal(newerBundled?.exeRelPath, 'Xingfuli404.exe');
 });
 
 test('resolveInstalledRuntime rejects tampered installed.json or missing exe and gates devBuildDir', (t) => {

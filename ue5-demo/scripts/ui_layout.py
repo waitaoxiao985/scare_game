@@ -16,11 +16,12 @@ ARCHIVE_ROW_Y = (160, 262, 364, 466)
 
 PROMPT_BOX = (435, 385, 410, 48)
 KNOCK_BOX = (435, 434, 410, 48)
-CALL_BOX = (23, 505, 680, 182)
+CALL_BOX = (300, 505, 680, 182)
 # Relative countdown bar inside CALL_BOX (1280x720 pixels): (dx, dy, w, h).
 WALKIE_BAR_REL = (42, 168, 560, 4)
 
-# Dark-field wardrobe gauges & Tab clipboard battery gauge (1280x720 reference pixels).
+# Dark-field wardrobe instrument plate (bottom-center only; no 2D slit overlay!) & gauges.
+WARDROBE_PLATE_BOX = (412, 582, 456, 118)
 WARDROBE_BREATH_BOX = (464, 642, 351, 10)
 WARDROBE_BATTERY_BOX = (464, 670, 262, 8)
 CLIPBOARD_BATTERY_BOX = (794, 626, 120, 10)

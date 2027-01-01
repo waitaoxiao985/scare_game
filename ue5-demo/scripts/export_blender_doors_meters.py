@@ -13,7 +13,10 @@ Outputs to:
     ├── SM_Blender_Door_Wood_Leaf.fbx     (124x5x238cm, hinge-bottom pivot (0,0,0), leaf +X_ue, front +Y_ue)
     ├── SM_Blender_Door_Iron_Leaf.fbx     (124x5x238cm, hinge-bottom pivot (0,0,0), leaf +X_ue, front +Y_ue,
     │                                      w/ recessed dark 90s frosted wired-glass backing behind upper grille
-    │                                      so real Tool Room door & fake Resident Doors 103-106 are 100% identical!)
+    │                                      so dead/sealed Resident Doors 103-106 have zero wall bleed)
+    ├── SM_Blender_Door_Iron_OpenGrille.fbx (124x5x238cm, exact same pivot/bounds/scale as Iron_Leaf,
+    │                                      genuinely see-through upper 3D iron security grille + thin translucent
+    │                                      dirty glass slot M_Blender_Door_ClearDirtyGlass for enterable doors!)
     ├── SM_Blender_Door_Iron_Frame.fbx    (matching 90s angle-steel L-frame, exact same hinge-bottom pivot (0,0,0))
     ├── SM_Blender_MeterBox_90s.fbx       (cabinet ~46.4x20.4x58.0cm w/ latch ~21.8cm + wall-flush conduits,
     │                                      back-wall center pivot (0,0,0), front +X_ue matching BP_MeterBox_1F!)
@@ -620,7 +623,20 @@ def extract_doors(upscale_jobs: List[Dict[str, Any]], shared_files: Dict[str, st
             "metallic": 0.08,
             "rim_intensity": 0.22,
             "rim_color": [0.020, 0.038, 0.042],
-            "role": "Opaque dark 1990s dusty frosted wired-glass backing behind upper iron security grille (zero wall bleed)",
+            "role": "Opaque dark 1990s dusty frosted wired-glass backing behind upper iron security grille (zero wall bleed on sealed/dead doors)",
+        },
+        "M_Blender_Door_ClearDirtyGlass": {
+            "master": "glass",
+            "maps": {},
+            "glass_tint": [0.06, 0.09, 0.085],
+            "glass_specular": 0.58,
+            "grime_scale": 0.012,
+            "glass_opacity_min": 0.05,
+            "glass_opacity_max": 0.12,
+            "glass_roughness_min": 0.04,
+            "glass_roughness_max": 0.11,
+            "rain_sheen_intensity": 0.0,
+            "role": "Thin dusty translucent glass behind upper iron grille on enterable iron doors (clear room interior view through real 3D bars)",
         },
     }
 
@@ -745,6 +761,80 @@ def extract_doors(upscale_jobs: List[Dict[str, Any]], shared_files: Dict[str, st
         "bp_relative_scale": [1.0, 1.0, 1.0],
     }
     print(f"[EXPORT] SM_Blender_Door_Iron_Leaf: tris={tris}, slab={slab_b['size_cm'] if slab_b else sz_cm}, total={sz_cm}")
+    iron_leaf_mn, iron_leaf_mx, iron_leaf_slab = mn, mx, slab_b
+
+    # --- 3C-2. SM_Blender_Door_Iron_OpenGrille (enterable variant: real open 3D bars + thin translucent dirty glass!) ---
+    open_iron_obj = _clone_world_mesh(src_iron, "SM_Blender_Door_Iron_OpenGrille")
+
+    # Add a single-layer two-sided translucent glass quad recessed behind the 3D iron bars (Y=0.038, behind bars Y<=0.032)
+    # Single quad avoids double-layer translucency sorting artifacts while preserving exact outer bounds!
+    clear_glass_mat = bpy.data.materials.get("M_Blender_Door_ClearDirtyGlass")
+    if clear_glass_mat is None:
+        clear_glass_mat = bpy.data.materials.new("M_Blender_Door_ClearDirtyGlass")
+        clear_glass_mat.use_nodes = True
+    open_iron_obj.data.materials.append(clear_glass_mat)
+    clear_glass_idx = len(open_iron_obj.data.materials) - 1
+
+    bm_og = bmesh.new()
+    bm_og.from_mesh(open_iron_obj.data)
+    uv_og = bm_og.loops.layers.uv.active or bm_og.loops.layers.uv.new("UVMap")
+    og_x0, og_x1 = 1.35 - 0.501, 1.35 + 0.501
+    og_y = 0.038
+    og_z0, og_z1 = 1.299, 2.261
+    v00 = bm_og.verts.new((og_x0, og_y, og_z0))
+    v10 = bm_og.verts.new((og_x1, og_y, og_z0))
+    v11 = bm_og.verts.new((og_x1, og_y, og_z1))
+    v01 = bm_og.verts.new((og_x0, og_y, og_z1))
+    # Normal faces -Y (corridor front -> +Y_ue); M_Glass_Dirty is two_sided=True so both sides render cleanly!
+    f_og = bm_og.faces.new((v00, v10, v11, v01))
+    f_og.material_index = clear_glass_idx
+    f_og.smooth = False
+    for lp, uv_c in zip(f_og.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+        lp[uv_og].uv = uv_c
+    bm_og.to_mesh(open_iron_obj.data)
+    bm_og.free()
+
+    open_iron_obj.data.transform(xform_iron)
+    open_iron_obj.data.update()
+
+    open_iron_slots = _rename_material_slots(open_iron_obj, {
+        "MAT_DoorIronPaint": "M_Blender_Door_IronPaint",
+        "MAT_IronDark": "M_Blender_Door_IronDark",
+        "M_Blender_Door_ClearDirtyGlass": "M_Blender_Door_ClearDirtyGlass",
+    })
+    _ensure_single_uv_and_triangulate(open_iron_obj)
+    open_iron_fbx = OUT_DIR / "SM_Blender_Door_Iron_OpenGrille.fbx"
+    _export_single_ue5_fbx(open_iron_obj, open_iron_fbx)
+    og_mn, og_mx, og_sz, og_tris, og_verts = _ue5_bounds_cm(open_iron_obj)
+    og_slab = _material_bounds_ue5_cm(open_iron_obj, "M_Blender_Door_IronPaint")
+
+    assert og_mn == iron_leaf_mn and og_mx == iron_leaf_mx, (
+        f"OpenGrille bounds mismatch vs Iron_Leaf: {og_mn}..{og_mx} vs {iron_leaf_mn}..{iron_leaf_mx}"
+    )
+    door_meshes_info["SM_Blender_Door_Iron_OpenGrille"] = {
+        "fbx": open_iron_fbx.name,
+        "source": "art-source/blender/scenes/prop_door_90s.blend::DoorLeaf_Iron + single-layer translucent M_Blender_Door_ClearDirtyGlass",
+        "role": "1999 dark-green rusted security iron door leaf with genuinely see-through upper 3D iron grille + thin dusty translucent glass (for enterable rooms: 1F Tool Room, 6F 404, enterable 2F iron doors)",
+        "tris": og_tris,
+        "verts": og_verts,
+        "nanite": False,
+        "collision_mode": "simple_box",
+        "pivot_contract": "IDENTICAL to SM_Blender_Door_Iron_Leaf: hinge-side bottom (0, 0, 0); leaf spans +X_ue [0..124cm], thickness Y_ue [-2.5..+2.5cm], height +Z_ue [0..238cm]; corridor front faces +Y_ue.",
+        "bounds_min_cm": og_mn,
+        "bounds_max_cm": og_mx,
+        "total_size_cm": og_sz,
+        "slab_bounds_cm": og_slab,
+        "grille_opening_bounds_cm": {
+            "min_cm": [5.52, -1.8, 132.93],
+            "max_cm": [118.48, 1.2, 232.91],
+        },
+        "material_slots": open_iron_slots,
+        "has_builtin_handles": True,
+        "bp_relative_location_cm": [0.0, 0.0, 0.0],
+        "bp_relative_rotation_pyr": [0.0, 0.0, 0.0],
+        "bp_relative_scale": [1.0, 1.0, 1.0],
+    }
+    print(f"[EXPORT] SM_Blender_Door_Iron_OpenGrille: tris={og_tris}, slab={og_slab['size_cm'] if og_slab else og_sz}, total={og_sz}")
 
     # --- 3D. SM_Blender_Door_Iron_Frame (matching wall-safe angle-steel frame for Resident Fake Doors 103-106) ---
     src_frame = bpy.data.objects["DoorFrame_Iron"]
@@ -1242,16 +1332,18 @@ def render_verification_sheet(manifest: Dict[str, Any]) -> None:
 
     wood = _import_fbx("SM_Blender_Door_Wood_Leaf")
     iron = _import_fbx("SM_Blender_Door_Iron_Leaf")
+    iron_open = _import_fbx("SM_Blender_Door_Iron_OpenGrille")
     frame = _import_fbx("SM_Blender_Door_Iron_Frame")
     meter = _import_fbx("SM_Blender_MeterBox_90s")
     led = _import_fbx("SM_Blender_MeterBox_Led")
 
-    # Place Wood door centered at X=-1.9, Iron door+frame centered at X=0.0, MeterBox+Led at X=+1.85
+    # Place Wood door, opaque Iron_Leaf (+frame), see-through Iron_OpenGrille, and MeterBox+Led side by side
     # Note: FBX re-imported back into Blender has Door front along -Y, MeterBox front along +X -> rotate MeterBox -90 Z so front faces -Y camera!
-    wood.location = Vector((-2.52, 0.0, 0.0))
-    iron.location = Vector((-0.62, 0.0, 0.0))
-    frame.location = Vector((-0.62, 0.0, 0.0))
-    meter.location = Vector((1.75, 0.0, 1.48))
+    wood.location = Vector((-3.20, 0.0, 0.0))
+    iron.location = Vector((-1.55, 0.0, 0.0))
+    frame.location = Vector((-1.55, 0.0, 0.0))
+    iron_open.location = Vector((0.15, 0.0, 0.0))
+    meter.location = Vector((2.20, 0.0, 1.48))
     meter.rotation_euler = (0.0, 0.0, math.radians(-90.0))
     led_off = manifest["meshes"]["SM_Blender_MeterBox_90s"]["led_offset_from_cabinet_pivot_cm"]
     # Convert UE5 local cm offset back into Blender rotated meterbox space:
@@ -1259,15 +1351,41 @@ def render_verification_sheet(manifest: Dict[str, Any]) -> None:
     led.parent = meter
     led.location = Vector((led_off[0] / 100.0, -led_off[1] / 100.0, led_off[2] / 100.0))
 
-    # Bright pale plaster corridor backdrop behind ALL 3 props to PROVE zero wall bleed through Iron Door grille!
+    # Bright pale plaster corridor backdrop behind Wood & opaque Iron_Leaf (proving zero bleed through Iron_Leaf),
+    # plus a lit warm interior shelving box behind Iron_OpenGrille (proving genuine see-through upper grille!).
     wall_mat = bpy.data.materials.new("PRV_CorridorWall")
     wall_mat.use_nodes = True
     wall_mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.68, 0.66, 0.58, 1.0)
     wall_mat.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.88
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.08, 1.6))
-    wall = bpy.context.active_object
-    wall.scale = (8.0, 0.10, 3.4)
-    wall.data.materials.append(wall_mat)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-2.0, 0.08, 1.6))
+    wall_l = bpy.context.active_object
+    wall_l.scale = (4.2, 0.10, 3.4)
+    wall_l.data.materials.append(wall_mat)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(2.25, 0.08, 1.6))
+    wall_r = bpy.context.active_object
+    wall_r.scale = (1.6, 0.10, 3.4)
+    wall_r.data.materials.append(wall_mat)
+
+    # Warm lit interior room wall + shelf behind SM_Blender_Door_Iron_OpenGrille (X in [0.15..1.39], Y > 0.5)
+    room_mat = bpy.data.materials.new("PRV_LitRoom")
+    room_mat.use_nodes = True
+    room_bsdf = room_mat.node_tree.nodes["Principled BSDF"]
+    room_bsdf.inputs["Base Color"].default_value = (0.78, 0.58, 0.34, 1.0)
+    room_bsdf.inputs["Roughness"].default_value = 0.75
+    if "Emission Color" in room_bsdf.inputs:
+        room_bsdf.inputs["Emission Color"].default_value = (0.95, 0.68, 0.36, 1.0)
+        room_bsdf.inputs["Emission Strength"].default_value = 0.55
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.77, 1.25, 1.75))
+    room_back = bpy.context.active_object
+    room_back.scale = (1.6, 0.08, 2.6)
+    room_back.data.materials.append(room_mat)
+    shelf_mat = bpy.data.materials.new("PRV_Shelf")
+    shelf_mat.use_nodes = True
+    shelf_mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.24, 0.16, 0.10, 1.0)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.77, 0.85, 1.78))
+    shelf = bpy.context.active_object
+    shelf.scale = (1.1, 0.32, 0.06)
+    shelf.data.materials.append(shelf_mat)
 
     floor_mat = bpy.data.materials.new("PRV_Floor")
     floor_mat.use_nodes = True
@@ -1315,8 +1433,8 @@ def render_verification_sheet(manifest: Dict[str, Any]) -> None:
     except Exception:
         pass
 
-    cam.location = Vector((-0.25, -4.75, 1.38))
-    cd.lens = 36.0
+    cam.location = Vector((-0.20, -5.85, 1.38))
+    cd.lens = 35.0
     cam.rotation_euler = (Vector((-0.20, 0.0, 1.26)) - cam.location).to_track_quat("-Z", "Y").to_euler()
     scene.render.filepath = str(PREVIEW_PATH)
     bpy.ops.render.render(write_still=True)
@@ -1368,6 +1486,7 @@ def main() -> None:
                 "has_builtin_handles": True,
                 "wood_mesh_id": "SM_Blender_Door_Wood_Leaf",
                 "iron_mesh_id": "SM_Blender_Door_Iron_Leaf",
+                "iron_open_grille_mesh_id": "SM_Blender_Door_Iron_OpenGrille",
                 "iron_frame_mesh_id": "SM_Blender_Door_Iron_Frame",
             },
             "resident_fake_door": {

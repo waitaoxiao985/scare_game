@@ -2,9 +2,17 @@
 
 ## 主菜单
 
-铅印标题、褪黄的选中标记和菜单都在左侧，留出走廊尽头的视线。「开始巡楼」先打开 Blender 第四幕的选带桌。有存档时「继续巡楼」保留独立入口。右下角的 00 号带和 T 键会直接为录像机选中序章。
+主菜单是一张雨夜电影海报。陈默背对观众看向四号楼，夹板上夹着还没交的抄表单。停在菜单上，能看到前后两层斜雨和玻璃上的水珠。屋檐下的灯、红窗和雾各有自己的节奏。
 
-![主菜单实机画面](screenshots/ue5_tape_menu.png)
+[12 秒动态预览](screenshots/ue5_menu_rain.mp4) · [陈默与红窗](screenshots/ue5_menu_rain.png) · [移到红窗后](screenshots/ue5_menu_window.png) · [原画及生成提示词](../art-source/menu_poster/README.md)
+
+![主菜单雨夜海报](screenshots/ue5_menu_rain.png)
+
+鼠标移动时，构图与前景雨水以不同速度偏移。把鼠标移到红窗，窗灯熄暗，陈默右肩后的冷光照出另一个人。移开后恢复。打开子页会压暗背景并暂停悬停反馈。
+
+「开始巡楼」先打开 Blender 第四幕选带桌。已有进度通过「继续巡楼」进入。右下角和 T 键保留六楼序章快捷入口。F2 切换 1999 CCD 滤镜。
+
+2026-12-31 在主工程副本运行 `python -B ue5-demo/scripts/verify_menu_poster.py --copy <副本.uproject> --video`，1600×900 连续录制 360 帧。前 4 秒鼠标静止，逐帧检测到两层雨丝向下移动。另验了 1280×960 和 1920×820，三种比例均通过红窗悬停、操作说明、Esc 返回、F2 切换及开始巡楼进入选带桌的检查。录制时关闭了声音。
 
 [操作说明](screenshots/ue5_shift_controls.png) · [系统设置](screenshots/ue5_shift_settings.png) · [异常档案](screenshots/ue5_shift_archive.png) · [暂停](screenshots/ue5_shift_pause.png) · [暗室选带](screenshots/ue5_tape_desk.png) · [载入](screenshots/ue5_tape_loading.png)
 

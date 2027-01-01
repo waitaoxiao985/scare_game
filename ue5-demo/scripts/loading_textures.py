@@ -14,10 +14,10 @@ def tape_overlays(folder, tapes):
     header.label(100, 45, "选择录像带", 27, weight=700, gap=3)
     header.save(folder, "T_TD_Header.png")
     guide = Sheet(1080, 56).wash(opacity=215, side=.114, end=.114)
-    for x, key, label in ((140, "0–7", "选带即播放"), (345, "LMB", "鼠标左键"), (542, "L", "台灯"),
-                          (670, "F2", "切换滤镜"), (870, "Esc", "主菜单")):
+    for x, key, label in ((108, "0–7", "选带播放"), (266, "T", "序章带"), (402, "LMB", "点击选带"),
+                          (576, "L", "台灯"), (698, "F2", "切换滤镜"), (864, "Esc", "返回菜单")):
         guide.key(x, 28, key)
-        guide.label(x+32, 28, label, 17)
+        guide.label(x+32, 28, label, 16.5)
     guide.save(folder, "T_TD_Hint.png")
     for code, name, info in tapes:
         sealed = int(code) > 2
@@ -73,11 +73,11 @@ def transition(folder):
         ink.box((x, 566, x+SEG_W, 569), (62, 62, 56, 255))
     ink.save(folder, "T_Loading_Static.png")
     for name, text, color in (
-        ("T_Loading_Stage1.png", "正在载入巡楼场景", WHITE),
-        ("T_Loading_Stage2.png", "正在准备首帧", OCHRE),
+        ("T_Loading_Stage1.png", "正在载入巡楼资源与着色器，请稍候……", WHITE),
+        ("T_Loading_Stage2.png", "正在预热场景光影并校验首帧画面……", OCHRE),
     ):
         stage = Sheet(560, 44)
-        stage.label(5, 22, text, 17, color, weight=600, limit=550)
+        stage.label(5, 22, text, 16.5, color, weight=600, limit=550)
         stage.save(folder, name)
     for suffix, color in (("Lead", WHITE), ("Lit", OCHRE)):
         sprite = Sheet(43, 40)
