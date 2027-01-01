@@ -2,7 +2,7 @@
   "name": "xingfuli-404",
   "private": true,
   "version": "3.3.0",
-  "description": "幸福里 404：夜间抄表守则 — 虚幻引擎 5.9 千禧梦核第一人称中式心理恐怖游戏与专属桌面启动器",
+  "description": "幸福里 404：夜间抄表守则 — 1999 中式第一人称心理恐怖游戏（UE 5.9）与 Windows 客户端",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",

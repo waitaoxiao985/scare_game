@@ -679,9 +679,9 @@ export default function App() {
               </div>
 
               <div className="space-y-1.5 text-[12.5px] leading-6 tracking-[0.04em] text-[#bfb6a1]">
-                <p>· 安装版（推荐）：运行安装向导创建桌面图标，内置自动更新与断点续传；绿色版解压后直接双击 Xingfuli404.exe 开玩（免装虚幻引擎、无 CMD 黑框）。</p>
-                <p>· 推荐环境：Windows 10/11 64-bit · DirectX 12 · RTX 4060 或同级独显（8 GB 显存）。</p>
-                <p>· 如遇 Windows SmartScreen 提示未知发布者，选择「更多信息 → 仍要运行」即可安装。</p>
+                <p>· 安装版自带桌面图标和自动更新；免安装绿色版解压后直接双击 Xingfuli404.exe 开玩，不需要安装虚幻引擎。</p>
+                <p>· 建议配置：Windows 10/11 64-bit · DirectX 12 · RTX 4060 或同级独显（8 GB 显存）。</p>
+                <p>· 个人项目暂未购买代码签名，如遇 Windows SmartScreen 提示，点「更多信息 → 仍要运行」即可。</p>
               </div>
             </section>
           )}
@@ -690,13 +690,13 @@ export default function App() {
 
       {/* Quiet Footer */}
       <footer className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-6 pb-5 text-[11.5px] tracking-[0.14em] text-[#a9a18f]/85 sm:px-14 sm:pb-6">
-        <span>供南字第 044 号 · v{APP_VERSION} · 虚幻引擎 5.9 唯一版</span>
+        <span>供南字第 044 号 · v{APP_VERSION} · Unreal Engine 5.9</span>
         {isDesktop ? (
           <span className="font-mono-meter text-[#a9a18f]/75">
             [Enter] 进入游戏 · [F11] 全屏 · [F2] 局内千禧滤镜 · [C] 拍照
           </span>
         ) : (
-          <span>历史旧版（Web / Godot）已封存于 GitHub Releases</span>
+          <span>历史旧版留存于 GitHub Releases</span>
         )}
       </footer>
 

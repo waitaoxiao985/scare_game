@@ -191,17 +191,16 @@ jobs:
           }
 
           $body = @(
-            "### 幸福里 404 v$version · 更新内容"
+            "### 幸福里 404 v$version"
             ""
             $notes
             ""
             "---"
             ""
-            "- **方式一（推荐 · Windows 安装程序）**：下载 ``Xingfuli404-Setup-latest.exe`` 运行中文安装向导（自选目录、自动创建桌面与开始菜单图标，双击图标直接进入客户端并自动更新）"
-            "- **方式二（免安装绿色直玩版）**：下载 ``Xingfuli404-UE5-Win64-$version.zip`` 解压到任意文件夹，直接双击 **`Xingfuli404.exe`** 开玩（纯原生 Windows 游戏程序，带 1999 游戏图标，免装虚幻引擎、免启动器、无 CMD 黑框）"
-            "- **客户端静默自动更新**：安装版每次启动自动检测 ``latest.json`` 与 ``ue5-runtime.json``，支持 ``.blockmap`` 差量更新、HTTP 断点续传与异常回滚"
-            "- **常用按键**：启动器 ``F11`` / ``Alt + Enter`` 切全屏；游戏内 ``F`` 手电、``Tab`` 抄表守则、``F2`` 千禧 CCD 滤镜、``C`` 拍照"
-            "- **构建提交**：``$shortSha``"
+            "- **安装版（推荐）**：下载 ``Xingfuli404-Setup-latest.exe`` 运行安装向导（自选目录、创建桌面快捷方式，自动下载游戏本体并支持后续增量更新）"
+            "- **免安装绿色版**：下载 ``Xingfuli404-UE5-Win64-$version.zip`` 解压到任意文件夹，直接双击 **`Xingfuli404.exe`** 开玩（不需要安装虚幻引擎，无 CMD 黑框）"
+            "- **常用按键**：启动器 ``F11`` / ``Alt + Enter`` 切全屏；游戏内 ``F`` 手电、``Tab`` 守则夹板、``F2`` 切换千禧 CCD 滤镜、``C`` 拍照"
+            "- **提交记录**：``$shortSha``"
           ) -join "`n"
           Set-Content -Path "release/release-body.md" -Value $body -Encoding UTF8
 

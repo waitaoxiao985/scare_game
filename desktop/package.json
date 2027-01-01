@@ -1,7 +1,7 @@
 {
   "name": "xingfuli-404-desktop",
   "version": "3.3.0",
-  "description": "幸福里 404：夜间抄表守则 — 虚幻引擎 5.9 桌面启动器与自动更新客户端",
+  "description": "幸福里 404：夜间抄表守则 — Windows 客户端与自动更新程序",
   "author": "幸福里 404 工作室",
   "main": "main.cjs",
   "private": true,
