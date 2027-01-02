@@ -32,7 +32,8 @@ const UE5_MANIFEST_FILE = 'ue5-runtime.json';
 const PRIMARY_EXE_REL_PATH = 'Xingfuli404.exe';
 const DEFAULT_EXE_REL_PATH = 'Xingfuli404Demo.exe';
 const DEFAULT_DEV_BUILD_DIR = 'E:\\UE_Builds\\Xingfuli404_UE5\\Windows';
-const DEFAULT_CHECK_DELAY_MS = 4500;
+const DEFAULT_CHECK_DELAY_MS = 400;
+const RETURN_RECHECK_MIN_INTERVAL_MS = 30 * 60 * 1000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 30000;
 const DEFAULT_DOWNLOAD_MAX_RETRIES = 2;
@@ -332,26 +333,39 @@ function ue5PreferencesFile(userDataDir) {
 }
 
 /**
- * 读取用户是否开启“下次打开客户端自动直进虚幻 5 版”偏好。
+ * 读取用户偏好：
+ * - autoLaunchUe5（默认 false）：打开客户端时默认先进入启动器，不跳过启动器直进游戏；
+ * - autoUpdateUe5（默认 true）：启动器启动后自动检查并下载/更新 UE 5.9 游戏本体。
  */
 function readUe5Preferences(userDataDir, fsImpl = fs) {
-  if (!userDataDir) return { autoLaunchUe5: false };
+  if (!userDataDir) return { autoLaunchUe5: false, autoUpdateUe5: true };
   const parsed = readJsonSafe(ue5PreferencesFile(userDataDir), fsImpl);
   return {
     autoLaunchUe5: Boolean(parsed && parsed.autoLaunchUe5 === true),
+    autoUpdateUe5:
+      parsed && typeof parsed.autoUpdateUe5 === 'boolean' ? parsed.autoUpdateUe5 : true,
   };
 }
 
 /**
- * 持久化 UE 5 偏好设置。
+ * 持久化 UE 5 偏好设置（支持局部字段更新，保留另一项既有偏好）。
  */
 function writeUe5Preferences(userDataDir, prefs, fsImpl = fs, now = new Date()) {
   if (!userDataDir) return false;
-  const autoLaunchUe5 = Boolean(prefs && prefs.autoLaunchUe5 === true);
+  const existing = readUe5Preferences(userDataDir, fsImpl);
+  const autoLaunchUe5 =
+    prefs && typeof prefs.autoLaunchUe5 === 'boolean'
+      ? prefs.autoLaunchUe5
+      : existing.autoLaunchUe5;
+  const autoUpdateUe5 =
+    prefs && typeof prefs.autoUpdateUe5 === 'boolean'
+      ? prefs.autoUpdateUe5
+      : existing.autoUpdateUe5;
   return writeJsonSafe(
     ue5PreferencesFile(userDataDir),
     {
       autoLaunchUe5,
+      autoUpdateUe5,
       updatedAt: now.toISOString(),
     },
     fsImpl,
@@ -561,6 +575,12 @@ function computeRuntimeStatus({ installed = null, remote = null, preference = nu
     transient && typeof transient.lastExitCode === 'number' && Number.isFinite(transient.lastExitCode)
       ? transient.lastExitCode
       : null;
+  const checkingUpdate = Boolean(transient && transient.checkingUpdate === true);
+  const initialCheckDone = Boolean(transient && transient.initialCheckDone === true);
+  const autoDownloading =
+    (stage === 'downloading' || stage === 'verifying' || stage === 'extracting') &&
+    Boolean(transient && transient.autoDownloading === true);
+  const lastUpdatedVersion = String((transient && transient.lastUpdatedVersion) || '');
 
   return {
     stage,
@@ -573,9 +593,15 @@ function computeRuntimeStatus({ installed = null, remote = null, preference = nu
     bytesPerSec,
     resumed,
     lastExitCode,
+    checkingUpdate,
+    initialCheckDone,
+    autoDownloading,
+    lastUpdatedVersion,
     notes: (remote && remote.notes) || (installed && installed.notes) || '',
     error: stage === 'error' ? String((transient && transient.error) || '操作失败，请稍后重试。') : '',
     autoLaunchUe5: Boolean(preference && preference.autoLaunchUe5 === true),
+    autoUpdateUe5:
+      preference && typeof preference.autoUpdateUe5 === 'boolean' ? preference.autoUpdateUe5 : true,
     installSource: installed && installed.source ? installed.source : 'none',
     hasUpdate,
     isReady,
@@ -906,14 +932,21 @@ function createUe5RuntimeController(options = {}) {
 
   let installed = null;
   let remote = null;
-  let preference = { autoLaunchUe5: false };
-  let transient = { lastCheckAt: '' };
+  let preference = { autoLaunchUe5: false, autoUpdateUe5: true };
+  let transient = {
+    lastCheckAt: '',
+    checkingUpdate: false,
+    initialCheckDone: false,
+    autoDownloading: false,
+    lastUpdatedVersion: '',
+  };
   let currentState = null;
 
   let checkPromise = null;
   let downloadPromise = null;
   let downloadController = null;
   let downloadCancelled = false;
+  let autoDownloadSuppressed = false;
   let runningChild = null;
   let silentCheckTimer = null;
 
@@ -934,7 +967,14 @@ function createUe5RuntimeController(options = {}) {
 
   function recompute(nextTransient, shouldBroadcast = true) {
     if (nextTransient !== undefined) {
-      transient = { lastCheckAt: transient.lastCheckAt || '', ...nextTransient };
+      transient = {
+        lastCheckAt: transient.lastCheckAt || '',
+        initialCheckDone: Boolean(transient.initialCheckDone),
+        lastUpdatedVersion: transient.lastUpdatedVersion || '',
+        checkingUpdate: false,
+        autoDownloading: false,
+        ...nextTransient,
+      };
     }
     currentState = computeRuntimeStatus({ installed, remote, preference, transient });
     if (shouldBroadcast) {
@@ -957,6 +997,7 @@ function createUe5RuntimeController(options = {}) {
 
   async function check(checkOptions = {}) {
     const silent = checkOptions.silent === true;
+    const autoDownload = checkOptions.autoDownload === true;
     if (checkPromise) return checkPromise;
     if (BUSY_STAGES.has(currentState.stage)) {
       return getState();
@@ -964,7 +1005,9 @@ function createUe5RuntimeController(options = {}) {
 
     refreshLocalMetadata();
     if (!silent) {
-      recompute({ stage: 'checking', error: '' }, true);
+      recompute({ stage: 'checking', checkingUpdate: true, error: '' }, true);
+    } else {
+      recompute({ stage: null, checkingUpdate: true, error: '' }, true);
     }
 
     checkPromise = (async () => {
@@ -989,13 +1032,44 @@ function createUe5RuntimeController(options = {}) {
         }
         remote = validated.manifest;
         refreshLocalMetadata();
-        return recompute({ stage: null, error: '', lastCheckAt: new Date().toISOString() }, true);
+        const nextState = recompute(
+          {
+            stage: null,
+            checkingUpdate: false,
+            initialCheckDone: true,
+            error: '',
+            lastCheckAt: new Date().toISOString(),
+          },
+          true,
+        );
+        const launcherVersion = getLauncherVersion();
+        const launcherCompatible =
+          !remote.minLauncherVersion ||
+          compareVersions(launcherVersion, remote.minLauncherVersion) >= 0;
+        const shouldAutoDownload =
+          autoDownload &&
+          preference.autoUpdateUe5 !== false &&
+          !autoDownloadSuppressed &&
+          launcherCompatible &&
+          (nextState.stage === 'update-available' || nextState.stage === 'not-installed');
+        if (shouldAutoDownload) {
+          void downloadAndInstall({ auto: true });
+        }
+        return nextState;
       } catch (err) {
         if (silent) {
-          return recompute({ stage: null, error: '' }, false);
+          return recompute(
+            { stage: null, checkingUpdate: false, initialCheckDone: true, error: '' },
+            true,
+          );
         }
         return recompute(
-          { stage: 'error', error: describeNetworkError(err) },
+          {
+            stage: 'error',
+            checkingUpdate: false,
+            initialCheckDone: true,
+            error: describeNetworkError(err),
+          },
           true,
         );
       } finally {
@@ -1006,14 +1080,19 @@ function createUe5RuntimeController(options = {}) {
     return checkPromise;
   }
 
-  async function downloadAndInstall() {
+  async function downloadAndInstall(downloadOptions = {}) {
+    const isAuto = Boolean(downloadOptions && downloadOptions.auto === true);
     if (downloadPromise) return downloadPromise;
     if (currentState.stage === 'launching' || currentState.stage === 'running') {
       return getState();
     }
+    if (!isAuto) {
+      autoDownloadSuppressed = false;
+    }
 
     downloadPromise = (async () => {
       downloadCancelled = false;
+      const hadInstalledBefore = Boolean(installed && installed.exePath);
       if (!remote) {
         await check({ silent: false });
         if (!remote) {
@@ -1072,6 +1151,7 @@ function createUe5RuntimeController(options = {}) {
                 downloadedBytes: remote.size,
                 totalBytes: remote.size,
                 bytesPerSec: 0,
+                autoDownloading: isAuto,
                 error: '',
               },
               true,
@@ -1157,6 +1237,7 @@ function createUe5RuntimeController(options = {}) {
                       downloadedBytes: remote.size,
                       totalBytes: remote.size,
                       bytesPerSec: 0,
+                      autoDownloading: isAuto,
                       error: '',
                     },
                     true,
@@ -1217,6 +1298,7 @@ function createUe5RuntimeController(options = {}) {
                   totalBytes: remote.size,
                   bytesPerSec: 0,
                   resumed: resumeOffset > 0,
+                  autoDownloading: isAuto,
                   error: '',
                 },
                 true,
@@ -1318,6 +1400,7 @@ function createUe5RuntimeController(options = {}) {
                       totalBytes: expectedTotal,
                       bytesPerSec: Math.round(smoothedSpeed),
                       resumed: acceptedResume,
+                      autoDownloading: isAuto,
                       error: '',
                     },
                     true,
@@ -1343,6 +1426,7 @@ function createUe5RuntimeController(options = {}) {
                   downloadedBytes: remote.size,
                   totalBytes: remote.size,
                   bytesPerSec: 0,
+                  autoDownloading: isAuto,
                   error: '',
                 },
                 true,
@@ -1417,6 +1501,7 @@ function createUe5RuntimeController(options = {}) {
             downloadedBytes: remote.size,
             totalBytes: remote.size,
             bytesPerSec: 0,
+            autoDownloading: isAuto,
             error: '',
           },
           true,
@@ -1449,8 +1534,20 @@ function createUe5RuntimeController(options = {}) {
         removePathSafe(zipPath, fsImpl);
         removePathSafe(partPath, fsImpl);
 
+        const updatedVersion = hadInstalledBefore ? remote.version : '';
         refreshLocalMetadata();
-        return recompute({ stage: null, error: '', progress: 0, downloadedBytes: 0, bytesPerSec: 0 }, true);
+        return recompute(
+          {
+            stage: null,
+            error: '',
+            progress: 0,
+            downloadedBytes: 0,
+            bytesPerSec: 0,
+            autoDownloading: false,
+            lastUpdatedVersion: updatedVersion,
+          },
+          true,
+        );
       } catch (err) {
         removePathSafe(stagingDir, fsImpl);
         if (!zipVerified) {
@@ -1460,7 +1557,10 @@ function createUe5RuntimeController(options = {}) {
         if (downloadCancelled || (err && err.name === 'AbortError')) {
           removePathSafe(partPath, fsImpl);
           refreshLocalMetadata();
-          return recompute({ stage: null, error: '', progress: 0, downloadedBytes: 0, bytesPerSec: 0 }, true);
+          return recompute(
+            { stage: null, error: '', progress: 0, downloadedBytes: 0, bytesPerSec: 0, autoDownloading: false },
+            true,
+          );
         }
         refreshLocalMetadata();
         return recompute(
@@ -1470,6 +1570,7 @@ function createUe5RuntimeController(options = {}) {
             progress: 0,
             downloadedBytes: 0,
             bytesPerSec: 0,
+            autoDownloading: false,
           },
           true,
         );
@@ -1483,6 +1584,7 @@ function createUe5RuntimeController(options = {}) {
   }
 
   async function cancel() {
+    autoDownloadSuppressed = true;
     if (downloadController) {
       downloadCancelled = true;
       try {
@@ -1501,7 +1603,29 @@ function createUe5RuntimeController(options = {}) {
     const userDataDir = getUserDataDir();
     writeUe5Preferences(userDataDir, { autoLaunchUe5: Boolean(enabled) }, fsImpl);
     preference = readUe5Preferences(userDataDir, fsImpl);
-    return recompute({}, true);
+    return recompute(undefined, true);
+  }
+
+  function setAutoUpdate(enabled) {
+    const nextEnabled = Boolean(enabled);
+    const userDataDir = getUserDataDir();
+    writeUe5Preferences(userDataDir, { autoUpdateUe5: nextEnabled }, fsImpl);
+    preference = readUe5Preferences(userDataDir, fsImpl);
+    if (nextEnabled) {
+      autoDownloadSuppressed = false;
+    }
+    const nextState = recompute(undefined, true);
+    if (
+      nextEnabled &&
+      !BUSY_STAGES.has(nextState.stage) &&
+      (nextState.stage === 'update-available' || nextState.stage === 'not-installed') &&
+      remote &&
+      (!remote.minLauncherVersion ||
+        compareVersions(getLauncherVersion(), remote.minLauncherVersion) >= 0)
+    ) {
+      void downloadAndInstall({ auto: true });
+    }
+    return nextState;
   }
 
   async function openFolder() {
@@ -1657,6 +1781,10 @@ function createUe5RuntimeController(options = {}) {
           return;
         }
         recompute({ stage: null, error: '', lastExitCode: 0 }, true);
+        const lastCheckMs = transient.lastCheckAt ? Date.parse(transient.lastCheckAt) : 0;
+        if (!Number.isFinite(lastCheckMs) || Date.now() - lastCheckMs >= RETURN_RECHECK_MIN_INTERVAL_MS) {
+          scheduleSilentCheck(1500);
+        }
         done({ ok: true });
       });
 
@@ -1671,7 +1799,7 @@ function createUe5RuntimeController(options = {}) {
     if (silentCheckTimer) clearTimeout(silentCheckTimer);
     silentCheckTimer = setTimeout(() => {
       silentCheckTimer = null;
-      void check({ silent: true });
+      void check({ silent: true, autoDownload: true });
     }, Math.max(0, Number(delayMs) || 0));
     if (typeof silentCheckTimer.unref === 'function') {
       silentCheckTimer.unref();
@@ -1700,6 +1828,7 @@ function createUe5RuntimeController(options = {}) {
     cancel,
     launch,
     setAutoLaunch,
+    setAutoUpdate,
     openFolder,
     openLogs,
     scheduleSilentCheck,
@@ -1751,6 +1880,9 @@ function initUe5Runtime(options = {}) {
     ipcMain.handle('ue5:launch', () => singletonController.launch());
     ipcMain.handle('ue5:set-auto-launch', (_event, enabled) =>
       singletonController.setAutoLaunch(Boolean(enabled)),
+    );
+    ipcMain.handle('ue5:set-auto-update', (_event, enabled) =>
+      singletonController.setAutoUpdate(Boolean(enabled)),
     );
     ipcMain.handle('ue5:open-folder', () => singletonController.openFolder());
     ipcMain.handle('ue5:open-logs', () => singletonController.openLogs());

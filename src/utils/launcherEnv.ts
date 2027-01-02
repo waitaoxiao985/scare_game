@@ -21,13 +21,11 @@ declare global {
 }
 
 export const APP_VERSION: string =
-  typeof __APP_VERSION__ === 'string' && __APP_VERSION__.trim() ? __APP_VERSION__.trim() : '3.3.0';
+  typeof __APP_VERSION__ === 'string' && __APP_VERSION__.trim() ? __APP_VERSION__.trim() : '3.4.0';
 
 export const REPO_RELEASES_URL = 'https://github.com/waitaoxiao985/scare_game/releases';
 export const LATEST_SETUP_DOWNLOAD_URL =
   'https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe';
-export const LATEST_PORTABLE_ZIP_URL =
-  `https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-UE5-Win64-${APP_VERSION}.zip`;
 
 export function getDesktopBridge(): DesktopGameBridge | null {
   if (typeof window === 'undefined') return null;

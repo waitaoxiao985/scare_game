@@ -6,7 +6,6 @@ import {
 } from '../../../data/officialSiteData';
 import {
   APP_VERSION,
-  LATEST_PORTABLE_ZIP_URL,
   LATEST_SETUP_DOWNLOAD_URL,
   REPO_RELEASES_URL,
 } from '../../../utils/launcherEnv';
@@ -45,27 +44,18 @@ export function ActDownloadFinale({ onScrollTop }: ActDownloadFinaleProps) {
                 className="cine-btn inline-flex items-center justify-center gap-2.5 border border-[#dfc284] bg-[#efe6d2] px-6 py-4 text-[16px] font-semibold tracking-[0.14em] text-[#0c0e0d] hover:bg-[#fbf5e7]"
               >
                 <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>下载 Windows 安装程序 (.exe)</span>
+                <span>下载 Windows 客户端安装程序 (.exe)</span>
               </a>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <a
-                  href={LATEST_PORTABLE_ZIP_URL}
-                  className="cine-btn inline-flex items-center justify-center gap-2 border border-[#dfc284]/45 bg-[#141916] px-4 py-3.5 text-[14px] tracking-[0.1em] text-[#efe6d2] hover:border-[#dfc284]"
-                >
-                  <Download className="h-3.5 w-3.5 shrink-0 text-[#dfc284]" aria-hidden="true" />
-                  <span>绿色免安装版 (.zip)</span>
-                </a>
-                <a
-                  href={REPO_RELEASES_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="cine-btn inline-flex items-center justify-center gap-2 border border-[#efe6d2]/20 bg-[#0c0f0d] px-4 py-3.5 text-[14px] tracking-[0.1em] text-[#d5ccb8] hover:border-[#efe6d2]/55 hover:text-[#efe6d2]"
-                >
-                  <span>全部发行版</span>
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                </a>
-              </div>
+              <a
+                href={REPO_RELEASES_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="cine-btn inline-flex items-center justify-center gap-2 border border-[#efe6d2]/22 bg-[#0c0f0d] px-4 py-3.5 text-[14px] tracking-[0.1em] text-[#d5ccb8] hover:border-[#dfc284]/65 hover:text-[#efe6d2]"
+              >
+                <span>查看全部发行版与更新日志</span>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              </a>
             </div>
           </div>
         </div>

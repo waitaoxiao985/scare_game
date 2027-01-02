@@ -151,6 +151,34 @@ describe('desktopUe5Bridge pure helpers', () => {
 
     const ready = makeState({ stage: 'ready', installedVersion: '3.1.0', isReady: true });
     assert.equal(formatUe5ProgressLabel(ready), '已就绪 · v3.1.0');
+    assert.equal(
+      formatUe5ProgressLabel(makeState({ ...ready, checkingUpdate: true })),
+      '正在检查游戏更新…'
+    );
+    assert.equal(
+      formatUe5ProgressLabel(makeState({ ...ready, lastUpdatedVersion: '3.4.0' })),
+      '已自动更新至 v3.4.0 · 可进入游戏'
+    );
+    assert.equal(
+      formatUe5ProgressLabel(
+        makeState({
+          ...downloading,
+          installedVersion: '3.3.0',
+          autoDownloading: true,
+        })
+      ),
+      '自动更新中 62% · 279.0 MB / 450.0 MB · 15.2 MB/s'
+    );
+    assert.equal(
+      formatUe5ProgressLabel(
+        makeState({
+          ...downloading,
+          installedVersion: '',
+          autoDownloading: true,
+        })
+      ),
+      '自动下载中 62% · 279.0 MB / 450.0 MB · 15.2 MB/s'
+    );
     assert.deepEqual(resolveUe5TitlePill(ready), { text: '已就绪', tone: 'ready' });
 
     const updateAvailable = makeState({
@@ -259,7 +287,23 @@ describe('desktopUe5Bridge pure helpers', () => {
       );
     }
 
-    // Stray error text or isReady=false guard
+    // Stray error text, pending update check, or active launcher update guards
+    assert.equal(
+      shouldAutoLaunchUe5OnBoot(makeState({ ...readyAuto, initialCheckDone: false }), false),
+      false
+    );
+    assert.equal(
+      shouldAutoLaunchUe5OnBoot(makeState({ ...readyAuto, checkingUpdate: true }), false),
+      false
+    );
+    assert.equal(
+      shouldAutoLaunchUe5OnBoot(makeState({ ...readyAuto, hasUpdate: true }), false),
+      false
+    );
+    assert.equal(
+      shouldAutoLaunchUe5OnBoot(readyAuto, false, { hasActiveLauncherUpdate: true }),
+      false
+    );
     assert.equal(
       shouldAutoLaunchUe5OnBoot(makeState({ ...readyAuto, isReady: false }), false),
       false

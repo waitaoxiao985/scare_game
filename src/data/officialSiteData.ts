@@ -413,7 +413,7 @@ export const CINEMA_ACTS: readonly CinemaAct[] = [
     title: '领单入楼',
     subtitle: 'Windows 64-bit 独立客户端 · 供南字第 044 号卷宗',
     timecode: '05:55:00',
-    logline: '下载安装版或绿色免安装版，带上手电与夹板，在天亮前把账查完。',
+    logline: '下载安装客户端后默认先进入启动器，由启动器自动下载并更新游戏本体，天亮前把账查完。',
     backdropSrc: SITE_MEDIA.images.corridor1fSilhouette.src,
     anchor: '#act-client-dispatch',
   },
@@ -851,7 +851,7 @@ export const CHARACTER_DOSSIER: readonly CharacterDossierItem[] = [
 export const SYSTEM_SPECS: SystemSpecsArchive = {
   engineLabel: 'Unreal Engine 5.9',
   platformLabel: 'Windows 10 / 11 64-bit 独立客户端',
-  archiveNote: '安装版带桌面图标与自动差量更新；绿色版解压后直接双击 Xingfuli404.exe 开玩，无需另行安装引擎。',
+  archiveNote: '运行安装程序后创建桌面「幸福里 404」图标，双击默认先打开官方启动器；启动器会自动下载校验 UE 5.9 游戏本体并保持游戏与启动器自动更新。',
   requirements: [
     { label: '操作系统', value: 'Windows 10 / 11（64 位）' },
     { label: '图形接口', value: 'DirectX 12' },
@@ -865,8 +865,8 @@ export const SYSTEM_SPECS: SystemSpecsArchive = {
     { label: '当前实装卷宗', value: '00 序章六楼 · 01 一楼六室 · 02 二楼豆腐坊（独立查账）' },
   ],
   installNotes: [
-    '下载安装程序 (.exe) 可自动创建桌面快捷方式，并支持后续版本差量静默更新。',
-    '绿色免安装版 (.zip) 解压到纯英文或常规目录后，直接运行 Xingfuli404.exe，不依赖额外运行环境。',
+    '安装完成后双击桌面「幸福里 404」默认先打开官方启动器（而非直接跳进游戏），首次打开将自动拉取并校验 UE 5.9 游戏本体。',
+    '后续版本发布后，打开启动器会自动检查并完成游戏本体（支持 HTTP 断点续传与 SHA-256 校验）与启动器（差量升级）的自动更新。',
     '本项目为个人独立开发作品，暂未购买商业代码签名；如 Windows SmartScreen 弹出提醒，点击「更多信息 → 仍要运行」即可。',
   ],
   controls: [

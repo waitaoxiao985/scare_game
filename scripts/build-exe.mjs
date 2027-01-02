@@ -131,7 +131,7 @@ if (withUe5Dir) {
       `${JSON.stringify(
         {
           schemaVersion: 1,
-          version: (manifest && manifest.version) || rootPkg.version || '3.3.0',
+          version: (manifest && manifest.version) || rootPkg.version || '3.4.0',
           engineVersion: (manifest && manifest.engineVersion) || '5.9',
           exeRelPath: matchedExeName,
           notes: (manifest && manifest.notes) || '',

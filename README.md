@@ -8,19 +8,18 @@
 
 这是一个基于 **Unreal Engine 5.9** 制作的第一人称中式心理恐怖独立游戏，目前包含 **6F 序章（00 号带）**、**1F 巡楼（01 号带）** 和 **2F 豆腐坊（02 号带）** 三个可玩章节。
 
-- 下载页：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)
-- Windows 安装包：[Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)
-- 免安装绿色版：[Xingfuli404-UE5-Win64-3.3.0.zip](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-UE5-Win64-3.3.0.zip)（解压后直接双击 `Xingfuli404.exe`）
+- 官网与下载页：[waitaoxiao985.github.io/scare_game](https://waitaoxiao985.github.io/scare_game/)
+- Windows 官方安装程序：[Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)（安装后默认先打开启动器，自动下载并更新游戏）
 - 历史旧版与全部发行版：[GitHub Releases](https://github.com/waitaoxiao985/scare_game/releases)
 
 ---
 
 ## 下载和运行
 
-游戏已经打包为独立的 Windows 程序，不需要安装虚幻引擎，也不用开命令行：
+游戏通过官方 Windows 安装程序分发，不需要安装虚幻引擎，也不用开命令行：
 
-1. **安装版（推荐）**：下载运行 [Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)，按提示选目录安装，会自动创建桌面图标。启动后自动拉取并校验游戏本体，后续发新版本可以直接在客户端里更新。
-2. **绿色免安装版**：直接下载 `Xingfuli404-UE5-Win64-3.3.0.zip`（约 705 MB），解压到任意文件夹后双击根目录的 `Xingfuli404.exe` 即可开玩。
+1. **下载与安装**：下载运行 [Xingfuli404-Setup-latest.exe](https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-Setup-latest.exe)，按提示选目录安装，会自动创建桌面「幸福里 404」图标。
+2. **默认启动器与自动更新**：双击桌面图标默认先打开官方启动器。首次打开会自动下载并校验 UE 5.9 游戏本体（支持 HTTP 断点续传与 SHA-256 校验）；后续发布新版本时，打开启动器会自动完成游戏本体与启动器的检查更新，点击「进入幸福里 404」即可开玩。
 3. **关于 Windows 安全提示**：个人项目没有买商业代码签名证书，Windows SmartScreen 可能会弹出“已保护你的电脑”，点“更多信息”→“仍要运行”即可；不放心的话也可以直接拉代码在本地自己打包。
 4. **配置建议**：Windows 10 / 11 64 位、支持 DirectX 12，推荐 RTX 4060 或同级独显（8 GB 显存）。设置里提供省电、均衡、高清、极致四档画质，日常巡楼建议用均衡或高清，配置足够时可以在极致档体验 Lumen 光照。
 
@@ -128,7 +127,8 @@ scare_game/
 
 ## 版本记录
 
-- **v3.3.0**：修复 Shipping 打包插件配置导致的启动闪退，补齐独立主程序 `Xingfuli404.exe`（含图标与文件信息）及免安装绿色版下载；合入雨夜动态主菜单、1F/2F/6F 阴郁雨夜光影重做、实时 3D 暗室选带桌、真实 3D 百叶衣柜与开洞雨窗，以及 8 种不致命随机诡异事件。
+- **v3.4.0**：统一官方下载为 Windows 安装程序，安装后默认先打开启动器而非直进游戏；补齐游戏本体与启动器双通道自动更新（开机自动检查、断点续传、SHA-256 校验、原子安装与 blockmap 差量升级）；上线六幕电影级艺术官网及 `[F]` 手电、`[C]` 拍立得取证、`[R]` 叩门互动彩蛋。
+- **v3.3.0**：修复 Shipping 打包插件配置导致的启动闪退，补齐独立主程序 `Xingfuli404.exe`（含图标与文件信息）；合入雨夜动态主菜单、1F/2F/6F 阴郁雨夜光影重做、实时 3D 暗室选带桌、真实 3D 百叶衣柜与开洞雨窗，以及 8 种不致命随机诡异事件。
 - **v3.2.0**：新增 02 号带二楼豆腐坊关卡、林素秋骨骼动画与黑发、省电低配画质档与 1F 静态合批优化。
 - **v3.1.0**：首个 UE 5.9 一楼六室完整玩法与桌面启动器自更新版本。
 - **v3.0.0 及更早**：早期 UE 5.9 垂直切片、Godot 4.8 客户端及 Three.js 复古像素原型，均留存在 GitHub Releases。

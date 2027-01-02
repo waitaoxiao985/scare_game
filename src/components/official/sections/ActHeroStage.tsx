@@ -2,10 +2,7 @@ import { useEffect, useRef } from 'react';
 import { gsap } from 'gsap';
 import { Download, Film, ArrowDown } from 'lucide-react';
 import { SITE_MEDIA, SITE_META } from '../../../data/officialSiteData';
-import {
-  LATEST_PORTABLE_ZIP_URL,
-  LATEST_SETUP_DOWNLOAD_URL,
-} from '../../../utils/launcherEnv';
+import { LATEST_SETUP_DOWNLOAD_URL } from '../../../utils/launcherEnv';
 
 interface ActHeroStageProps {
   reducedMotion: boolean;
@@ -246,32 +243,24 @@ export function ActHeroStage({
             楼里住户早于中元节后迁空，各层电表却仍在走字。天亮交班前，带着铁壳手电与木夹板核清每一户底数——{SITE_META.notice}
           </p>
 
-          {/* Clean CTA bar (fits comfortably above the fold on 390x844 mobile & single row on desktop) */}
+          {/* Clean CTA bar (launcher-first single installer download + 26s trailer preview) */}
           <div
             data-testid="web-download-panel"
             aria-label="Windows 客户端下载"
-            className="cine-hero-stagger mt-5 grid grid-cols-2 gap-2.5 sm:mt-8 sm:flex sm:flex-wrap sm:items-center sm:gap-3 md:flex-nowrap"
+            className="cine-hero-stagger mt-5 flex flex-col gap-2.5 sm:mt-8 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3"
           >
             <a
               href={LATEST_SETUP_DOWNLOAD_URL}
-              className="cine-btn col-span-2 inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap border border-[#dfc284]/85 bg-[#efe6d2] px-4 py-3 text-[14.5px] font-semibold tracking-[0.1em] text-[#0c0e0d] hover:bg-[#faf3e4] sm:px-5 sm:py-3.5 sm:text-[15px] sm:tracking-[0.12em]"
+              className="cine-btn inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap border border-[#dfc284]/85 bg-[#efe6d2] px-5 py-3 text-[14.5px] font-semibold tracking-[0.1em] text-[#0c0e0d] hover:bg-[#faf3e4] sm:px-6 sm:py-3.5 sm:text-[15.5px] sm:tracking-[0.12em]"
             >
               <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>下载 Windows 安装程序 (.exe)</span>
-            </a>
-
-            <a
-              href={LATEST_PORTABLE_ZIP_URL}
-              className="cine-btn inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border border-[#dfc284]/45 bg-[#111513]/82 px-3 py-2.5 text-[13px] tracking-[0.06em] text-[#efe6d2] backdrop-blur-sm hover:border-[#dfc284]/85 hover:bg-[#171d1a] sm:gap-2 sm:px-4 sm:py-3.5 sm:text-[14px] sm:tracking-[0.08em]"
-            >
-              <Download className="h-3.5 w-3.5 shrink-0 text-[#dfc284]" aria-hidden="true" />
-              <span>绿色免安装版 (.zip)</span>
+              <span>下载 Windows 客户端 (.exe)</span>
             </a>
 
             <button
               type="button"
               onClick={onWatchTrailer}
-              className="cine-btn inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap border border-[#efe6d2]/22 bg-[#090b0a]/70 px-3 py-2.5 text-[13px] tracking-[0.06em] text-[#d8ceb8] backdrop-blur-sm hover:border-[#efe6d2]/55 hover:text-[#efe6d2] sm:gap-2 sm:px-4 sm:py-3.5 sm:text-[14px] sm:tracking-[0.08em]"
+              className="cine-btn inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap border border-[#efe6d2]/26 bg-[#090b0a]/74 px-4 py-3 text-[13.5px] tracking-[0.08em] text-[#dfd5c0] backdrop-blur-sm hover:border-[#dfc284]/65 hover:text-[#efe6d2] sm:px-5 sm:py-3.5 sm:text-[14px]"
             >
               <Film className="h-3.5 w-3.5 shrink-0 text-[#dfc284]" aria-hidden="true" />
               <span>观看 26s 实机预告</span>
@@ -279,7 +268,7 @@ export function ActHeroStage({
           </div>
 
           <p className="cine-hero-stagger mt-2.5 text-[11.5px] tracking-[0.04em] text-[#9d9582] sm:mt-3.5 sm:text-[12.5px]">
-            Windows 10/11 64-bit 独立客户端 · 无需安装虚幻引擎 · 安装版支持自动更新
+            Windows 10/11 64-bit 官方安装程序 · 安装后默认先进入启动器 · 自动下载并更新游戏本体
           </p>
         </div>
       </div>

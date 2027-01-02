@@ -126,21 +126,24 @@ function DesktopLauncherApp() {
     }
   }, [ue5Api]);
 
-  // Honor user's "auto-launch UE5 on startup" toggle safely once boot health IPC finishes.
+  // Honor user's optional "auto-launch after update check" toggle only once startup checks settle
+  // and neither the game nor the launcher has a pending update (default is OFF: always open launcher first).
   useEffect(() => {
     if (!ue5State) return;
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const suppress = params?.get('noue5auto') === '1';
+    const hasActiveLauncherUpdate = isUpdateVisible(updaterView.state);
     if (
       shouldAutoLaunchUe5OnBoot(ue5State, autoLaunchAttemptedRef.current, {
         bootHealthyReported,
         suppressFromUrl: suppress,
+        hasActiveLauncherUpdate,
       })
     ) {
       autoLaunchAttemptedRef.current = true;
       void handleLaunchUe5();
     }
-  }, [ue5State, bootHealthyReported, handleLaunchUe5]);
+  }, [ue5State, bootHealthyReported, updaterView.state, handleLaunchUe5]);
 
   const primaryAction = resolveUe5PrimaryAction(ue5State);
 
@@ -191,6 +194,13 @@ function DesktopLauncherApp() {
   const handleToggleAutoLaunch = useCallback(
     (enabled: boolean) => {
       void ue5Api?.setAutoLaunch(enabled);
+    },
+    [ue5Api]
+  );
+
+  const handleToggleAutoUpdate = useCallback(
+    (enabled: boolean) => {
+      void ue5Api?.setAutoUpdate?.(enabled);
     },
     [ue5Api]
   );
@@ -375,6 +385,9 @@ function DesktopLauncherApp() {
                         : 'bg-[#ebe4d4]/45'
                   }`}
                 />
+                {ue5State?.checkingUpdate && !isTransferring && (
+                  <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-[#dfc284]" aria-hidden="true" />
+                )}
                 <span>
                   {errorText
                     ? ue5State?.isReady
@@ -439,9 +452,20 @@ function DesktopLauncherApp() {
                       {stage === 'verifying'
                         ? '正在校验安装包 SHA-256…'
                         : stage === 'extracting'
-                          ? '校验通过，正在解压安装…'
-                          : '正在下载虚幻 5.9 独立客户端…'}
+                          ? ue5State?.autoDownloading
+                            ? '校验通过，正在自动安装更新…'
+                            : '校验通过，正在解压安装…'
+                          : ue5State?.autoDownloading
+                            ? ue5State?.installedVersion
+                              ? `发现游戏新版 ${remoteTag}，正在自动更新…`
+                              : '正在自动下载虚幻 5.9 游戏本体…'
+                            : '正在下载虚幻 5.9 独立客户端…'}
                     </span>
+                    {ue5State?.autoDownloading && (
+                      <span className="border border-[#dfc284]/45 bg-[#dfc284]/12 px-1.5 py-0.5 text-[10px] tracking-[0.08em] text-[#f3e3bd]">
+                        自动更新
+                      </span>
+                    )}
                     {stage === 'downloading' && ue5State?.resumed && (
                       <span className="border border-[#dfc284]/45 bg-[#dfc284]/10 px-1.5 py-0.5 text-[10px] tracking-[0.08em] text-[#efe0b8]">
                         断点续传
@@ -582,15 +606,29 @@ function DesktopLauncherApp() {
             {/* Quiet Secondary Controls */}
             <div className="space-y-2.5 pt-1 text-[12.5px] text-[#bfb6a1]">
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                <label className="inline-flex cursor-pointer items-center gap-2 transition-colors hover:text-[#f2ead8]">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(ue5State?.autoLaunchUe5)}
-                    onChange={(e) => handleToggleAutoLaunch(e.target.checked)}
-                    className="h-3.5 w-3.5 cursor-pointer accent-[#dfc284]"
-                  />
-                  <span className="tracking-[0.06em]">下次启动自动直进游戏</span>
-                </label>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                  <label className="inline-flex cursor-pointer items-center gap-2 transition-colors hover:text-[#f2ead8]">
+                    <input
+                      type="checkbox"
+                      data-testid="ue5-auto-update-toggle"
+                      checked={ue5State?.autoUpdateUe5 !== false}
+                      onChange={(e) => handleToggleAutoUpdate(e.target.checked)}
+                      className="h-3.5 w-3.5 cursor-pointer accent-[#dfc284]"
+                    />
+                    <span className="tracking-[0.06em]">自动更新游戏</span>
+                  </label>
+
+                  <label className="inline-flex cursor-pointer items-center gap-2 transition-colors hover:text-[#f2ead8]">
+                    <input
+                      type="checkbox"
+                      data-testid="ue5-auto-launch-toggle"
+                      checked={Boolean(ue5State?.autoLaunchUe5)}
+                      onChange={(e) => handleToggleAutoLaunch(e.target.checked)}
+                      className="h-3.5 w-3.5 cursor-pointer accent-[#dfc284]"
+                    />
+                    <span className="tracking-[0.06em]">检查更新后自动进游戏</span>
+                  </label>
+                </div>
 
                 <div className="flex flex-wrap items-center gap-4">
                   <button
@@ -650,7 +688,7 @@ function DesktopLauncherApp() {
 
       {/* Quiet Footer */}
       <footer className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-6 pb-5 text-[11.5px] tracking-[0.14em] text-[#a9a18f]/85 sm:px-14 sm:pb-6">
-        <span>供南字第 044 号 · v{APP_VERSION} · Unreal Engine 5.9</span>
+        <span>供南字第 044 号 · 启动器 v{APP_VERSION} · Unreal Engine 5.9</span>
         <span className="font-mono-meter text-[#a9a18f]/75">
           [Enter] 进入游戏 · [F11] 全屏 · [F2] 局内千禧滤镜 · [C] 拍照
         </span>

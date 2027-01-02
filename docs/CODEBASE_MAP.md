@@ -7,13 +7,13 @@
 
 | 文件 | 行数 | 测试 | 主要导出 / 职责 |
 | :--- | ---: | :---: | :--- |
-| `src/App.tsx` | 692 | — | Desktop lifecycle: confirm healthy boot with Electron rollback guard before auto-launch. |
+| `src/App.tsx` | 730 | — | Desktop lifecycle: confirm healthy boot with Electron rollback guard before auto-launch. |
 | `src/components/official/hooks/useCinemaAudio.ts` | 238 | — | `SiteSfxId`, `CinemaAudioHandle`, `useCinemaAudio` |
 | `src/components/official/hooks/useCinemaMotion.ts` | 230 | — | `CinemaMotionHandle`, `useCinemaMotion` |
 | `src/components/official/OfficialWebsite.tsx` | 419 | — | 00:05 (5 min) -> 05:55 (355 min) = 350 minutes = 21000 seconds |
 | `src/components/official/sections/ActDarkroomGallery.tsx` | 217 | — | `ActDarkroomGallery` |
-| `src/components/official/sections/ActDownloadFinale.tsx` | 180 | — | `ActDownloadFinale` |
-| `src/components/official/sections/ActHeroStage.tsx` | 305 | — | `ActHeroStage` |
+| `src/components/official/sections/ActDownloadFinale.tsx` | 170 | — | `ActDownloadFinale` |
+| `src/components/official/sections/ActHeroStage.tsx` | 294 | — | `ActHeroStage` |
 | `src/components/official/sections/ActPatrolRules.tsx` | 435 | — | `ActPatrolRules` |
 | `src/components/official/sections/ActStub044.tsx` | 550 | — | `ActStub044` |
 | `src/components/official/sections/ActTapeVault.tsx` | 410 | — | `ActTapeVault` |
@@ -26,9 +26,9 @@
 | `src/data/officialSiteData.ts` | 881 | — | 《幸福里 404：夜间抄表守则》官方公网媒体资产与世界观档案数据模块 |
 | `src/index.css` | 597 | — | — |
 | `src/main.tsx` | 6 | — | — |
-| `src/utils/desktopUe5Bridge.ts` | 357 | ✅ | 桌面客户端虚幻 5.9 次世代版运行时的渲染层类型契约与纯函数辅助工具。 |
+| `src/utils/desktopUe5Bridge.ts` | 391 | ✅ | 桌面客户端虚幻 5.9 次世代版运行时的渲染层类型契约与纯函数辅助工具。 |
 | `src/utils/desktopUpdater.ts` | 255 | — | 桌面客户端自更新的渲染层适配器与共享状态。 |
-| `src/utils/launcherEnv.ts` | 41 | — | `DesktopGameBridge`, `APP_VERSION`, `REPO_RELEASES_URL`, `LATEST_SETUP_DOWNLOAD_URL`, `LATEST_PORTABLE_ZIP_URL` |
+| `src/utils/launcherEnv.ts` | 39 | — | `DesktopGameBridge`, `APP_VERSION`, `REPO_RELEASES_URL`, `LATEST_SETUP_DOWNLOAD_URL`, `getDesktopBridge` |
 | `src/vite-env.d.ts` | 3 | — | Vite define 注入的构建期常量（见 vite.config.ts）。 |
 
 ## 2. Electron 桌面端与自动更新 (`desktop/`)
@@ -40,8 +40,8 @@
 | `desktop/installer.nsh` | 17 | — | — |
 | `desktop/main.cjs` | 242 | — | Minimalist UE 5.9 launcher window: avoid pinning the discrete GPU VRAM (e.g. RTX 4060 8G |
 | `desktop/package.json` | 74 | — | — |
-| `desktop/preload.cjs` | 84 | — | 自更新：主进程负责联网与替换 exe，渲染层只做展示与点击 |
-| `desktop/ue5Runtime.cjs` | 1805 | ✅ | 《幸福里 404》UE 5.9 独立客户端运行时管理与热更新桥接层。 |
+| `desktop/preload.cjs` | 85 | — | 自更新：主进程负责联网与替换 exe，渲染层只做展示与点击 |
+| `desktop/ue5Runtime.cjs` | 1937 | ✅ | 《幸福里 404》UE 5.9 独立客户端运行时管理与热更新桥接层。 |
 | `desktop/update-config.json` | 9 | — | — |
 | `desktop/updateDiff.cjs` | 522 | ✅ | 差量更新（blockmap 差分下载）核心。 |
 | `desktop/updateManifest.cjs` | 226 | ✅ | 更新清单的纯函数解析层 —— 不依赖 Electron / fs，方便 node --test 直接跑。 |
@@ -136,9 +136,9 @@
 
 | 文件 | 行数 | 测试 | 主要导出 / 职责 |
 | :--- | ---: | :---: | :--- |
-| `src/utils/desktopUe5Bridge.test.ts` | 298 | — | Happy path: ready + autoLaunchUe5 + not yet attempted |
+| `src/utils/desktopUe5Bridge.test.ts` | 342 | — | Happy path: ready + autoLaunchUe5 + not yet attempted |
 | `desktop/displayMode.test.cjs` | 144 | — | — |
-| `desktop/ue5Runtime.test.cjs` | 941 | — | --------------------------------------------------------------------------- |
+| `desktop/ue5Runtime.test.cjs` | 1129 | — | --------------------------------------------------------------------------- |
 | `desktop/updateDiff.test.cjs` | 240 | — | updateDiff 单测：不依赖 Electron，纯 Node 合成 old/new 安装包 + 本地 Range HTTP 服务。 |
 | `desktop/updateManifest.test.cjs` | 156 | — | — |
 | `desktop/updater.smoke.cjs` | 447 | — | 更新器状态机冒烟测试（不依赖真实 Electron / 安装程序）： |
@@ -146,42 +146,42 @@
 
 ## 7. 超大文件函数行号索引（≥ 800 行）
 
-### `desktop/ue5Runtime.cjs`（1805 行）
+### `desktop/ue5Runtime.cjs`（1937 行）
 
-- `L54` loadElectron()
-- `L66` readJsonSafe()
-- `L74` writeJsonSafe()
-- `L84` removePathSafe()
-- `L93` isFileSafe()
-- `L105` normalizeSafeAssetName()
-- `L119` normalizeSafeRelPath()
-- `L142` resolveContainedPath()
-- `L155` deriveUe5FeedUrl()
-- `L187` loadUe5FeedUrl()
-- `L226` validateUe5Manifest()
-- `L325` parseUe5Manifest()
-- `L330` ue5PreferencesFile()
-- `L337` readUe5Preferences()
-- `L348` writeUe5Preferences()
-- `L361` inspectUserDataRuntime()
-- `L392` inspectStaticRuntimeDir()
-- `L471` resolveInstalledRuntime()
-- `L514` computeRuntimeStatus()
-- `L592` buildUe5LaunchArgs()
-- `L602` computeFileSha256()
-- `L615` verifyDownloadedArchive()
-- `L649` runSpawnPromise()
-- `L683` resolveWindowsBinary()
-- `L692` extractZipArchive()
-- `L759` swapDirectoryAtomic()
-- `L784` parseContentRangeStart()
-- `L792` formatGiBOrMiB()
-- `L802` checkFreeDiskSpace()
-- `L831` resolveUe5LogsDir()
-- `L850` describeNetworkError()
-- `L864` createUe5RuntimeController()
-- `L1717` initUe5Runtime()
-- `L1768` disposeUe5Runtime()
+- `L55` loadElectron()
+- `L67` readJsonSafe()
+- `L75` writeJsonSafe()
+- `L85` removePathSafe()
+- `L94` isFileSafe()
+- `L106` normalizeSafeAssetName()
+- `L120` normalizeSafeRelPath()
+- `L143` resolveContainedPath()
+- `L156` deriveUe5FeedUrl()
+- `L188` loadUe5FeedUrl()
+- `L227` validateUe5Manifest()
+- `L326` parseUe5Manifest()
+- `L331` ue5PreferencesFile()
+- `L340` readUe5Preferences()
+- `L353` writeUe5Preferences()
+- `L375` inspectUserDataRuntime()
+- `L406` inspectStaticRuntimeDir()
+- `L485` resolveInstalledRuntime()
+- `L528` computeRuntimeStatus()
+- `L618` buildUe5LaunchArgs()
+- `L628` computeFileSha256()
+- `L641` verifyDownloadedArchive()
+- `L675` runSpawnPromise()
+- `L709` resolveWindowsBinary()
+- `L718` extractZipArchive()
+- `L785` swapDirectoryAtomic()
+- `L810` parseContentRangeStart()
+- `L818` formatGiBOrMiB()
+- `L828` checkFreeDiskSpace()
+- `L857` resolveUe5LogsDir()
+- `L876` describeNetworkError()
+- `L890` createUe5RuntimeController()
+- `L1846` initUe5Runtime()
+- `L1900` disposeUe5Runtime()
 
 ### `desktop/updater.cjs`（1808 行）
 

@@ -321,14 +321,20 @@ test('readUe5Preferences and writeUe5Preferences persist safely and handle corru
   const dir = makeTempDir();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  assert.deepEqual(readUe5Preferences(dir), { autoLaunchUe5: false });
+  assert.deepEqual(readUe5Preferences(dir), { autoLaunchUe5: false, autoUpdateUe5: true });
   assert.equal(writeUe5Preferences(dir, { autoLaunchUe5: true }), true);
-  assert.deepEqual(readUe5Preferences(dir), { autoLaunchUe5: true });
+  assert.deepEqual(readUe5Preferences(dir), { autoLaunchUe5: true, autoUpdateUe5: true });
+  assert.equal(writeUe5Preferences(dir, { autoUpdateUe5: false }), true);
+  assert.deepEqual(readUe5Preferences(dir), { autoLaunchUe5: true, autoUpdateUe5: false });
   assert.equal(writeUe5Preferences(dir, { autoLaunchUe5: false }), true);
-  assert.deepEqual(readUe5Preferences(dir), { autoLaunchUe5: false });
+  assert.deepEqual(readUe5Preferences(dir), { autoLaunchUe5: false, autoUpdateUe5: false });
+
+  // Legacy preferences file without autoUpdateUe5 defaults autoUpdateUe5 to true
+  fs.writeFileSync(path.join(dir, 'ue5-preferences.json'), JSON.stringify({ autoLaunchUe5: false }), 'utf8');
+  assert.deepEqual(readUe5Preferences(dir), { autoLaunchUe5: false, autoUpdateUe5: true });
 
   fs.writeFileSync(path.join(dir, 'ue5-preferences.json'), '{corrupted', 'utf8');
-  assert.deepEqual(readUe5Preferences(dir), { autoLaunchUe5: false });
+  assert.deepEqual(readUe5Preferences(dir), { autoLaunchUe5: false, autoUpdateUe5: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -687,10 +693,10 @@ test('controller end-to-end: check, SHA mismatch cleanup, full install, cancel, 
     true,
   );
 
-  // 7. Auto-launch preference persists via controller
+  // 7. Auto-launch preference persists via controller (preserving autoUpdateUe5 default)
   const prefOn = controller.setAutoLaunch(true);
   assert.equal(prefOn.autoLaunchUe5, true);
-  assert.deepEqual(readUe5Preferences(userDataDir), { autoLaunchUe5: true });
+  assert.deepEqual(readUe5Preferences(userDataDir), { autoLaunchUe5: true, autoUpdateUe5: true });
 
   // 8. Launch in windowed mode -> minimizes launcher, restores & focuses on exit
   winFullScreen = false;
@@ -937,4 +943,186 @@ test('controller surfaces crash diagnostics on non-zero UE5 exit code while keep
   const opened = await controller.openLogs();
   assert.equal(opened, true);
   assert.deepEqual(openedPaths, [logsDir]);
+});
+
+// ---------------------------------------------------------------------------
+// 9. Game auto-update flow (startup check -> auto-download -> atomic swap)
+// ---------------------------------------------------------------------------
+test('controller auto-updates existing UE5 install and auto-downloads fresh install when autoUpdateUe5 is enabled', async (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const zipBytes = Buffer.from('AUTO-UPDATE-UE5-PAYLOAD-3.4.0-CONTENT', 'utf8');
+  const validSha = sha256Hex(zipBytes);
+  let manifestPayload = makeValidRawManifest({
+    version: '3.4.0',
+    assetName: 'Xingfuli404-UE5-Win64-3.4.0.zip',
+    url: 'https://github.com/waitaoxiao985/scare_game/releases/download/latest/Xingfuli404-UE5-Win64-3.4.0.zip',
+    size: zipBytes.length,
+    sha256: validSha,
+    exeRelPath: 'Xingfuli404.exe',
+    minLauncherVersion: '3.3.0',
+  });
+
+  const makeFetch = ({ delayMs = 0 } = {}) => async (url, init = {}) => {
+    if (String(url).endsWith('ue5-runtime.json')) {
+      return { ok: true, status: 200, json: async () => manifestPayload };
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => String(zipBytes.length) },
+      body: makeWebReadableStream([zipBytes], { delayMs, signal: init.signal }),
+    };
+  };
+
+  const mockExtract = async (_zipPath, destDir) => {
+    fs.mkdirSync(destDir, { recursive: true });
+    fs.writeFileSync(path.join(destDir, 'Xingfuli404.exe'), 'MZ-UE5-3.4.0', 'utf8');
+    return { ok: true, method: 'mock' };
+  };
+
+  const waitForStage = (getCurrent, predicate, timeoutMs = 3000) =>
+    new Promise((resolve, reject) => {
+      const start = Date.now();
+      const poll = () => {
+        const cur = getCurrent();
+        if (predicate(cur)) {
+          resolve(cur);
+          return;
+        }
+        if (Date.now() - start > timeoutMs) {
+          reject(new Error(`Timed out waiting for stage; last=${JSON.stringify(cur)}`));
+          return;
+        }
+        setTimeout(poll, 10);
+      };
+      poll();
+    });
+
+  // Case A: Existing v3.3.0 install auto-updates to v3.4.0 on silent startup check
+  const userDataA = path.join(root, 'userDataA');
+  writeFakeRuntime(path.join(userDataA, UE5_RUNTIME_DIR_NAME), {
+    version: '3.3.0',
+    exeRelPath: 'Xingfuli404.exe',
+  });
+  const seenA = [];
+  const ctrlA = createUe5RuntimeController({
+    userDataDir: userDataA,
+    bundledDir: '',
+    launcherVersion: '3.4.0',
+    isPackaged: true,
+    env: {},
+    fetchImpl: makeFetch(),
+    extractImpl: mockExtract,
+    onBroadcast: (s) => seenA.push(s),
+  });
+
+  assert.equal(ctrlA.getState().autoLaunchUe5, false, 'default must open launcher first');
+  assert.equal(ctrlA.getState().autoUpdateUe5, true, 'default must enable game auto-update');
+  assert.equal(ctrlA.getState().initialCheckDone, false);
+
+  await ctrlA.check({ silent: true, autoDownload: true });
+  const updatedA = await waitForStage(
+    () => ctrlA.getState(),
+    (s) => s.stage === 'ready' && s.installedVersion === '3.4.0',
+  );
+  assert.equal(updatedA.lastUpdatedVersion, '3.4.0');
+  assert.equal(updatedA.initialCheckDone, true);
+  assert.equal(updatedA.checkingUpdate, false);
+  assert.ok(seenA.some((s) => s.stage === 'downloading' && s.autoDownloading === true));
+
+  // Case B: Fresh install (not-installed) auto-downloads game runtime on startup check
+  const userDataB = path.join(root, 'userDataB');
+  fs.mkdirSync(userDataB, { recursive: true });
+  const ctrlB = createUe5RuntimeController({
+    userDataDir: userDataB,
+    bundledDir: '',
+    launcherVersion: '3.4.0',
+    isPackaged: true,
+    env: {},
+    fetchImpl: makeFetch(),
+    extractImpl: mockExtract,
+  });
+  await ctrlB.check({ silent: true, autoDownload: true });
+  const installedB = await waitForStage(
+    () => ctrlB.getState(),
+    (s) => s.stage === 'ready' && s.installedVersion === '3.4.0',
+  );
+  assert.equal(installedB.isReady, true);
+  assert.equal(installedB.lastUpdatedVersion, '', 'fresh install does not mark upgrade badge');
+
+  // Case C: autoUpdateUe5=false stops at update-available; re-enabling triggers auto-update immediately
+  const userDataC = path.join(root, 'userDataC');
+  writeFakeRuntime(path.join(userDataC, UE5_RUNTIME_DIR_NAME), {
+    version: '3.3.0',
+    exeRelPath: 'Xingfuli404.exe',
+  });
+  writeUe5Preferences(userDataC, { autoUpdateUe5: false });
+  const ctrlC = createUe5RuntimeController({
+    userDataDir: userDataC,
+    bundledDir: '',
+    launcherVersion: '3.4.0',
+    isPackaged: true,
+    env: {},
+    fetchImpl: makeFetch(),
+    extractImpl: mockExtract,
+  });
+  const checkedC = await ctrlC.check({ silent: true, autoDownload: true });
+  assert.equal(checkedC.stage, 'update-available');
+  assert.equal(ctrlC.getState().stage, 'update-available');
+
+  ctrlC.setAutoUpdate(true);
+  const upgradedC = await waitForStage(
+    () => ctrlC.getState(),
+    (s) => s.stage === 'ready' && s.installedVersion === '3.4.0',
+  );
+  assert.equal(upgradedC.lastUpdatedVersion, '3.4.0');
+
+  // Case D: User cancels auto-download -> suppressed on next silent check in same session
+  const userDataD = path.join(root, 'userDataD');
+  writeFakeRuntime(path.join(userDataD, UE5_RUNTIME_DIR_NAME), {
+    version: '3.3.0',
+    exeRelPath: 'Xingfuli404.exe',
+  });
+  const ctrlD = createUe5RuntimeController({
+    userDataDir: userDataD,
+    bundledDir: '',
+    launcherVersion: '3.4.0',
+    isPackaged: true,
+    env: {},
+    fetchImpl: makeFetch({ delayMs: 120 }),
+    extractImpl: mockExtract,
+  });
+  await ctrlD.check({ silent: true, autoDownload: true });
+  await waitForStage(() => ctrlD.getState(), (s) => s.stage === 'downloading');
+  const afterCancel = await ctrlD.cancel();
+  assert.equal(afterCancel.stage, 'update-available');
+  const secondSilent = await ctrlD.check({ silent: true, autoDownload: true });
+  assert.equal(secondSilent.stage, 'update-available');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(ctrlD.getState().stage, 'update-available', 'must stay suppressed after cancel');
+
+  // Case E: Launcher older than minLauncherVersion stays update-available silently without error
+  manifestPayload = makeValidRawManifest({
+    ...manifestPayload,
+    minLauncherVersion: '3.9.0',
+  });
+  const userDataE = path.join(root, 'userDataE');
+  writeFakeRuntime(path.join(userDataE, UE5_RUNTIME_DIR_NAME), {
+    version: '3.3.0',
+    exeRelPath: 'Xingfuli404.exe',
+  });
+  const ctrlE = createUe5RuntimeController({
+    userDataDir: userDataE,
+    bundledDir: '',
+    launcherVersion: '3.4.0',
+    isPackaged: true,
+    env: {},
+    fetchImpl: makeFetch(),
+    extractImpl: mockExtract,
+  });
+  const checkedE = await ctrlE.check({ silent: true, autoDownload: true });
+  assert.equal(checkedE.stage, 'update-available');
+  assert.equal(ctrlE.getState().stage, 'update-available');
 });

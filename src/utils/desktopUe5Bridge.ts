@@ -21,7 +21,7 @@ export type Ue5RuntimeStage =
 
 export type Ue5InstallSource = 'none' | 'userData' | 'bundled' | 'dev';
 
-export const DEFAULT_UE5_SIZE_FALLBACK = '~760 MB';
+export const DEFAULT_UE5_SIZE_FALLBACK = '~705 MB';
 
 export interface Ue5RuntimeState {
   stage: Ue5RuntimeStage;
@@ -35,9 +35,19 @@ export interface Ue5RuntimeState {
   bytesPerSec: number;
   resumed?: boolean;
   lastExitCode?: number | null;
+  /** 启动器是否正在静默或手动检查游戏更新 */
+  checkingUpdate?: boolean;
+  /** 启动后的首轮远端版本检查是否已完成 */
+  initialCheckDone?: boolean;
+  /** 当前下载/校验/解压是否由游戏自动更新触发 */
+  autoDownloading?: boolean;
+  /** 本次会话刚自动更新完成的游戏版本号 */
+  lastUpdatedVersion?: string;
   notes: string;
   error: string;
   autoLaunchUe5: boolean;
+  /** 默认 true：打开启动器时自动拉取并更新 UE 5.9 游戏本体 */
+  autoUpdateUe5?: boolean;
   installSource: Ue5InstallSource;
   hasUpdate: boolean;
   isReady: boolean;
@@ -59,6 +69,7 @@ export interface DesktopUe5Api {
   cancel: () => Promise<Ue5RuntimeState>;
   launch: () => Promise<Ue5LaunchResult>;
   setAutoLaunch: (enabled: boolean) => Promise<Ue5RuntimeState>;
+  setAutoUpdate?: (enabled: boolean) => Promise<Ue5RuntimeState>;
   openFolder: () => Promise<boolean>;
   openLogs?: () => Promise<boolean>;
   onState: (cb: (state: Ue5RuntimeState) => void) => () => void;
@@ -76,6 +87,8 @@ export interface Ue5AutoLaunchOptions {
   bootHealthyReported?: boolean;
   /** 调试/直达 URL 参数（如 `?autostart=1`、`?mp=1`、`?noue5auto=1`）时跳过自动直进。 */
   suppressFromUrl?: boolean;
+  /** 启动器自身是否正有待处理/下载中的更新，有则留在启动器界面不自动跳过。 */
+  hasActiveLauncherUpdate?: boolean;
 }
 
 interface DesktopWindowLike {
@@ -214,18 +227,30 @@ export function formatUe5InstallSource(source: Ue5InstallSource | undefined): st
 export function formatUe5ProgressLabel(state: Ue5RuntimeState | null | undefined): string {
   if (!state) return 'UE 5.9 次世代重制版';
 
+  if (state.checkingUpdate && state.stage === 'ready') {
+    return '正在检查游戏更新…';
+  }
+  if (state.checkingUpdate && state.stage === 'not-installed') {
+    return '正在获取游戏最新版本…';
+  }
+
   switch (state.stage) {
     case 'checking':
       return '正在检查虚幻 5 版远端版本…';
     case 'downloading': {
       const percent = resolveUe5ProgressPercent(state);
       const speedText = state.bytesPerSec > 0 ? ` · ${formatUe5Speed(state.bytesPerSec)}` : '';
+      const prefix = state.autoDownloading
+        ? state.installedVersion
+          ? '自动更新中'
+          : '自动下载中'
+        : '下载中';
       if (state.totalBytes > 0) {
-        return `下载中 ${percent}% · ${formatUe5Bytes(state.downloadedBytes)} / ${formatUe5Bytes(
+        return `${prefix} ${percent}% · ${formatUe5Bytes(state.downloadedBytes)} / ${formatUe5Bytes(
           state.totalBytes
         )}${speedText}`;
       }
-      return `下载中 ${percent}%${speedText}`;
+      return `${prefix} ${percent}%${speedText}`;
     }
     case 'verifying':
       return '正在校验安装包 SHA-256 完整性…';
@@ -233,7 +258,9 @@ export function formatUe5ProgressLabel(state: Ue5RuntimeState | null | undefined
       const percent = resolveUe5ProgressPercent(state);
       return percent > 0 && percent < 100
         ? `SHA-256 校验通过 · 解压安装中 ${percent}%`
-        : 'SHA-256 校验通过 · 正在解压安装…';
+        : state.autoDownloading
+          ? 'SHA-256 校验通过 · 正在自动安装更新…'
+          : 'SHA-256 校验通过 · 正在解压安装…';
     }
     case 'launching':
       return '正在启动虚幻 5 次世代客户端…';
@@ -244,6 +271,9 @@ export function formatUe5ProgressLabel(state: Ue5RuntimeState | null | undefined
       return remoteTag ? `可更新至新版 ${remoteTag}` : '发现虚幻 5 新版本';
     }
     case 'ready': {
+      if (state.lastUpdatedVersion) {
+        return `已自动更新至 ${formatUe5VersionTag(state.lastUpdatedVersion)} · 可进入游戏`;
+      }
       const installedTag = formatUe5VersionTag(state.installedVersion);
       return installedTag ? `已就绪 · ${installedTag}` : '已就绪 · 可一键启动';
     }
@@ -348,7 +378,11 @@ export function shouldAutoLaunchUe5OnBoot(
   if (!state) return false;
   if (options?.bootHealthyReported === false) return false;
   if (options?.suppressFromUrl === true) return false;
+  if (options?.hasActiveLauncherUpdate === true) return false;
   if (state.autoLaunchUe5 !== true) return false;
+  if (state.initialCheckDone === false) return false;
+  if (state.checkingUpdate === true) return false;
+  if (state.hasUpdate === true) return false;
   if (state.stage !== 'ready') return false;
   if (state.isReady !== true) return false;
   if (state.error && state.error.trim().length > 0) return false;

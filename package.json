@@ -1,7 +1,7 @@
 {
   "name": "xingfuli-404",
   "private": true,
-  "version": "3.3.0",
+  "version": "3.4.0",
   "description": "幸福里 404：夜间抄表守则 — 1999 中式第一人称心理恐怖游戏（UE 5.9）与 Windows 客户端",
   "type": "module",
   "scripts": {

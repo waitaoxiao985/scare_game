@@ -9,7 +9,7 @@
 - **核心设定**：「楼是认纸的」——纸上签过谁的名字，楼就留谁。
 
 ### UE 本机试玩与独立运行
-- **正式玩家原生 EXE**：直接双击 `E:\UE_Builds\Xingfuli404_UE5\Windows\Xingfuli404.exe`（或下载发版 `Xingfuli404-Setup-latest.exe` 安装后双击桌面图标 / 解压 `Xingfuli404-UE5-Win64-3.3.0.zip` 双击 `Xingfuli404.exe`），带 1999 专属电表图标、免装虚幻引擎、无任何 CMD 黑框。
+- **正式玩家客户端**：下载并运行 `Xingfuli404-Setup-latest.exe` 安装程序，双击桌面「幸福里 404」默认先打开官方启动器（不跳过启动器直进游戏）；启动器首次自动拉取校验 UE 5.9 游戏本体（`Xingfuli404.exe`，带 1999 电表图标、免装虚幻引擎、无 CMD 黑框），后续发版自动检查并更新游戏本体与启动器。
 - **开发者调测**：根目录 `启动游戏.cmd` 仅留作编辑器 `-game` 实时调测入口（默认无边框全屏，均衡/高清为巡楼推荐档，极致保留原生分辨率和 Lumen）。
 - 躲藏柜统一用 `art-source/blender/scenes/prop_wardrobe_90s.blend` 木衣柜，电视柜等陈设保留。按 E 时向视线前方推门，关门后再次开启才重新判定方向。
 

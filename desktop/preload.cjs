@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld('desktopGame', {
     cancel: () => ipcRenderer.invoke('ue5:cancel'),
     launch: () => ipcRenderer.invoke('ue5:launch'),
     setAutoLaunch: (enabled) => ipcRenderer.invoke('ue5:set-auto-launch', Boolean(enabled)),
+    setAutoUpdate: (enabled) => ipcRenderer.invoke('ue5:set-auto-update', Boolean(enabled)),
     openFolder: () => ipcRenderer.invoke('ue5:open-folder'),
     openLogs: () => ipcRenderer.invoke('ue5:open-logs'),
     onState: (callback) => {
