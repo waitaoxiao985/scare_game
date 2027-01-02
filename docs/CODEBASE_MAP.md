@@ -1,7 +1,7 @@
 # 代码仓地图与大文件行号索引（CODEBASE MAP）
 
 > 由 `npm run codemap`（`scripts/generate-code-map.mjs`）自动扫描生成。重大结构改动后请重新运行以同步精确行号。
-> 当前统计：启动器前端 **22** 份 · Electron 桌面端 **12** 份 · 根仓脚本 **6** 份 · UE 5.9 脚本/配置 **63** 份 · 自动化测试 **7** 份。
+> 当前统计：启动器前端 **23** 份 · Electron 桌面端 **12** 份 · 根仓脚本 **6** 份 · UE 5.9 脚本/配置 **63** 份 · 自动化测试 **7** 份。
 
 ## 1. 启动器前端与下载着陆页 (`src/`)
 
@@ -9,8 +9,8 @@
 | :--- | ---: | :---: | :--- |
 | `src/App.tsx` | 692 | — | Desktop lifecycle: confirm healthy boot with Electron rollback guard before auto-launch. |
 | `src/components/official/hooks/useCinemaAudio.ts` | 238 | — | `SiteSfxId`, `CinemaAudioHandle`, `useCinemaAudio` |
-| `src/components/official/hooks/useCinemaMotion.ts` | 146 | — | `CinemaMotionHandle`, `useCinemaMotion` |
-| `src/components/official/OfficialWebsite.tsx` | 323 | — | 00:05 (5 min) -> 05:55 (355 min) = 350 minutes = 21000 seconds |
+| `src/components/official/hooks/useCinemaMotion.ts` | 230 | — | `CinemaMotionHandle`, `useCinemaMotion` |
+| `src/components/official/OfficialWebsite.tsx` | 419 | — | 00:05 (5 min) -> 05:55 (355 min) = 350 minutes = 21000 seconds |
 | `src/components/official/sections/ActDarkroomGallery.tsx` | 217 | — | `ActDarkroomGallery` |
 | `src/components/official/sections/ActDownloadFinale.tsx` | 180 | — | `ActDownloadFinale` |
 | `src/components/official/sections/ActHeroStage.tsx` | 305 | — | `ActHeroStage` |
@@ -18,8 +18,9 @@
 | `src/components/official/sections/ActStub044.tsx` | 550 | — | `ActStub044` |
 | `src/components/official/sections/ActTapeVault.tsx` | 410 | — | `ActTapeVault` |
 | `src/components/official/sections/OpeningCurtain.tsx` | 142 | — | `OpeningCurtain` |
-| `src/components/official/webgl/cinemaShaders.ts` | 475 | — | 《幸福里 404：夜间抄表守则》官方电影级舞台 GLSL 着色器集合 |
-| `src/components/official/webgl/CinemaStageCanvas.tsx` | 1166 | — | `CinemaStageProps`, `CinemaStageCanvas` |
+| `src/components/official/webgl/cinemaShaders.ts` | 452 | — | 《幸福里 404：夜间抄表守则》官方电影级舞台 GLSL 着色器集合 |
+| `src/components/official/webgl/CinemaStageCanvas.tsx` | 1185 | — | `CinemaStageProps`, `CinemaStageCanvas` |
+| `src/components/official/widgets/PatrolGadgets.tsx` | 474 | — | `PatrolGadgets` |
 | `src/components/UpdateProgressBar.tsx` | 159 | — | `UpdateProgressBar` |
 | `src/components/UpdatePromptModal.tsx` | 403 | — | `UpdatePromptModal` |
 | `src/data/officialSiteData.ts` | 881 | — | 《幸福里 404：夜间抄表守则》官方公网媒体资产与世界观档案数据模块 |

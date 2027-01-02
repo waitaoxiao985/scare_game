@@ -23,6 +23,7 @@ import {
 
 export interface CinemaStageProps {
   ccdMode: boolean;
+  flashlightOn?: boolean;
   activeAct: string;
   glitchPulse: number;
   scrollVelocityRef: React.MutableRefObject<number>;
@@ -75,6 +76,7 @@ interface GalleryPlaneRecord {
 
 interface StageControlHandle {
   setCcdMode: (enabled: boolean) => void;
+  setFlashlightOn: (enabled: boolean) => void;
   setActiveAct: (act: string) => void;
   triggerGlitch: () => void;
 }
@@ -206,6 +208,7 @@ function clearAllSyncedMarkers(): void {
 
 export function CinemaStageCanvas({
   ccdMode,
+  flashlightOn = true,
   activeAct,
   glitchPulse,
   scrollVelocityRef,
@@ -217,6 +220,7 @@ export function CinemaStageCanvas({
   scrollVelocityRefLatest.current = scrollVelocityRef;
 
   const initialCcdRef = useRef(ccdMode);
+  const initialFlashlightRef = useRef(flashlightOn);
   const initialActRef = useRef(activeAct);
   const lastGlitchPulseRef = useRef(glitchPulse);
 
@@ -245,6 +249,11 @@ export function CinemaStageCanvas({
     initialCcdRef.current = ccdMode;
     stageControlRef.current?.setCcdMode(ccdMode);
   }, [ccdMode]);
+
+  useEffect(() => {
+    initialFlashlightRef.current = flashlightOn;
+    stageControlRef.current?.setFlashlightOn(flashlightOn);
+  }, [flashlightOn]);
 
   useEffect(() => {
     initialActRef.current = activeAct;
@@ -317,6 +326,7 @@ export function CinemaStageCanvas({
     // 跨上下文丢失保持的全局电影 Uniform 对象
     const initTone = resolveActTone(initialActRef.current);
     const sharedCcd: Uniform<number> = { value: initialCcdRef.current ? 1 : 0 };
+    const sharedFlashlight: Uniform<number> = { value: initialFlashlightRef.current ? 1 : 0 };
     const sharedGlitch: Uniform<number> = { value: 0 };
     const sharedActTone = {
       rain: initTone.rain,
@@ -368,6 +378,7 @@ export function CinemaStageCanvas({
       uResolution: { value: [1, 1] },
       uPointer: { value: [0.44, 0.54] },
       uPointerActive: { value: 0 },
+      uFlashlight: sharedFlashlight,
       uCcd: sharedCcd,
       uGlitch: sharedGlitch,
       uActTone: { value: [initTone.rain, initTone.redGlow, initTone.vignette] },
@@ -1001,6 +1012,14 @@ export function CinemaStageCanvas({
           overwrite: 'auto',
         });
       },
+      setFlashlightOn(enabled) {
+        gsap.to(sharedFlashlight, {
+          value: enabled ? 1 : 0,
+          duration: 0.14,
+          ease: 'power2.out',
+          overwrite: 'auto',
+        });
+      },
       setActiveAct(act) {
         const tone = resolveActTone(act);
         gsap.to(sharedActTone, {
@@ -1125,7 +1144,7 @@ export function CinemaStageCanvas({
       }
       mutationObserver.disconnect();
       glitchTimeline?.kill();
-      gsap.killTweensOf([sharedCcd, sharedGlitch, sharedActTone, pointerProxy]);
+      gsap.killTweensOf([sharedCcd, sharedFlashlight, sharedGlitch, sharedActTone, pointerProxy]);
 
       window.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('pointerleave', onPointerDeactivate);

@@ -113,6 +113,7 @@ uniform float uTime;
 uniform vec2 uResolution;
 uniform vec2 uPointer;
 uniform float uPointerActive;
+uniform float uFlashlight;
 uniform float uCcd;
 uniform float uGlitch;
 uniform vec3 uActTone;
@@ -155,24 +156,26 @@ void main() {
   vec4 flowSample = texture2D(uFlow, uv);
   vec2 flowDir = (flowSample.rg * 2.0 - 1.0) * flowSample.b;
 
-  // --- 2. 铁壳手电筒高斯光束（丝滑零噪点、零硬边圆环，仅随真实鼠标平滑探照） ---
+  // --- 2. 铁壳手电筒高斯光束（丝滑零噪点、零硬边圆环，受 [F] 开关 uFlashlight 控制） ---
   vec2 toBeam = (uv - uPointer) * vec2(aspect, 1.0);
   float beamDist2 = dot(toBeam, toBeam);
   float filamentHum = 0.988 + 0.012 * sin(uTime * 10.5 + sin(uTime * 3.3));
+  float lightPower = uPointerActive * uFlashlight;
   // 双层纯解析高斯衰减：内束暖钨丝芯 + 外圈柔光溢散（完全平滑，绝无噪点圆环）
-  float coreBeam = exp(-beamDist2 * 24.0) * filamentHum * uPointerActive;
-  float spillBeam = exp(-beamDist2 * 5.2) * filamentHum * uPointerActive;
+  float coreBeam = exp(-beamDist2 * 24.0) * filamentHum * lightPower;
+  float spillBeam = exp(-beamDist2 * 5.2) * filamentHum * lightPower;
 
-  // --- 3. 停电暗房光学压暗（随手电光束顺滑破暗开孔，暗处文案依然清晰可读） ---
+  // --- 3. 停电暗房光学压暗（开手电时顺滑破暗，按 F 关手电时全廊略暗但正文依然可读） ---
   vec2 centered = (uv - 0.5) * vec2(min(aspect, 1.65), 1.0);
   float edgeDist = length(centered);
   float baseVignette = smoothstep(0.30, 0.98, edgeDist);
   float ccdVignetteBoost = smoothstep(0.24, 0.90, edgeDist) * 0.22 * uCcd;
-  float beamAmbientDim = 0.095 * (1.0 - spillBeam) * uPointerActive;
+  float beamAmbientDim = 0.095 * (1.0 - spillBeam) * lightPower;
+  float lightsOffVeil = 0.14 * (1.0 - uFlashlight);
   float shadowAlpha = clamp(
-    (baseVignette * uActTone.z + ccdVignetteBoost + beamAmbientDim) * (1.0 - spillBeam * 0.78),
+    (baseVignette * uActTone.z + ccdVignetteBoost + beamAmbientDim + lightsOffVeil) * (1.0 - spillBeam * 0.78),
     0.0,
-    0.50
+    0.56
   );
 
   // --- 4. 1999 雨夜斜飘双层雨丝（进入手电光束内泛起暖钨丝反光） ---
@@ -182,12 +185,13 @@ void main() {
   float rainMask = (rainFar * 0.42 + rainNear * 0.68) * uActTone.x;
   float rainLit = rainMask * (0.16 + 0.58 * spillBeam);
 
-  // --- 5. 404 红窗暗红呼吸光晕（仅右上边缘极淡低频呼吸） ---
+  // --- 5. 404 红窗暗红呼吸光晕（关手电后红光微弱显影，呼应熄灯避让守则） ---
   float redPulse = 0.52 + 0.48 * sin(uTime * 0.82) * (0.85 + 0.15 * sin(uTime * 2.1));
+  float darkRedBoost = 1.0 + 0.65 * (1.0 - uFlashlight);
   vec2 redSource = vec2(0.84, 0.74);
   float redDist = length((uv - redSource) * vec2(aspect, 1.0));
-  float redBloom = (1.0 - smoothstep(0.05, 0.52, redDist)) * redPulse * uActTone.y;
-  float redRim = smoothstep(0.62, 1.04, edgeDist) * redPulse * 0.12 * uActTone.y;
+  float redBloom = (1.0 - smoothstep(0.05, 0.52, redDist)) * redPulse * uActTone.y * darkRedBoost;
+  float redRim = smoothstep(0.62, 1.04, edgeDist) * redPulse * 0.12 * uActTone.y * darkRedBoost;
 
   // --- 6. [F2] 1999 千禧 CCD 扫描线与微弱色差边缘（常规态零颗粒污染） ---
   float scanWave = 0.5 + 0.5 * sin(gl_FragCoord.y * 1.55 + uTime * 2.0);
