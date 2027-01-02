@@ -47,18 +47,102 @@ export function useCinemaMotion(enabled: boolean): CinemaMotionHandle {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
+    let snapLockUntil = 0;
+
+    const tryHeroAct2Snap = (
+      deltaY: number,
+      event: Event,
+      scrollToY: (top: number) => void,
+      currentY: number,
+    ): boolean => {
+      if (Math.abs(deltaY) < 4) return false;
+      if (
+        document.body.style.overflow === 'hidden' ||
+        document.querySelector('[role="dialog"][data-open="true"]')
+      ) {
+        return false;
+      }
+
+      const now = performance.now();
+      if (now < snapLockUntil) {
+        if (event.cancelable) event.preventDefault();
+        return true;
+      }
+
+      const act2 = document.getElementById('act-patrol-rules');
+      if (!act2) return false;
+
+      const act2Top = Math.round(act2.getBoundingClientRect().top + window.scrollY);
+      if (act2Top < 200) return false;
+
+      // 第一页（首屏）向下滚一下 -> 自动丝滑切至第二页顶端
+      if (deltaY > 4 && currentY < act2Top - 80) {
+        if (event.cancelable) event.preventDefault();
+        snapLockUntil = now + 980;
+        scrollToY(act2Top);
+        return true;
+      }
+
+      // 第二页起手位置向上滚一下 -> 自动丝滑退回第一页顶端
+      if (deltaY < -4 && currentY > 4 && currentY <= act2Top + 48) {
+        if (event.cancelable) event.preventDefault();
+        snapLockUntil = now + 980;
+        scrollToY(0);
+        return true;
+      }
+
+      return false;
+    };
+
     if (!enabled || reducedMotion) {
       scrollVelocityRef.current = 0;
       lenisRef.current = null;
-      return;
+      if (!enabled) return;
+
+      const onWheelReduced = (e: WheelEvent) => {
+        if (e.ctrlKey || e.metaKey) return;
+        const snapped = tryHeroAct2Snap(
+          e.deltaY,
+          e,
+          (top) => window.scrollTo({ top, behavior: 'auto' }),
+          window.scrollY,
+        );
+        if (snapped) e.stopImmediatePropagation();
+      };
+      window.addEventListener('wheel', onWheelReduced, { passive: false, capture: true });
+      return () => {
+        window.removeEventListener('wheel', onWheelReduced, true);
+      };
     }
 
+    let lenisInstance: Lenis | null = null;
     const lenis = new Lenis({
       lerp: 0.08,
       smoothWheel: true,
       wheelMultiplier: 0.9,
       autoRaf: false,
+      virtualScroll: (data) => {
+        const { deltaY, event } = data;
+        if (!event.type.includes('wheel')) return true;
+        if ('ctrlKey' in event && (event.ctrlKey || event.metaKey)) return true;
+        const currentY = lenisInstance ? lenisInstance.scroll : window.scrollY;
+        const snapped = tryHeroAct2Snap(
+          deltaY,
+          event,
+          (top) => {
+            lenisInstance?.scrollTo(top, {
+              duration: 0.92,
+              easing: expoOutCinema,
+              lock: true,
+              force: true,
+            });
+          },
+          currentY,
+        );
+        return !snapped;
+      },
     });
+    lenisInstance = lenis;
     lenisRef.current = lenis;
 
     const unsubscribeScroll = lenis.on('scroll', () => {
