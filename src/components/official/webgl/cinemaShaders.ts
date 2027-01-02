@@ -151,36 +151,45 @@ void main() {
   float aspect = uResolution.x / max(uResolution.y, 1.0);
   vec2 uv = vUv;
 
-  // --- 1. 采样 8-bit 液态雨窗流场（仅用于雨丝微扰动，不再输出鼠标光圈/噪点圆斑） ---
+  // --- 1. 采样 8-bit 液态雨窗流场（仅作细微雨丝风扰，避免 8-bit 量化噪斑） ---
   vec4 flowSample = texture2D(uFlow, uv);
   vec2 flowDir = (flowSample.rg * 2.0 - 1.0) * flowSample.b;
 
-  // --- 2. 柔和四周光学压暗（无中心手电圆斑开孔，保持正文纯净锐利） ---
+  // --- 2. 铁壳手电筒高斯光束（丝滑零噪点、零硬边圆环，仅随真实鼠标平滑探照） ---
+  vec2 toBeam = (uv - uPointer) * vec2(aspect, 1.0);
+  float beamDist2 = dot(toBeam, toBeam);
+  float filamentHum = 0.988 + 0.012 * sin(uTime * 10.5 + sin(uTime * 3.3));
+  // 双层纯解析高斯衰减：内束暖钨丝芯 + 外圈柔光溢散（完全平滑，绝无噪点圆环）
+  float coreBeam = exp(-beamDist2 * 24.0) * filamentHum * uPointerActive;
+  float spillBeam = exp(-beamDist2 * 5.2) * filamentHum * uPointerActive;
+
+  // --- 3. 停电暗房光学压暗（随手电光束顺滑破暗开孔，暗处文案依然清晰可读） ---
   vec2 centered = (uv - 0.5) * vec2(min(aspect, 1.65), 1.0);
   float edgeDist = length(centered);
-  float baseVignette = smoothstep(0.32, 0.98, edgeDist);
+  float baseVignette = smoothstep(0.30, 0.98, edgeDist);
   float ccdVignetteBoost = smoothstep(0.24, 0.90, edgeDist) * 0.22 * uCcd;
+  float beamAmbientDim = 0.095 * (1.0 - spillBeam) * uPointerActive;
   float shadowAlpha = clamp(
-    baseVignette * uActTone.z + ccdVignetteBoost,
+    (baseVignette * uActTone.z + ccdVignetteBoost + beamAmbientDim) * (1.0 - spillBeam * 0.78),
     0.0,
     0.50
   );
 
-  // --- 3. 1999 雨夜斜飘双层雨丝（全屏均匀柔和，不产生局部圆形光斑） ---
+  // --- 4. 1999 雨夜斜飘双层雨丝（进入手电光束内泛起暖钨丝反光） ---
   float windTilt = -0.14 - clamp(uScrollVel * 0.05, -0.08, 0.08);
   float rainFar = rainLayer(uv + flowDir * 0.015, aspect, 46.0, 1.15, windTilt, 1.7);
   float rainNear = rainLayer(uv + flowDir * 0.025, aspect, 24.0, 1.72, windTilt * 1.12, 5.3);
   float rainMask = (rainFar * 0.42 + rainNear * 0.68) * uActTone.x;
-  float rainLit = rainMask * 0.26;
+  float rainLit = rainMask * (0.16 + 0.58 * spillBeam);
 
-  // --- 4. 404 红窗暗红呼吸光晕（仅右上边缘极淡低频呼吸） ---
+  // --- 5. 404 红窗暗红呼吸光晕（仅右上边缘极淡低频呼吸） ---
   float redPulse = 0.52 + 0.48 * sin(uTime * 0.82) * (0.85 + 0.15 * sin(uTime * 2.1));
   vec2 redSource = vec2(0.84, 0.74);
   float redDist = length((uv - redSource) * vec2(aspect, 1.0));
   float redBloom = (1.0 - smoothstep(0.05, 0.52, redDist)) * redPulse * uActTone.y;
   float redRim = smoothstep(0.62, 1.04, edgeDist) * redPulse * 0.12 * uActTone.y;
 
-  // --- 5. [F2] 1999 千禧 CCD 扫描线、微弱色差边缘与低色深颗粒 ---
+  // --- 6. [F2] 1999 千禧 CCD 扫描线与微弱色差边缘（常规态零颗粒污染） ---
   float scanWave = 0.5 + 0.5 * sin(gl_FragCoord.y * 1.55 + uTime * 2.0);
   float scanDark = (1.0 - smoothstep(0.25, 0.85, scanWave)) * 0.12 * uCcd;
   float rollBandY = fract(uv.y - uTime * 0.09);
@@ -190,12 +199,11 @@ void main() {
   float edgeAberr = smoothstep(0.36, 0.94, abs(uv.x - 0.5) * 2.0) * uCcd;
   vec3 ccdFringeColor = mix(vec3(0.68, 0.24, 0.18), vec3(0.22, 0.58, 0.52), smoothstep(0.35, 0.65, uv.x));
 
-  // 有机胶片微颗粒（仅在 CCD 模式下轻度显露，常规态零噪点污染暗部）
-  float grainTick = floor(uTime * (18.0 + 6.0 * uCcd));
-  float grain = hash12(floor(gl_FragCoord.xy * (1.0 - 0.25 * uCcd)) + grainTick * 17.3) - 0.5;
-  float grainStrength = 0.032 * uCcd;
+  // 仅在 [F2] CCD 模式下叠加柔和胶片颗粒，且只轻微调制底色绝不放大进光束 alpha
+  float grainTick = floor(uTime * 20.0);
+  float ccdGrain = (hash12(floor(gl_FragCoord.xy * 0.75) + grainTick * 17.3) - 0.5) * 0.045 * uCcd;
 
-  // --- 6. VHS 换带磁头跟踪线 + RGB Glitch 脉冲（uGlitch 0..1） ---
+  // --- 7. VHS 换带磁头跟踪线 + RGB Glitch 脉冲（uGlitch 0..1） ---
   float glitchActive = step(0.002, uGlitch);
   float gTick = floor(uTime * 34.0);
   float rowId = floor(uv.y * 28.0);
@@ -218,20 +226,26 @@ void main() {
   );
   float glitchAlpha = glitchActive * clamp(trackTear * 0.52 + bandHit * 0.26 * (0.4 + 0.6 * trackNoise), 0.0, 0.68);
 
-  // --- 7. 合成非预乘直通道 RGBA（先算遮暗，再叠光学高亮，避免低 alpha 除法放大噪点） ---
-  vec3 darkBase = mix(vec3(0.024, 0.031, 0.027), vec3(0.035, 0.048, 0.042), uCcd);
+  // --- 8. 合成非预乘直通道 RGBA（全平滑解析光能量，彻底根除低 alpha 噪点圆斑） ---
+  vec3 darkBase = mix(vec3(0.022, 0.029, 0.025), vec3(0.035, 0.048, 0.042), uCcd) + ccdGrain;
   float darkAlpha = clamp(shadowAlpha + scanDark, 0.0, 0.56);
 
+  vec3 tungsten = vec3(0.915, 0.796, 0.553); // 温润铁壳手电钨丝光
   vec3 crimson404 = vec3(0.620, 0.184, 0.157); // #9e2f28
   vec3 rainSilver = vec3(0.84, 0.81, 0.72);
 
-  // 各光学发亮层能量（已去除中心手电光圈与擦雾亮斑，保留纯净雨丝/红窗/CCD/VHS）
+  // 各光学发亮层能量
   vec3 lightEnergy = vec3(0.0);
   float lightAlpha = 0.0;
 
-  // 斜飘雨丝反光
-  float rainA = clamp(rainLit * 0.24, 0.0, 0.22);
-  lightEnergy += rainSilver * rainA;
+  // 鼠标铁壳手电柔光（纯解析高斯衰减，丝滑零噪点）
+  float spotA = (coreBeam * 0.072 + spillBeam * 0.034) * (1.0 - 0.15 * uCcd);
+  lightEnergy += tungsten * spotA;
+  lightAlpha += spotA;
+
+  // 斜飘雨丝反光（手电照射区内转暖金高光）
+  float rainA = clamp(rainLit * 0.26, 0.0, 0.26);
+  lightEnergy += mix(rainSilver, tungsten, spillBeam * 0.7) * rainA;
   lightAlpha += rainA;
 
   // 404 红窗暗红呼吸
@@ -239,16 +253,10 @@ void main() {
   lightEnergy += crimson404 * redA;
   lightAlpha += redA;
 
-  // CCD 边缘色差 + 滚动同步亮带 + CCD 细颗粒
+  // CCD 边缘色差 + 滚动同步亮带
   float ccdRimA = edgeAberr * 0.06 + rollBand;
   lightEnergy += mix(ccdFringeColor, vec3(0.68, 0.78, 0.70), rollBand * 12.0) * ccdRimA;
   lightAlpha += ccdRimA;
-
-  float grainPos = max(grain, 0.0) * grainStrength;
-  float grainNeg = max(-grain, 0.0) * grainStrength;
-  lightEnergy += vec3(0.76, 0.73, 0.65) * grainPos;
-  lightAlpha += grainPos;
-  darkAlpha = clamp(darkAlpha + grainNeg, 0.0, 0.60);
 
   // VHS 换带 Glitch 脉冲叠加
   lightEnergy += glitchColor * glitchAlpha;
@@ -259,9 +267,7 @@ void main() {
   vec3 premulOut = darkBase * darkAlpha + lightEnergy;
   vec3 straightRgb = totalAlpha > 0.002 ? clamp(premulOut / totalAlpha, 0.0, 1.0) : darkBase;
 
-  // 显式使用 uPointer / uPointerActive 防止某些驱动报未使用 uniform
-  float pointerKeep = (uPointer.x + uPointer.y + uPointerActive) * 0.0;
-  gl_FragColor = vec4(straightRgb + pointerKeep, totalAlpha);
+  gl_FragColor = vec4(straightRgb, totalAlpha);
 }
 `;
 
